@@ -117,7 +117,24 @@ function pose(forward,side=0){
 const idle=pose(0),walking=pose(1);
 assert(walking>idle+7&&pose(-1)>idle+7&&pose(0,1)>idle+7,'torso leans into movement');
 assert(pose(1.6)>walking+3,'dash leans farther');
-console.log('level gaze, walking, strafing and dash lean passed');
+console.log('level gaze, walking and strafing passed');
+
+// Measure the actual projected head against the boots in a side view.
+function rollPose(roll,steady=false){
+  const view=Skins.draw({drawImage(){}},Skins.builtins[0],48,64,{
+    pitch:0,dx:1,dy:0,roll,steady,gear:{back:'canvas'}
+  });
+  const lowest={};
+  for(let y=0;y<70;y++)for(let x=0;x<96;x++){
+    const part=view.pick(x,y)?.[0];
+    if(part)lowest[part]=y
+  }
+  const bottom=Math.max(...Object.values(lowest));
+  assert(bottom>=62&&bottom<=64,'roll stays grounded');
+  return lowest.head-Math.max(lowest.leftLeg??0,lowest.rightLeg??0)
+}
+assert(rollPose(0)<0&&rollPose(.5)>0&&rollPose(1)<0);
+assert(rollPose(.5,true)<0,'reduced motion avoids inversion');
 
 // Project real block faces. A back object must disappear only up to the
 // parapet. A foreground object at the exact same screen pixel stays visible.
@@ -134,6 +151,29 @@ assert.equal(silhouettes.size,Object.keys(World.armory).length);
 require('../src/ground.js');
 require('../src/buildings.js');
 require('../src/nature.js');
+// Compare the actual front-facing raster. Only an active hearth should glow.
+{
+  const warm=(model,pixels)=>{
+    const [u,v]=Iso.project(.42,.52,.9).map(Math.round);
+    let n=0;
+    for(let y=v-8;y<=v+8;y++)for(let x=u-11;x<=u+11;x++){
+      const i=4*((y+model.oy)*model.canvas.width+x+model.ox);
+      if(pixels[i]>200&&pixels[i+1]>135&&pixels[i+2]<135)n++
+    }
+    return n
+  };
+  const cold=Iso.model(Buildings.smithyModel(false,10));
+  assert.equal(warm(cold,last),0);
+  const flames=new Set();
+  for(let i=0;i<8;i++){
+    const model=Iso.model(Buildings.smithyModel(true,i/10));
+    assert(warm(model,last)>10);
+    assert.equal(model.r,cold.r);
+    flames.add(last.toString('base64'));
+    assert.equal(Iso.model(Buildings.smithyModel(true,(i+8)/10)),model)
+  }
+  assert.equal(flames.size,8);
+}
 for(const kind of ['snowpine','pine','apple']){
   const silhouettes=new Set();
   for(let variant=0;variant<(kind==='apple'?8:16);variant++){

@@ -18,41 +18,54 @@
   const TYPES = {
     crawler: { hp: 44, radius: .27, speed: 1.94, sight: 4.55, reach: 1.02, tell: .36, delay: 1.1, damage: 9 },
     drone:   { hp: 48, radius: .28, speed: 1.55, sight: 6.25, reach: 5.45, tell: .7,  delay: 1.6, damage: 10 },
-    guard:   { hp: 134,radius: .34, speed: 1.38, sight: 5.2,  reach: 1.28, tell: .62, delay: 1.5, damage: 19 }
+    guard:   { hp: 134,radius: .34, speed: 1.38, sight: 5.2,  reach: 1.28, tell: .62, delay: 1.5, damage: 19 },
+    frostEye:{ hp: 920,radius: .69, speed: 1.55, sight: 14 }
   };
+  const frostEye = c => c.enemies.find(e => e.kind === 'frostEye' && e.hp > 0);
   const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
+  const eyeInView = (e,p,sight) => e?.alert > 0 && dist(e,p) <= TYPES.frostEye.sight && sight.visible(e);
   // Navigation is host-only. Keep the combat snapshot plain JSON for co-op.
   const navigation = new WeakMap();
+  // The sword can leave the first two recoveries early. Put that exact
+  // time back into the finisher so a full held combo keeps its cadence.
+  const linkWindow=.14;
   const cuts = [
-    {kind:'sweep', duration:.34, reach:0, power:1, sound:'slash'},
-    {kind:'cleave',duration:.39, reach:.2, power:1.2, sound:'cleave'},
-    {kind:'spin',  duration:.54, reach:.23, power:1.5, sound:'spin'}
+    {kind:'sweep', duration:.34, wind:.031, end:.156, reach:0, power:1, sound:'slash'},
+    {kind:'cleave',duration:.39, wind:.055, end:.155, reach:.2, power:1.2, sound:'cleave'},
+    {kind:'spin',  duration:.54, wind:.075, end:.385, reach:.23, power:1.5, sound:'spin'}
   ];
   const punch={damage:12,reach:1.08,delay:.3,motion:{type:'thrust',width:.22,wind:.16}};
   const attackSpec=k=>k==='unarmed'?punch:World.armory[k];
   const swingSound=(combo,weapon)=>weapon==='unarmed'?'punch':cuts[combo].sound;
-  const attackState = () => ({ cooldown: 0, combo: 0, lastSwing: -10, warned: false,
+  const attackState = () => ({ cooldown: 0, combo: 0, saved:0, lastSwing: -10, warned: false,
     down:false, buffered:null, swing:null,kick:0,drift:0 });
   function resetHands(c){c.hands=[attackState(),attackState()]}
   // Animation and collision share one clock. Sweep the interval between
   // physics ticks so a fast tip doesn't skip a target on a slow frame.
-  function stroke(combo,attack,weapon){
+  function stroke(combo,attack,weapon,swing){
     if(!attack)return null;
     const motion=weapon&&attackSpec(weapon)?.motion;
-    const kind=motion?(motion.type==='arc'?abs(motion.turn)>5?'spin':'sweep':'cleave'):cuts[combo].kind;
-    const t=1-attack,start=motion?.wind||.2,end=motion?start+(1-start)*.61:.76;
+    const move=cuts[combo],duration=swing?.duration??move.duration;
+    const kind=motion?(motion.type==='arc'?abs(motion.turn)>5?'spin':'sweep':'cleave'):move.kind;
+    const t=1-attack,start=motion?motion.wind*.63:move.wind/duration;
+    const end=motion?start+(1-motion.wind)*.41:move.end/duration;
     const wind=min(1,t/start),cut=max(0,min(1,(t-start)/(end-start))),recover=max(0,(t-end)/(1-end));
-    return {kind,wind,cut,recover,motion}
+    const from=swing?.from;
+    return {kind,wind,cut,recover,motion,step:combo,chain:!!from,link:from?wind:0,
+      fromCut:from?.cut??0,fromRecover:from?.recover??0,fromTurn:from?.turn??0}
   }
   function preview(t){
     t%=1.8;
+    let from;
     for(let i=0;i<cuts.length;i++){
-      const d=cuts[i].duration;
-      if(t<d){
-        const attack=1-t/d;
-        return {attack,stroke:stroke(i,attack)}
+      const duration=cuts[i].duration+(i===2?2*linkWindow:0);
+      const d=duration-(i<2?linkWindow:0);
+      if(t+1e-8<d){
+        const attack=1-t/duration;
+        return {attack,stroke:stroke(i,attack,'sword',{duration,from})}
       }
-      t-=d
+      if(i<2)from=stroke(i,linkWindow/duration,'sword');
+      t=max(0,t-d)
     }
     return {}
   }
@@ -60,16 +73,20 @@
     const n = hypot(x, z);
     return n > .00001 ? [x / n, z / n] : [0, 1];
   }
-  function create(map) {
-    const c = { w: map.w, h: map.h, enemies: [], shots: [], fx: [], summons:[], clock: 0, serial: 0,
+  function create(map, paired = false) {
+    const c = { w: map.w, h: map.h, snow:map.theme==='snow', enemies: [], shots: [], fx: [], summons:[], clock: 0, serial: 0,
       weapon: 'unarmed', weapon2: 'unarmed', hands: [attackState(), attackState()] };
-    for (const e of map.enemies || []) spawn(c, e.x, e.z, e.kind);
+    for (const e of map.enemies || []) {
+      const enemy = spawn(c, e.x, e.z, e.kind);
+      if (paired && e.kind === 'frostEye') enemy.hp = enemy.maxHp = enemy.hp * 1.5;
+    }
     return c;
   }
   function spawn(c, x, z, kind = 'crawler') {
-    const hp = TYPES[kind].hp, id = ++c.serial;
+    const hp = Math.round(TYPES[kind].hp*(c.snow&&kind!=='frostEye'?1.25:1)), id = ++c.serial;
     const e = { kind, x, z, hp, maxHp: hp, id, dx: 0, dz: 1, moving: false,
       hurt: 0, attack: 0, alert: 0, cooldown: .35, charge: null, stride: id * 3.7 };
+    if (kind === 'frostEye') Object.assign(e, { anchor: {x,z}, enraged:false, lastSkill:'' });
     c.enemies.push(e);
     return e;
   }
@@ -156,6 +173,100 @@
   function effect(c, type, pos, life, attrs) {
     c.fx.push({ type, x: pos.x, z: pos.z, life, age: 0, ...attrs });
   }
+  // Only confirmed enemy hits create feedback. The pose holds for a few frames
+  // while the collision sweep, cooldown and buffered input keep their own timing.
+  function attackPose(hand,attack,clock){
+    const stop=hand?.swing?.stop;
+    if(!stop)return attack;
+    const t=min(1,max(0,(clock-stop.at-stop.hold)/stop.release));
+    return stop.pose+(attack-stop.pose)*t*t*(3-2*t)
+  }
+  // A pellet spread may strengthen an impulse, but cannot restart the
+  // stagger. The archive guardian holds its position and its cast timing.
+  function stagger(e,dx,dz,hold,travel,volley,slot){
+    if(!e.hp||e.frozen>0||e.kind==='frostEye')return;
+    const r=e.recoil;
+    if(r){
+      if(r.slot===slot&&r.volley===volley){
+        r.dx=dx;r.dz=dz;
+        r.travel=max(r.travel,travel);
+        r.hold=max(r.hold,hold)
+      }
+      return
+    }
+    e.recoil={dx,dz,hold,travel,volley,slot,age:0,moved:0}
+  }
+  function recoil(e,solid,dt){
+    const r=e.recoil;
+    const start=max(0,r.age-r.hold);
+    r.age+=dt;
+    const end=max(0,r.age-r.hold);
+    if(end>start&&r.travel){
+      const mobility=e.kind==='guard' ? .44 : e.kind==='drone'?1.15:1;
+      const distance=max(0,r.travel*mobility*(1-Math.exp(-23*end))-r.moved);
+      r.moved+=distance;
+      // Sweep in short steps even on a slow frame. Do not turn an enemy
+      // away from the direction it locked when its attack began.
+      const steps=Math.ceil(distance/.045),radius=TYPES[e.kind].radius*.69;
+      for(let i=0;i<steps;i++){
+        const x=e.x+r.dx*distance/steps,z=e.z+r.dz*distance/steps;
+        if(solid(x,z)||!free(solid,x,z,radius)){r.travel=0;break}
+        e.x=x;e.z=z
+      }
+    }
+    if(r.age>=.22)e.recoil=null;
+    return end-start
+  }
+  function hitFeedback(c,env,e,damage,before,impact){
+    const {kind,slot=0,melee=false,weapon=kind,volley=c.clock}=impact,dead=!e.hp;
+    const hand=c.hands[slot],spell=magic[kind];
+    let [dx,dz]=unit(impact.dx,impact.dz);
+    const sameVolley=f=>f.target===e.id&&f.slot===slot&&f.kind===kind&&f.volley===volley&&f.age<.13;
+    const number=c.fx.find(f=>f.type==='number'&&sameVolley(f));
+    const spark=number&&c.fx.find(f=>f.type==='spark'&&sameVolley(f));
+    if(spark){
+      // Match the net direction of a spread rather than its first pellet.
+      [dx,dz]=unit(spark.dx*number.damage+dx*damage,spark.dz*number.damage+dz*damage)
+    }
+    const total=damage+(number?.damage||0);
+    const light=!!spell?.life||total<22||weapon==='dagger';
+    const heavy=!light&&(total>=54||kind==='spin'||kind==='fireball'||World.armory[weapon]?.branch==='重武器');
+    const sound=kind==='punch'?'punchHit':spell?'magicHit':heavy?'heavyHit':melee?'meleeHit':'rangedHit';
+    const hold=light ? .012 : heavy ? .09 : kind==='cleave' ? .058 : .045;
+    const power=min(1.5,(light ? .52 : heavy?1.06:.78)+total*.005+(melee ? .095 : 0)+(dead ? .18 : 0));
+    const travel=power*(light ? .15 : heavy ? .48 : kind==='cleave' ? .35 : .265);
+    const attrs={target:e.id,slot,kind,volley};
+    const boss=e.kind==='frostEye',drone=e.kind==='drone',guard=e.kind==='guard';
+    const y=boss ? 1.44 : drone ? 1.03 : guard ? .92 : .46;
+    const old=e.hitReact;
+    e.hitReact={dx,dz,power,hold,heavy,light,age:0,at:c.clock,before:old&&old.age<.07?old.before:before};
+    stagger(e,dx,dz,hold,travel,volley,slot);
+    if(number){
+      // Pellets still deal their individual damage. Share the readout and the burst.
+      number.damage=total;number.big=dead;number.power=power;
+      if(spark){Object.assign(spark,{power,hold,sound,dx,dz,big:dead});if(dead)spark.life=.42}
+    }else{
+      const last=c.fx.findLast(f=>f.type==='number'&&f.target===e.id);
+      const lane=last&&last.age<.36?(last.lane===1?-1:1):0;
+      effect(c,'spark',e,dead ? .42 : .27,{...attrs,dx,dz,y,power,hold,sound,melee,big:dead,hostile:false});
+      effect(c,'number',e,.65,{...attrs,damage,lane,power,big:dead,hostile:false,y:boss?4.0:guard||drone?2.82:2.06});
+      if(melee&&!hand.swing?.stop)env.sound(sound)
+    }
+    if(dead&&(melee||number?.age>0))env.sound('killHit');
+    if(spell?.life)return; // Autonomous summons should not kick the player's camera.
+    const prev=hand.impact;
+    if(melee&&hand.swing){
+      if(hand.swing.stop&&prev?.volley!==volley)return;
+      hand.swing.stop??={at:c.clock,pose:env.player.attack,hold,release:light ? .035 : heavy ? .092 : .065}
+    }
+    if(prev&&prev.volley===volley){
+      // Upgrade the same camera impulse in place, without kicking it twice.
+      prev.dead||=dead;
+      if(power>prev.power)Object.assign(prev,{power,hold,sound,heavy,light,dx,dz})
+    }else if(!prev||c.clock-prev.at>.055||dead&&!prev.dead||power>prev.power&&!prev.dead){
+      hand.impact={at:c.clock,dx,dz,power,sound,dead,weapon,kind,melee,light,heavy,hold,volley}
+    }
+  }
   function strike(c, env, actor, damage, hostile, impact) {
     if (actor.hp <= 0 || actor.inv > 0) return;
     if(hostile&&actor.defense)damage=max(1,round(damage*(100-actor.defense)/100));
@@ -165,38 +276,51 @@
       effect(c,'aura',actor,.32,{kind:'barrier'});
       if(!damage){actor.inv=.62;return}
     }
-    actor.hp = max(0, actor.hp - damage);
+    const before=actor.hp;
+    actor.hp = max(0, before - damage);
     actor.hurt = 1;
     if (hostile) {
       actor.inv = .62;
       env.sound('hurt');
-    } else {
-      actor.alert = 5;
-      env.sound(actor.hp === 0 ? 'break' : 'hit');
+      effect(c,'number',actor,.68,{damage,hostile:true,y:1.75});
+      effect(c,'spark',actor,actor.hp ? .26 : .44,{big:!actor.hp,hostile:true,...impact});
+      return
     }
-    const dead = !actor.hp;
-    effect(c, 'number', actor, .68, { damage, hostile, y: hostile || actor.kind === 'guard' ? 1.75 : 1.25 });
-    effect(c, 'spark', actor, dead ? .44 : .26, { big: dead, hostile, ...impact });
-    if (!hostile && dead) {
-      const loot = actor.kind === 'guard' ? { core: 1, iron: 2, med: 1 }
+    actor.alert=5;
+    hitFeedback(c,env,actor,damage,before,impact);
+    if (!actor.hp) {
+      const boss=actor.kind==='frostEye';
+      if (boss) {
+        for (const s of c.shots) if (s.owner === actor.id) s.done = true;
+        effect(c, 'iceBurst', actor, .75, {radius:2.8});
+      }
+      const loot = boss ? { core: 3, castingCore: 2, magicCrystal: 2, med: 2 }
+        : actor.kind === 'guard' ? { core: 1, iron: 2, med: 1 }
         : actor.kind === 'drone' ? { iron: 1, ammo: 5 }
         : actor.id % 3 === 0 ? { stone: 2, med: 1 } : { iron: 1, stone: 1 };
       const {kind, dx, dz} = actor;
-      env.drop(actor.x, actor.z, loot, {kind, dx, dz});
+      env.drop(actor.x, actor.z, loot, {kind, dx, dz}, actor.id);
     }
+    return true
   }
-  function shoot(c, pos, kind, dx, dz, speed, range, damage, slot = 0) {
-    c.shots.push({ kind, x: pos.x, z: pos.z, dx, dz, speed, range, damage, travel: 0, slot });
+  function shoot(c, pos, kind, dx, dz, speed, range, damage, slot = 0,weapon=kind) {
+    const shot = { kind, x: pos.x, z: pos.z, dx, dz, speed, range, damage, travel: 0, slot };
+    if(kind!=='zap'){shot.weapon=weapon;shot.volley=c.clock}
+    if (pos.kind === 'frostEye') shot.owner = pos.id;
+    c.shots.push(shot);
     effect(c, 'flash', { x: pos.x + dx * .78, z: pos.z + dz * .78 }, .12, { dx,dz,kind,hostile: kind === 'zap' });
   }
   function impact(c,env,s,victim){
-    const hit=(e,n)=>strike(c,env,e,n,s.kind==='zap',{dx:s.dx,dz:s.dz,kind:s.kind});
+    const hit=(e,n,from)=>strike(c,env,e,n,s.kind==='zap',{
+      dx:from?e.x-from.x:s.dx,dz:from?e.z-from.z:s.dz,kind:s.kind,slot:s.slot,
+      weapon:s.weapon||s.kind,volley:s.volley??c.clock
+    });
     hit(victim,s.damage);
-    if(s.kind==='frost'&&victim.hp>0)victim.frozen=1;
+    if(s.kind==='frost'&&victim.hp>0)victim.frozen=victim.kind==='frostEye' ? .2 : 1;
     if(s.kind==='fireball'){
       effect(c,'blast',victim,.32,{});
       for(const e of c.enemies){
-        if(e!==victim&&e.hp>0&&dist(victim,e)<=1.8&&clear(victim,e,env.solid))hit(e,26)
+        if(e!==victim&&e.hp>0&&dist(victim,e)<=1.8&&clear(victim,e,env.solid))hit(e,26,victim)
       }
     }
     if(s.kind==='lightning'){
@@ -211,12 +335,14 @@
         }
         if(!next)break;
         effect(c,'arc',last,.25,{toX:next.x,toZ:next.z});
-        struck.push(next);hit(next,s.damage)
+        struck.push(next);hit(next,s.damage,last)
       }
     }
   }
   function projectiles(c, env, dt, party) {
+    const first=c.fx.length;
     for (const s of c.shots) {
+      if (s.done) continue;
       const hostile = s.kind === 'zap', travel = min(s.range - s.travel, s.speed * dt);
       const count = Math.ceil(travel / .1);
       for (let i = 0; i < count; i++) {
@@ -236,6 +362,15 @@
           break;
         }
       }
+    }
+    // Choose a single hit sound from the combined damage of this frame's
+    // pellets. Later hits in the same burst may still score a kill.
+    for(let i=first;i<c.fx.length;i++){
+      const f=c.fx[i];
+      if(f.type!=='spark'||!f.sound)continue;
+      const shooter=f.slot===1&&env.partner?env.partner:env;
+      shooter.sound(f.sound);
+      if(f.big)shooter.sound('killHit')
     }
     c.shots = c.shots.filter(s => !s.done && s.travel < s.range - .00001);
   }
@@ -257,10 +392,10 @@
     if (target) [dx, dz] = unit(target.x - p.x, target.z - p.z);
     return [dx, dz];
   }
-  function advanceSwing(c,env,hand){
+  function advanceSwing(c,env,hand,slot){
     const s=hand.swing,p=env.player,move=cuts[hand.combo];
     p.attack=max(0,hand.cooldown/s.duration);
-    const pose=stroke(hand.combo,p.attack,s.weapon);
+    const pose=stroke(hand.combo,p.attack,s.weapon,s);
     if(!pose)hand.swing=null;
     if(pose&&pose.wind<1)return;
     const prev=s.cut,q=pose?pose.cut:1;
@@ -283,8 +418,11 @@
         if((!m&&!spin&&front<0)||abs(atan2(sin(delta),cos(delta)))>abs(arc)*(q-prev)*.5+pad)continue
       }
       if(!clear(p,e,env.solid,.035))continue;
+      const kind=s.weapon==='unarmed'?'punch':m?.type==='thrust'?'thrust':move.kind;
+      if(!strike(c,env,e,s.damage,false,{kind,slot,melee:true,weapon:s.weapon,volley:s.at,dx:d?x:s.dx,dz:d?z:s.dz}))continue;
       s.hit.push(e.id);
-      strike(c,env,e,s.damage,false,{kind:s.weapon==='unarmed'?'punch':move.kind,dx:s.dx,dz:s.dz})
+      // One swing wears the blade only once, even when it catches a crowd.
+      if(s.hit.length===1&&s.weapon!=='unarmed'&&env.wearWeapon?.(s.weapon,s.weaponId)===true)s.broken=true
     }
   }
   function cast(c,env,slot,hand,party,dx,dz,press){
@@ -320,8 +458,9 @@
         else a.shield=40;
         effect(c,'aura',a,.6,{kind:k})
       }
-    }else shoot(c,p,k,dx,dz,spell.speed,8.5,spell.damage,slot);
+    }else shoot(c,p,k,dx,dz,spell.speed,8.5,spell.damage,slot,env.weapon);
     hand.exhausted=false;p.attack=1;p.mana-=spell.cost;hand.cooldown=spell.delay;
+    env.wearWeapon?.(env.weapon,env.weaponId);
     env.sound(k==='lightning'?'zap':k==='mend'?'heal':'cast')
   }
   function summons(c,env,dt){
@@ -351,8 +490,9 @@
     })
   }
   function attack(c, env, slot, dt, party) {
-    const { player: p, bag, level = 0 } = env;
+    const { player: p, bag } = env;
     const hand = c.hands[slot];
+    if(hand.impact&&c.clock-hand.impact.at>.22)hand.impact=null;
     hand.cooldown -= dt;
     p.hurt = max(0, (p.hurt || 0) - dt * 4.2);
     hand.kick*=Math.exp(-dt*12);
@@ -361,35 +501,59 @@
     // Keep the last shot's recoil visible until the gun is ready again.
     const previous=c[slot?'weapon2':'weapon'];
     const stock=k=>env.stock?env.stock(k):bag[k]||0;
-    const empty = selected?.ammo && !stock(selected.ammo) && (hand.cooldown<=1e-8||previous!==env.weapon);
-    const weapon = empty ? (bag.sword?'sword':'unarmed') : (env.weapon || 'unarmed');
+    const ammo=env.weapon==='knife'?'knife':selected?.ammo;
+    const empty = ammo && !stock(ammo) && (hand.cooldown<=1e-8||previous!==env.weapon);
+    // Breaking removes the item immediately. Keep its current swing (and
+    // visible model) through recovery so the rest of its arc still connects.
+    const finishing=hand.swing?.broken&&hand.cooldown>1e-8;
+    const weapon = finishing ? hand.swing.weapon : empty ? (stock('sword')?'sword':'unarmed') : (env.weapon || 'unarmed');
+    const weaponId=empty?undefined:env.weaponId??undefined;
     const spec=attackSpec(weapon);
-    if(previous!==weapon){
-      hand.swing=hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false;p.attack=0
+    // Switching copies during wind-up cancels that swing. Once it has landed,
+    // changing to a spare of the same kind must not charge it for the follow-through.
+    if(previous!==weapon||hand.equippedId!==(weaponId??null)){
+      if(previous!==weapon||!hand.swing?.hit.length){hand.swing=null;p.attack=0}
+      hand.equippedId=weaponId??null;
+      hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false
     }
     c[slot ? 'weapon2' : 'weapon'] = weapon;
     if (!env.attack||previous!==weapon||(!empty&&spec?.branch!=='弓弩')) hand.warned=false;
     if(p.hp<=0){
-      if(hand.swing||hand.buffered||hand.down)c.hands[slot]=attackState();
+      if(hand.swing||hand.buffered||hand.down||hand.lastSwing>=0)c.hands[slot]=attackState();
       p.attack=0;
       return
     }
-    const melee=weapon==='sword'||!!spec?.motion;
-    // A deliberate second tap queues one follow-up. Simply releasing a
-    // held attack never queues an extra strike.
-    const press=env.tap||env.attack&&!hand.down;
-    hand.down=!!env.attack;
-    if(!melee){hand.buffered=hand.swing=null;hand.lastSwing=-10}
-    if(hand.swing)advanceSwing(c,env,hand);
-    else p.attack=max(0,(p.attack||0)-dt/(spec?.speed?min(.64,hand.cycle||spec.delay):.28));
-    if(hand.cooldown>1e-8){
-      if(melee&&press)hand.buffered={aim:env.aim||null};
+    // Rolling cancels the active hit arc without resetting the weapon cooldown.
+    if(p.dash>0){
+      hand.swing=null;hand.lastSwing=-10;hand.down=false;p.attack=0;
+      if(p.dash>.09)hand.buffered=null;
+      else if(env.tap)hand.buffered=[{aim:env.aim&&{...env.aim}}];
       return
     }
-    if (!env.attack && !hand.buffered) return;
+    const melee=weapon==='sword'||!!spec?.motion;
+    // Buffer distinct presses, never the held state. During the first
+    // sweep two rapid taps can request both remaining strokes.
+    const press=env.tap||env.attack&&!hand.down;
+    hand.down=!!env.attack;
+    if(!melee){hand.swing=null;hand.lastSwing=-10}
+    if(hand.swing)advanceSwing(c,env,hand,slot);
+    else p.attack=max(0,(p.attack||0)-dt/(spec?.speed?min(.64,hand.cycle||spec.delay):.28));
+    const sword=weapon==='sword'&&hand.swing&&!hand.swing.broken&&hand.lastSwing>=0;
+    const link=sword&&hand.combo<2&&hand.cooldown<=linkWindow+1e-8;
+    if(hand.cooldown>1e-8){
+      if(press&&(melee||hand.cooldown<=.09)){
+        const limit=sword&&hand.combo===0?2:1;
+        hand.buffered??=[];
+        if(hand.buffered.length<limit)hand.buffered.push({aim:env.aim?{x:env.aim.x,z:env.aim.z}:null})
+      }
+      if(!link)return
+    }
+    const queued=hand.buffered?.shift();
+    if(!hand.buffered?.length)hand.buffered=null;
+    if (!env.attack && !press && !queued) return;
     if (empty && !hand.warned) {
       hand.warned=true;
-      env.notify(World.db[selected.ammo]+'耗尽，改用'+World.db[weapon],{[selected.ammo]:0,[weapon]:null})
+      env.notify(World.db[ammo]+'耗尽，改用'+World.db[weapon],{[ammo]:0,[weapon]:null})
     }
     // Check the entire volley before spending any personal or shared arrows.
     const arrows=spec?.branch==='弓弩'?spec.pellets:0;
@@ -400,32 +564,46 @@
       hand.warned=true;
       return
     }
-    if(arrows||spec?.ammo){
+    if(arrows||!empty&&ammo){
       for(let i=0;i<(arrows||1);i++){
-        const item=spec.ammo||(i<iron?'ironArrow':'stoneArrow');
+        const item=ammo||(i<iron?'ironArrow':'stoneArrow');
         if(env.spendAmmo){
           if(!env.spendAmmo(item))return
         }else bag[item]--
       }
       hand.warned=false
     }
-    const [dx,dz]=facing(c,hand.buffered&&!env.attack?{...env,...hand.buffered}:env,melee,spec?.reach);
-    hand.buffered=null;
+    const [dx,dz]=facing(c,queued&&(!env.attack||hand.buffered)?{...env,...queued}:env,melee,spec?.reach);
     p.dx = dx;
     p.dz = dz;
-    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press);
-    p.attack = 1;
+    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued);
     if (melee) {
+      let from;
+      if(link){
+        // Start on the outgoing blade pose (including any contact hold).
+        // The next wind-up carries the blade into the new aim direction.
+        const s=hand.swing,pose=attackPose(hand,p.attack,c.clock);
+        const {cut,recover}=stroke(hand.combo,pose,s.weapon,s);
+        from={cut,recover,turn:atan2(s.dx*dz-s.dz*dx,s.dx*dx+s.dz*dz)||0}
+      }
       hand.combo = spec ? (spec.motion.type==='arc'?abs(spec.motion.turn)>5?2:0:1)
         : c.clock-hand.lastSwing<.85?(hand.combo+1)%3:0;
       hand.lastSwing = c.clock;
       const move=cuts[hand.combo];
       const range=spec?.reach??(1.66+move.reach);
-      const damage=spec?.damage??round((24+level*6+(env.meleeBonus||0))*move.power);
-      hand.cooldown=spec?.delay??move.duration;
-      hand.swing={weapon,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
+      const damage=spec?.damage??round((24+(env.meleeBonus||0))*move.power);
+      if(!spec){
+        if(hand.combo===0)hand.saved=0;
+        if(link)hand.saved+=hand.cooldown
+      }
+      hand.cooldown=spec?.delay??(move.duration+(hand.combo===2?hand.saved:0));
+      hand.swing={weapon,at:c.clock,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
+      if(from)hand.swing.from=from;
+      if(weaponId!=null)hand.swing.weaponId=weaponId;
+      p.attack=1;
       env.sound(swingSound(hand.combo,weapon));
     } else if(spec?.speed){
+      p.attack=1;
       const {kick,damage,pellets,spread,speed,reach}=spec;
       hand.cycle=hand.cooldown=spec.delay;
       env.sound(kick?'shot':'bow');
@@ -436,8 +614,9 @@
       for(let i=0;i<pellets;i++){
         const a=aim+(i-(pellets-1)/2)*spread;
         const bonus=arrows?(i>=firstIron&&i<firstIron+iron?10:4):0;
-        shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed,reach,damage+bonus,slot)
+        shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed,reach,damage+bonus,slot,weapon)
       }
+      if(weapon!=='knife')env.wearWeapon?.(weapon,weaponId);
       if(kick){
         hand.kick=min(1.5,hand.kick+kick);
         hand.drift=min(.21,hand.drift+kick*.16);
@@ -463,13 +642,103 @@
     move(e, vx * speed, vz * speed, solid, radius);
     if (e.moving) e.stride += dt * stats.speed * 6.5;
   }
+  // The rays and locked floor marks are also used by the guest renderer.
+  // No live actor references or client-side aiming during a charge.
+  function volley(e, fire) {
+    const mid = atan2(e.dz, e.dx), count = e.enraged ? 3 : 2;
+    for (let i = -count; i <= count; i++) {
+      const a = mid + i * .32;
+      fire(cos(a), sin(a));
+    }
+  }
+  function windUp(e, skill, total, props = {}) {
+    e.charge = { skill, total, left:total, ...props };
+  }
+  function releaseEye(c, e, env, party) {
+    const {skill, marks, radius} = e.charge;
+    e.lastSkill = skill;
+    e.attack = 1;
+    e.charge = null;
+    e.cooldown = e.enraged ? .82 : 1.13;
+    if (skill === 'overload') {
+      effect(c, 'iceBurst', e, .5, {radius:1.8});
+      e.cooldown = .25;
+    } else if (skill === 'barrage') {
+      volley(e, (dx,dz) => shoot(c,e,'zap',dx,dz,e.enraged ? 6.8 : 5.8,TYPES.frostEye.sight,18));
+      env.sound('zap');
+    } else {
+      for (const point of marks) {
+        effect(c, 'iceBurst', point, .46, {radius});
+        for (const a of party) {
+          if (dist(a,point) <= radius && clear(point,a,env.solid,.035))
+            strike(c,env,a,skill === 'nova' ? 28 : 22,true);
+        }
+      }
+      env.sound('iceCrack');
+    }
+  }
+  function guardArchive(c, e, env, party, dt) {
+    const stats = TYPES.frostEye;
+    if (!e.enraged && e.hp <= e.maxHp / 2) {
+      // Interrupt the old tell. Overload is a safe window to punish the boss.
+      e.enraged = true;
+      windUp(e,'overload',1.2);
+      env.sound('overload');
+    }
+    if (e.charge) {
+      if ((e.charge.left -= dt) <= 0) releaseEye(c,e,env,party);
+      return;
+    }
+    // Track living explorers. An escort can take damage but is never targeted.
+    const targets = party.filter(a => a.hp > 0 && a !== env.friend &&
+      dist(e,a) <= stats.sight && clear(e,a,env.solid,.035));
+    if (!targets.length) { e.alert = max(0,e.alert-dt); return; }
+    const goal = targets.reduce((a,b) => dist(e,a) <= dist(e,b) ? a : b);
+    const d = dist(e,goal);
+    e.alert = 3;
+    if (e.attack > 0) return;
+    [e.dx,e.dz] = unit(goal.x-e.x,goal.z-e.z);
+    if (e.cooldown > 0) {
+      // Stay on the archive platform even if a player retreats down the shaft.
+      const step = min(d-1.7,stats.speed*dt);
+      const x = e.dx*step, z = e.dz*step;
+      if (step > 0 && hypot(e.x+x-e.anchor.x,e.z+z-e.anchor.z) <= 3) {
+        move(e,x,z,env.solid,stats.radius*.69);
+        if (e.moving) e.stride += 6.5*step;
+      }
+      return;
+    }
+    const fast = e.enraged;
+    if (e.lastSkill === 'barrage' || e.lastSkill === 'overload') {
+      const marks = targets.map(({x,z}) => ({x,z}));
+      if (fast) for (const side of [-1,1]) {
+        const spot = {x:goal.x+e.dz*side*2.5, z:goal.z-e.dx*side*2.5};
+        if (clear(e,spot,env.solid) && marks.every(p => dist(p,spot)>1.6)) marks.push(spot);
+      }
+      windUp(e,'hail',fast ? .87 : 1.04,{marks,radius:fast ? 1.35 : 1.15});
+    } else if (d <= 2.45 && e.lastSkill !== 'nova') {
+      windUp(e,'nova',fast ? .86 : 1.02,{marks:[{x:e.x,z:e.z}],radius:fast ? 2.8 : 2.55});
+    } else {
+      windUp(e,'barrage',fast ? .76 : .97);
+    }
+    env.sound('alarm');
+  }
   function think(c, e, env, party, dt) {
     const stats = TYPES[e.kind], { solid } = env;
     e.moving = false;
+    if(e.hitReact){
+      e.hitReact.age=c.clock-e.hitReact.at;
+      if(e.hitReact.age>=.22)e.hitReact=null
+    }
     e.hurt = max(0, e.hurt - dt * 5);
-    if(e.frozen>0){e.frozen=max(0,e.frozen-dt);return}
+    if(e.frozen>0){e.frozen=max(0,e.frozen-dt);if(e.recoil)e.recoil=null;return}
+    if(e.recoil){
+      dt=recoil(e,solid,dt);
+      if(dt<=0)return
+    }
     e.attack = max(0, e.attack - dt * 4);
     e.cooldown -= dt;
+    if (e.kind === 'frostEye') return guardArchive(c,e,env,party,dt);
     if (e.charge) {
       const q = e.charge;
       q.left -= dt;
@@ -500,7 +769,7 @@
       best = d + bias;
     }
     if (goal) { e.alert = 3; e.pursuit = party.indexOf(goal); }
-    if (!e.alert || e.attack > .18 || (e.kind !== 'guard' && e.hurt > .6)) return;
+    if (!e.alert || e.attack > .18) return;
     if (goal && dist(e, goal) <= stats.reach) {
       [e.dx, e.dz] = unit(goal.x - e.x, goal.z - e.z);
       if (e.cooldown <= 0) {
@@ -509,7 +778,7 @@
       }
     } else {
       const target = goal || party[e.pursuit] || party[0];
-      if (target) pursue(c, e, target, solid, dt);
+      if (target) pursue(c,e,target,solid,dt*(e.recoil?min(1,(e.recoil.age-e.recoil.hold)/.1):1));
     }
   }
   function step(c, dt, env) {
@@ -531,22 +800,30 @@
     projectiles(c, env, dt, party);
     c.enemies = c.enemies.filter(e => e.hp > 0);
     for (const e of c.enemies) {
-      if (!e.frozen && !e.alert && !e.charge && !e.hurt && !e.attack && !e.moving && e.cooldown<=0 &&
+      if (e.kind !== 'frostEye' && !e.frozen && !e.alert && !e.charge && !e.hurt && !e.attack && !e.moving && e.cooldown<=0 &&
           !party.some(a=>abs(a.x-e.x)<7&&abs(a.z-e.z)<7)) continue;
       think(c, e, env, party, dt);
     }
   }
 
   const OUT = '#192638', GLOW = '#fff5b7';
-  function drawEnemy(ctx, e, x, y, time, occlude) {
-    const body = Machines.draw(ctx,e,x,y,time,occlude);
+  function drawEnemy(ctx, e, x, y, time, occlude,reduceFlash=false) {
+    const body = Machines.draw(ctx,e,x,y,time,occlude,reduceFlash);
     if ((!e.charge && e.hp >= e.maxHp) || !body.height) return;
     const charge = e.charge ? 1 - e.charge.left / e.charge.total : 0;
     x=round(x); y=round(y)-body.height-5;
     if (e.hp < e.maxHp) {
-      const w = e.kind === 'guard' ? 26 : 19;
-      ctx.fillStyle=OUT; ctx.fillRect(x-(w>>1)-1,y-1,w+2,4);
-      ctx.fillStyle=e.frozen>0?'#74efff':'#ef6650'; ctx.fillRect(x-(w>>1),y,max(1,round(w*e.hp/e.maxHp)),2);
+      const w=e.kind==='frostEye'?46:e.kind==='guard'?31:24;
+      const left=x-(w>>1),hp=max(1,round(w*e.hp/e.maxHp));
+      ctx.fillStyle=OUT;ctx.fillRect(left-1,y-1,w+2,5);
+      if(e.hitReact){
+        const {age,before}=e.hitReact;
+        const lag=min(1,max(0,(.22-age)/.15));
+        const lost=max(1,round(w*(before-e.hp)/e.maxHp));
+        ctx.fillStyle=age<.07?'#fff6d2':'#ffb75c';
+        ctx.fillRect(left+hp,y,min(w-hp,round(lost*lag)),3)
+      }
+      ctx.fillStyle=e.frozen>0?'#74efff':'#ef6650';ctx.fillRect(left,y,hp,3);
       y-=5;
     }
     if (e.charge) {
@@ -558,8 +835,7 @@
 
   // Tiny hand-set damage digits remain crisp on the native pixel canvas.
   const digits = ['75557','26227','71747','71717','55711','74717','74757','71122','75757','75717'];
-  function drawFX(ctx, c, project, time, illuminate = () => true) {
-    ctx.save();
+  function fxBrush(ctx,reduceFlash){
     const dot = (x, y, color, size = 1) => {
       ctx.fillStyle = color;
       ctx.fillRect(round(x) - (size >> 1), round(y) - (size >> 1), size, size);
@@ -574,7 +850,7 @@
         for(let j=0;j<r;j++){
           const u=x+j*cos(a),v=y+j*sin(a);
           dot(u,v,ink,1+round((1-j/r)**3*5));
-          if(j<r*.8)dot(u,v,'#ffffef',j<r*.33?3:1)
+          if(j<r*.8)dot(u,v,reduceFlash?'#c9c5ae':'#ffffef',j<r*.33?3:1)
         }
       }
     }
@@ -585,8 +861,37 @@
       const axis=down?PI/2:atan2(v,u);
       const ink=magic[f.kind]?.color||(f.hostile?'#ff503e':f.kind==='cleave'?'#6caaff':
         f.kind==='bow'||f.kind==='sweep'?'#2adacf':'#ff9d29');
-      const radius=flash?12:f.big?30:down?24:19;
+      const power=f.power||1;
+      const radius=flash?12:f.big?32:down?26:19+6*(power-1);
       const count=flash?6:f.big?18:10;
+      if(f.power&&q<.32){
+        const r=(f.big?11:8)*power*(.65+q*2);
+        const rim=f.melee?'#166c9b':'#b75032';
+        for(let i=0;i<8;i++){
+          const a=axis+.25+i*PI/4;
+          const dx=cos(a)*r,dy=sin(a)*r;
+          const from=[x+dx*.62,y+dy*.62],to=[x+dx*1.52,y+dy*1.52];
+          line(from,to,rim,3);
+          line(from,to,ink,2)
+        }
+      }
+      if(f.power&&q<.62){
+        // Metal fragments follow the incoming stroke or projectile. Gunfire
+        // leaves a brief entry streak instead of a second muzzle flash.
+        const [du,dv]=Iso.project(f.dx,f.dz);
+        const a=atan2(dv,du),reach=(f.big?35:24)*power;
+        if(!f.melee&&q<.32){
+          const d=reach*(1-q/.32);
+          line([x-d*cos(a),y-d*sin(a)],[x,y],ink,3);
+          line([x-d*cos(a),y-d*sin(a)],[x,y],reduceFlash?'#ccc3a8':'#fffdea')
+        }
+        for(let i=-2;i<=2;i++){
+          const angle=a+i*.38+.11*sin(i*6.1+f.target);
+          const r=reach*(.8+.18*cos(i*4.5)),end=1-(1-min(1,q/.62))**3;
+          const start=max(0,end-(.41-q*.62)),sx=cos(angle)*r,sy=sin(angle)*r;
+          line([x+sx*start,y+sy*start],[x+sx*end,y+sy*end],i%2?ink:'#fff5bd',q<.28?2:1)
+        }
+      }
       if(q<.72&&(down||sweep)){
         // A short, tapered glint on the impact surface keeps the contact
         // readable even when a tall enemy hides the actual blade.
@@ -596,7 +901,7 @@
           const px=x+j*dx,py=y+j*dy;
           const w=1+round((1-abs(j/r))*(1-q)*4);
           dot(px,py,ink,w);
-          if(w>1)dot(px,py,'#fffdeb',w-1)
+          if(w>1)dot(px,py,reduceFlash?'#afccd3':'#fffdeb',w-1)
         }
       }
       for(let i=0;i<count;i++){
@@ -608,9 +913,9 @@
         const tail=max(0,t-(1-q)*.32);
         const glow=i%3===0?'#fffbd1':i%2?ink:'#ffbc44';
         line([x+dx*tail,y+dy*tail+drift],[px,py],glow,i%3===0&&q<.55?2:1);
-        if(q<.74)dot(px,py,'#fffde5')
+        if(q<.74)dot(px,py,reduceFlash?'#cfbea0':'#fffde5')
       }
-      if(q<.42)flare(x,y,axis+.26,(flash?8:14)*(1-q*1.9),ink);
+      if(q<.42)flare(x,y,axis+.26,(flash?8:f.power?17*power:14)*(1-q*1.9),ink);
       if(!flash&&(down||f.big)){
         for(let i=0;i<42;i++){
           if((i+2)%7<2)continue;
@@ -619,9 +924,112 @@
         }
       }
     }
+    return {dot,line,flare,burst}
+  }
+
+  // The shaft and its short trail share the tip's depth, so the tail cannot
+  // paint over the shooter's back as they step forward. A release flash stays
+  // at the bow. Impact sparks and damage numbers remain above the target.
+  const arrowFlash=f=>f.type==='flash'&&f.kind==='bow';
+  function eachArrow(c,stamp){
+    for(const s of c.shots)if(s.kind==='bow')stamp(s);
+    for(const f of c.fx)if(arrowFlash(f))stamp(f)
+  }
+  function drawArrow(ctx,s,project,reduceFlash=false){
+    ctx.save();
+    const {dot,line,burst}=fxBrush(ctx,reduceFlash);
+    if(arrowFlash(s)){
+      const q=s.age/s.life;
+      ctx.globalAlpha=min(1,(1-q)*3.4);
+      burst(s,...project(s.x,s.z,s.y||.6),q,1-(1-q)**2)
+    }else{
+      const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64);
+      const [x,y]=pos(0),from=pos(min(s.travel,.58)),tail=pos(min(s.travel,1.35));
+      const [dx,dy]=unit(x-from[0],y-from[1]);
+      line(tail,from,'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
+      for(const side of [-1,1]){
+        line(from,[from[0]-dx*3-dy*side*2,from[1]-dy*3+dx*side*2],'#1abbaa',2);
+        line([x-dx*4-dy*side*2,y-dy*4+dx*side*2],[x,y],'#a8ffef',2)
+      }
+      dot(x,y,GLOW,2)
+    }
+    ctx.restore()
+  }
+
+  function drawFX(ctx, c, project, time, illuminate = () => true, solid = () => false, visible = () => true, reduceFlash=false, sortedArrows=false) {
+    ctx.save();
+    const {dot,line,flare,burst}=fxBrush(ctx,reduceFlash);
+    // Keep the outer danger boundary fixed. The inner ring counts down to
+    // impact and the four brackets mark the exact, already locked centre.
+    function warning(e,k) {
+      const {skill,marks,radius} = e.charge;
+      const hot = k>.75 ? '#fff399' : '#ff7344';
+      ctx.globalAlpha = .78+.22*k;
+      if (marks) {
+        for (const p of marks) {
+          if (!illuminate(p,undefined,undefined,true)) continue;
+          const count = Math.ceil(radius*51);
+          for (let i=0;i<count;i++) {
+            const a = TAU*i/count, dx=cos(a), dz=sin(a);
+            const at = r => ({x:p.x+dx*r,z:p.z+dz*r});
+            const edge = at(radius);
+            if (clear(p,edge,solid,.035) && visible(edge)) {
+              const [x,y] = project(edge.x,edge.z,.06);
+              dot(x,y,'#a6213a',4);
+              dot(x,y,i%8<6 ? hot : '#fffbe1',2);
+            }
+            if (i%2) continue;
+            const tick = at(radius*(1-k));
+            if (clear(p,tick,solid) && visible(tick)) dot(...project(tick.x,tick.z,.05),'#ffcca1',2);
+          }
+          for(let i=0;i<4;i++){
+            const a=PI*i/2, dx=cos(a), dz=sin(a);
+            const mark=r=>project(p.x+dx*r,p.z+dz*r,.07);
+            line(mark(.12),mark(.43),'#ad2738',3);
+            line(mark(.12),mark(.43),hot);
+          }
+        }
+      } else if (illuminate(e,undefined,undefined,true)) {
+        if (skill==='barrage') volley(e,(dx,dz)=>{
+          for(let i=1;i<=TYPES.frostEye.sight*6;i++){
+            const x=e.x+dx*i/6,z=e.z+dz*i/6;
+            if(solid(x,z)||!visible({x,z}))break;
+            if(i<4||i%4===0)continue;
+            const p=project(x,z,.18);
+            dot(...p,'#ac233a',3); dot(...p,hot,2);
+          }
+        });
+        else for(let i=0;i<32;i++){
+          const a=TAU*i/32+time*2, r=2.1-k;
+          const [x,y]=project(e.x+r*cos(a),e.z+r*sin(a),.3+k*1.6+.25*sin(a*3));
+          dot(x,y,'#e6492b',4); dot(x,y,i%4 ? '#ffb132' : '#fffad3',2);
+        }
+      }
+    }
+    function iceBurst(f,q,t) {
+      for (let i=0;i<80;i++) {
+        const a=TAU*i/80, r=f.radius*t;
+        const x=f.x+cos(a)*r,z=f.z+sin(a)*r;
+        if (solid(x,z)||!visible({x,z})) continue;
+        const foot=project(x,z,.08);
+        dot(...foot,i%4 ? '#4bc5ff' : '#e8ffff',3);
+        if (i%5) continue;
+        const h=(.38+abs(sin(7*i)))*sin(PI*q);
+        const tip=project(x+cos(a)*h*.27,z+sin(a)*h*.27,h+.08);
+        for(let j=0;j<=12;j++){
+          const w=round((1-j/12)*3),u=foot[0]+(tip[0]-foot[0])*j/12,v=foot[1]+(tip[1]-foot[1])*j/12;
+          dot(u,v,'#2879c7',2*w+1);
+          dot(u-w*.5,v,'#84eaff',w+1);
+          dot(u-w,v,'#f7ffff',2);
+        }
+        dot(...project(x,z,h+.28+q*.35),'#c5ffff',2);
+      }
+    }
     for (const e of c.enemies) {
-      if (!e.charge || !illuminate(e)) continue;
+      if (!e.charge) continue;
       const k = 1-e.charge.left/e.charge.total;
+      if (e.kind==='frostEye') { warning(e,k); continue; }
+      if (!illuminate(e)) continue;
       ctx.globalAlpha = .45+k*.5;
       if (e.kind === 'drone') {
         for (let n=.48; n<=e.charge.distance+.3; n+=.26) {
@@ -665,6 +1073,10 @@
       for(const side of [-1,1])dot(x+side*8,y+sin(time*8)*3,color,3)
     }
     for (const s of c.shots) {
+      if(s.kind==='bow'){
+        if(!sortedArrows&&illuminate(s))drawArrow(ctx,s,project,reduceFlash);
+        continue
+      }
       if (!illuminate(s)) continue;
       const pos = n => project(s.x-s.dx*n,s.z-s.dz*n,.64);
       const [x,y] = pos(0), from = pos(min(s.travel,.58));
@@ -674,6 +1086,12 @@
         const color=magic[s.kind].color;
         line(tail,from,color+'77',3);line(from,[x,y],color,4);
         dot(x,y,color,8);dot(x,y,'#fffdf3',4);flare(x,y,time*7,8,color)
+      } else if (s.kind === 'zap' && s.owner) {
+        line(tail,from,'#4ecdff99',3);
+        line(from,[x,y],'#b41f39',7);
+        line(from,[x,y],'#ff5342',5);
+        line(from,[x,y],'#a9f7ff',3);
+        dot(x,y,'#ffffff',3);
       } else if (s.kind === 'zap') {
         line(tail,from,'#fc622c66',3);line(from,[x,y],'#ed5241',2);
         dot(x,y,'#852535',6); dot(x,y,'#ff503d',5); dot(x,y,'#ffb440',3); dot(x,y,GLOW,2);
@@ -681,13 +1099,6 @@
         line(tail,from,'#badcfa77',3);line(from,[x,y],OUT,5);line(from,[x,y],'#d3edf7',3);
         line(from,[from[0]-dx*4,from[1]-dy*4],'#e05c42',3);
         dot(x,y,GLOW,2)
-      } else if (s.kind === 'bow') {
-        line(tail,from,'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
-        for(const side of [-1,1]){
-          line(from,[from[0]-dx*3-dy*side*2,from[1]-dy*3+dx*side*2],'#1abbaa',2);
-          line([x-dx*4-dy*side*2,y-dy*4+dx*side*2],[x,y],'#a8ffef',2)
-        }
-        dot(x,y,GLOW,2);
       } else {
         line(tail,[x,y],'#ff952753',5);line(tail,[x,y],'#ffcc5988');
         line(from,[x,y],'#ec9131',3);line(from,[x,y],GLOW);
@@ -696,11 +1107,14 @@
     }
     for (const f of c.fx) {
       if (f.type === 'dismantle') continue; // Drawn at ground depth with the drops.
+      if (sortedArrows && arrowFlash(f)) continue;
       if (!illuminate(f)) continue;
       const q = f.age/f.life, t = 1-(1-q)**2;
       const [x,y] = project(f.x,f.z,f.y||.6);
       ctx.globalAlpha = min(1,(1-q)*3.4);
-      if(f.type==='aura'){
+      if(f.type==='iceBurst'){
+        iceBurst(f,q,t)
+      }else if(f.type==='aura'){
         for(let j=0;j<32;j++){
           const a=j*TAU/32;
           dot(x+cos(a)*14,y+sin(a)*7+12-t*29,magic[f.kind].color,2)
@@ -720,12 +1134,16 @@
           line(prev,next,'#984cf8',4);line(prev,next,'#edfdff',2);prev=next
         }
       }else if (f.type === 'number') {
-        const str = String(f.damage), left = x-str.length*2, top = y-t*13+q*q*3;
-        for (const outline of [true,false]) {
-          for (let i=0;i<str.length;i++) {
-            const mask = digits[str[i]];
-            for (let j=0;j<5;j++) for (let k=0;k<3;k++) if (mask[j] & (4>>k)) {
-              dot(left+i*4+k,top+j,outline?OUT:(f.hostile?'#ff8365':GLOW),outline?3:1);
+        const str=String(f.damage),pop=!f.hostile&&q<.13;
+        const size=f.hostile?1:pop&&f.big?3:2;
+        const left=x-str.length*2*size+(f.lane||0)*(8+7*t);
+        const top=y-t*(f.hostile?13:23)+q*q*4-(size-1)*4-(pop?2:0);
+        const color=f.hostile?'#ff8365':f.big?'#ffbb48':pop?'#fffef7':GLOW;
+        for(const outline of [true,false]){
+          for(let i=0;i<str.length;i++){
+            const mask=digits[str[i]];
+            for(let j=0;j<5;j++)for(let k=0;k<3;k++)if(mask[j]&(4>>k)){
+              dot(left+(i*4+k)*size,top+j*size,outline?OUT:color,outline?size+2:size)
             }
           }
         }
@@ -752,5 +1170,5 @@
     }
     ctx.restore();
   }
-  window.Combat = { magic,create, spawn, step, drawEnemy, drawFX, stroke, preview, resetHands, swingSound };
+  window.Combat = { magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, swingSound, frostEye, eyeInView };
 })();

@@ -5,11 +5,11 @@ window.Coop=(g)=>{
  let tap=false,tapAim=null;
  // Keep local skin attachments out of peer model packets.
  const send=(type,payload={})=>Net.send({type,...payload,...(payload.skin?.portrait?{skin:Skins.modelOnly(payload.skin)}:{})});
- const profile=()=>({skin:g.mySkin,weapon:own.weapon,upgrade:own.upgrade,learned:own.learned,scrolls:World.scrolls.filter(k=>own.blueprints.includes(k)),spell:own.spell,bookSpell:own.bookSpell,pack:own.pack});
+ const profile=()=>({skin:g.mySkin,weapon:own.weapon,weaponId:own.weaponId,learned:own.learned,scrolls:World.scrolls.filter(k=>own.blueprints.includes(k)),spell:own.spell,bookSpell:own.bookSpell,pack:own.pack});
  function parseSkin(s){try{return Skins.parse(JSON.stringify(s))}catch{return Skins.builtins[0]}}
  function island(){
-   let {objects,edits,level,plots,day,minute,friends}=own;
-   send('island',{level,objects,edits,plots,day,minute,friends:friends.map(f=>({skin:f.skin,job:f.job}))});
+   let {objects,edits,level,plots,day,minute,friends,drops,displays}=own;
+   send('island',{level,objects,edits,plots,day,minute,drops,displays,smithyLit:World.knows(own,'furnace'),friends:friends.map(f=>({skin:f.skin,job:f.job}))});
    rev=g.rev
  }
  function share(){
@@ -30,7 +30,7 @@ window.Coop=(g)=>{
          g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own));
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
-       g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=null;g.remote=null;sync=null;waiting=true;
+       g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=g.remoteGear=null;g.remote=null;sync=null;waiting=true;
        notify('已结束联机');
      }else{
        if(g.run){Net.act('leave');return}
@@ -50,7 +50,12 @@ window.Coop=(g)=>{
      const spent=Math.min(own.bag[k]||0,Math.max(0,(own.bag[k]||0)-data[k]));
      if(spent){own.bag[k]-=spent;Inventory.take(own.pack,k,spent)}
    }
-   if(data.gear==='unarmed'||World.weapons.includes(data.gear)&&own.bag[data.gear])own.weapon=g.tool=data.gear;
+   if(data.gear==='unarmed'||World.weapons.includes(data.gear)){
+     const held=Inventory.equipped(g.pack(),data.gear,data.weaponId);
+     own.weapon=g.tool=held?.k||'unarmed';
+     if(held)own.weaponId=held.id;
+     else delete own.weaponId
+   }
    for(const tool of World.casters){
      const slot=World.spellSlot(tool);
      if(World.canCast(own,data[slot]))own[slot]=data[slot]
@@ -64,16 +69,18 @@ window.Coop=(g)=>{
          g.coop=null;notify('请确认双方使用相同背包版本');return
        }
        g.peerSkin=parseSkin(m.skin);
-       g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',upgrade:cap(m.upgrade,3),learned:World.validSkills(m.learned)?m.learned:[],bag:{}};
+       g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned)?m.learned:[],bag:{}};
        g.coop.blueprints=World.scrolls.filter(k=>Array.isArray(m.scrolls)&&m.scrolls.includes(k));
        for(const tool of World.casters){
          const slot=World.spellSlot(tool);
          g.coop[slot]=World.canCast(g.coop,m[slot])?m[slot]:'pulse'
        }
-       if(World.casters.includes(g.coop.weapon)&&!World.knows(g.coop,g.coop.weapon))g.coop.weapon='unarmed';
        g.coop.pack=Inventory.copy(m.pack);
        g.coop.bag=Inventory.totals(g.coop.pack);
-       if(!g.coop.bag[g.coop.weapon])g.coop.weapon='unarmed';
+       for(const i of g.coop.pack.items){delete i.shared;delete i.personal}
+       const selected=Inventory.equipped(g.coop.pack,g.coop.weapon,m.weaponId);
+       if(selected)g.coop.weaponId=selected.id;
+       else g.coop.weapon='unarmed';
        if(waiting){share();waiting=false}g.dirty(true);
      }
      if(m.type==='input'&&(!m.scene||m.scene===(g.w.map?.id||'home'))){
@@ -82,6 +89,8 @@ window.Coop=(g)=>{
          aim:m.aim?{x:cap(m.aim.x,(g.w.map?.w||0)+64),z:cap(m.aim.z,(g.w.map?.h||0)+64)}:g.remote?.tap?g.remote.aim:null}
      }
      if(m.type==='use'&&g.run&&(!m.scene||m.scene===g.w.map.id))g.interact(null,true);
+     if(m.type==='endTalk'&&g.run&&m.scene===g.w.map.id&&g.coop?.talk&&g.w.objects[m.index]===g.coop.talk)
+       g.endTalk(m.done===true,true);
      if(m.type==='use'&&!g.run&&m.scene==='home'){
        const door=g.find(g.peer);
        if(World.isHomeDoor(door?.kind)&&door.x===m.x&&door.z===m.z&&m.open===!door.open)g.interact(door,true)
@@ -90,7 +99,7 @@ window.Coop=(g)=>{
      if(m.type==='takeLoot'&&g.run)g.takeLoot(m.op,true);
      if(m.type==='closeBox'&&g.coop)g.coop.searchKey=null;
      if(m.type==='heal'&&g.run)g.heal(true,m.id);
-     if(m.type==='home'&&!g.run){g.remote={};Object.assign(g.peer,{x:0,z:1,y:0,dash:0,lift:0,vy:0,leanX:0,leanZ:0})}
+     if(m.type==='home'&&!g.run){g.remote={};Object.assign(g.peer,{x:0,z:1,y:0,dash:0,dashBuffer:0,jumpBuffer:0,lift:0,vy:0,leanX:0,leanZ:0})}
      return
    }
    if(m.type==='owner')g.peerSkin=parseSkin(m.skin);
@@ -99,13 +108,17 @@ window.Coop=(g)=>{
    if(m.type==='island'&&!g.run){
       const {level,objects,edits,plots,day,minute,friends}=m;
       if(!Array.isArray(objects)||!Array.isArray(friends)||!edits||!plots)return;
-      g.s={level,objects,edits,plots,day,minute,friends};
+      g.s={level,objects,edits,plots,day,minute,friends,drops:Array.isArray(m.drops)?m.drops:[],displays:Array.isArray(m.displays)?m.displays:[],learned:m.smithyLit===true?['furnace']:[]};
       g.w=World.home(g.s);g.locals=[];
    }
    if(m.type==='start'&&!g.run){
      const map=Maps.find(t=>t.id===m.map);if(!map)return;
      sync=null;dash=jump=tap=false;tapAim=null;g.start(map,true);g.run.candidate=m.candidate;
      for(let o of g.w.objects)if(o.kind==='friend')o.taken=m.candidate==null
+   }
+   if(m.type==='talk'&&g.run&&m.scene===g.w.map.id){
+     const npc=g.w.objects[m.index];
+     if(npc?.kind==='npc'&&npc.giftText){g.talk=npc;g.menu('talk')}
    }
    if((m.type==='browse'||m.type==='contents')&&g.run){
      const box=m.box;
@@ -125,10 +138,24 @@ window.Coop=(g)=>{
      }
      return
    }
+   // Personal wear persists on a failed expedition too. Shared weapons live
+   // only in the run snapshot until successful extraction.
+   if(m.type==='wear'&&g.run&&Number.isInteger(m.left)&&m.left>=0){
+     const item=own.pack.items.find(i=>i.id===m.id&&i.k===m.k);
+     if(item?.k==='knife'&&m.left===item.n-1){
+       Inventory.take(own.pack,'knife',1,item.id);own.bag.knife--
+     }else if(item&&Inventory.spec[item.k].maxDurability&&m.left===Inventory.durability(item)-1){
+       if(m.left)item.durability=m.left;
+       else{Inventory.take(own.pack,item.k,1,item.id);own.bag[item.k]--}
+     }
+     return
+   }
    if(m.type==='notice'&&typeof m.text==='string'){notify(m.text.slice(0,160),m.cue,typeof m.brief==='string'?m.brief:undefined);Sound.play(m.sound)}
    if(m.type==='frame'&&!!g.run===!!m.run&&m.a&&m.b){
       sync={a:m.a,b:m.b};
       g.remoteHand=m.hand||null;
+      g.remoteGear=Object.fromEntries(Object.entries(Inventory.gearSlots).filter(([slot,k])=>m.worn?.[slot]===k));
+      if(Object.hasOwn(Inventory.packs,m.worn?.back))g.remoteGear.back=m.worn.back;
       if(g.s!==own){g.s.day=m.day;g.s.minute=m.minute}
       if(m.run){
         const c=m.run.c;if(!c?.enemies)return;
@@ -141,6 +168,20 @@ window.Coop=(g)=>{
         for(let [i,flags] of m.flags){let o=g.w.objects[i];if(o){o.taken=flags&1;o.used=flags&2;o.open=flags&4;o.searched=flags&8}}
         if(m.b.attack>g.p.attack+.15)Sound.play(World.armory[g.weapon]?.speed?(World.armory[g.weapon].kick?'shot':'bow'):World.casters.includes(g.weapon)?'cast':Combat.swingSound(c.hands[1].combo,g.weapon));
         if(m.b.hurt>g.p.hurt+.2)Sound.play('hurt');
+        const contact=c.hands[1].impact;
+        if(contact&&contact.at!==g.run.c.hands[1].impact?.at){
+          Sound.play(contact.sound);
+          if(contact.dead)Sound.play('killHit')
+        }
+        if(m.run.below){
+          const eye=Combat.frostEye(c),prev=Combat.frostEye(g.run.c);
+          if(eye && Combat.eyeInView(eye,m.b,g.sight())){
+            if(eye.charge && eye.charge.skill!==prev?.charge?.skill)
+              Sound.play(eye.enraged&&!prev?.enraged?'overload':'alarm');
+            if(eye.attack>(prev?.attack||0) && eye.lastSkill!=='overload')
+              Sound.play(eye.lastSkill==='barrage'?'zap':'iceCrack')
+          }
+        }
         const next={...m.run};
        if(!Inventory.valid(next.pack))delete next.pack;
        Object.assign(g.run,next);supplies(m)
@@ -149,11 +190,12 @@ window.Coop=(g)=>{
       }
    }
    if(m.type==='end'&&g.run){
-      sync=null;dash=jump=false;supplies(m);
-      let loot={};for(let k of ['wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','med','seed','ammo','weatherLog',...World.forgeLoot,...World.magicLoot,...Object.keys(World.sell)]){
+      sync=null;dash=jump=false;
+      let loot={};for(let k of ['wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','med','seed','ammo','weatherLog',...World.forgeLoot,...World.weapons,...World.magicLoot,...Object.keys(World.sell)]){
         if(Number.isInteger(m.loot?.[k])&&m.loot[k]>0)loot[k]=Math.min(m.loot[k],48*Inventory.spec[k].max)
       }
       if(Inventory.valid(m.pack))g.run.pack=m.pack;
+      supplies(m);
       g.run.candidate=own.queue[0]??null;
       g.settle(!!m.success,String(m.reason).slice(0,24),loot,!!m.rescued)
    }
@@ -174,7 +216,13 @@ window.Coop=(g)=>{
          if(q.vy>0&&!p.lift&&!p.vy)Sound.play('jump');
          if(!lift&&p.vy<-3)Sound.play('land')
        }
-       Object.assign(p,q,{x,z,lift});
+       const newRoll=q.dash>0&&(!p.dash||q.dash>p.dash+.1);
+       if(newRoll)Sound.play('roll');
+       if(p.dash>0&&!q.dash&&!lift)Sound.play('rollLand');
+       // Smooth the pose between snapshots just like the position, but snap
+       // to the start of a new roll instead of interpolating backwards.
+       const remaining=q.dash&&!newRoll?p.dash+(q.dash-p.dash)*a:q.dash;
+       Object.assign(p,q,{x,z,lift,dash:remaining});
        if(p===g.p&&input.look&&!input.attack&&p.hp>0){p.dx=input.look.x;p.dz=input.look.z}
      }
    }
@@ -193,7 +241,7 @@ window.Coop=(g)=>{
      // scene on the host and send nearby contacts plus shared mission flags.
      const near=o=>Math.abs(o.x-g.peer.x)<64&&Math.abs(o.z-g.peer.z)<64;
      const run=r&&{...r,pack:g.coop.cargo,drops:r.drops.filter(near),c:{...r.c,enemies:r.c.enemies.filter(near),shots:r.c.shots.filter(near),fx:r.c.fx.filter(near)}};
-     send('frame',{a:g.p,b:g.peer,hand:g.hand(),day:own.day,minute:own.minute,ally:g.ally,run,gear:g.coop.weapon,spell:g.coop.spell,bookSpell:g.coop.bookSpell,...Game.supplies(g.coop),
+     send('frame',{a:g.p,b:g.peer,hand:g.hand(),worn:g.playerGear(),day:own.day,minute:own.minute,ally:g.ally,run,gear:g.coop.weapon,spell:g.coop.spell,bookSpell:g.coop.bookSpell,...Game.supplies(g.coop),
        plants:!r?Object.values(own.plots).map(p=>p.age):null,
        flags:r?g.w.flags.flatMap(i=>{
          const o=g.w.objects[i],bits=(o.taken?1:0)|(o.used?2:0)|(o.open?4:0)|(o.searched?8:0);

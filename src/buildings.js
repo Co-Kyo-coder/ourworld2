@@ -10,6 +10,9 @@
   const unit = a => a.map(n => n/Math.hypot(...a));
   const tau = Math.PI*2;
 
+  // Eight reusable flame poses keep the mesh cache bounded during play.
+  const smithyModel=(lit,t=0)=>lit?'smithy:lit:'+Math.floor(t*10)%8:'smithy';
+
   function make(model,g) {
     const [kind,role='weather',option,used]=model.split(':');
     const kit=Number(option)||0;
@@ -25,7 +28,7 @@
     }
     // Models normally face +Z. The two rows of equipment instead face
     // each other across the aisle, including the hinges and opened lids.
-    const facing=kind==='station'||kind.startsWith('stationCut')?0:option!=null?Number(option):
+    const facing=kind==='smithy'||kind==='station'||kind.startsWith('stationCut')?0:option!=null?Number(option):
       ['locker','emptyLocker','microscope','analysed'].includes(kind)?-1:['heater','firstaid','emptyAid'].includes(kind)?1:0;
     if(facing){
       const out=g;
@@ -351,8 +354,22 @@
       B(.42,1.65,-.23,1.27,.14,1.04,slate);
       B(.42,.49,.29,.94,.85,.12,ink);
       B(.42,.48,.45,1.17,.13,.65,iron);
-      B(.42,.61,.37,.76,.48,.12,coral);
-      for(let i=0;i<5;i++)cone(.11+i*.16,.61,.48,.14,.018,[.37,.56,.76,.41,.27][i],i%2?pearl:gold,5);
+      if(role==='lit'){
+        const phase=kit*tau/8;
+        B(.42,.61,.37,.76,.45,.12,kit%3?coral:'#e93820');
+        B(.42,.61,.53,.87,.07,.37,'#ff841d');
+        B(.5,2.79,-.38,.28,.012,.26,kit%4?coral:gold);
+        for(let i=0;i<5;i++){
+          const x=.10+i*.16,offset=i*2.3;
+          const height=.72-.17*Math.abs(i-2)+.12*Math.sin(phase+offset)+.05*Math.sin(2*phase-offset);
+          const lean=.085*Math.sin(phase*2+offset);
+          shell(ring(x,.64,.5,.14,5),ring(x+lean,.64+height,.48,.012,5),i%2?'#ff9523':'#ffbe2e');
+          cone(x,.65,.62,.1,.011,height*.62,i%2?'#ffec74':'#fff6b9',5)
+        }
+      }else{
+        B(.42,.61,.38,.76,.52,.08,'#151c28');
+        for(let i=0;i<5;i++)B(.1+i*.16,.61,.51,.15,i%2?.09:.06,.22,i%2?'#404854':ink)
+      }
       for(const i of [-1,1])for(let j=0;j<4;j++)B(.42+i*.56,.56+j*.23,.32,.21,.2,.23,j%2?oak:cedar);
       drum(-.64,.21,.25,.41,.48,oak);drum(-.64,.61,.25,.43,.08,bark);
       B(-.64,.69,.25,.74,.1,.52,ink);B(-.64,.79,.25,.38,.25,.34,iron);
@@ -1436,5 +1453,5 @@
       case 'opencrate': return chest(true);
     }
   }
-  window.Buildings = {make};
+  window.Buildings = {make,smithyModel};
 })();

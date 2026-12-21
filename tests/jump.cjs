@@ -18,6 +18,18 @@ function platform(height){
   return g
 }
 const grounded=p=>assert.deepEqual([p.lift,p.vy],[0,0]);
+test('a roll travels the same distance at 30, 60 and 120 Hz, even when the aim reverses',()=>{
+  for(const hz of [30,60,120]){
+    const g=Game.create();g.start(snow);
+    const p=g.p,{x,z}=p;
+    g.tick(1/hz,{dash:true,x:1});
+    assert.equal(p.energy,68);
+    for(let i=1;i<hz/2;i++)g.tick(1/hz,{look:{x:-1,z:0}});
+    assert(Math.abs(p.x-x-2.1)<.00001);
+    assert.equal(p.z,z);assert.equal(p.dx,-1);assert.equal(p.dash,0);
+    assert.equal(p.inv,0)
+  }
+});
 test('jumps across terrain cells keep a continuous arc on level ground',()=>{
   const g=Game.create();
   g.start({...snow,w:14,h:9,objects:[],spawn:[6,4],exit:[1,1],
@@ -35,6 +47,27 @@ test('jumps across terrain cells keep a continuous arc on level ground',()=>{
       assert(Math.abs(feet()-(start+9*t-15.75*t*t))<1e-7,'world height must not jump at the tile edge')
     }
     assert(landed);assert.equal(p.y,0);
+  }
+});
+test('one early jump or dash is remembered briefly without repeating or crossing a reset',()=>{
+  for(const hz of [30,60,120]){
+    const g=Game.create(),p=g.p,step=1/hz;
+    Object.assign(p,{lift:.12,vy:-4});
+    g.tick(step,{jump:true});
+    for(let i=0;i<Math.ceil(.075*hz);i++)g.tick(step,{});
+    assert(p.vy>0&&p.lift>0);
+    for(let i=0;i<hz;i++)g.tick(step,{});
+    grounded(p);
+    p.dash=.071;
+    g.tick(step,{dash:true,x:1});
+    for(let i=0;i<Math.ceil(.08*hz);i++)g.tick(step,{x:1});
+    assert(p.dash>0&&p.energy<72);
+    g.tick(step,{dash:true});
+    for(let i=0;i<Math.ceil(Game.rollTime*hz);i++)g.tick(step,{});
+    assert.equal(p.dash,0);assert(p.energy>70);
+    Object.assign(p,{lift:.12,vy:-4,dash:.07});
+    g.tick(step,{jump:true,dash:true});
+    g.action('home');g.tick(step,{});grounded(p);assert.equal(p.dash,0)
   }
 });
 test('a full block has a vertical edge and cannot be climbed by walking',()=>{

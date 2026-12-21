@@ -5,7 +5,7 @@
   const equipment = ['recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
   const furniture = [...equipment,'bunk','bedfoot','heater','shelf'];
   const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'crate', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console']);
-  const enemies = new Set(['crawler', 'drone', 'guard']);
+  const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye']);
   for(const kind of ['station',...furniture])objects.add(kind);
   const items = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog',
     'ironOre','stoneArrow','wireSeed','longbow','longbowPlan','slimeScroll','hasteScroll','castingCore','magicCrystal','rifle','riflePlan','shell','shellPlan','blastPlan','wildCrossbow','fanbow','rapier','greatsword',
@@ -61,6 +61,7 @@
       }
       if (equipment.includes(kind)||['crate', 'npc', 'radio', 'door', 'hatch', 'console'].includes(kind)) check(typeof o.name === 'string' && o.name.trim(), `${kind} 缺少名称`);
       if (['npc', 'radio', 'sign', 'console'].includes(kind)) check(typeof o.text === 'string' && o.text.trim(), `${kind} 缺少文本`);
+      if (o.giftText != null) check(kind === 'npc' && typeof o.giftText === 'string' && o.giftText.trim(), '赠礼对话无效');
       if (kind === 'door') {
         check((underground ? o.key === 'signal' : ['brassKey', 'pass'].includes(o.key)) && typeof o.hint === 'string' && o.hint.trim(), `${o.name} 缺少钥匙或提示`);
       }
@@ -75,8 +76,13 @@
         for (const pos of o.alarm) mark(pos, '伏击点');
       }
     }
+    let boss = false;
     for (const {kind, x, z} of map.enemies) {
       check(enemies.has(kind), `未知敌人 ${kind}`);
+      if(kind==='frostEye'){
+        check(underground && !boss, '霜眼只能在地下研究院放置一次');
+        boss=true
+      }
       mark([x, z], kind);
     }
     for(const p of map.places||[])check(typeof p.name==='string'&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&

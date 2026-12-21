@@ -111,6 +111,7 @@ window.Mini = (()=>{
     open:['..kkk','..khk','..k..','kkkkk','khhhk','kkkkk'],
     radio:['.k...k.','..k.k..','kkkkkkk','kqqqdhk','kqqqdhk','kkkkkkk'],
     hatch:['kkkkkkk','kqqqqqk','kqkkkqk','kqwwkqk','kqkkkqk','kqqqqqk','kkkkkkk'],
+    frostEye:['k..kkk..k','kkkkkkkkk','kqqiiqqqk','kkkvvvkkk','kivwyvvik','kkkvvvkkk','.kqiiiqk.','..kkkkk..'],
     friend:['.kk.kk.','kmmkmmk','kwmmmmk','kmmmmmk','.kmmmk.','..kmk..','...k...'],
     npc:['.kkk.','kpppk','kpwpk','.kkk.','kpppk','kkkkk'],
     exit:['..kkkkk..','.kaaaaak.','kafawafak','kafwwwfak','kawwwwwak','kaffwffak','kaffwffak','.kaaaaak.','..kkkkk..'],
@@ -230,7 +231,13 @@ window.Mini = (()=>{
       sprite(id,x,y,zoom);
     }
     for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&seen(e)){
-      const [x,y]=pos(e);dot(x,y,colors.v,large?3:2);reserve.push([x-4,y-4,9,9]);
+      const [x,y]=pos(e);
+      if(e.kind==='frostEye'){
+        sprite(e.kind,x,y,zoom);label(x,y,'霜眼',1);
+        reserve.push([x-5*zoom,y-5*zoom,10*zoom,10*zoom])
+      }else{
+        dot(x,y,colors.v,large?3:2);reserve.push([x-4,y-4,9,9])
+      }
     }
     for(const e of g.locals||[])if(seen(e))sprite('friend',...pos(e));
     if(g.peer&&g.peer.hp!==0&&seen(g.peer))dot(...pos(g.peer),colors.u,large?4:2);

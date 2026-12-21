@@ -69,7 +69,8 @@ function frame(enemy, mask = 'inspect', corpse = false, progress = 0) {
     if (mask === 'hide') args[0].fill(0);
   }
   const clip = mask === 'none' ? undefined : occlude;
-  if (corpse) Machines.drawCorpse(ctx, enemy, 112, 96, clip, progress);
+  if (typeof progress === 'object') Machines.drawFall(ctx,enemy,progress,112,96,clip);
+  else if (corpse) Machines.drawCorpse(ctx, enemy, 112, 96, clip, progress);
   else Combat.drawEnemy(ctx, enemy, 112, 96, .37, clip);
   assert.deepEqual(enemy, original, 'render mutated the combat snapshot');
   assert.equal(calls, mask === 'none' ? 0 : 1);
@@ -78,8 +79,21 @@ function frame(enemy, mask = 'inspect', corpse = false, progress = 0) {
   return rgba;
 }
 
-const models = [];
-for (const kind of ['crawler', 'drone', 'guard']) {
+// Measure the rendered silhouette rather than the actor's collision position.
+function silhouette(rgba) {
+  const width = Math.sqrt(rgba.length / 4);
+  let x = 0, count = 0, white = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (!rgba[i+3]) continue;
+    x += i/4 % width;
+    count++;
+    if (rgba[i] === 255 && rgba[i+1] === 255 && rgba[i+2] === 255) white++;
+  }
+  return {x:x/count, white:white/count};
+}
+
+const models = [], motion = {};
+for (const kind of ['crawler', 'drone', 'guard', 'frostEye']) {
   const enemy = Combat.spawn(Combat.create({ w: 8, h: 8 }), 3, 4, kind);
   enemy.stride = 1.3;
   const idle = frame(enemy);
@@ -91,8 +105,41 @@ for (const kind of ['crawler', 'drone', 'guard']) {
   models.push(idle);
   frame({ ...enemy, hp: enemy.hp / 2 });
 
+  const struck = (dx, age = 0, power = 1.3) =>
+    ({...enemy, hitReact:{dx, dz:0, age, power}});
+  const recoil = (age, power) => silhouette(frame(struck(1, age, power))).x -
+    silhouette(frame(struck(-1, age, power))).x;
+  assert(silhouette(frame(struck(1))).white > .5, kind + ' missing impact flash');
+  motion[kind] = recoil(0);
+  assert(motion[kind] > recoil(0, .7), kind + ' missing directional recoil');
+  assert(recoil(.125) < 0, kind + ' missing rebound');
+  assert(idle.equals(frame(struck(1, .22))), kind + ' did not settle');
+  assert(!frame(struck(1), 'hide').some(Boolean), kind + ' recoil ignored occlusion');
+  Iso.rotate(2);
+  assert(recoil(0) < 0, kind + ' recoil did not track the camera');
+  Iso.rotate(2);
+
   const corpse = {kind, dx:enemy.dx, dz:enemy.dz};
   const body = frame(corpse, 'inspect', true);
+  const contact={crawler:.34,drone:.48,guard:.51,frostEye:.8}[kind];
+  const fallAt=(age,mask='inspect')=>frame(corpse,mask,true,{
+    age,contact,at:.37,target:enemy.id,hit:{power:1.27,dx:.6,dz:.8},
+    pose:{moving:true,stride:1.32,enraged:kind==='frostEye',charge:{skill:'barrage',total:.9,left:.28}}
+  });
+  const colored=img=>{
+    let n=0;
+    for(let i=0;i<img.length;i+=4)if(Math.max(img[i],img[i+1],img[i+2])-Math.min(img[i],img[i+1],img[i+2])>36)n++;
+    return n
+  };
+  for(let n=0;n<4;n++){
+    const rise=fallAt(.12),tilt=fallAt(contact*.6),land=fallAt(contact),bounce=fallAt(contact+.08);
+    assert(!rise.equals(tilt)&&!tilt.equals(land)&&!bounce.equals(land),kind+' needs distinct fall and bounce poses');
+    assert(colored(land)>30&&colored(tilt)>30,kind+' should stay colored through impact');
+    assert.equal(colored(fallAt(contact+.33)),0,kind+' should gradually cool to grey');
+    assert(!fallAt(contact*.6,'hide').some(Boolean),kind+' falling through cover');
+    assert(tilt.equals(fallAt(contact*.6)),kind+' fall must match between clients');
+    Iso.rotate(1)
+  }
   const pieces = frame(corpse, 'inspect', true, .4);
   assert(pieces.equals(frame(corpse, 'inspect', true, .4)), kind + ' unstable debris');
   assert(!pieces.equals(frame(corpse, 'inspect', true, .6)), kind + ' static debris');
@@ -119,6 +166,22 @@ for (const kind of ['crawler', 'drone', 'guard']) {
   assert.equal(Iso.turn, 0);
   assert(previous.equals(idle), kind + ' did not close a full turn');
 
+  if (kind === 'frostEye') {
+    const hot = frame({ ...enemy, enraged:true });
+    assert(!hot.equals(idle), 'overload did not change the machine');
+    const skills = ['nova', 'barrage', 'hail', 'overload'];
+    for (let i = 0; i < 16; i++) {
+      const winds = [];
+      for (const skill of skills) {
+        const charged = frame({ ...enemy, charge:{skill, total:1, left:.02} });
+        assert(!winds.some(p => p.equals(charged)), skill + ' lacks a distinct wind-up');
+        winds.push(charged);
+        frame({ ...enemy, lastSkill:skill, attack:1, enraged:true });
+      }
+      Iso.rotate(.25);
+    }
+  }
+
   const poses = {
     side: { dx: 1, dz: 0 }, back: { dx: 0, dz: -1 },
     moving: { moving: true },
@@ -136,4 +199,5 @@ for (const kind of ['crawler', 'drone', 'guard']) {
     assert(different, kind + ' missing pose: ' + name);
   }
 }
-console.log('Three enemy models, camera rotation, poses, depth and occlusion passed.');
+assert(motion.drone > motion.crawler && motion.crawler > motion.guard && motion.guard > motion.frostEye);
+console.log('Four enemy models, camera rotation, poses, depth and occlusion passed.');

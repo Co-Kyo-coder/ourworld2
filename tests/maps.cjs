@@ -108,6 +108,12 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   if (m.basement) assert(locked.reaches([game.hatch.x,game.hatch.z]));
   if (m.theme==='lab') {
     assert.equal(game.exit.kind,'lift');
+    if(m.id==='isobar'){
+      const bosses=m.enemies.filter(e=>e.kind==='frostEye');
+      assert.equal(bosses.length,1);
+      const [eye]=bosses;
+      assert(!liberal.reaches([eye.x,eye.z]),'the boss must be behind the interlock');
+    }
     for (const o of m.objects.filter(o=>o.kind==='console')) assert(locked.reaches([o.x,o.z]));
     assert.equal(reachableLoot(m,'weatherLog',liberal).length,0);
     assert.equal(reachableLoot(m,'weatherLog',open).length,1);
@@ -156,6 +162,12 @@ assert.throws(() => validate([{...raw[0], w: raw[0].w + 1}]), /地形/);
 const brokenLab = structuredClone(raw[0]);
 brokenLab.basement.objects=brokenLab.basement.objects.filter(o=>o.kind!=='console');
 assert.throws(() => validate([brokenLab]), /两台仪器/);
+const extraBoss = structuredClone(raw[0]);
+extraBoss.basement.enemies[0].kind='frostEye';
+assert.throws(()=>validate([extraBoss]), /霜眼/);
+const surfaceBoss = structuredClone(raw[0]);
+surfaceBoss.enemies[0].kind='frostEye';
+assert.throws(()=>validate([surfaceBoss]), /霜眼/);
 assert.throws(() => validate([{...raw[0],elevation:[]}]), /高程/);
 const magicLoot=structuredClone(raw[0]);
 Object.assign(magicLoot.objects.find(o=>o.kind==='crate').loot,

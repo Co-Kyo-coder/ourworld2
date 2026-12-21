@@ -13,7 +13,7 @@ window.Inventory=(()=>{
  const limit=30000;
  const spec={},item=(k,w,h,max,g,group)=>spec[k]={w,h,max,g,group};
  item('sword',3,1,1,1150,'weapon');
- for(const [k,{size:[w,h,g]}] of Object.entries(World.armory))item(k,w,h,1,g,'weapon');
+ for(const [k,{size:[w,h,g]}] of Object.entries(World.armory))item(k,w,h,k==='knife'?20:1,g,'weapon');
  item('book',1,1,8,180,'material');
  item('magicBook',2,2,1,560,'weapon');
  item('staff',3,1,1,950,'weapon');
@@ -59,6 +59,38 @@ window.Inventory=(()=>{
  item('watch',1,1,1,120,'rare');
  item('helmet',2,2,1,850,'gear');
  item('armor',2,3,1,2600,'gear');
+ // Quality belongs to the item type. Stacks, prices and drop chances stay independent.
+ const qualities=[
+   {name:'普通',color:'#e2edf5',wait:.19},
+   {name:'优良',color:'#70ef9f',wait:.23},
+   {name:'稀有',color:'#66c4ff',wait:.31},
+   {name:'史诗',color:'#d399ff',wait:.42},
+   {name:'传说',color:'#ffd05c',wait:.56}
+ ];
+ const tiers=[
+   'wood stone ironOre charcoal block seed spore herb turnip stoneArrow scrap lacquer ammo sword',
+   'iron ingot wire wireSeed softWire fiber sulfurSeed sulfur powder med ironArrow shell book knife bow dagger mace spear helmet elixir',
+   'steel core brassKey pass lens castingCore magicCrystal castingUnit vigor manaPotion stoneSkin armor gun crossbow saber glaive maul greataxe carbine vase blastPlan',
+   'blueprint magicBook staff slimeScroll hasteScroll wildCrossbow longbow fanbow shotgun rapier trident halberd anchor whale wildCrossbowPlan longbowPlan fanbowPlan shellPlan rapierPlan',
+   'rifle greatsword riflePlan greatswordPlan weatherLog watch'
+ ];
+ tiers.forEach((list,rank)=>{
+   for(const k of list.split(' '))spec[k].quality=rank
+ });
+ const quality=k=>qualities[spec[k]?.quality];
+ const lifeByQuality=[80,100,120,150,180];
+ for(const k of World.weapons){
+   if(k==='knife')continue;
+   spec[k].maxDurability=lifeByQuality[spec[k].quality]*(k==='carbine'?2:1)
+ }
+ const durability=i=>spec[i?.k]?.maxDurability ? i.durability??spec[i.k].maxDurability : undefined;
+ function initWeapon(i){
+   if(spec[i.k].maxDurability)i.durability??=spec[i.k].maxDurability;
+   return i
+ }
+ function equipped(p,k,id){
+   return p?.items.find(i=>i.k===k&&i.id===id)||p?.items.find(i=>i.k===k)
+ }
  const gearSlots={head:'helmet',body:'armor'};
  const home=['pick','block','hoe','hammer','seed','water','carry'];
  const keys={belt:['4','5','6','7','9','0','X'],raidBelt:['1','2','3','8'],raidExtra:['4','5','6','7','9','0','X','Z']};
@@ -122,6 +154,8 @@ window.Inventory=(()=>{
      if(!i||typeof i.k!=='string'||!Object.hasOwn(spec,i.k)||!Number.isSafeInteger(i.id)||i.id<1||i.id>=p.next||seen.has(i.id)||
         !Number.isInteger(i.n)||i.n<1||i.n>spec[i.k].max||typeof i.rot!=='boolean'||
         (i.pocket!==undefined&&typeof i.pocket!=='boolean')||(container&&i.pocket))return false;
+     if(i.durability!==undefined&&(!Number.isInteger(i.durability)||i.durability<1||
+        !spec[i.k].maxDurability||i.durability>spec[i.k].maxDurability))return false;
      seen.add(i.id)
    }
    if(p.items.some(i=>!fits(p,i,i))||!container&&load(p)>limit)return false;
@@ -146,12 +180,13 @@ window.Inventory=(()=>{
    if(sourceId!=null&&(!source||source.k!==k||source.n<n||box))return {error:'物品已变化'};
    const zones=source?[!source.pocket]:box?[false]:[false,true];
    const origin=source?unitLoad(p,k,source.pocket):0;
-   let free=box?Infinity:Math.round((limit-load(p))*100),left=n,heavy=false;
+   let free=box?Infinity:Math.round((limit-load(p))*100),left=n,heavy=false,target;
    function fill(i){
      const cost=unitLoad(p,k,i.pocket)-origin;
      const room=Math.min(left,spec[k].max-i.n);
      const amount=cost>0?Math.min(room,Math.floor(free/cost)):room;
      if(amount<room)heavy=true;
+     if(amount>0)target=i;
      i.n+=amount;left-=amount;free-=amount*cost
    }
    for(const i of p.items)if(i.k===k&&zones.includes(!!i.pocket))fill(i);
@@ -164,11 +199,18 @@ window.Inventory=(()=>{
        if(!slot(p,i,small))continue
      }
      fill(i);
-     if(i.n){i.id=p.next++;p.items.push(i)}
+     if(!i.n)continue;
+     if(source&&!left&&source.n===n){
+       // A complete move keeps the selected weapon or throwing stack's ID.
+       Object.assign(source,i);
+       return checked(p,{n,id:source.id})
+     }
+     i.id=p.next++;p.items.push(initWeapon(i))
    }
    if(left===n)return {error:heavy?'超出负重上限':'连续空格不足'};
    if(source)take(p,k,n-left,source.id);
-   return checked(p,{n:n-left})
+   // If the entire source merged, the last unit now lives in the target.
+   return checked(p,spec[k].max===1||source?.n===0?{n,id:target.id}:{n:n-left})
  }
  function insert(pack,goods){
    const p=copy(pack);
@@ -182,7 +224,7 @@ window.Inventory=(()=>{
      while(n>0){
        const i={id:p.next++,k,n:Math.min(n,max),rot:false};
        if(!slot(p,i)&&(p.type==='box'||!slot(p,i,true)))return {error:'连续空格不足'};
-       p.items.push(i);n-=i.n
+       p.items.push(initWeapon(i));n-=i.n
      }
    }
    return checked(p)
@@ -192,7 +234,7 @@ window.Inventory=(()=>{
       typeof small!=='boolean'||small&&pack.type==='box')return {error:'物品无效'};
    const p=copy(pack),i={id:p.next++,k,n,x,y,rot,pocket:small};
    if(!fits(p,i))return {error:'这里放不下'};
-   p.items.push(i);
+   p.items.push(initWeapon(i));
    return checked(p,{id:i.id,n})
  }
  function at(pack,x,y,small=false,except){
@@ -251,6 +293,9 @@ window.Inventory=(()=>{
    if(!i||i.k!==op.k||op.n>i.n)return {error:'物资已变化'};
    const result=op.quick?quickInsert(to,i.k,op.n):receive(to,op);
    if(!result.pack)return result;
+   // Only copy wear from the source item. Neither client-supplied wear nor
+   // the source inventory's ownership markers belong to the next container.
+   if(spec[i.k].maxDurability)result.pack.items.find(a=>a.id===result.id).durability=durability(i);
    const rest=copy(from);
    take(rest,i.k,result.n,i.id);
    return {...result,rest}
@@ -319,8 +364,11 @@ window.Inventory=(()=>{
      }
    }
    s.pack.gear??={};
-   if(s.weapon!=='unarmed'&&!s.bag[s.weapon])s.weapon='unarmed';
+   for(const i of s.pack.items)initWeapon(i);
+   const held=equipped(s.pack,s.weapon,s.weaponId);
+   if(held)s.weaponId=held.id;
+   else{s.weapon='unarmed';delete s.weaponId}
    return s
  }
- return {packs,pocket,box,spec,gearSlots,limit,home,keys,empty,copy,shape,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,unequipBag,wear,prepare};
+ return {packs,pocket,box,spec,qualities,quality,durability,equipped,gearSlots,limit,home,keys,empty,copy,shape,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,unequipBag,wear,prepare};
 })();

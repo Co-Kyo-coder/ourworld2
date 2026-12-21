@@ -17,6 +17,7 @@ window.Carry=(()=>{
     if(!Number.isInteger(x)||!Number.isInteger(z)||outside(x,z))return '超出可搬运的范围';
     if(protectedCell(x,z))return '请保留岛心和码头通道';
     if(g.s.plots[key(x,z)])return '请先用锄头还原农田';
+    if(g.s.displays?.some(o=>overlaps(x,z,'block',o)))return '请先收回工艺品';
     if(g.s.objects.some(o=>overlaps(x,z,'block',o)))return '这里有树木、岩石或设施';
     if(occupied(g,x,z,'block'))return '请避开自己和同伴脚下的方块';
     return '';
@@ -77,6 +78,7 @@ window.Carry=(()=>{
     const {kind,o}=c,[a,b]=size[kind],y=g.w.floor(x,z);
     if(y==null||y<0)return '请选择陆地';
     if(occupied(g,x,z,kind))return '请避开自己和同伴';
+    if(g.s.displays?.some(q=>overlaps(x,z,kind,q)))return '请先收回工艺品';
     if(g.s.objects.some(q=>q!==o&&overlaps(x,z,kind,q)))return '这里已有其他物件';
     for(let i=Math.floor(x-a/2+.5);i<=Math.ceil(x+a/2-.5);i++){
       for(let j=Math.floor(z-b/2+.5);j<=Math.ceil(z+b/2-.5);j++){

@@ -198,7 +198,7 @@ function plan(info,seed){
 
 function institute(){
   const m=plan({id:'isobar',name:'地下气象研究院',theme:'lab',w:61,h:51,
-    subtitle:'等压线计划 · 地下三层',hint:'启动西翼风洞和东翼气压舱，在北侧读取档案。南侧升降机返回地面。',spawn:[30,44],exit:[30,47]},17);
+    subtitle:'等压线计划 · 地下三层',hint:'启动西翼风洞和东翼气压舱，击败北侧的「霜眼」后取走档案。从南侧升降机返回地面。',spawn:[30,44],exit:[30,47]},17);
   const {rect,grid,put,enemy,places}=m;
   // Carve rooms and connecting service galleries, then line the exposed
   // perimeter with concrete. Each wing has a loop back to the central hall.
@@ -212,23 +212,30 @@ function institute(){
     if([-1,0,1].some(i=>[-1,0,1].some(j=>'.:'.includes(grid[z+i][x+j]))))grid[z][x]='#'
   }
   rect(29,14,31,14,'#');grid[14][30]=':';
+  // An illuminated octagonal platform inside the archive.
+  for(let z=5;z<=12;z++){
+    const half=Math.min(5,3+Math.min(z-5,12-z));
+    rect(30-half,z,30+half,z,':')
+  }
   for(const [x,z] of [[25,22],[35,22],[25,30],[35,30],[7,33],[52,33]])rect(x,z,x+1,z+1,'#');
   for(const [x,z,name] of [[9,14,'风洞实验室'],[51,14,'气压舱'],[30,7,'档案库'],[30,27,'预报大厅'],[9,35,'冷库'],[51,35,'机房']])places.push({x,z,name});
   put('door',30,14,{name:'双路联锁门',key:'signal',hint:'两翼的仪器都上线后才能解除联锁。'});
   put('console',8,12,{name:'西翼 · 风洞控制台',text:'风速计恢复，北墙的联锁灯亮起。',alarm:[[12,18],[8,20]]});
-  put('console',52,12,{name:'东翼 · 气压记录器',text:'压力曲线出现第二个风眼。警卫已启动。',alarm:[[47,18],[53,20]]});
-  put('crate',30,7,{name:'封存的风暴档案',text:'最后一张等压线图，标出了风暴中唯一的安全航道。',loot:{weatherLog:1,core:5,iron:14,ammo:36}});
+  put('console',52,12,{name:'东翼 · 气压记录器',text:'压力曲线出现第二个风眼。档案库守卫「霜眼」进入待命状态。',alarm:[[47,18],[53,20]]});
+  // Keep the archive chest clear of the guardian's wreck and search radius.
+  put('crate',30,4,{name:'封存的风暴档案',text:'最后一张等压线图，标出了风暴中唯一的安全航道。',loot:{weatherLog:1,core:5,iron:14,ammo:36}});
   put('crate',7,37,{name:'低温药品箱',loot:{med:5,herb:6}});
   put('crate',53,37,{name:'工程工具箱',loot:{iron:8,ammo:18}});
   put('sign',32,43,{name:'疏散图',text:'西翼测风，东翼测压。先恢复两路信号，再去北侧档案库。'});
   put('radar',30,24);put('fan',8,10);put('fan',12,10);
   put('radio',30,27,{name:'预报大厅 · 最后一班',text:'地面听得见吗？气压还在下降。把图带出去，别让船队穿过第二个风眼。',loot:{med:2,core:1}});
   for(const [x,z] of [[30,42],[30,36],[30,30],[30,23],[30,17],[30,11],[30,5],[33,46],
+    [25,5],[35,5],[25,11],[35,11],[28,8],[32,8],
     [24,26],[36,26],[24,20],[36,20],[24,32],[36,32],[18,20],[42,20],[18,32],[42,32],
     [12,20],[48,20],[8,19],[52,19],[8,13],[52,13],[10,25],[50,25],[10,31],[50,31],
     [9,37],[51,37],[14,39],[46,39],[20,39],[40,39],[26,39],[34,39],[12,11],[48,11]])put('lamp',x,z);
   for(const [x,z] of [[12,16],[6,16],[48,16],[54,16],[24,24],[36,24],[26,7],[34,7],[49,35],[53,35],[6,35],[10,35],[27,43],[33,43]])put('tank',x,z);
-  for(const [x,z,k] of [[26,26,'guard'],[34,26,'drone'],[9,18,'crawler'],[51,18,'drone'],[9,32,'crawler'],[51,32,'guard'],[30,9,'guard']])enemy(k,x,z);
+  for(const [x,z,k] of [[26,26,'guard'],[34,26,'drone'],[9,18,'crawler'],[51,18,'drone'],[9,32,'crawler'],[51,32,'guard'],[30,9,'frostEye']])enemy(k,x,z);
   return m.finish()
 }
 
@@ -262,7 +269,7 @@ function snow(){
   put('crate',34,163,{name:'登岸补给',loot:{med:3,iron:2,ammo:12}});
   put('crate',37,78,{name:'高山观测站 · 救援物资',loot:{med:3,core:2,ammo:16}});
   put('sign',34,167,{text:'顺着灯走。南边的长桥通往曙光港，北边的守桥人见过气象台最后的值班员。'});
-  put('npc',72,112,{name:'守桥人 · 阿岑',text:'拿好钥匙，军械库在东北。西北的旧气象台一直有个女孩在呼救。',loot:{brassKey:1,med:2}});
+  put('npc',72,112,{name:'守桥人 · 阿岑',text:'昨晚我又听见那个女孩在呼救了。声音是从西北的旧气象台传来的。\n要去找她，先到东北的军械库补给。黄铜钥匙能开那扇门。',giftText:'我得留下来守桥。钥匙和两份药膏，我放在你脚边了。',loot:{brassKey:1,med:2}});
   put('radio',42,53,{name:'旧气象台',text:'沙沙……风蚀岭的雷达还在转。雷达东南有一块带黄黑条纹的井盖。坐标已发送到地图。',loot:{core:1,iron:3},alarm:[[48,55],[39,50]]});
   put('radar',40,52);put('radar',81,36);put('hatch',84,39,{name:'打开检修井盖'});
   put('sign',88,37,{text:'B3　非值班人员请勿搭乘检修升降机。'});

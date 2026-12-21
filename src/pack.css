@@ -20,14 +20,15 @@
 .pack-cell{margin:1px;box-shadow:inset 0 2px #192f40,inset 0 0 0 1px #335061;background:#20394b;display:grid;place-items:center;border-radius:2px}
 .pack-cell:after{content:"";width:3px;height:3px;background:#426073}
 .pack-cell:hover{background:#355568;cursor:crosshair}
-.pack-item{--fill:#38576b;--edge:#7693a4;display:grid;place-items:center;border-radius:4px;background:var(--fill);box-shadow:inset 0 0 0 2px var(--edge),inset 0 -5px #152c4199}
-.packing .weapon{--fill:#3b5278;--edge:#7795b8}
-.packing .nature{--fill:#2e574c;--edge:#598b71}
-.packing .material{--fill:#59493d;--edge:#947459}
-.packing .aid{--fill:#643e46;--edge:#af6664}
-.packing .rare{--fill:#5e5031;--edge:#deac4c}
-.packing .junk{--fill:#434952;--edge:#818e95}
-.pack-item{margin:2px;cursor:grab;touch-action:none;min-height:0;min-width:0}
+.pack-item{display:grid;place-items:center;border-radius:4px;margin:2px;cursor:grab;touch-action:none;min-height:0;min-width:0}
+.pack-item[data-quality],.stock-grid button[data-quality],.gear-slot.worn span[data-quality]{
+ --edge:color-mix(in srgb,var(--tint) 72%,#182d3e);
+ background:linear-gradient(to bottom,color-mix(in srgb,var(--tint) 12%,#12283b) 35%,color-mix(in srgb,var(--tint) 32%,#11283a));
+ box-shadow:inset 0 0 0 2px var(--edge),inset 0 -5px color-mix(in srgb,var(--tint) 44%,#14283c)
+}
+.pack-item[data-quality="0"],.stock-grid button[data-quality="0"]{--edge:#859eaf}
+.packing .picked[data-quality]{outline:2px solid #ffedab;outline-offset:-2px;filter:brightness(1.26);z-index:1}
+.pack-item.picked[data-quality]::after{content:"";position:absolute;inset:3px;border:1px solid #ffe69793;pointer-events:none}
 .pack-item img,.pack-shadow img{position:absolute;width:85%;height:85%;object-fit:contain;max-width:103px;max-height:100px;pointer-events:none;filter:drop-shadow(0px 3px #10243770)}
 .pack-item.piece-sword img{width:89%;height:160%;max-width:none;max-height:none}
 .pack-item.piece-sword.rotated img{width:160%;height:89%}
@@ -87,10 +88,11 @@
 .loot-source .cargo strong,.loot-source .cargo b,.gear-summary strong{color:var(--honey)}
 .no-pack{display:grid;gap:12px;justify-items:center;padding:40px 0;background:#152c40;color:var(--soft);border-radius:4px}
 .no-pack img{width:66px;filter:grayscale(1);opacity:.5}
-.packing .gear{--fill:#315767;--edge:#58bbbd}
 .personal-side,.gear-slots,.bag-picker{display:grid;gap:10px}
 .personal-side{grid-template-columns:minmax(0,1fr)}
 .gear-summary{padding:6px 10px;background:#162e41;border-radius:6px;gap:12px}
+.loadout-face{display:grid;flex:none}
+.loadout-face::after{content:"↻";position:absolute;bottom:0;right:1px;color:#ffe599;text-shadow:1px 1px #172a37;font-size:16px}
 .gear-summary canvas{width:68px;aspect-ratio:1;background:#234d60;box-shadow:inset 0 -5px #1b3c4b;border-radius:4px}
 .gear-summary strong{font-size:17px}
 .personal-side small,.loot-current small{display:block}
@@ -108,7 +110,7 @@
 .pack-hint,.loot-note{color:var(--soft);font-size:13px;display:block;text-align:center;line-height:1.5}
 .pack-hint{padding:10px 0}
 .loot-current strong{color:var(--cream)}
-.loot-current small{white-space:nowrap}
+.loot-current small{white-space:normal;overflow-wrap:anywhere}
 .item-actions{flex-wrap:wrap;justify-content:flex-end}
 .item-actions:empty{display:none}
 .personal-side .loot-controls{margin-top:0}
@@ -129,6 +131,15 @@
 #hotbar .bar-belt{box-shadow:inset 0 0 0 2px #6daaab,0 4px #19263680;background:#203f51}
 #hotbar .missing img{opacity:.4;filter:grayscale(.7)}
 #hotbar .missing em{opacity:.65}
+#hotbar .bar-bindings{display:contents}
+#hotbar .display-actions{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);display:flex;gap:6px;white-space:nowrap}
+#hotbar .display-actions button{width:auto;height:44px;padding:0 14px 3px;box-shadow:inset 0 2px #588598,inset 0 -4px #1c2d3c,0 2px #15273870}
+#hotbar .display-actions [data-go=dropCollectible]{background:#9c513f;box-shadow:inset 0 2px #e59068,inset 0 -4px #6a342e,0 2px #15273870}
+#prompt.display-guide .cue{white-space:normal}
+@media(max-width:430px){
+ #hotbar .display-actions{bottom:calc(100% + 6px)}
+ #hotbar .display-actions button{padding-inline:10px;font-size:14px}
+}
 @media(max-height:760px),(max-width:740px){
  #panel.packing{padding:12px 16px 14px}
  #panel.packing header{margin-bottom:5px}
@@ -261,4 +272,125 @@
 }
 @media(pointer:coarse) and (orientation:landscape) and (max-height:540px){
  #hotbar:has(.bar-belt),#hotbar:has(.bar-raidExtra){--step:clamp(25px,calc((100vw - 300px)/12),36px)}
+}
+
+/* Each unopened slot contains no item icon, name, counter or quality hint. */
+.pack-unknown{
+ position:relative;overflow:hidden;display:grid;place-items:center;min-height:0;min-width:0;margin:2px;
+ border-radius:4px;border:1px dashed #81909c;color:#9faebb;background:repeating-linear-gradient(135deg,#263545 0 4px,#2b3d4c 4px 8px);
+ font:bold 16px/1 Consolas,monospace;cursor:progress
+}
+.pack-unknown.scanning{color:#fff1c0;border:1px solid #ffdf94}
+.pack-unknown.scanning::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 55%,#fae49238 94%,#fff1be 96%);animation:seek-item .24s linear infinite}
+@keyframes seek-item{from{transform:translateY(-100%)}to{transform:translateY(12%)}}
+.last-find{min-height:1.55em;line-height:1.4;text-align:center;font-size:14px;font-weight:700;letter-spacing:.03em}
+.loot-current[data-quality],.stock-meta[data-quality]{display:flex;gap:10px;align-items:center;flex:1 1 auto;min-width:0}
+.loot-current[data-quality]>div{min-width:0}
+.loot-current[data-quality] strong,.stock-meta[data-quality]{color:var(--tint)}
+.item-model{image-rendering:pixelated;width:70px;aspect-ratio:1;flex:none;border-radius:4px;
+ background:radial-gradient(ellipse 60% 22% at 50% 80%,color-mix(in srgb,var(--tint) 21%,transparent),transparent),#102232;
+ box-shadow:inset 0 -3px color-mix(in srgb,var(--tint) 64%,#12283b)}
+#hotbar button[data-quality]::after,.belt button[data-quality]::after{position:absolute;content:"";left:7%;bottom:3px;height:3px;width:29%;background:var(--tint);pointer-events:none}
+#hotbar button.missing::after,.belt button.missing::after{opacity:.3}
+.loot-current [data-go="pack:leave"],.item-actions [data-go="pack:leave"]{color:#ffc1a6}
+/* Animate the icon, never the button hit area. The light stays behind the art and counters. */
+.new-find{isolation:isolate;animation:find-front var(--span) var(--elapsed)}
+@keyframes find-front{from,to{z-index:2}}
+.find-fx,.find-fx::before,.find-fx::after{position:absolute;pointer-events:none}
+.find-fx{
+ inset:0;z-index:-1;opacity:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--tint),0 0 9px var(--tint);
+ animation:find-light var(--span) var(--elapsed) ease-out
+}
+.find-fx::before,.find-fx::after{content:"";inset:0}
+@keyframes find-light{0%,38%{opacity:1}100%{opacity:0}}
+
+/* White: a single horizontal glint. Green: a hop with rising pixel motes. */
+[data-quality="0"] .find-fx{box-shadow:inset 0 0 0 2px var(--tint)}
+[data-quality="0"] .find-fx::before{
+ inset:45% 3%;background:var(--tint);box-shadow:0 0 6px white;
+ animation:find-glint var(--span) var(--elapsed) ease-out
+}
+@keyframes find-glint{from{scale:.15 2}55%,to{scale:1 .35;opacity:0}}
+.new-find[data-quality="1"] img{animation:find-hop var(--span) var(--elapsed) ease-out}
+@keyframes find-hop{from{translate:0 12%}23%{translate:0 -11%}60%{translate:0 3%}to{translate:0}}
+[data-quality="1"] .find-fx::before{
+ inset:auto 0 0;height:75%;background:linear-gradient(transparent,var(--tint));transform-origin:bottom;
+ animation:find-sprout var(--span) var(--elapsed) ease-out
+}
+@keyframes find-sprout{from{scale:1 .1}to{scale:1 1;opacity:0}}
+[data-quality="1"] .find-fx::after{
+ background:linear-gradient(white 0 0) 8% 55%/3px 3px,linear-gradient(var(--tint) 0 0) 22% 24%/4px 4px,
+            linear-gradient(white 0 0) 83% 38%/3px 3px,linear-gradient(var(--tint) 0 0) 91% 76%/4px 4px;
+ background-repeat:no-repeat;animation:find-motes var(--span) var(--elapsed) ease-out
+}
+@keyframes find-motes{from{translate:0 40%}to{translate:0 -43%}}
+
+/* Blue: two ripples spaced to match the glass strikes. */
+[data-quality="2"] .find-fx::before,[data-quality="2"] .find-fx::after{
+ border-radius:50%;border:3px solid var(--tint);box-shadow:0 0 5px #63eaff,inset 0 0 5px #63eaff;
+ animation:find-ripple var(--span) var(--elapsed) ease-out
+}
+[data-quality="2"] .find-fx::after{border:2px solid white;animation-delay:calc(var(--elapsed) + .088s);animation-fill-mode:backwards}
+@keyframes find-ripple{from{scale:.22}65%,to{scale:1.55;opacity:0}}
+
+/* Violet: counter-rotating facets. Gold: a burst of rays and a second shower of sparks. */
+.new-find:is([data-quality="3"],[data-quality="4"]) img{animation:find-bloom var(--span) var(--elapsed) ease-out}
+@keyframes find-bloom{from{scale:.62}23%{scale:1.12}57%,to{scale:1}}
+[data-quality="3"] .find-fx::before,[data-quality="3"] .find-fx::after{
+ inset:5%;border:3px solid var(--tint);box-shadow:0 0 8px #ae50ff,inset 0 0 12px #ae50ff;
+ animation:find-facet var(--span) var(--elapsed) ease-out
+}
+[data-quality="3"] .find-fx::after{--turn:-90deg;border:2px solid #ffefff;inset:14%}
+@keyframes find-facet{
+ from{scale:.3;rotate:var(--turn,90deg)}
+ 28%{scale:1.12;rotate:45deg}
+ to{scale:1.34;rotate:0deg}
+}
+[data-quality="4"] .find-fx{
+ background:radial-gradient(#fff9c2,#ffbc34 34%,transparent 75%);
+ box-shadow:inset 0 0 0 3px #fff4b6,0 0 7px #ffe382,0 0 18px #ffb432
+}
+[data-quality="4"] .find-fx::before{
+ inset:-42%;background:repeating-conic-gradient(from -5deg,#fff9d6 0 9deg,#ffbe35 9deg 13deg,transparent 13deg 30deg);
+ mask-image:radial-gradient(closest-side,black 50%,transparent);animation:find-rays var(--span) var(--elapsed) ease-out
+}
+@keyframes find-rays{from{scale:.24;rotate:-24deg}26%{scale:1}to{scale:1.18;rotate:22deg;opacity:0}}
+[data-quality="4"] .find-fx::after{
+ inset:50% auto auto 50%;width:3px;height:3px;
+ box-shadow:-16px 9px #ffce39,16px 6px #fffadb,10px -15px #ffad24,-14px -17px #fff6a1,4px 14px #ffbd31,-5px 11px white,-19px -2px #ffe685,17px -5px white,-6px -12px #ffc947,1px -16px white;
+ animation:find-sparks var(--span) var(--elapsed) ease-out
+}
+@keyframes find-sparks{0%,18%{scale:.2}56%{scale:1.45}to{scale:1.8;translate:0 7px}}
+.dim-finds .find-fx{background:none;box-shadow:inset 0 0 0 2px var(--tint)}
+.dim-finds .find-fx::before,.dim-finds .find-fx::after{opacity:.3}
+@media(max-width:620px),(max-height:600px){
+ .item-model{width:48px}.last-find{font-size:11px}
+ .pack-unknown{margin:1px;font-size:12px}
+ .loot-current[data-quality],.stock-meta[data-quality]{gap:5px}
+}
+@media(prefers-reduced-motion:reduce){
+ .pack-unknown.scanning::after,.new-find .find-fx::before,.new-find .find-fx::after{animation:none;display:none}
+ .pack-item.new-find,.pack-item.new-find img{animation:none}
+ .new-find .find-fx{background:none;box-shadow:inset 0 0 0 2px var(--tint)}
+}
+
+/* A durability bar identifies the exact copy in the grid and in combat. */
+.weapon-wear{display:grid;gap:3px;color:#a6f2d8;--life:#56d7b4;font:700 12px/1.15 Consolas,monospace;width:fit-content;max-width:100%;margin-top:4px}
+.weapon-wear.low{color:#ffb08b;--life:#ff795a}
+.weapon-wear::after{content:"";display:block;height:4px;border-radius:1px;box-shadow:0 0 0 1px #0c1926;background:linear-gradient(to right,var(--life) var(--left),#293f4e var(--left))}
+.pack-item.weapon{container-type:inline-size}
+.pack-item .weapon-wear{position:absolute;bottom:4px;left:4px;right:4px;margin:0;width:auto;pointer-events:none;gap:1px}
+.pack-item .weapon-wear::after{height:3px}
+.pack-item .wear-reading{justify-self:end;background:#112332df;padding:1px 3px;border-radius:2px;font-size:clamp(9px,12cqi,11px)}
+@container (width < 51px){.pack-item .wear-reading{display:none}}
+.held-weapon .weapon-wear{margin:0;font-size:13px}
+@media(max-width:620px),(max-height:540px){
+ .weapon-wear,.held-weapon .weapon-wear{font-size:10px}
+ .pack-item .weapon-wear{bottom:3px;left:3px;right:3px}
+ .pack-item .weapon-wear::after{height:2px}
+ .pack-item .wear-reading{padding:0 2px;font-size:9px}
+}
+@media(max-height:500px){
+ #hud #target:has(.held-weapon){display:flex;top:auto;left:50%;bottom:calc(var(--step) + 40px);transform:translateX(-50%);padding:3px 8px}
+ #hud #target:has(.held-weapon)>:not(.held-weapon){display:none}
 }

@@ -17,12 +17,17 @@
    <div class="meter blue mana" aria-label="魔力"><img data-icon="mana"><div id="mana"></div><span></span></div>
   </div>
  </div>
+ <div id="boss" class="frame" hidden>
+  <strong>霜眼</strong><span id="bossAction"></span><b id="bossValue"></b>
+  <div class="meter"><div id="bossHp"></div></div>
+  <div id="bossCast"></div>
+ </div>
  <div id="target"></div>
  <div id="clock" class="frame"><img data-icon="sun"><div><b></b><time></time></div></div>
  <button id="mini" data-go="map" aria-label="区域地图 Tab"><canvas width="112" height="112"></canvas><span class="frame"></span></button>
  <div id="tools">
   <button class="frame" aria-label="个人装备 B" data-go="bag"><img data-icon="bag"><kbd>B</kbd></button>
-  <button class="frame" aria-label="工坊制作 G" data-go="craft"><img data-icon="book"><kbd>G</kbd></button>
+  <button class="frame" aria-label="制作 G" data-go="craft"><img data-icon="book"><kbd>G</kbd></button>
   <button class="frame" aria-label="联机好友 N" data-go="net"><img data-icon="people"><kbd>N</kbd><i></i></button>
   <button class="frame" aria-label="设置与帮助 Esc" data-go="help"><img data-icon="gear"></button>
  </div>
@@ -32,7 +37,7 @@
  <button id="tips" class="frame" data-go="journal" aria-label="行动记录"><img data-icon="book"></button>
  <div id="joystick"><div></div></div>
  <div id="touch">
-  <button class="frame" id="dodge" aria-label="冲刺 Shift"><img data-icon="dash"></button>
+  <button class="frame" id="dodge" aria-label="翻滚 Shift"><img data-icon="roll"></button>
   <button class="frame" id="jump" aria-label="跳跃 空格"><img data-icon="jump"></button>
   <button class="frame" id="attack" aria-label="攻击 J"><img data-icon="sword"></button>
   <button class="frame" id="use" aria-label="互动 F">F</button>

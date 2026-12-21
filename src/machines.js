@@ -7,7 +7,8 @@ window.Machines=(()=>{
     black:'#172134',rubber:'#2d3951',iron:'#445b75',steel:'#7794a7',edge:'#b3d5d9',
     dark:'#752e39',rust:'#b43d26',orange:'#ed5a24',tangerine:'#ff9236',
     bronze:'#a45a2d',gold:'#e79926',lemon:'#ffcc4d',ivory:'#ffedbf',white:'#fff9e4',
-    ember:'#ff362b',lamp:'#ffde65',hot:'#fffbb5',teal:'#166b8a',ice:'#4edff4',arc:'#c3fffe'
+    ember:'#ff362b',lamp:'#ffde65',hot:'#fffbb5',teal:'#166b8a',ice:'#4edff4',arc:'#c3fffe',
+    snow:'#d6eef9',glacier:'#81b7db',cobalt:'#275980',coolant:'#21c9f4',diode:'#8effff'
   };
   const parts={
     // Six legs form two alternating tripods. The two halves of each pincer
@@ -81,9 +82,46 @@ window.Machines=(()=>{
       [0,-5,4.67,7.4,2.63,1.92,'steel']],
     boot:[[0,-8.48,0,5.92,9.17,5.7,'iron'],[0,-10.16,1,8.1,5.78,10.22,'iron'],
       [0,-11,1,8.31,2.44,10.66,'rubber'],[0,-8.72,4.59,7.8,2.24,3.4,'steel'],
-      [0,-6,2.5,6.83,5.63,5.88,'gold'],[0,-2,3,7,1.51,5.92,'lemon']]
+      [0,-6,2.5,6.83,5.63,5.88,'gold'],[0,-2,3,7,1.51,5.92,'lemon']],
+    // The weather station's walking pressure vessel. The optics telescope
+    // out of the housing and the four cups spin around the mast behind it.
+    vessel:[
+      [0,-11,0,14,4,11,'rubber'],[0,-9,0,17,18,15,'cobalt'],
+      [0,-6,0,20,12,13,'glacier'],[0,5,0,18,4,14,'snow'],
+      [0,8,0,14,2,12,'glacier'],[0,9.8,0,8,.6,12,'cobalt'],[0,10,1,4,.7,8,'black'],
+      [0,-9,6,13,3,4,'glacier'],[0,-8,8,8,1.5,1,'black'],
+      [0,-6,-7,14,13,4,'rubber'],[0,-3,-9,10,8,1,'black'],
+      [0,7,-5,5,7,5,'iron'],[0,12,-5,3,4,3,'steel']
+    ],
+    scope:[
+      [0,-5,0,16,10,6,'black'],[0,-7,0,11,14,6,'black'],
+      [0,-4,3,14,8,2,'steel'],[0,-6,3,9,12,2,'steel'],
+      [0,-3.5,4,13,7,2,'black'],[0,-5.5,4,8,11,2,'black'],
+      [0,-2.5,5,10,5,1,'rust'],[0,-4.5,5,6,9,1,'rust'],
+      [0,-2,5.6,8,4,.8,'ember'],[0,-3.5,5.6,5,7,.8,'ember'],
+      [0,-2,6,3,4,.8,'lamp'],[-2,1,6.5,2.5,2,.4,'white']
+    ],
+    aperture:[[0,-2,0,10,4,1,'tangerine'],[0,-4,0,5,8,1,'lamp'],
+      [0,-2,.5,4,4,1,'white'],[0,-.5,.6,13,1,.6,'hot']],
+    anemometer:[[0,-1,0,4,4,4,'black'],[0,2,0,3,1.5,3,'ember'],
+      [0,0,0,18,1.6,1.6,'steel'],[0,0,0,1.6,1.6,18,'steel']],
+    ski:[[0,-11,1,9,4,13,'rubber'],[0,-8,1,8,3,12,'cobalt'],
+      [0,-8,5,8,2,5,'glacier'],[0,-6,0,6,9,7,'iron'],
+      [0,-6,3,8,6,5,'glacier'],[0,-4,3,8.2,3,5.5,'snow'],[0,-4,6,5,1.5,1,'cobalt']],
+    pauldron:[[0,-4,0,10,10,12,'cobalt'],[0,-1,0,11,7,13,'glacier'],
+      [0,3,0,11.5,4,12,'snow'],[0,6.8,0,3,.5,12.2,'cobalt'],
+      [0,-.7,6.5,9,3,1,'black'],[0,0,7,7,1.5,1,'coolant'],
+      [0,4,-4,5,9,4,'cobalt'],[0,9,-4,5.5,2,4.5,'coolant'],[0,12,-4,4,3,3,'glacier']],
+    piston:[[0,-12,0,6,13,6,'rubber'],[0,-8,0,7,3,7,'steel']],
+    ram:[[0,-7,0,10,12,10,'cobalt'],[0,-4,0,11,9,11,'glacier'],
+      [0,-4,0,11.5,3,11.5,'snow'],[0,2,0,11.5,2,11.5,'snow'],
+      [0,-1,0,11.4,3,11.4,'black'],[0,0,0,11.6,1.6,11.6,'coolant'],
+      [0,-8,0,9,2,9,'iron'],[0,-8.6,0,7,1,7,'black'],[0,-9,0,4,1,4,'diode']]
   };
   for(const s of [-1,1]){
+    parts.vessel.push([s*7,-6,-9,2,12,2,'coolant'],[s*7,6,-9,3,2,3,'snow']);
+    parts.anemometer.push([s*9,-1,0,4,4,4,'cobalt'],[0,-1,s*9,4,4,4,'cobalt'],
+      [s*9,2,0,4,1.5,4,'coolant'],[0,2,s*9,4,1.5,4,'coolant']);
     parts.shell.push([s*4.1,2.84,-7.3,1.5,1.4,.65,'ember']);
     parts.fan.push([4.62*s,-1.09,0,1.63,4.4,9.2,'white']);
     parts.helm.push([s*6,1.5,0,1.61,5.3,5.38,'iron'],[s*6.63,3.23,.51,.55,2.57,2.96,'steel']);
@@ -92,13 +130,15 @@ window.Machines=(()=>{
     parts.boot.push([s*3.91,-5.7,0,1,2.2,3.82,'rubber']);
   }
   for(let k=-1;k<=1;k++){
+    parts.vessel.push([0,k*2.8,-9.6,9,1.2,.8,'steel'],[0,10.6,1+2.2*k,3,.5,1,'coolant']);
     parts.helm.push([k*2,.04,6.18,.99,1.96,.6,'black']);
     parts.trunk.push([0,7.46+k*1.93,-8.34,6.89,.86,.52,'steel']);
     parts.shell.push([2.09,9.94,-1+1.6*k,3.77,.22,.94,'rubber']);
     for(let j=0;j<4;j++)parts.fist.push([k*3+j*.61-.93,-.9+j,5.14,1.44,1.07,.38,'black']);
   }
   const rig={parts,palette};
-  const sizes={crawler:.77,drone:.8,guard:.84};
+  const overdrive={parts,palette:{...palette,cobalt:'#6c263b',coolant:'#ff4227',diode:'#ffde65'}};
+  const sizes={crawler:.77,drone:.8,guard:.84,frostEye:1.03};
   // Keep the panel markings, but leave the optics and thrusters unpowered.
   const wreck={parts:{...parts,
     chip:[[0,0,0,2.4,1.7,1.7,'edge'],[0,.3,0,1.4,1.7,1.2,'white']]
@@ -106,11 +146,16 @@ window.Machines=(()=>{
     black:'#242424',rubber:'#414141',iron:'#636363',steel:'#909090',edge:'#bcbcbc',
     dark:'#393939',rust:'#696969',orange:'#959595',tangerine:'#ababab',
     bronze:'#595959',gold:'#8c8c8c',lemon:'#adadad',ivory:'#c5c5c5',white:'#b2b2b2',
-    ember:'#353535',lamp:'#484848',hot:'#494949',teal:'#343434',ice:'#454545',arc:'#484848'
+    ember:'#353535',lamp:'#484848',hot:'#494949',teal:'#343434',ice:'#454545',arc:'#484848',
+    snow:'#cccccc',glacier:'#a0a0a0',cobalt:'#505050',coolant:'#383838',diode:'#454545'
   }};
   function drawCorpse(ctx,{kind,dx,dz},x,y,occlude,progress=0){
     const yaw=atan2(...Iso.heading(dx,dz));
-    return Skins.drawRig(ctx,wreck,x,y,{occlude,scale:sizes[kind]},yaw,progress?116:90,.55,joint=>{
+    const span=kind==='frostEye'?124:progress?116:90;
+    return Skins.drawRig(ctx,wreck,x,y,{occlude,scale:sizes[kind]},yaw,span,.55,
+      joint=>wreckPose(kind,yaw,progress,joint))
+  }
+  function wreckPose(kind,yaw,progress,joint){
       // Stagger the joints in model space so the pieces keep their paths
       // through camera turns and both clients see the same motion.
       let index=0;
@@ -126,7 +171,7 @@ window.Machines=(()=>{
           yaw+turn+spin,pitch+spin*.7,roll+spin*.5,scale)
       }
       if(progress>0){
-        for(let i=0;i<(kind==='guard'?27:18);i++){
+        for(let i=0;i<(kind==='frostEye'?36:kind==='guard'?27:18);i++){
           const seed=Iso.hash(i,4),t=(progress-.08-.32*seed)/.6;
           if(t<=0||t>=1)continue;
           const angle=i*2.4,r=4+seed*7+t*(9+11*Iso.hash(i,5));
@@ -153,6 +198,17 @@ window.Machines=(()=>{
           put('fan',s*12,4.1,s*1.6,turn);
           put('rotor',s*12,6.65,s*1.6,turn+.52)
         }
+      }else if(kind==='frostEye'){
+        const flat=PI/2;
+        put('vessel',0,10,-1,0,flat);
+        put('scope',0,17,-1,0,flat);
+        put('anemometer',0,4,-19,-.28);
+        for(const s of [-1,1]){
+          put('ski',s*5,5,10,s*.21,flat);
+          put('pauldron',s*15,7,-5,s*.1,flat);
+          put('piston',s*15,6,-5,s*.36,flat);
+          put('ram',s*19,6,7,s*.36,flat,s*.09)
+        }
       }else{
         // On its back, with the visor facing up and arms spread to the sides.
         const flat=PI/2;
@@ -166,17 +222,49 @@ window.Machines=(()=>{
           put('fist',s*17,5.4,7,s*.39,flat)
         }
       }
-    })
   }
-  function draw(ctx,e,x,y,time,occlude){
+  // Pivot height, maximum lean and travel in the machine's local units.
+  const recoilPose={
+    crawler:{pivot:4,lean:.26,travel:2.4,lift:1.1},
+    drone:{pivot:18,lean:.29,travel:5,lift:2},
+    guard:{pivot:10,lean:.13,travel:.8,lift:0},
+    frostEye:{pivot:12,lean:.055,travel:.38,lift:0}
+  };
+  function react(e,opt){
+    const {age,power,dx,dz}=e.hitReact;
+    const {pivot,lean,travel,lift}=recoilPose[e.kind];
+    // Let the recoil release on the same beat as the blade and enemy feet.
+    const hold=e.hitReact.hold??.035;
+    const t=max(0,min(1,(age-hold)/(.22-hold))),decay=(1-t)**2;
+    const kick=power*decay*cos(t*PI*2),s=sin(lean*kick),c=cos(lean*kick)-1;
+    const [x,z]=Iso.heading(dx,dz);
+    opt.time-=age*decay;
+    opt.hurt=0;
+    opt.flash=max(0,1-t*2.9)**2;
+    opt.reaction=(part,u,y,v,point)=>{
+      if(part==='boot'||part==='ski'||part==='shin'||part==='link')return [u,y,v];
+      // Rotate only the plane spanned by the incoming blow and the vertical.
+      const h=point?y-pivot:y,d=u*x+v*z;
+      const shift=c*d+s*h+(point?travel*kick:0);
+      return [u+shift*x,y+c*h-s*d+(point?lift*kick:0),v+shift*z]
+    }
+  }
+  function draw(ctx,e,x,y,time,occlude,reduceFlash=false,fall=null,still=false){
+    const opt={time,hurt:e.hurt,occlude,scale:sizes[e.kind],measure:e.charge||e.hp<e.maxHp};
+    if(e.hitReact){react(e,opt);time=opt.time}
+    if(reduceFlash){
+      opt.hurt=(opt.hurt||0)*.16;
+      if(opt.flash)opt.flash*=.14
+    }
     const [dx,dz]=Iso.heading(e.dx,e.dz),yaw=atan2(dx,dz);
     const t=time*4+e.id*1.83,beat=sin(t),walk=e.moving?sin(e.stride):0;
     const wind=e.charge?min(1,max(0,1-e.charge.left/e.charge.total)):0;
     const hit=e.attack||0,thrust=sin(hit*PI*.71),lit=wind>.46?'litEye':'eye';
-    const opt={time,hurt:e.hurt,occlude,scale:sizes[e.kind],measure:e.charge||e.hp<e.maxHp};
     // Reserve the full swept radius of a punch, even at diagonal angles.
-    const span=e.kind==='guard'?100:e.kind==='drone'?90:93;
-    return Skins.drawRig(ctx,rig,x,y,opt,yaw,span,.67,pose);
+    const boss=e.kind==='frostEye';
+    const span=boss?128:e.kind==='guard'?100:e.kind==='drone'?90:93;
+    if(fall)return collapse(ctx,x,y,occlude,e,fall,pose,yaw,reduceFlash,still);
+    return Skins.drawRig(ctx,boss&&e.enraged?overdrive:rig,x,y,opt,yaw,span,.67,pose);
     function pose(joint){
       const put=(part,a,b,c,turn=0,pitch=0,roll=0)=>joint(part,a,b,c,yaw+turn,pitch,roll);
       if(e.kind==='crawler'){
@@ -209,6 +297,31 @@ window.Machines=(()=>{
           put('rotor',a,b+2.55,z,s*(time*19+e.id+wind*5.7));
           put('jet',a,b-3.56+sin(11*t+s)*.91,z,0,-bank)
         }
+      }else if(boss){
+        // The rams brace for a slam, aim forwards to fire or turn skyward
+        // for hail. Keep both muzzles attached to the ends of the pistons.
+        const skill=e.charge?.skill||e.lastSkill||'nova';
+        const recoil=e.charge?0:hit;
+        const slam=skill==='nova'?recoil:0,fire=skill==='barrage'?recoil:0;
+        const aim=wind*(2-wind)+recoil-slam;
+        const h=22.6+beat*.45+abs(walk)*1.3+wind*1.6-slam*2.6;
+        const lean=slam*3-fire*2.4+wind;
+        put('vessel',0,h,lean);
+        put('scope',0,h,lean+7.4+wind*2,0,.17);
+        if(wind>.55)put('aperture',0,h+1.1,lean+14.1+wind*2,0,.17);
+        put('anemometer',0,h+16,lean-5,time*(e.enraged?6:2.3)+wind*wind*PI*2);
+        for(const s of [-1,1]){
+          const step=s*walk;
+          put('ski',s*5.3,11+max(0,step)*3.2,step*4,s*.08,step*.12);
+          put('pauldron',s*14.5,h+1,lean,0,0,-s*(.13+aim*.22));
+          const pitch=.28+step*.18+aim*(skill==='hail'?2.56:skill==='barrage'?1.29:1.88);
+          const spread=s*aim*(skill==='overload'?.85:.12);
+          const length=11.4-fire*2.5,roll=s*.18*(1-aim);
+          put('piston',s*15,h,lean,spread,pitch,roll);
+          const reach=sin(pitch)*cos(roll)*length,offset=sin(roll)*length;
+          put('ram',s*15+sin(spread)*reach+cos(spread)*offset,h-cos(pitch)*cos(roll)*length,
+            lean+cos(spread)*reach-sin(spread)*offset,spread,pitch,roll)
+        }
       }else{
         const h=10.42+.4*beat+abs(walk)*1.45-2.46*wind;
         const lean=thrust*2.81-wind*.87;
@@ -229,5 +342,105 @@ window.Machines=(()=>{
       }
     }
   }
-  return {draw,drawCorpse}
+  // Keep colour in the air. Only the unpowered machine cools to the exact
+  // palette used by the lootable wreck. Cache a small set of shared rigs.
+  const cooling=new Map();
+  function coolingRig(enraged,t){
+    const step=Math.round(t*20),key=step+(enraged?21:0);
+    if(cooling.has(key))return cooling.get(key);
+    const colors={},base=enraged?overdrive.palette:palette;
+    for(const [k,color] of Object.entries(base)){
+      const grey=wreck.palette[k]||color;
+      colors[k]=color.replace(/[\da-f]{2}/gi,(pair,i)=>{
+        const a=parseInt(pair,16),b=parseInt(grey.slice(i,i+2),16);
+        return Math.round(a+(b-a)*step/20).toString(16).padStart(2,'0')
+      })
+    }
+    const model={parts:wreck.parts,palette:colors};
+    cooling.set(key,model);
+    return model
+  }
+  const clamp=t=>max(0,min(1,t));
+  const smooth=t=>{t=clamp(t);return t*t*(3-2*t)};
+  function drawFall(ctx,corpse,f,x,y,occlude,reduceFlash=false,still=false){
+    const e={...corpse,...f.pose,id:f.target};
+    return draw(ctx,e,x,y,f.at,occlude,reduceFlash,f,still)
+  }
+  function collapse(ctx,x,y,occlude,e,f,pose,yaw,reduceFlash,still){
+    const {age,contact,hit}=f,kind=e.kind;
+    const drone=kind==='drone',crab=kind==='crawler',boss=kind==='frostEye';
+    const q=clamp((age-.042)/(contact-.042)),landed=age-contact;
+    const t=smooth(q),drop=q*q,settle=smooth(landed/.28);
+    const b=clamp(landed/(boss ? .23 : .16));
+    const bounce=still?0:4*b*(1-b);
+    const pulse=still?0:4*q*(1-q);
+    const side=hit.dx*e.dz-hit.dz*e.dx;
+    const sign=abs(side)>.12?Math.sign(side):e.id%2?1:-1;
+    const force=min(1.35,hit.power);
+    const opt={occlude,scale:sizes[kind],flash:(reduceFlash ? .1 : .89)*(1-smooth(age/.107))};
+    // Match paired legs, hands and rotors in their original left/right order.
+    // Both endpoints come from the same rigs used when alive and at rest.
+    const joints=new Map();
+    pose((part,...args)=>{
+      if(!joints.has(part))joints.set(part,[]);
+      joints.get(part).push(args)
+    });
+    const model=coolingRig(!!e.enraged,settle);
+    const root=joints.get(boss?'vessel':'trunk')?.[0];
+    const phase=(drone?1.08:crab ? .48 : boss ? .15 : .27)*pulse*sign;
+    const span=boss?156:128;
+    return Skins.drawRig(ctx,model,x,y,opt,yaw+phase,span,.59,joint=>{
+      wreckPose(kind,yaw,0,(part,a,h,z,turn,pitch,roll)=>{
+        const [u,v,w,start,lean,bank]=joints.get(part).shift();
+        const foot=part==='boot'||part==='ski',arm=part==='fist'||part==='ram'||part==='arm';
+        const body=part==='helm'||part==='trunk'||part==='vessel'||part==='scope';
+        // The lower joints buckle first. The torso tips around the hips,
+        // while the heavy fists and pistons finish their swing later.
+        const fwd=arm?smooth((q-.11)/.89):t;
+        const rebound=bounce*(foot ? .4 : arm ? 3.6 : crab ? 2.7 : 1.65);
+        let py,pz,shift=0;
+        if(root){
+          // Rotate around the hip rather than interpolating the hands, feet
+          // and helmet along independent straight lines through the chest.
+          const ry=boss?10:8.8,rz=boss?-1:6;
+          const a=t*PI/2,co=cos(a),si=sin(a);
+          const localY=(v-root[1])*(1-fwd)+(rz-z)*fwd;
+          const localZ=(w-root[2])*(1-fwd)+(h-ry)*fwd;
+          const tuck=foot ? -1.5 : body ? .48 : 0;
+          py=root[1]+(ry-root[1])*t+co*localY+si*localZ+pulse*tuck;
+          pz=root[2]+(rz-root[2])*t+co*localZ-si*localY;
+          shift=side*pulse*(body?2:1)
+        }else{
+          const lift=pulse*(crab?6.8*force:2.4);
+          py=v+(h-v)*drop+lift;pz=w+(z-w)*fwd;
+          shift=side*lift*.32
+        }
+        const turnDelta=atan2(sin(turn-start),cos(turn-start));
+        let angle=start+turnDelta*fwd+phase;
+        if(part==='rotor'||part==='anemometer'){
+          // Spend the last few revolutions in the original direction.
+          const spin=part==='rotor'?Math.sign(a):1;
+          angle=start+(turnDelta+spin*PI*2)*(1-(1-q)**2)+phase
+        }
+        const bankKick=sign*pulse*(drone ? .92 : crab ? .46 : boss ? .13 : .24);
+        joint(part,u+(a-u)*fwd+shift,py+rebound,pz,angle,
+          lean+(pitch-lean)*fwd+(crab ? .42 : drone ? .48 : 0)*pulse-.14*bounce,
+          bank+(roll-bank)*fwd+bankKick+sign*bounce*.1)
+      });
+      // The last powered parts go dark before the chassis reaches the floor.
+      const power=1-smooth(q/.26);
+      if(power>0)for(const [part,list] of joints)for(const [u,v,w,a,p,r] of list)
+        joint(part,u,v,w,a+phase,p,r,power);
+      if(still||landed<0)return;
+      // Small metal fragments leave the contact patch on short ballistic arcs.
+      for(let i=0;i<(boss?17:crab?6:9);i++){
+        const seed=Iso.hash(i,e.id),p=landed/(.17+seed*.14);
+        if(p>=1)continue;
+        const angle=i*2.4+seed,r=(boss?15:7)+p*(7+seed*12);
+        joint('chip',r*sin(angle),.5+4*p*(1-p)*(3+seed*(boss?12:7)),r*cos(angle),
+          yaw+angle,p*8,angle+p*5,(boss?1:.77)*(1-p*p))
+      }
+    })
+  }
+  return {draw,drawCorpse,drawFall}
 })();

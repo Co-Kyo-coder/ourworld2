@@ -249,6 +249,18 @@ const builtins=[
   make('星铃',{D:'#553c73',C:'#88619f',F:'#b084dc',G:'#dfbef9',H:'#fff0ff',J:'#cd72e8',I:'#7c3eb5',m:'#5e3250',n:'#be3956',o:'#fc6a80',p:'#ffba95',e:'#71569c',b:'#342e65'},'cat'),
   make('渡鸦',{D:'#4e343a',C:'#a04527',F:'#f18b32',G:'#f38f39',H:'#ffdb8e',T:'#bd7149',U:'#e19c6a',V:'#ffbf86',J:'#85e6ff',I:'#2698ce',m:'#163458',n:'#1271a5',o:'#28a5c4',e:'#526687',b:'#475970'},'pilot')
 ];
+// The skin templates include a decorative leather pouch. Replace only its
+// exact geometry when displaying a player's real equipment, including peers
+// whose skins have been serialized. Keep other custom body parts intact.
+const pouch=builtins[0].parts.body.slice(-4),shirts=new WeakMap();
+function underPack(body){
+  if(!shirts.has(body)){
+    const start=body.length-pouch.length;
+    const preset=start>=0&&pouch.every((b,i)=>b.every((v,j)=>j===6||v===body[start+i][j]));
+    shirts.set(body,preset?body.slice(0,start):body)
+  }
+  return shirts.get(body)
+}
 const maxPNG=2*1024*1024,maxFile=3*1024*1024;
 function pngSize(image){
   const prefix='data:image/png;base64,';
@@ -311,9 +323,10 @@ function parse(source){
 const {cos,sin,hypot,max,min,round,ceil,floor,abs}=Math;
 // Equipment is part of the depth pass but independent of the player's palette
 // and selection IDs. The origin is the grip (or the bottom of a carried box).
-const propColors={...paint,steel:'#7194a8',edge:'#c2e6ed',ice:'#f0ffff',slate:'#40566e',
+const propPalette={...paint,steel:'#7194a8',edge:'#c2e6ed',ice:'#f0ffff',slate:'#40566e',
   pond:'#278fbf',drop:'#8eeaff',grass:'#80bd4a',moss:'#589a43',lime:'#b3db66'};
-for(const key in propColors)propColors[key]=parseInt(propColors[key].slice(1),16);
+const propColors={};
+for(const key in propPalette)propColors[key]=parseInt(propPalette[key].slice(1),16);
 const haft=[
   [0,-3.9,0,1.5,14.7,1.5,'l'],[0,1,0,1.55,6.9,1.55,'h'],
   [0,-3.5,0,1.8,4.6,1.8,'k'],[0,-3.7,0,1.98,.88,1.98,'F'],
@@ -398,6 +411,70 @@ function stock(end,color){
     [0,2,3,2,1.6,8,'steel'],[0,1.9,(end+6)/2,1.48,1.48,end-6,'a'],[0,1.7,end,2,2,1.5,'Q']]
 }
 Object.assign(props,{
+  // Travel gear is anchored to the torso. Its outer pockets face local -Z.
+  canvas:[
+    [0,.26,-4.43,7.9,5.96,3.85,'k'],[0,.64,-5.18,7.61,5.6,3.14,'l'],
+    [0,3.32,-5.08,7.93,2.95,4.06,'h'],[0,5.51,-4.89,6.67,1.2,3.54,'F'],
+    [0,.81,-6.86,5.63,2.36,1.07,'k'],[0,1.13,-7.33,5.05,1.96,.85,'h'],
+    [0,2.66,-7.48,4.89,.54,.74,'U'],[0,1.83,-7.87,1.06,.89,.35,'g'],
+    ...mirrored(s=>[
+      [s*2.21,3.06,-7.11,.97,3.18,.58,'k'],[s*2.21,5.95,-4.89,.97,.89,3.84,'l'],
+      [s*2.21,3.35,-7.47,1.14,.96,.44,'G'],[s*4.47,.72,-4.33,1.74,3.22,2.91,'l'],
+      [s*4.47,3.37,-4.4,1.87,1.02,3.09,'h'],[s*4.49,2.84,-5.86,.89,.92,.24,'U']
+    ])
+  ],
+  trail:[
+    [0,.82,-4.12,6.94,5.78,3.11,'m'],[0,1.39,-4.77,6.67,4.63,2.54,'n'],
+    [0,4.18,-4.82,7.48,2.22,3.06,'o'],[0,6.21,-4.69,6.85,.54,2.92,'p'],
+    [0,1.82,-6.07,5.15,2.05,.84,'o'],[0,1.01,-5.58,6.64,.74,1.09,'h'],
+    [0,3.48,-6.57,1.89,2.33,.62,'Q'],[0,3.97,-6.97,1.03,1.41,.38,'G'],
+    ...mirrored(s=>[
+      [s*3.82,1.23,-4.19,1.31,3.01,2.32,'n'],[s*3.82,3.75,-4.18,1.39,.59,2.43,'o']
+    ])
+  ],
+  survey:[
+    [0,-.18,-4.62,8.39,6.59,4.17,'Q'],[0,2.63,-5.84,7.74,2.78,2.46,'pond'],
+    [0,3.79,-7.02,6.4,.97,.36,'drop'],[0,.32,-6.85,7.13,2.67,1.12,'steel'],
+    [0,2.09,-7.42,7.16,.95,.44,'edge'],[0,1.88,-7.67,2.07,2.37,.66,'Q'],
+    [0,2.29,-8.05,1.2,1.44,.43,'G'],[0,4.97,-5.91,10.4,2.36,3.62,'h'],
+    [0,6.55,-5.91,10.12,.94,2.91,'U'],
+    ...mirrored(s=>[
+      [s*2.81,4.81,-5.9,1.09,2.86,3.96,'k'],[s*5.08,.49,-4.84,2.12,4.19,2.73,'steel'],
+      [s*5.08,3.57,-4.84,2.21,.98,2.86,'ice'],[s*5.08,.53,-4.84,2.21,.83,2.85,'slate']
+    ])
+  ],
+  // The same survey lamp and steel shell appear on the ground and on the head.
+  helmet:[
+    [0,7.6,-.2,16.8,4.9,15.1,'slate'],[0,9.3,-.2,16.9,3.1,15.2,'steel'],
+    [0,11.9,-.3,15.1,2.2,13.8,'steel'],[0,13.8,-.4,12.3,1.3,11.2,'edge'],
+    [0,14.8,-.3,2.4,.85,11.6,'steel'],[0,13.4,5.7,2.4,1.25,1.65,'steel'],
+    [0,7.84,-.2,17.3,1.7,15.56,'m'],[0,9.25,-.2,17.33,.89,15.59,'o'],
+    [0,7.26,6.85,16.98,1.1,3.2,'Q'],[0,7.8,8.33,13.74,.76,1.57,'m'],
+    [0,10.1,-7.8,5.3,1.7,.47,'slate'],[0,10.47,-8.07,3.1,.9,.32,'F'],
+    [0,8.1,7.6,5.5,5,1.67,'Q'],[0,8.6,8.45,4.28,3.99,1.24,'C'],
+    [0,9.02,9.12,3.38,3.25,.56,'G'],[-.36,10.1,9.42,2.41,1.93,.33,'W'],
+    ...mirrored(s=>[
+      [s*8.04,3.37,-1.28,1.48,5.25,6.47,'Q'],[s*8.56,4.17,-1.21,1.48,4.3,5.49,'steel'],
+      [s*9.21,4.9,-1.1,.72,2.69,3.19,'edge'],[s*9.58,5.42,-1.1,.3,1.58,1.87,'slate'],
+      [s*6.76,10.18,7.42,1.14,1.31,.41,'edge'],[s*4.44,14.96,-.5,1.08,.47,8.6,'ice'],
+      [s*7.39,12.86,-.74,.65,.63,6.43,'edge']
+    ])
+  ],
+  armor:[
+    [0,.76,.12,8.83,5.96,6.54,'Q'],[0,1.38,.29,9,4.9,6.7,'slate'],
+    [0,2.14,3.58,8.48,2.23,1.22,'steel'],[0,2.48,4.27,7.4,.76,.44,'edge'],
+    [0,3.54,3.72,8.96,2.43,1.4,'steel'],[0,3.03,4.27,4.43,1.85,.72,'edge'],
+    [0,4.16,4.62,2.27,1.54,.64,'G'],[0,4.51,4.99,1.18,.94,.27,'W'],
+    [0,.72,.26,9.38,1.31,7.65,'k'],[0,1.05,4.29,8.51,.63,.63,'l'],
+    [0,.6,4.67,2.83,1.71,.85,'G'],[0,.98,5.13,1.53,.85,.32,'k'],
+    ...mirrored(s=>[
+      [s*2.15,4.94,4.46,2.17,.95,.54,'F'],[s*3.72,5.64,3.76,1.57,1.1,1.18,'G'],
+      [s*4.95,4.5,-.03,3.13,2.6,7.58,'m'],[s*4.85,5.86,-.13,3.08,1.56,7.56,'o'],
+      [s*4.83,7.14,-.06,2.64,.68,6.49,'p'],[s*6.51,4.91,0,.73,1.29,6.36,'o'],
+      [s*5.13,5.03,3.77,1.14,.97,.33,'p'],[s*4.61,2.48,-2.37,.87,2.35,2.57,'steel'],
+      [s*4.47,3.59,-3.73,1.05,2.68,.65,'G']
+    ])
+  ],
   knife:[...shaft(1,'r'),[0,-1,1,4,1.5,1,'G'],[0,-.7,4,2.4,1,5,'steel'],[0,-.6,7,1.2,.9,2,'ice']],
   wildCrossbow:[...props.crossbow,...mirrored(i=>[[i*7,-1,7,3,2,3,'r'],[i*8,-.5,9,1.5,1.5,4,'ice']])],
   longbow:limbs(12,'k'),
@@ -418,6 +495,8 @@ Object.assign(props,{
   anchor:[...shaft(21,'slate'),[0,-1.3,6,9,2.6,2,'G'],[0,-2,18,12,4,4,'slate'],
     ...mirrored(i=>[[i*6,-1.7,16,4,3.4,5,'steel'],[i*7,-1.3,13,2,2.6,5,'edge']])]
 });
+const equipmentRig={parts:props,palette:propPalette};
+const helmetTop=max(...props.helmet.map(b=>b[1]+b[4]));
 const buffers=new Map(),compiled=new WeakMap(),crowns=new WeakMap();
 function ease(t,a,b){
   const u=max(0,min(1,(t-a)/(b-a)));
@@ -425,7 +504,7 @@ function ease(t,a,b){
 }
 // Hand position and blade orientation in the character's local frame.
 // Both the solid sword and its afterimage use this exact trajectory.
-function blade(kind,q,m){
+function blade({kind,motion:m,chain},q){
   if(m?.type==='arc'){
     const theta=m.start+m.turn*q;
     const spin=kind==='spin'?m.turn*q:Math.abs(m.turn)>3?theta*.55:0;
@@ -443,17 +522,94 @@ function blade(kind,q,m){
       spin:0,twist:m.tilt*(1-2*drop),bend:.3-.86*drop}
   }
   if(kind==='cleave'){
-    const pitch=1.79-2.22*q,drop=ease(q,.16,.95);
-    return {x:-10.8+9.4*ease(q,0,.7),y:20.8-13.2*drop,z:8.4+3.3*drop,
-      yaw:.09,pitch,spin:0,twist:-.24+.59*q,bend:.16-.5*drop}
+    // Bring the weapon outside the head on the way up. The hips start the
+    // downstroke before the wrist catches up at the collision frame (q=.62).
+    const drop=ease(q,.18,.78),drive=ease(q,.07,.66);
+    // A linked sweep finishes across the body. Lift on that side rather
+    // than teleporting the wrist back to the neutral side of the character.
+    const side=chain?1:-1;
+    return {x:side*11.2*(1-drop),y:22.8-17.8*drop,z:4.8+9.9*drive,
+      yaw:-side*.12*(1-drop),pitch:1.97-2.21*drop,spin:0,
+      twist:side*.55*(1-drive)-.39*drive,bend:.25-.71*drive}
   }
   if(kind==='spin'){
-    return {x:-8.7,y:8.4+1.8*sin(q*Math.PI),z:6.34,
-      yaw:-.94,pitch:-.12+.26*q,spin:q*Math.PI*2,twist:.44,bend:-.13}
+    const extend=ease(q,0,.14)-ease(q,.79,1),rise=ease(q,.12,.82);
+    return {x:-8.2-3.36*extend,y:6.6+5.6*rise,z:6.1+2.55*extend,
+      yaw:-.94,pitch:-.16+.47*rise,spin:q*Math.PI*2,twist:-.78+1.45*ease(q,0,.23),
+      bend:chain?-.26+.05*extend:.17-.38*extend}
   }
-  const yaw=2.8*q-1.4;
-  return {x:9.5*sin(yaw),y:10.5-2*q,z:2+8.3*cos(yaw),
-    yaw,pitch:.09-.18*q,spin:0,twist:yaw*.5,bend:-.13*sin(q*Math.PI)}
+  const drive=ease(q,.02,.44),finish=ease(q,.65,1),reach=8.6+3.8*drive-3*finish;
+  const yaw=2.8*q-1.4-.36*(1-drive)+.22*finish;
+  return {x:reach*sin(yaw),y:12.3-4.5*drive+1.24*finish,z:1.7+reach*cos(yaw)+1.8*drive,
+    yaw,pitch:.44-.51*drive+.22*finish,spin:0,twist:-1+2*ease(q,.03,.78),bend:.19-.52*drive+.26*finish}
+}
+function previousStroke(s){
+  return {kind:s.kind==='cleave'?'sweep':'cleave',wind:1,cut:s.fromCut??1,recover:s.fromRecover??0,chain:true,link:1}
+}
+function slashPose(s){
+  const q=s.cut,b=blade(s,q),spin=s.kind==='spin',vertical=s.kind==='cleave';
+  b.power=ease(s.wind,0,.78)*(1-ease(s.recover,.05,1));
+  b.drive=ease(q,0,spin ? .15 : vertical ? .62 : .38)-.62*ease(q,.72,1);
+  b.shift=(spin ? .6 : 1)*(3.42*b.drive-1.4);
+  b.slide=(2*b.drive-1)*(spin ? 1.05 : vertical ? .59 : 1.38);
+  b.sink=(spin ? 1.5 : .81)*(1-b.drive)+.66*b.drive;
+  if(!s.motion&&s.recover>0){
+    // Let the edge overshoot, then absorb its momentum in the knees.
+    const release=sin(Math.PI*min(1,s.recover/.58));
+    b.y+=release*(vertical?1.15:spin?-1.3:.88);
+    b.pitch+=release*(vertical ? .14 : -.1);
+    b.twist+=release*(vertical ? -.13 : .26);
+    b.sink+=release*(spin ? .84 : .26)
+  }
+  return b
+}
+// Link the last rendered posture to the next wind-up, preserving partially
+// recovered swings. Hips lead the wrist. The short lift clears the head and
+// the low return keeps the sword in front of the knees until the spin.
+function strikePose(s){
+  const b=slashPose(s);
+  if(!s.chain||!(s.link<1))return b;
+  const start=slashPose(previousStroke(s)),t=ease(s.link,0,1);
+  b.power=start.power+(1-start.power)*t;
+  const w=b.power ? start.power*(1-t)/b.power : 0;
+  const arc=4*w*(1-w),lift=s.kind==='cleave';
+  for(const k of ['x','y','z','yaw','pitch','bend','twist','drive','shift','slide','sink']){
+    b[k]+=(start[k]-b[k])*w
+  }
+  b.spin=(s.fromTurn||0)*(1-t);
+  b.x+=arc*(lift?1.67:-1.21);
+  b.y+=arc*(lift ? .88 : -.57);
+  b.z+=arc*(lift?1.58:2.74);
+  b.pitch-=arc*(lift ? .19 : -.095);
+  b.sink+=arc*(lift?-.49:.53);
+  return b
+}
+// Collision catches the leading edge of the blade, often a few degrees before
+// the target centre. Seat the hand and trail together during contact only.
+function contactStroke(s,hit,angle){
+  if(!hit||hit.age>(hit.hold??.025)+.07||!window.Iso?.heading)return s;
+  if(s.chain&&s.link<1){
+    const from=contactStroke(previousStroke(s),hit,angle+(s.fromTurn||0));
+    return from.cut===s.fromCut?s:{...s,fromCut:from.cut}
+  }
+  if(!s.cut||s.recover||s.kind==='cleave')return s;
+  if(!Number.isFinite(hit.dx)||!Number.isFinite(hit.dz))return s;
+  const [x,z]=window.Iso.heading(hit.dx,hit.dz),b=blade(s,s.cut);
+  const delta=Math.atan2(x,z)-angle-b.spin-b.yaw;
+  const arc=s.motion?.turn??(s.kind==='spin'?Math.PI*2:2.8);
+  const advance=min(.16,max(0,Math.atan2(sin(delta),cos(delta))/arc));
+  return advance?{...s,cut:min(1,s.cut+advance)}:s
+}
+// A shot starts at release. Give the shoulder a short compression, a smaller
+// overshoot and a quiet return, including in previews without a simulation.
+function recoilPose(weapon,attack,kick){
+  if(!attack)return 0;
+  const t=1-attack,fast=weapon==='carbine',pistol=weapon==='gun';
+  const settle=fast ? .56 : pistol ? .39 : .23;
+  const strength=weapon==='shotgun' ? 1.1 : weapon==='rifle' ? .91 : pistol ? .8 : fast ? .52 : weapon==='wildCrossbow' ? .59 : .37;
+  const impulse=(.8+.2*ease(t,0,settle*.2))*(1-ease(t,settle*.23,settle));
+  const rebound=ease(t,settle*.68,settle*1.08)-ease(t,settle*1.08,settle*1.72);
+  return strength*(.91*impulse-.28*rebound)+min(1.5,kick||0)*.18
 }
 const trails={
   sweep:[0x117ba4,0x23e8df,0xaffff0,0xffffea],
@@ -463,6 +619,11 @@ const trails={
 // Sweep a tapering ribbon through 3D space. Depth testing puts the rear
 // half of the spin behind the torso even at an oblique camera angle.
 function bladeTrail(s,angle,frame,ox,oy,size,unit,tilt,flat){
+  if(s.chain&&s.link<1){
+    const prev=previousStroke(s);
+    prev.recover+=(1-prev.recover)*ease(s.link,0,.82);
+    return bladeTrail(prev,angle+(s.fromTurn||0),frame,ox,oy,size,unit,tilt,flat)
+  }
   if(!s.cut||s.recover>=1)return;
   const {pixels,depth}=frame,spin=s.kind==='spin',vertical=s.kind==='cleave';
   const inks=trails[s.kind].map(c=>(c&255)<<16|(c&65280)|(c>>16));
@@ -489,7 +650,7 @@ function bladeTrail(s,angle,frame,ox,oy,size,unit,tilt,flat){
     depth[i]=d
   }
   for(let n=max(0,ceil((head-tail)*count));n<=s.cut*count;n++){
-    const q=n/count,b=blade(s.kind,q,s.motion),a=angle+b.spin;
+    const q=n/count,b=blade(s,q),a=angle+b.spin;
     const hx=ox+(cos(a)*b.x+sin(a)*b.z)*unit,hz=cos(a)*b.z-sin(a)*b.x;
     const hy=oy+(hz*tilt-b.y*flat)*unit,hd=hz*flat+b.y*tilt;
     const x=sin(a+b.yaw)*cos(b.pitch)*unit,z=cos(a+b.yaw)*cos(b.pitch),y=sin(b.pitch);
@@ -532,7 +693,8 @@ function overhead(skin,opt,angle,unit){
   if(!crowns.has(skin))crowns.set(skin,max(14,...skin.parts.head.map(b=>b[1]+b[4])));
   const bob=moving?abs(sin(time*14))*(1-air)*.86:sin(time*3.5)*.42;
   const load=ease(work,0,.25),toss=ease(work,.25,.5);
-  const y=14.65+crowns.get(skin)+bob+air-1.35*load+3.1*toss;
+  const crown=opt.gear?.head==='helmet'?helmetTop:crowns.get(skin);
+  const y=14.65+crown+bob+air-1.35*load+3.1*toss;
   const x=(opt.side||0)*1.28;
   const z=(opt.forward||0)*1.28-2.38*load+10.64*toss;
   // Project the very same joint as draw(), so external carryables align with
@@ -591,18 +753,20 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
       }
     }
   }
+  const glow=opt.flash??min(.83,hurt*.91);
   function color(rgb,light){
-    const glow=min(.83,hurt*.91);
     const r=min(255,(rgb>>16)*light*(1-glow)+255*glow);
-    const g=min(255,(rgb>>8&255)*light*(1-glow)+245*glow);
-    const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+218*glow);
+    const g=min(255,(rgb>>8&255)*light*(1-glow)+(opt.flash?255:245)*glow);
+    const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+(opt.flash?255:218)*glow);
     return (255<<24)|(b<<16)|(g<<8)|r
   }
   function joint(part,tx,ty,tz,yaw,lean,roll=0,partScale=1){
     const cy=cos(yaw),sy=sin(yaw),cl=cos(lean),sl=sin(lean),cr=cos(roll),sr=sin(roll);
     const rotate=(i,j,k)=>{
-      const r=cr*i-sr*j,b=sr*i+cr*j,t=cl*b+sl*k,n=cl*k-sl*b;
-      const u=cy*r+sy*n,v=cy*n-sy*r;
+      const r=cr*i-sr*j,b=sr*i+cr*j,n=cl*k-sl*b;
+      let u=cy*r+sy*n,t=cl*b+sl*k,v=cy*n-sy*r;
+      // Apply the same rigid motion to joint axes and origins before projection.
+      if(opt.reaction)[u,t,v]=opt.reaction(part,u,t,v,false);
       return [u*unit,(tilt*v-flat*t)*unit,tilt*t+flat*v]
     };
     const axes=[rotate(1,0,0),rotate(0,1,0),rotate(0,0,1)];
@@ -613,18 +777,26 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     });
     // Scale around the joint after computing lighting from unit normals.
     if(partScale!==1)for(const axis of axes)for(let i=0;i<3;i++)axis[i]*=partScale;
-    const baseX=cos(angle)*tx+sin(angle)*tz+hurt*.82*cos(time*63);
-    const baseZ=cos(angle)*tz-sin(angle)*tx;
+    let baseX=cos(angle)*tx+sin(angle)*tz+hurt*.82*cos(time*63);
+    let baseZ=cos(angle)*tz-sin(angle)*tx;
+    if(opt.reaction)[baseX,ty,baseZ]=opt.reaction(part,baseX,ty,baseZ,true);
     const px=ox+baseX*unit,py=oy+(tilt*baseZ-flat*ty)*unit,pz=tilt*ty+flat*baseZ;
-    const pi=partNames.indexOf(part),boxes=skin.parts[part]||props[part];
+    const pi=partNames.indexOf(part);
+    const boxes=part==='body'&&opt.gear?.back!=null?underPack(skin.parts.body):skin.parts[part]||props[part];
     if(!boxes)return;
+    // Tuck hair, hats and goggles under the shell without changing skin data.
+    const cap=part==='head'&&opt.gear?.head==='helmet';
     for(let index=0;index<boxes.length;index++){
       const b=boxes[index],x=b[0]-b[3]*.5,y=b[1],z=b[2]-b[5]*.5;
+      if(cap&&y>=7.66)continue;
       const id=pi*1024+index;
       const base=selected?.[0]===part&&selected[1]===index?0xffc632:skin.parts[part]?palette[b[6]]:propColors[b[6]];
       const u=axes[0],v=axes[1],w=axes[2];
       const sx=px+x*u[0]+y*v[0]+z*w[0],sy=py+x*u[1]+y*v[1]+z*w[1],sz=pz+x*u[2]+y*v[2]+z*w[2];
-      const sides=axes.map((a,i)=>[a[0]*b[3+i],a[1]*b[3+i],a[2]*b[3+i]]);
+      const sides=axes.map((a,i)=>{
+        const length=cap&&i===1?min(b[4],7.66-y):b[3+i];
+        return [a[0]*length,a[1]*length,a[2]*length]
+      });
       for(let i=0;i<3;i++){
         const a=sides[i],front=a[2]>0;
         quad(sx+(front?a[0]:0),sy+(front?a[1]:0),sz+(front?a[2]:0),sides[(i+1)%3],sides[(i+2)%3],color(base,light[i]),id)
@@ -656,8 +828,47 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     return id>=0?[partNames[id>>10],id%1024]:null
   }}
 }
+// Bend the knees, tuck the chin and bring both gloves forward before turning
+// over the shoulders. All joints, including worn gear, share the travel axis.
+function drawRoll(ctx,skin,x,y,opt){
+  const t=opt.roll,angle=Math.atan2(opt.dx??0,opt.dy??1);
+  const tuck=ease(t,0,.23)*(1-ease(t,.69,1));
+  const bend=tuck*(opt.steady?.32:.69);
+  const spin=opt.steady?0:2*Math.PI*ease(t,.08,.98)-.52*bend;
+  const c=cos(spin),s=sin(spin);
+  const parts=[];
+  let lowest=Infinity;
+  function add(id,x,y,z,lean,gear){
+    const u=y-10,v=z-5*tuck,py=u*c-v*s,pz=u*s+v*c,pitch=lean-spin;
+    const a=cos(pitch),b=sin(pitch);
+    for(const part of gear?[id,gear]:[id]){
+      parts.push([part,x,py,pz,pitch]);
+      // The support point changes from boots to shoulders/back and back to
+      // boots. Calculate it from the rotated boxes, including custom skins.
+      for(const box of skin.parts[part]||props[part]||[]){
+        const [,by,bz,,h,d]=box;
+        if(part==='head'&&gear&&by>=7.66)continue;
+        const height=part==='head'&&gear?min(7.66-by,h):h;
+        lowest=min(lowest,py+a*by+min(0,a*height)+b*bz-abs(b)*d*.5)
+      }
+    }
+  }
+  const hip=5.5-1.45*tuck;
+  add('body',0,hip,0,-bend,opt.gear?.body);
+  if(props[opt.gear?.back])add(opt.gear.back,0,hip,0,-bend);
+  add('head',0,hip+7.78*cos(bend),7.78*sin(bend),-1.64*bend,opt.gear?.head);
+  for(const sign of [-1,1]){
+    const side=sign>0?'left':'right';
+    add(side+'Leg',sign*2.05,hip,sign*tuck,1.47*tuck);
+    add(side+'Hand',sign*(7.8-2.5*tuck),8.1-2*tuck,2.15+(5+sign)*tuck,-bend)
+  }
+  return drawRig(ctx,skin,x,y,opt,angle,80,.72,joint=>{
+    for(const [part,x,y,z,pitch] of parts)joint(part,x,y-lowest,z,angle,pitch)
+  })
+}
 function draw(ctx,skin,x,y,opt={}){
   skin=skin||builtins[0];
+  if(opt.roll!=null)return drawRoll(ctx,skin,x,y,opt);
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
   const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed',water=tool==='water',toss=tool==='block'||tool==='carry';
@@ -668,59 +879,88 @@ function draw(ctx,skin,x,y,opt={}){
   const crossbow=weapon==='crossbow'||weapon==='wildCrossbow';
   const braced=crossbow||firearm&&weapon!=='gun';
   const melee=weapon&&weapon!=='staff'&&weapon!=='magicBook'&&!bow&&!braced&&!firearm;
-  const recoil=firearm?(opt.kick??attack):0;
-  const stroke=melee&&opt.stroke;
-  const cut=stroke&&blade(stroke.kind,stroke.cut,stroke.motion);
-  const power=stroke?ease(stroke.wind,0,1)*(1-ease(stroke.recover,0,1)):0;
-  const angle=Math.atan2(dx,dy)+(cut?cut.spin:0),unit=1.425*scale;
+  const facing=Math.atan2(dx,dy),release=1-attack;
+  const recoil=firearm||crossbow?recoilPose(weapon,attack,opt.kick):0;
+  const impact=opt.impact;
+  const hit=impact?.melee&&(!impact.weapon||impact.weapon===opt.weapon)&&
+    (unarmed||opt.stroke?.cut>0||opt.stroke?.chain&&opt.stroke.link<1)?impact:null;
+  const stroke=melee&&opt.stroke&&contactStroke(opt.stroke,hit,facing);
+  const cut=stroke&&strikePose(stroke);
+  const power=cut?cut.power:0;
+  const angle=facing+(cut?cut.spin:0),unit=1.425*scale;
   const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
   const longReach=equip&&!toss||weapon;
   const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
-  const pulse=!equip&&attack?sin((1-attack)*Math.PI):0;
-  const jab=unarmed?ease(1-attack,.1,.51)*(1-ease(1-attack,.51,.95)):0;
+  const pulse=!equip&&attack&&!(weapon==='sword'&&stroke)?sin(release*Math.PI):0;
+  const snap=attack?1-ease(release,.03,.36):0;
+  const cast=weapon==='staff'||weapon==='magicBook'||weapon==='knife'?snap:0;
+  const jab=unarmed?ease(release,.07,.44)*(1-ease(release,.52,.93)):0;
   const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
   const leap=weapon==='anchor'&&cut?power*6*(1-ease(stroke.cut,.1,.62)):0;
-  const lift=(moving?abs(walk)*.86:breath)+leap;
+  // Plant the lead foot, transfer weight through the hips, then let the
+  // shoulders settle. Blocking the blade compresses the stance independently
+  // from its swing clock; the feet stay planted during the hit stop.
+  const drive=cut?power*cut.drive:0;
+  const brace=power-drive;
+  const hold=hit?.hold??.025;
+  const fading=hit?.kind&&hit.kind!==stroke?.kind&&stroke?.chain?1-ease(stroke.link,0,1):1;
+  const compression=hit&&hit.age>=0?min(1.36,hit.power||1)*(1-ease(hit.age,hold,hold+.085))*fading:0;
+  const rock=recoil+(bow ? .39*snap : 0);
+  const shift=(cut?power*cut.shift:0)+jab*1.62+cast*1.32-rock*1.69;
+  const slide=cut?power*cut.slide:0;
+  const sink=(cut?power*cut.sink:0)+compression*1.08+rock*.51;
+  const lift=(moving?abs(walk)*.86:breath)+leap-sink;
   // Shoulder backswing, contact at half-time and a slower return. Use the
   // normalized action clock rather than frame time to match gameplay events.
   const strike=equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
   const wind=equip?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
   const effort=swingTool?1:toss?.66:.57;
-  const bend=cut?cut.bend*power:(.16*wind-.31*strike)*effort+recoil*.17-jab*.19;
+  const bend=(cut?cut.bend*power:(.16*wind-.31*strike)*effort+rock*.29-jab*.31-cast*.22)+compression*.087;
   const dip=cut?bend*4:effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
-  const twist=cut?cut.twist*power:toss?0:(.34*strike-.32*wind)*effort+jab*.42;
+  const twist=cut?cut.twist*power:toss?0:(.34*strike-.32*wind)*effort+jab*.63-rock*.24+cast*.37;
   const turn=angle+(melee&&!cut?pulse*.62:twist);
   // Velocity is expressed along the facing axis and across it. Rocks,
   // walls and braking affect the tilt even while a movement key is held.
   const forward=opt.forward??(moving?1:0),strafe=opt.side||0;
   const strength=(toss?.46:1)*(1-.32*air)*(1-.5*strike)*(1-.6*power);
   const pitchMove=forward*strength*.36,rollMove=strafe*strength*.36;
-  // Swing the neck around the hips with the torso, including during a dash.
+  // Swing the neck around the hips with the torso.
   const neckX=7.78*sin(rollMove),neckZ=7.78*sin(pitchMove)*cos(rollMove);
   const neckY=7.78*cos(pitchMove)*cos(rollMove);
   const forwardStep=max(-1,min(1,forward)),sideStep=max(-1,min(1,strafe));
-  const result=drawRig(ctx,skin,x,y,opt,angle,span,longReach?.63:.75,pose);
+  const parts=opt.stroke&&stroke!==opt.stroke?{...opt,stroke}:opt;
+  const result=drawRig(ctx,skin,x,y,parts,angle,span,longReach?.63:.75,pose);
   result.carry=load?.point||null;
   return result;
   function pose(joint){
     const raise=weapon==='rifle'?3.8:weapon==='shotgun'?-1.4:weapon==='carbine'?2.9:1.5;
-    const barrelPitch=crossbow?-.16*pulse:recoil*(weapon==='gun' ? .76 : weapon==='rifle' ? .18 : .32);
+    const barrelPitch=recoil*(weapon==='gun' ? .73 : weapon==='rifle' ? .23 : .36);
     const bowTilt=weapon==='fanbow' ? .88 : weapon==='longbow' ? -.15 : .27;
-    joint('body',0,5.5+lift+dip*.68,.08-bend*2,turn+walk*.11+rollMove*.3,
-      bend-pitchMove,-rollMove);
+    // Bind equipment to the same joints as the underlying articulated skin.
+    function dress(part,item,...transform){
+      joint(part,...transform);
+      if(item)joint(item,...transform);
+      const pack=opt.gear?.back;
+      if(part==='body'&&(pack==='canvas'||pack==='trail'||pack==='survey'))joint(pack,...transform)
+    }
+    dress('body',opt.gear?.body==='armor'&&'armor',slide,5.5+lift+dip*.68,.08-bend*2+shift,turn+walk*.11+rollMove*.3,
+      bend-pitchMove,-rollMove-slide*.093);
     // Keep the gaze level with the horizon while the torso leans into a step.
-    joint('head',neckX,5.5+neckY+lift+(moving?0:breath)+dip,neckZ-bend*9,
-      angle+twist*.28,recoil*.035+bend*.62,
-      walk*.039-hurt*.083+twist*.14-rollMove*.26);
+    dress('head',opt.gear?.head==='helmet'&&'helmet',neckX+slide*1.46,5.5+neckY+lift+(moving?0:breath)+dip,neckZ-bend*9+shift,
+      angle+twist*.37,bend*.51,
+      walk*.039-hurt*.083+twist*.14-rollMove*.26-slide*.08);
     if(load&&tool==='block')joint('block',load.x,load.y,load.z,angle,0);
     for(const sign of [-1,1]){
       const left=sign===1,step=walk*sign,side=left?'left':'right';
       const swing=!equip&&wave&&left&&!moving&&!attack;
       const striking=left===bow;
       const extension=striking?pulse:0;
-      joint(side+'Leg',sign*(2.02+.52*strike)+step*sideStep*.41,5.5+leap+max(0,-step)*1.06+air*.7,
-        step*.6*forwardStep+sign*.68*strike,angle,step*.66*forwardStep+air*(sign*.42-.1)+sign*.2*strike,step*sideStep*.31);
+      const stance=power+jab*.7+max(0,rock)*.45,stepOut=drive*(1-drive)*4;
+      joint(side+'Leg',sign*(2.02+.52*strike+.68*stance)+step*sideStep*.41+slide*.32,
+        5.5+leap+max(0,-step)*1.06+air*.7+(left?stepOut*.74:0),
+        step*.6*forwardStep+sign*(.68*strike+stance*1.34)+shift*.49,angle+sign*stance*.19,
+        step*.66*forwardStep+air*(sign*.42-.1)+sign*.2*strike+sign*.15*stance,step*sideStep*.31);
       let tx=sign*(7.76+(.25+breath)+extension*.7),ty=8.12+lift+sin(time*4+sign)*.29+abs(step)*.69;
       let tz=2.15-step*3.25*forwardStep+neckZ*.45;
       tx+=neckX*.45-step*sideStep*.8;
@@ -732,22 +972,22 @@ function draw(ctx,skin,x,y,opt={}){
         tz=5.4+(left?-1.4:9.5)*jab+neckZ*.45
       }else if(bow){
         const draw=weapon==='longbow'?1.45:weapon==='fanbow' ? .65 : 1;
-        tx=sign*(5.5-3.6*attack);ty+=draw*(1+2*attack);
-        tz=left?6+4*attack:2+attack*6-pulse*4*draw
+        tx=sign*(5.5-3.6*attack+(left?0:3.7*snap));ty+=draw*(1+2*attack)+snap*(left?1.3:2.1);
+        tz=left?6+4*attack+2.2*snap:2+attack*6-7*snap-pulse*4*draw
       }else if(braced||firearm&&striking){
         const pump=weapon==='shotgun'?pulse*3:crossbow?pulse*5:0;
-        tx=left ? .9 : weapon==='gun' ? -6 : -3;
-        ty+=raise+recoil*(left?2.9:1.6);
-        tz=(left?10-pump:weapon==='gun'?6+attack*3:4)-recoil*3.5
+        tx=left ? -1.12 : weapon==='gun' ? -6 : -3;
+        ty+=raise+recoil*(left?3.55:2.23);
+        tz=(left?12.2-pump:weapon==='gun'?8.2:6.6)-recoil*4.58
       }else if(weapon==='magicBook'){
         tx=sign*(striking?4:6);ty+=striking?2+2*pulse:1+3*pulse;
-        tz=6+4*pulse+sin(time*3)*.35
+        tz=6+4*pulse+4*cast+sin(time*3)*.35
       }else if(striking&&weapon==='knife'){
-        tx=-6+pulse*4;ty+=pulse*5;tz=3+pulse*10
+        tx=-6+cast*4;ty+=pulse*5;tz=3+cast*10
       }else if(striking&&weapon){
         tx=sign*(7.84-2.1*pulse);
         ty+=melee?1.5*pulse:1.4+recoil;
-        tz=3.3+4.86*pulse-recoil*2;
+        tz=3.3+4.86*pulse+4*cast;
       }
       let pitchHand=step*.28*forwardStep+extension*.24,rollHand=swing?sin(time*14)*.47:sign*(.08+air*.29);
       if(cut&&!left){
@@ -759,7 +999,7 @@ function draw(ctx,skin,x,y,opt={}){
         ty+=(cut.y+4*sin(cut.pitch)-ty)*power;
         tz+=(cut.z+4*cos(cut.yaw)-tz)*power
       }else if(cut){
-        tx+=1.45*power;ty+=1.4*power;tz-=5*twist+2*power
+        tx+=2.1*power;ty+=2.4*brace+.78*drive;tz-=5*twist+2*power
       }else if(load){
         // Rest the two front lower corners on the gloves. A centered grip is
         // easily hidden behind the load in a three-quarter overhead view.
@@ -816,5 +1056,5 @@ function draw(ctx,skin,x,y,opt={}){
     }
   }
 }
-window.Skins={builtins,parse,parsePortrait,modelOnly,maxFile,maxPNG,draw,carryPoint,drawRig};
+window.Skins={builtins,parse,parsePortrait,modelOnly,maxFile,maxPNG,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
 })();

@@ -43,6 +43,77 @@ test('rectangles rotate, reject overlaps and edges, split and merge only up to t
   assert(I.valid(merged.pack,{wood:23,core:2}))
 });
 
+test('each durable weapon starts at its own quality limit, knives stack and have no wear',()=>{
+  for(const k of World.weapons){
+    const spec=I.spec[k];
+    if(k==='knife')continue;
+    const max=[80,100,120,150,180][spec.quality]*(k==='carbine'?2:1);
+    assert.equal(spec.maxDurability,max,k);
+    const p=I.insert(I.empty('survey'),{[k]:2}).pack;
+    assert.equal(p.items.length,2,k);
+    assert.equal(I.durability({k}),max);
+    const [a,b]=p.items;
+    assert.equal(a.durability,max,k);
+    b.durability=1;
+    assert.equal(I.durability(a),max);
+    assert.equal(I.equipped(p,k,b.id),b);
+    assert.equal(I.equipped(p,k,-1),a);
+    assert.equal(I.equipped(p,'knife',a.id),undefined);
+    assert(I.valid(p));
+    for(const invalid of [0,-1,max+1,1.2,'1',null]){
+      b.durability=invalid;assert(!I.valid(p),k)
+    }
+  }
+  const p=I.insert(I.empty(),{knife:21}).pack;
+  assert.deepEqual(p.items.map(i=>i.n),[20,1]);
+  assert.equal(I.spec.knife.maxDurability,undefined);
+  assert.equal(I.grams(p),21*70);
+  assert.equal(I.durability(p.items[0]),undefined);
+  const selected=p.items[1];
+  const next=I.quickInsert(p,'knife',1,selected.id);
+  assert(I.equipped(next.pack,'knife',selected.id).pocket);
+  selected.durability=1;assert(!I.valid(p))
+});
+
+test('moving, rotating and resizing preserve weapon identity, wear and selection',()=>{
+  const p=I.insert(I.empty(),{sword:2}).pack;
+  const second=p.items[1];
+  Object.assign(second,{durability:7,shared:13});
+  const move=I.quickInsert(p,'sword',1,second.id);
+  assert.equal(move.id,second.id);
+  assert(move.pack.items[1].pocket);assert(!second.pocket);
+  const turn=I.move(move.pack,{...second,x:5,y:3,rot:true,durability:80});
+  assert(turn.pack);
+  const small=I.change(turn.pack,'trail').pack;
+  const held=I.equipped(small,'sword',second.id);
+  assert.equal(held.durability,7);assert.equal(held.shared,13);assert(I.valid(small));
+  const s=I.prepare({...World.initial(),pack:small,bag:I.totals(small),weapon:'sword',weaponId:second.id,raidBeltVersion:1});
+  assert.equal(s.weaponId,second.id);
+  assert.equal(I.equipped(s.pack,s.weapon,s.weaponId).durability,7);
+  delete s.weaponId;
+  assert.equal(I.prepare(s).weaponId,p.items[0].id)
+});
+
+test('moving a weapon between packs trusts only its source durability',()=>{
+  for(const quick of [false,true]){
+    const p=I.place(I.empty(),'gun',1,0,0,false).pack;
+    const gun=p.items[0];
+    assert.equal(gun.durability,I.spec.gun.maxDurability);
+    Object.assign(gun,{durability:9,personal:true,shared:77});
+    const box=I.insert(I.empty('box'),{gun:1}).pack;
+    const moved=I.transfer(p,box,{...gun,x:2,quick,durability:119});
+    assert(I.valid(moved.pack,undefined,true));
+    assert.equal(moved.rest.items.length,0);
+    const stored=moved.pack.items.find(i=>i.id===moved.id);
+    assert.equal(stored.durability,9);
+    assert(!('personal' in stored||'shared' in stored));
+    const back=I.transfer(moved.pack,moved.rest,{...stored,quick:!quick,durability:99});
+    assert.equal(back.pack.items[0].durability,9);
+    assert.equal(back.rest.items[0].durability,I.spec.gun.maxDurability);
+    assert.equal(gun.durability,9)
+  }
+});
+
 test('mass uses every unit and the worn pack relief, independently of cell count',()=>{
   const p=I.insert(I.empty('trail'),{stone:120}).pack;
   assert.equal(I.grams(p),42000);
@@ -113,7 +184,7 @@ test('six permanent slots keep their layout, full weight and contents through ba
 
 test('armor only fits its own slot, contributes full weight and is retained when the pack comes off',()=>{
   const g=island();
-  g.action('craft','helmet');g.action('craft','armor');
+  assert(g.award({helmet:1,armor:1}));
   const first=I.load(g.pack());
   assert(!g.bagOp({action:'wear',slot:'head',id:item(g,'armor').id}));
   for(const [slot,k] of Object.entries(I.gearSlots)){
@@ -173,7 +244,7 @@ function packPanel(g){
   const listeners={};
   require('../src/pack-ui.js');
   global.addEventListener=()=>{};
-  const ui={classList:{contains:k=>k==='packing'},querySelector:()=>true,
+  const ui={classList:{contains:k=>k==='packing'},querySelector:q=>q==='[data-model]'?null:{style:{},classList:{add(){}}},
     addEventListener:(k,fn)=>listeners[k]=fn};
   const bar=PackUI(g,ui,{render(){},notice(){},ico:k=>'['+k+']',btn:t=>t,esc:t=>t});
   delete global.addEventListener;
@@ -234,7 +305,7 @@ test('Shift-click chooses the visible destination, merges stacks and preserves p
   shift(item(g,'wood'));assert.equal(g.own.storage.wood,14);
   click({stock:'wood'},true);assert.equal(g.own.bag.wood,14);check(g);
   bar.reset();g.start(map);
-  chest(g,{wood:10});g.interact();bar.search();
+  chest(g,{wood:10});g.interact();bar.search();bar.update(.2);
   shift(g.container.grid.items[0],'box');
   assert.equal(g.run.loot.wood,10);
   assert.deepEqual(g.pack().items.filter(i=>i.k==='wood').map(i=>i.n),[20,4]);
@@ -306,9 +377,19 @@ test('a chest remembers rotated and split stacks, returned supplies and empty ce
 
 test('overweight pickup and crafting failures preserve the source and all ingredients',()=>{
   const g=island();
-  assert(g.award({stone:66}));
+  assert(g.award(World.recipes.smithy));
+  g.tool='hammer';g.build='smithy';g.work({x:-2,z:1,y:0});
+  assert(g.has('smithy'));
+  for(const k of ['stoneArrow','bow']){
+    assert(g.award(World.skills[k].cost));g.action('learn',k);
+    assert(World.knows(g.own,k));
+  }
+  assert(g.award({stone:66,herb:1}));
   const before=structuredClone(g.own);
-  g.action('craft','block');
+  let message;
+  g.notice=text=>message=text;
+  g.action('craft','bow');
+  assert.match(message,/负重/);
   assert.deepEqual(g.own,before);
   const rock=g.own.objects.find(o=>o.kind==='rock');at(g,rock);
   g.interact(rock);
@@ -322,7 +403,10 @@ test('overweight pickup and crafting failures preserve the source and all ingred
   g.run.drops.push(d);g.tick(.02,{});
   assert(g.run.drops.includes(d));check(g);
   g.finish(false,'test');check(g);
-  assert.deepEqual(g.own.bag,before.bag)
+  assert.deepEqual(g.own.bag,before.bag);
+  assert(g.bagOp({action:'store',id:item(g,'stone').id}));
+  g.action('craft','bow');
+  assert.equal(g.own.bag.bow,1);check(g)
 });
 
 test('opening, choosing quantities, rotating, reopening and looting leave the map template unchanged',()=>{

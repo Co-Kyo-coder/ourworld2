@@ -23,7 +23,7 @@ const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
 const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
 global.window={MAP_DATA:maps};require('../src/maps.js');
 const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
-const files='raster buildings nature icons skins portrait-store maps world inventory vision carry ground impact reefs render machines combat minimap audio network game coop pack-ui ui main'.split(' ');
+const files='raster buildings nature icons skins portrait-store maps world inventory item-models vision carry ground impact reefs render machines combat minimap audio network game coop pack-ui ui main'.split(' ');
 const scripts=files.map(n=>'<script>\n'+text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')+'\n</script>').join('\n');
 let html=text('src/shell.html').replace('/*STYLE*/',()=>text('src/style.css')+'\n'+text('src/pack.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
 fs.writeFileSync('index.html',html);fs.writeFileSync(dir+'/Tidehaven.html',html);

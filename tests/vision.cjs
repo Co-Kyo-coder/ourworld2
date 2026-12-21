@@ -39,6 +39,13 @@ test('auto sight only darkens enclosed rooms, independently for each player',()=
   assert(!g.sight().full);
   assert.equal(g.sight().at(30,7),0);
   assert(g.w.solid(30,14));
+  const eye=Combat.frostEye(g.run.c);
+  assert(!g.sight().visible(eye));
+  Object.assign(g.p,eye.anchor);
+  const archive=g.sight();
+  for(let z=3;z<=13;z++)for(let x=23;x<=37;x++){
+    if(!g.w.solid(x,z))assert(archive.at(x,z)>0,'dark spot in archive '+[x,z]);
+  }
   g.changeFloor(false);
   assert(g.sight().full);
 });

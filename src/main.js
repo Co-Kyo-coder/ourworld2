@@ -29,10 +29,14 @@
    Sound.unlock();
    if(['Space','Tab','ArrowUp','ArrowRight','ArrowLeft','ArrowDown'].includes(e.code))e.preventDefault();
    if(e.repeat)return;
+   if(ui.page==='talk'&&e.code!=='Escape'){
+     if(['KeyF','Space','Enter'].includes(e.code)){e.preventDefault();ui.advanceTalk()}
+     return
+   }
    if(ui.page==='search'&&e.code==='KeyF'){clear();ui.open('');return}
    if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
-     if(!g.paused&&(g.carry||g.task||g.build||g.confirmBreak)){
+     if(!g.paused&&(g.carry||g.task||g.build||g.display||g.confirmBreak)){
        g.cancelWork();
        if(g.build){g.build=null;g.tool=g.own.weapon}
        return
@@ -67,6 +71,7 @@
  canvas.addEventListener('pointerleave',()=>{offset=null;g.pointerEvent=null});
  canvas.addEventListener('pointerdown',e=>{
    if(g.paused||![0,2].includes(e.button))return;
+   if(e.button===2&&g.display)return g.dropCollectible();
    const plane=e.button===2&&(g.tool==='block'||g.tool==='pick'&&g.p.y<=-3);
    const tile=g.view.pointer(e,g.p.y,plane);
    if(g.run){

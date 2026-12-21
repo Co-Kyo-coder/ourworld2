@@ -666,9 +666,11 @@
       art.furnace();rect(slate,4,1,6,8);rect(steel,3,1,8,2);rect(honey,4,5,6,1);
       rect(oak,13,5,6,1);rect(amber,2,8,20,2);rect(gold,3,8,18,1);spark(white,12,16,3)
     },
-    furnace(){
+    coldFurnace(){art.furnace(false)},
+    furnace(lit=true){
       rect(chestnut,13,2,6,8);rect(slate,12,2,8,2);
       rect(slate,3,7,18,14);rect(steel,4,8,16,3);rect(ink,6,11,12,9);rect(amber,2,19,20,3);
+      if(!lit){rect(slate,7,17,10,2);rect(navy,10,16,4,2);return}
       poly(red,7,18,8,12,10,15,13,9,14,16,16,13,17,18);poly(gold,9,18,12,14,14,18)
     },
     magicBook(){
@@ -959,8 +961,10 @@
       rect(steel,4,19,16,2);rect(ice,6,18,12,1);
       poly(aqua,3,11,12,2,21,11,15,11,15,16,9,16,9,11)
     },
-    dash() {
-      for(const x of [2,11])poly(x===2?amber:gold,x,4,x+4,4,x+11,12,x+4,20,x,20,x+6,12)
+    roll() {
+      poly(amber,3,15,3,9,6,5,10,3,15,3,20,7,20,10,16,8,13,6,9,7,6,11,6,15);
+      poly(gold,14,11,22,8,20,17,18,15,15,19,9,21,4,18,10,18,15,14,16,13);
+      oval(cream,11,12,3)
     },
   };
 

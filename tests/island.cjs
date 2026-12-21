@@ -64,6 +64,13 @@ function use(g,kind,match=()=>true) {
   place(g,o.x,z,g.w.floor(o.x,z));
   assert.equal(g.find(),o);
   g.interact();
+  if(o.giftText){
+    assert.equal(g.talk,o);
+    g.endTalk(true);
+    for(const d of [...g.run.drops].filter(d=>d.gift)){
+      place(g,d.x,d.z,d.y);assert(g.useNearby())
+    }
+  }
   if(o.sourceId&&g.container?.key===o.sourceId)require('./loot-actions.cjs')(g,Inventory);
   return o;
 }
@@ -136,8 +143,8 @@ test('research requires the facility, prerequisites and materials, and persists 
   assert(g.award({turnip:1}));
   const med=s.bag.med,blocks=s.bag.block;
   g.action('craft','med');g.action('craft','block');
-  assert.equal(s.bag.med,med+2);
-  assert.equal(s.bag.block,blocks+4);
+  assert.equal(s.bag.med,med);
+  assert.equal(s.bag.block,blocks);
   g.action('equip','sword');
   g.start({...snow,enemies:[]});
   assert.equal(g.p.maxHp,120);
@@ -147,6 +154,8 @@ test('research requires the facility, prerequisites and materials, and persists 
   g.tick(.05,{attack:true,dash:true});
   assert.equal(g.p.defense,0);assert.equal(g.p.inv,.34);
   assert(Math.abs(g.p.energy-19.3)<1e-6);
+  assert.equal(g.run.c.hands[0].swing,null);
+  advance(g,Game.rollTime);g.tick(.01,{attack:true});
   assert.equal(g.run.c.hands[0].swing.damage,29);
   g.finish(false);
   assert.equal(g.p.maxHp,120);
@@ -155,14 +164,14 @@ test('research requires the facility, prerequisites and materials, and persists 
 
 test('only learned plans can be produced at their station, and the item works on an expedition',()=>{
   for(const [item,cost] of Object.entries(World.plans)){
-    if(item==='sword')continue; // Starter sword upgrades have their own test.
     const g=island(),s=g.own,id=World.planSkill(item),node=World.skills[id];
     const kind=node.building;
     assert(g.award(World.recipes[kind]));
     build(g,kind,-2,1);
     if(item==='ammo')assert(g.bagOp({action:'store',id:s.pack.items.find(i=>i.k==='ammo').id}));
     assert(g.award(cost));
-    g.action('craft',item);assert(!s.bag[item]);
+    const locked={...s.bag};
+    g.action('craft',item);assert.deepEqual(s.bag,locked,item);
     if(item==='manaPotion')s.learned.push('book','magicBook');
     s.blueprints.push(...World.diagrams,'softWire','sulfur');
     const path=[];
@@ -175,12 +184,14 @@ test('only learned plans can be produced at their station, and the item works on
     for(const k of path){
       assert(g.award(World.skills[k].cost));g.action('learn',k);
     }
-    assert(!s.bag[item]);
-    const before={...s.bag};World.add(before,cost,-1);before[item]=World.count[item]||1;
+    assert.equal(s.bag[item],locked[item],item);
+    const before={...s.bag};World.add(before,cost,-1);World.add(before,{[item]:World.count[item]||1});
     g.action('craft',item);assert.deepEqual(s.bag,before);
     if(World.weapons.includes(item))assert.equal(Game.create().own.weapon,item);
     work(g,'pick',-2,1,false,g.w.obstacle(-2,1));
-    assert(g.award(cost));g.action('craft',item);assert.equal(s.bag[item],World.count[item]||1);
+    assert(g.award(cost));
+    const refunded={...s.bag};
+    g.action('craft',item);assert.deepEqual(s.bag,refunded,item);
     if(!World.weapons.includes(item)&&!World.potions.includes(item))continue;
     if(World.armory[item]?.branch==='弓弩')assert(g.award({stoneArrow:World.armory[item].pellets}));
     if(item==='shotgun')assert(g.award({shell:1}));
@@ -204,6 +215,7 @@ test('only learned plans can be produced at their station, and the item works on
       assert.equal(c.weapon,item);
       const spec=World.armory[item];
       if(World.casters.includes(item))assert.equal(c.shots[0].kind,'pulse');
+      else if(item==='sword')assert.equal(c.hands[0].swing.damage,24);
       else if(spec.speed){
         assert.equal(c.shots.length,spec.pellets);
         assert.equal(c.shots[0].kind,spec.kick?'shot':item==='knife'?'knife':'bow');
@@ -337,23 +349,51 @@ test('magic drops use independent rolls for monsters, ore and expeditions',()=>{
   }
 });
 
+test('ironworking needs materials and unlocks only iron sheets and charcoal',()=>{
+  const g=island(),s=g.own;
+  assert.equal(s.bag.iron,3);
+  build(g,'smithy',-2,1);
+  assert(g.award({ironOre:1},{stone:s.bag.stone}));
+  const before=structuredClone(s);
+  g.action('learn','furnace');
+  g.action('craft','iron');g.action('craft','charcoal');
+  assert.deepEqual(s,before);
+  assert(g.award(World.skills.furnace.cost));
+  g.action('learn','furnace');
+  assert.deepEqual(s.learned,['furnace']);
+  assert.deepEqual(new Set(Object.keys(World.plans).filter(k=>!World.recipeLock(s,k))),new Set(['iron','charcoal']));
+  assert.deepEqual(World.plans.iron,{ironOre:1});
+  assert.deepEqual(World.plans.charcoal,{wood:1});
+  for(const id of ['knife','saber','rapier','greatsword','blastFurnace','ironArrow','ammo']){
+    assert.equal(World.skills[id].cost.iron,id==='blastFurnace'?2:1,id);
+  }
+  assert.equal(World.plans.knife.iron,2);
+  assert.equal(World.plans.ironArrow.iron,1);
+  for(const cost of [...Object.values(World.plans),...Object.values(World.skills).map(n=>n.cost)]){
+    assert(!Object.hasOwn(cost,'ingot'));
+  }
+});
+
 test('the two roots are independent, both are required for iron arrows and the furnaces consume real inputs',()=>{
   const g=island(),s=g.own;
   build(g,'smithy',-2,1);
   assert(g.award({ironOre:8,stone:12,wood:6}));
   const learn=k=>g.action('learn',k),craft=k=>g.action('craft',k);
-  learn('stoneArrow');learn('bow');learn('ironArrow');craft('ingot');
-  assert.deepEqual(s.learned,['stoneArrow','bow']);assert(!s.bag.ingot);
+  learn('stoneArrow');learn('bow');learn('ironArrow');craft('iron');
+  assert.deepEqual(s.learned,['stoneArrow','bow']);assert.equal(s.bag.ironOre,8);
   learn('furnace');
-  for(let i=0;i<3;i++)craft('ingot');
-  assert.equal(s.bag.ingot,3);assert.equal(s.bag.ironOre,5);
+  const iron=s.bag.iron;
+  for(let i=0;i<3;i++)craft('iron');
+  assert.equal(s.bag.iron,iron+3);assert.equal(s.bag.ironOre,5);
   learn('ironArrow');assert(World.knows(s,'ironArrow'));
+  assert.equal(s.bag.iron,iron+2);
   const wood=s.bag.wood;
   craft('charcoal');assert.equal(s.bag.charcoal,1);assert.equal(s.bag.wood,wood-1);
   learn('blastFurnace');learn('saber');craft('steel');
   assert(!s.bag.steel&&!World.knows(s,'blastFurnace')&&!World.knows(s,'saber'));
   assert(g.award({blastPlan:1}));
   learn('blastFurnace');craft('steel');
+  assert.equal(s.bag.iron,iron);
   assert.equal(s.bag.charcoal,0);assert.equal(s.bag.ironOre,3);assert.equal(s.bag.steel,1);
   assert(!World.validSkills(['furnace','ironArrow']));
   assert(!World.validSkills(['stoneArrow','ironArrow']));
@@ -387,7 +427,7 @@ test('only a living rescued 芽芽 unlocks sulfur seeds, and only the crop harve
   const g=island(),s=g.own;
   assert.deepEqual(World.seedChoices(s),['seed','spore']);
   assert.equal(World.db.herb,'心心草');
-  assert(!s.bag.sulfurSeed&&!World.craft.sulfurSeed&&!World.forgeLoot.includes('sulfurSeed'));
+  assert(!s.bag.sulfurSeed&&!World.plans.sulfurSeed&&!World.forgeLoot.includes('sulfurSeed'));
   assert(Object.values(s.plots).every(p=>[null,'turnip','herb'].includes(p.plant)));
   build(g,'market',-2,1);
   s.coins=90;
@@ -424,7 +464,7 @@ test('firearms require both discoveries, and hidden shells gate the shotgun even
   build(g,'smithy',-2,1);
   s.objects.push({kind:'factory',x:4,z:4,y:0});
   s.blueprints.push('sulfur');
-  Object.assign(s.storage,{iron:80,ingot:3,powder:6,stone:40,wood:40,sulfur:2});
+  Object.assign(s.storage,{iron:80,powder:6,stone:40,wood:40,sulfur:2});
   for(const root of ['powder','furnace']){
     s.learned=[root];
     const before=structuredClone(s.storage);
@@ -470,7 +510,7 @@ test('older firearms restore paid research only after the new parent is learned'
   for(const k of ['gun','carbine'])assert(World.knows(s,k));
   assert(!World.visibleSkill(s,'rifle'));
   assert(!World.visibleSkill(s,'shotgun'));
-  assert(g.award({shell:1}));g.action('learn','shell');
+  assert(g.award({shellPlan:1,iron:1}));g.action('learn','shell');
   assert(World.knows(Game.create().own,'shotgun'))
 });
 
@@ -645,6 +685,21 @@ test('trade drops use independent expedition copies and include common and valua
   assert.deepEqual(snow,original);
 });
 
+test('a found staff can be held before studying it, but cannot cast a known book spell',()=>{
+  const g=island();
+  g.own.learned=['book','magicBook'];
+  assert(g.award({staff:1}));
+  assert(g.bagOp({action:'equip',k:'staff'}));
+  assert.equal(g.heldWeapon(),'staff');
+  assert.equal(Game.decode(structuredClone(g.own)).weapon,'staff');
+  assert(!g.bagOp({action:'spell',k:'pulse'}));
+  g.start(snow);
+  g.tick(1/60,{attack:true});
+  assert.equal(g.weapon,'staff');
+  assert.equal(g.run.c.shots.length,0);
+  assert.equal(g.p.mana,100)
+});
+
 test('older saves default to no skills or coins and invalid progression is rejected',()=>{
   const old=World.initial();
   delete old.coins;delete old.learned;
@@ -653,11 +708,6 @@ test('older saves default to no skills or coins and invalid progression is rejec
   assert.throws(()=>Game.decode({...s,spell:'frost'}));
   assert.throws(()=>Game.decode({...s,bookSpell:'slime'}));
   assert.equal(Game.decode({...s,bookSpell:undefined}).bookSpell,'pulse');
-  const g=island();
-  assert(g.award({staff:1}));
-  g.bagOp({action:'equip',k:'staff'});
-  assert.equal(g.own.weapon,'unarmed');
-  assert.equal(Game.decode({...g.own,weapon:'staff'}).weapon,'unarmed');
   for(const learned of [['flame'],['ward','ward'],['bogus']])assert.throws(()=>Game.decode({...s,learned}));
   assert.throws(()=>Game.decode({...s,coins:-1}));
 });
@@ -756,31 +806,70 @@ test('old player classes are discarded without changing residents, progression o
   assert(!Object.hasOwn(h.own,'job'));assert.equal(h.p.maxHp,120)
 });
 
-test('crafting gates, sword cap and unaffordable recipes',()=>{
-  const g=island(),s=g.s;
-  assert.equal(g.p.maxHp,100);
+test('the starter sword is usable immediately and learning its recipe produces separate ordinary swords',()=>{
+  const g=island(),s=g.own;
+  assert.equal(s.bag.sword,1);
+  g.action('equip','sword');
+  assert.equal(s.weapon,'sword');
+  build(g,'smithy',-2,1);
+  Object.assign(s.storage,{iron:7,wood:8});
+  const locked=structuredClone(s);
+  g.action('learn','sword');g.action('craft','sword');
+  assert.deepEqual(s,locked);
+  g.action('learn','furnace');
+  assert.equal(World.recipeLock(s,'sword'),'先学习短剑');
+  const before=structuredClone(s);
   g.action('craft','sword');
-  assert.equal(s.upgrade,0);
+  assert.deepEqual(s,before);
+  g.action('learn','sword');
+  assert.equal(World.recipeLock(s,'sword'),'');
+  assert.equal(s.bag.sword,1);
+  assert.equal(s.storage.iron,before.storage.iron-1);
+  assert.equal(s.bag.wood,before.bag.wood-1);
+  const make=()=>{
+    const count=World.available(s,'sword'),iron=World.available(s,'iron'),wood=World.available(s,'wood');
+    g.action('craft','sword');
+    assert.equal(World.available(s,'sword'),count+1);
+    assert.equal(World.available(s,'iron'),iron-2);
+    assert.equal(World.available(s,'wood'),wood-2);
+    assert.equal(s.weapon,'sword');
+    assert(!Object.hasOwn(s,'upgrade'));
+    assert(Inventory.valid(s.pack,s.bag));
+  };
+  make();
+  const swords=s.pack.items.filter(i=>i.k==='sword');
+  assert.equal(swords.length,2);
+  assert.notEqual(swords[0].id,swords[1].id);
+  assert(g.bagOp({action:'store',id:swords[0].id}));
+  assert.equal(s.weapon,'sword');
+  assert(g.bagOp({action:'store',id:swords[1].id}));
+  assert.equal(s.weapon,'unarmed');
+  assert.equal(s.storage.sword,2);
+  make();
+  assert.equal(s.bag.sword,1);
+  assert(g.bagOp({action:'withdraw',k:'sword',one:true}));
+  make();
+  assert.equal(s.bag.sword,3);
+  assert.equal(s.storage.sword,1);
+  const exhausted=structuredClone(s);
+  g.action('craft','sword');
+  assert.deepEqual(s,exhausted);
+});
+
+test('disabled workshop recipes do not spend materials',()=>{
+  const g=island(),s=g.own;
+  assert(g.has('workshop'));
   build(g,'smithy',-2,1);
   g.action('learn','furnace');
-  assert(g.award({ingot:3}));
-  g.action('learn','sword');
-  g.action('craft','sword');
-  assert.equal(s.upgrade,1);
-  const before={...s.bag};
-  for(const k of ['gun','bow','sword','pass','ammo']) g.action('craft',k);
-  assert.deepEqual(s.bag,before);
-  g.award({iron:12,ingot:6,core:1,wood:10});
-  g.action('craft','sword');
-  g.action('craft','sword');
-  const ingot=s.bag.ingot;
-  g.action('craft','sword');
-  assert.equal(s.upgrade,3);
-  assert.equal(s.bag.ingot,ingot);
-  g.action('craft','pass');
-  assert.equal(s.bag.pass,1);
-  assert.equal(s.bag.core,0);
-  assert.equal(g.p.maxHp,100);
+  assert(World.knows(s,'furnace'));
+  Object.assign(s.storage,{ironOre:4,iron:5,wood:20,stone:10,turnip:3,core:2});
+  const before=structuredClone(s);
+  for(const k of ['ingot','helmet','armor','med','pass','seed','spore','block']){
+    assert(!Object.hasOwn(World.plans,k));
+    g.action('craft',k)
+  }
+  for(const k of ['gun','bow','ammo'])g.action('craft',k);
+  assert.deepEqual(s,before);
 });
 
 test('failed run discards loot, successful return unlocks factory, then ammo',()=>{
@@ -837,10 +926,9 @@ test('failed run discards loot, successful return unlocks factory, then ammo',()
   assert(s.blueprints.includes('blueprint'));
 });
 
-test('a crafted pass opens the port, lens enables greenhouse',()=>{
+test('a recovered pass opens the port, lens enables greenhouse',()=>{
   const g=island(),s=g.s;
-  g.award({core:1});
-  g.action('craft','pass');
+  assert(g.award({pass:1}));
   g.start({...port,enemies:[]});
   assert(use(g,'door').open);
   use(g,'crate',o=>o.loot.lens);
@@ -879,7 +967,7 @@ test('dry plots pause growth, harvest restores seeds and a hoe can reclaim a plo
   assert.equal(s.crops,1);
   assert(!plot.water && !plot.plant);
   g.action('craft','med');
-  assert.equal(bag.turnip,1);
+  assert.equal(bag.turnip,2);
   const meds=bag.med;
   g.p.hp=22;
   g.heal();
@@ -917,13 +1005,16 @@ test('home projects combine carried and stored ingredients without withdrawing t
   assert.equal(s.plots['1,3'].plant,'turnip');assert.equal(s.storage.seed,5);
   assert(g.bagOp({action:'withdraw',k:'wood',one:true}));
   assert.equal(World.available(s,'wood'),14);
-  g.action('craft','helmet');
-  assert.equal(s.bag.helmet,1);
-  assert.equal(s.bag.wood,0);assert.equal(s.storage.wood,12);assert.equal(s.storage.iron,2);
+  s.objects.push({kind:'enchant',x:4,z:4,y:0});
+  s.storage.herb=1;
+  s.learned.push('book');
+  g.action('craft','book');
+  assert.equal(s.bag.book,1);assert.equal(s.storage.herb,0);
+  assert.equal(s.bag.wood,0);assert.equal(s.storage.wood,12);assert.equal(s.storage.iron,3);
   assert.equal(World.buildError(s,g.w,g.p,'gym',-2,1),'');
   build(g,'gym',-2,1);
   assert(g.has('gym'));assert.equal(s.storage.wood,7);
-  assert.equal(s.storage.stone,7);assert.equal(s.storage.iron,1);
+  assert.equal(s.storage.stone,7);assert.equal(s.storage.iron,2);
   s.storage.turnip=1;
   g.action('learn','vitality');assert(s.learned.includes('vitality'));
   assert.equal(s.storage.turnip,0);assert.equal(s.storage.stone,5);
@@ -937,18 +1028,20 @@ test('failed crafting and an invalid placement spend neither stored nor carried 
   const g=island(),s=g.own;
   assert(g.bagOp({action:'change',type:'none'}));
   assert(g.bagOp({action:'withdraw',k:'iron',one:true}));
+  s.objects.push({kind:'smithy',x:-2,z:1,y:0});
+  s.learned.push('stoneArrow','crossbow');
   const before=structuredClone(s);
-  g.action('craft','helmet');
+  g.action('craft','crossbow');
   g.action('craft','pass');
   work(g,'block',0,1);
   assert.deepEqual(s,before);
   assert(g.bagOp({action:'store',id:s.pack.items.find(i=>i.k==='med').id}));
   g.start({...snow,enemies:[]});g.p.hp=10;g.heal();
   assert.equal(g.p.hp,10);assert.equal(s.storage.med,3);
-  g.action('craft','block');assert.equal(s.storage.stone,before.storage.stone)
+  g.action('craft','stoneArrow');assert.equal(s.storage.stone,before.storage.stone)
 });
 
-test('mining yields raw iron ore and only crafting converts it to iron sheets',()=>{
+test('mining yields raw ore and only the smithy can turn it into iron sheets after research',()=>{
   const g=island(),initial=g.s.bag.iron;
   for(const [kind,n] of [['ore',4],['rock',1]]){
     const o=g.s.objects.find(a=>a.kind===kind),before=g.s.bag.ironOre||0;
@@ -957,12 +1050,17 @@ test('mining yields raw iron ore and only crafting converts it to iron sheets',(
     assert.equal(g.s.bag.ironOre,before+n);
     assert.equal(g.s.bag.iron,initial)
   }
-  const restored=Game.create();
-  assert.equal(restored.s.bag.ironOre,5);
-  restored.action('craft','iron');
-  assert.equal(restored.s.bag.ironOre,4);
-  assert.equal(restored.s.bag.iron,initial+1);
-  assert(Inventory.valid(restored.pack(),restored.s.bag))
+  g.action('craft','iron');
+  assert.equal(g.s.bag.ironOre,5);assert.equal(g.s.bag.iron,initial);
+  place(g,0,1);
+  build(g,'smithy',-2,1);
+  g.action('craft','iron');
+  assert.equal(g.s.bag.ironOre,5);
+  g.action('learn','furnace');
+  const iron=g.s.bag.iron;
+  g.action('craft','iron');
+  assert.equal(g.s.bag.ironOre,4);assert.equal(g.s.bag.iron,iron+1);
+  assert(Inventory.valid(g.pack(),g.s.bag))
 });
 
 test('terracing, shaft, traversable tunnel, cutaway, bedrock and protection',()=>{
@@ -1153,7 +1251,7 @@ test('guest actions leave the island unchanged and malformed saves fall back to 
   const g=island(),before=JSON.stringify(g.s);
   g.guest=true;
   g.action('removeCandidate',1);
-  g.action('craft','sword');
+  g.action('craft','stoneArrow');
   g.action('expand');
   g.action('sleep');
   work(g,'hoe',1,2);

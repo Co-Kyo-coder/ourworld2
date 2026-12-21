@@ -11,7 +11,7 @@ window.World = (()=>{
     slime:'史莱姆召唤',haste:'神行术',slimeScroll:'史莱姆召唤卷轴',hasteScroll:'神行术卷轴',
     staff:'简易法杖',unarmed:'空手',ironOre:'铁矿',ingot:'铁锭',charcoal:'木炭',steel:'精钢',
     stoneArrow:'石箭',ironArrow:'铁箭',wireSeed:'钢丝棉种子',softWire:'细软钢丝',fiber:'硬化纤维',
-    furnace:'熔炉',blastFurnace:'高炉',blastPlan:'高炉图纸',
+    furnace:'冶铁升级',blastFurnace:'高炉',blastPlan:'高炉图纸',
     elixir:'生命药水',vigor:'活力药水',stoneSkin:'石肤药水',
     manaPotion:'魔力药水',pulse:'星辉弹',fireball:'火球术',frost:'冰霜箭',lightning:'闪电术',
     wisp:'召唤灵火',sentinel:'召唤雷塔',mend:'群体治愈',barrier:'守护结界',
@@ -31,7 +31,6 @@ window.World = (()=>{
     woodDoor:{wood:3},fence:{wood:1},fenceGate:{wood:2},lamp:{wood:1,iron:1},bench:{wood:2},sign:{wood:1},tower:{stone:12,wood:6,core:1}
   };
   const tech={factory:'blueprint',greenhouse:'lens'};
-  const craft={iron:{ironOre:1},helmet:{iron:1,wood:2},armor:{iron:2,wood:4},med:{turnip:1},pass:{iron:3,wood:2,core:1},seed:{wood:1},spore:{stone:1},block:{stone:1}};
   // spore/herb are the basic herb in saves, recipes and map templates.
   const crops={seed:'turnip',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur'};
   const seedChoices=s=>Object.keys(crops).filter(k=>k==='seed'||k==='spore'||available(s,k)>0);
@@ -39,7 +38,7 @@ window.World = (()=>{
   const hasHerbalist=s=>s.friends.some(f=>f.skin===herbalist);
   const cartridges=['ammo','shell'];
   const seedFor=Object.fromEntries(Object.entries(crops).map(([k,v])=>[v,k]));
-  const count={stoneArrow:12,ironArrow:12,ammo:24,shell:8,med:2,seed:4,spore:3,block:4};
+  const count={knife:6,stoneArrow:12,ironArrow:12,ammo:24,shell:8};
   const hidden=['wildCrossbow','fanbow','rapier','greatsword','shell','rifle','longbow'];
   const diagrams=['blastPlan',...hidden.map(k=>k+'Plan')];
   const forgeLoot=['ironOre','stoneArrow','wireSeed',...diagrams,...hidden];
@@ -50,12 +49,12 @@ window.World = (()=>{
     if(branch==='枪械')armory[id].ammo=id==='shotgun'?'shell':'ammo'
   }
   const shot=(speed,kick=0,pellets=1,spread=0)=>({speed,kick,pellets,spread});
-  weapon('投掷','knife','飞刀',{ingot:1},{ingot:2,wood:1},[2,1,420],'甩腕投掷',19,.31,5.8,shot(14));
-  weapon('弓弩','bow','猎弓',{wood:2},{wood:4,herb:1},[3,2,1300],'快拉平射',27,.57,8.2,shot(10.5));
+  weapon('投掷','knife','飞刀',{iron:1},{iron:2,wood:1},[2,1,70],'甩腕投掷',19,.31,5.8,shot(14));
+  weapon('弓弩','bow','猎弓',{wood:2},{wood:4,herb:1},[3,2,1300],'快拉平射',27,.57,8.2,shot(12.075));
   weapon('弓弩','crossbow','弩',{iron:3,wood:3},{iron:3,wood:4,core:1},[3,2,1950],'托弩直射',56,.83,10,shot(17));
   weapon('弓弩','wildCrossbow','野人弩',{wood:3,softWire:1},{wood:5,iron:2,fiber:1},[3,2,2160],'重弩贯射',82,.94,11,shot(19));
-  weapon('弓弩','longbow','紫杉长弓',{wood:4,herb:2},{wood:7,iron:2,herb:2},[4,2,1800],'高举满弦',68,1.02,12,shot(20));
-  weapon('弓弩','fanbow','三羽短弓',{wood:3,softWire:1},{wood:6,iron:1,fiber:1},[3,2,1550],'斜持三箭齐射',22,.71,7,shot(12,0,3,.16));
+  weapon('弓弩','longbow','紫杉长弓',{wood:4,herb:2},{wood:7,iron:2,herb:2},[4,2,1800],'高举满弦',68,1.02,12,shot(23));
+  weapon('弓弩','fanbow','三羽短弓',{wood:3,softWire:1},{wood:6,iron:1,fiber:1},[3,2,1550],'斜持三箭齐射',22,.71,7,shot(13.8,0,3,.16));
   weapon('枪械','gun','左轮',{iron:2},{iron:4,wood:2},[2,2,1650],'单手速射',25,.26,8.6,shot(16,.48));
   weapon('枪械','carbine','卡宾枪',{iron:3,wood:2},{iron:6,wood:3,core:1},[3,2,2450],'抵肩连射',18,.145,9,shot(19,.36));
   weapon('枪械','shotgun','短管霰弹枪',{iron:4,stone:3},{iron:6,wood:4},[3,2,2900],'腰射散弹',19,.89,5.5,shot(14,1.2,5,.105));
@@ -64,10 +63,10 @@ window.World = (()=>{
   const arc=(start,turn,pitch,rise,wind,tip)=>({motion:{type:'arc',start,turn,pitch,rise,wind,tip}});
   const thrust=(width,wind,tip,lift)=>({motion:{type:'thrust',width,wind,tip,lift}});
   const slam=(width,wind,tip,tilt)=>({motion:{type:'slam',width,wind,tip,tilt}});
-  weapon('刀剑','saber','精钢长刀',{ingot:1,wood:1},{steel:2,wood:2},[3,1,1650],'右上斜斩',36,.39,2.15,arc(-1.38,2.7,.62,-1.02,.22,19));
+  weapon('刀剑','saber','精钢长刀',{iron:1,wood:1},{steel:2,wood:2},[3,1,1650],'右上斜斩',36,.39,2.15,arc(-1.38,2.7,.62,-1.02,.22,19));
   weapon('刀剑','dagger','月牙匕首',{iron:2},{iron:3,wood:1},[2,1,560],'反手上挑',23,.215,1.32,arc(.94,-1.98,-.44,1.25,.13,10));
-  weapon('刀剑','rapier','银质细剑',{ingot:1,herb:1},{steel:2,wood:2},[3,1,1180],'弓步直刺',43,.41,2.58,thrust(.19,.21,21,1.5));
-  weapon('刀剑','greatsword','浪潮阔剑',{stone:4,ingot:1},{steel:3,wood:3,core:1},[4,2,3150],'双手过顶劈',83,.92,2.38,slam(.58,.38,23,.14));
+  weapon('刀剑','rapier','银质细剑',{iron:1,herb:1},{steel:2,wood:2},[3,1,1180],'弓步直刺',43,.41,2.58,thrust(.19,.21,21,1.5));
+  weapon('刀剑','greatsword','浪潮阔剑',{stone:4,iron:1},{steel:3,wood:3,core:1},[4,2,3150],'双手过顶劈',83,.92,2.38,slam(.58,.38,23,.14));
   weapon('长柄武器','spear','白蜡长枪',{wood:3,iron:1},{wood:5,iron:2},[4,1,1750],'收枪平扎',40,.48,3.24,thrust(.28,.28,27,0));
   weapon('长柄武器','glaive','偃月刀',{wood:4,stone:2},{wood:5,iron:5},[4,2,2650],'低位横扫',53,.69,2.86,arc(-1.82,3.75,-.34,.48,.31,25));
   weapon('长柄武器','trident','涌潮三叉戟',{iron:3,herb:2},{wood:4,iron:6},[4,2,2400],'下潜叉击',57,.65,2.94,thrust(.64,.32,24,-3));
@@ -87,7 +86,7 @@ window.World = (()=>{
   const isCombatTool=k=>k==='unarmed'||weapons.includes(k);
   const mana={max:100,regen:4,potion:60};
   const potions=['elixir','vigor','stoneSkin','manaPotion'];
-  const supplies=['med',...cartridges,'stoneArrow','ironArrow',...potions];
+  const supplies=['med','knife',...cartridges,'stoneArrow','ironArrow',...potions];
   const spells=['pulse','fireball','frost','lightning','wisp','sentinel','mend','barrier','slime','haste'];
   const hiddenSpells={slime:'slimeScroll',haste:'hasteScroll'};
   const scrolls=Object.values(hiddenSpells);
@@ -99,8 +98,8 @@ window.World = (()=>{
     elixir:{turnip:2,herb:1},vigor:{turnip:1,spore:2},stoneSkin:{herb:2,stone:3},manaPotion:{herb:2,spore:1},
     book:{wood:2,herb:1},magicBook:{book:1,herb:2},castingUnit:{castingCore:1,iron:1},staff:{wood:4,herb:2},
     powder:{sulfur:1},ammo:{powder:1,iron:1},shell:{powder:1,iron:2},
-    ingot:{ironOre:1},charcoal:{wood:1},steel:{ironOre:2,charcoal:1},
-    stoneArrow:{wood:1,stone:1},ironArrow:{wood:1,ingot:1},fiber:{softWire:2},sword:{wood:2,ingot:2}
+    charcoal:{wood:1},iron:{ironOre:1},steel:{ironOre:2,charcoal:1},
+    stoneArrow:{wood:1,stone:1},ironArrow:{wood:1,iron:1},fiber:{softWire:2},sword:{iron:2,wood:2}
   };
   // A branch label groups nodes in the UI. Dependencies are checked independently by the simulation.
   const trees={
@@ -115,13 +114,13 @@ window.World = (()=>{
       stoneSkin:{name:'石肤药水配方',icon:'stoneSkin',effect:'远征中获得 25 秒的 30% 减伤',cost:{herb:2,iron:2}}
     }},
     smithy:{name:'锻造',icon:'furnace',nodes:{
-      furnace:{name:db.furnace,icon:'furnace',effect:'用铁矿熔炼铁锭，用木材烧制木炭。',cost:{stone:4,iron:1}},
+      furnace:{name:db.furnace,icon:'furnace',effect:'点燃铁匠铺的炉火，解锁木炭和铁片配方。',cost:{stone:4,iron:1}},
       stoneArrow:{name:db.stoneArrow,icon:'stoneArrow',requires:null,effect:'解锁基础弓弩。石箭每支伤害 +4。',cost:{stone:1,wood:1}},
-      sword:{name:db.sword,icon:'sword',requires:'furnace',effect:'强化初始短剑，每级基础伤害 +6，最高 +3。',cost:{ingot:1,wood:1}},
-      blastFurnace:{name:db.blastFurnace,icon:'blastFurnace',requires:'furnace',effect:'用木炭和铁矿冶炼精钢。',cost:{stone:4,ingot:2},discovery:'blastPlan',hint:'从远征物资箱或补给柜带回高炉图纸'},
-      ironArrow:{name:db.ironArrow,icon:'ironArrow',requires:['stoneArrow','furnace'],effect:'铁箭每支伤害 +10，优先于石箭使用。',cost:{ingot:1,wood:1}},
+      sword:{name:db.sword,icon:'sword',requires:'furnace',branch:'刀剑',effect:'解锁短剑配方。可重复制作，每次获得一把短剑。',cost:{iron:1,wood:1}},
+      blastFurnace:{name:db.blastFurnace,icon:'blastFurnace',requires:'furnace',effect:'用木炭和铁矿冶炼精钢。',cost:{stone:4,iron:2},discovery:'blastPlan',hint:'从远征物资箱或补给柜带回高炉图纸'},
+      ironArrow:{name:db.ironArrow,icon:'ironArrow',requires:['stoneArrow','furnace'],effect:'铁箭每支伤害 +10，优先于石箭使用。',cost:{iron:1,wood:1}},
       powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:'护送芽芽回岛，在贸易站购买硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
-      ammo:{name:db.ammo,icon:'ammo',requires:['powder','furnace'],effect:'制作基础弹药，开启左轮与卡宾枪图纸。',cost:{powder:1,ingot:1}},
+      ammo:{name:db.ammo,icon:'ammo',requires:['powder','furnace'],effect:'制作基础弹药，开启左轮与卡宾枪图纸。',cost:{powder:1,iron:1}},
       shell:{name:db.shell,icon:'shell',requires:'ammo',effect:'制作霰弹。每发可同时射出 5 颗弹丸。',cost:{ammo:3,iron:1}},
       fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，按 9 切换播种，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
     }},
@@ -170,10 +169,20 @@ window.World = (()=>{
   const validSkills=a=>Array.isArray(a)&&a.length===new Set(a).size&&a.every(k=>typeof k==='string'&&
     Object.hasOwn(skills,k)&&parents(k).every(id=>a.includes(id))&&(!skills[k].anyOf||skills[k].anyOf.some(id=>a.includes(id))));
   const health=s=>100+(knows(s,'vitality')?20:0);
-  const stations={manaPotion:'elixir',ingot:'furnace',charcoal:'furnace',steel:'blastFurnace'};
+  const stations={manaPotion:'elixir',charcoal:'furnace',iron:'furnace',steel:'blastFurnace'};
   const planSkill=k=>stations[k]||k;
   const planNeeds=k=>k==='manaPotion'?['elixir','magicBook']:[planSkill(k)];
+  const recipeStation=k=>skills[planSkill(k)].building;
+  function recipeLock(s,k){
+    if(!Object.hasOwn(plans,k))return '无此配方';
+    for(const id of planNeeds(k)){
+      if(!visibleSkill(s,id))return '尚未发现图纸';
+      if(!knows(s,id))return '先学习'+skills[id].name
+    }
+    return ''
+  }
   const oldSkills={potency:'elixir',brewing:'vigor',tonic:'stoneSkin',masonry:'saber',loading:'maul',precision:'crossbow',ward:'fireball',blink:'frost',flame:'lightning'};
+  const collectibles=['vase','whale','watch'];
   const sell={scrap:4,lacquer:3,wire:6,vase:85,whale:125,watch:180};
   const shop={
     wood:{n:4,price:6},stone:{n:4,price:6},iron:{n:2,price:10},med:{n:2,price:12},
@@ -182,7 +191,7 @@ window.World = (()=>{
   const inStock=(s,k)=>Object.hasOwn(shop,k)&&(k!=='sulfurSeed'||hasHerbalist(s));
   function valuables(guard=false,random=Math.random){
     const rare=random()<(guard ? .25 : .06);
-    const pool=rare?['vase','whale','watch']:['scrap','lacquer','wire'];
+    const pool=rare?collectibles:['scrap','lacquer','wire'];
     return {[pool[Math.floor(random()*pool.length)]]:rare?1:1+Math.floor(random()*3)}
   }
   // One extra roll per container. Lockers and guards have better odds.
@@ -237,7 +246,7 @@ window.World = (()=>{
       let plant=x===2?'turnip':x===3?'herb':null;
       plots[key(x,z)]={x,z,y:0,plant,water:!!plant,age:x===2?50:12};
     }
-    return {version:1,forgeVersion:3,coins:0,learned:[],spell:'pulse',bookSpell:'pulse',clock:0,day:1,minute:480,level:0,objects,plots,edits:{},bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',upgrade:0,blueprints:[],friends:[],queue:[1,2,3],skin:0,custom:[],audio:true,raids:0,returned:0,crops:0,lastWork:0,harvests:0,log:[],cleared:[],nextSeed:0};
+    return {version:1,forgeVersion:3,coins:0,learned:[],spell:'pulse',bookSpell:'pulse',clock:0,day:1,minute:480,level:0,objects,plots,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[1,2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,lastWork:0,harvests:0,log:[],cleared:[],nextSeed:0};
   }
   // Integer cells are indexed by the height of their top face. Gaps remain air.
   const bottom=-5;
@@ -389,6 +398,7 @@ window.World = (()=>{
     if(y==null)return '需要陆地';
     if(isHomeDoor(kind)&&y<0)return '请在地表安装门';
     if(Math.hypot(x-p.x,z-p.z)>5.25)return '请靠近建造位置';
+    if(s.displays?.some(o=>overlaps(x,z,kind,o)))return '请先收回工艺品';
     if(s.objects.some(o=>overlaps(x,z,kind,o))||overlaps(x,z,kind,p)||overlaps(x,z,kind,{x:0,z:1}))return '这里已有物体或占用了出生点';
     for(let i=Math.floor(x-a/2+.5);i<=Math.ceil(x+a/2-.5);i++)for(let j=Math.floor(z-b/2+.5);j<=Math.ceil(z+b/2-.5);j++){
       if(w.floor(i,j)!==y||w.floor(i,j,p.y)!==y||s.plots[key(i,j)])return '需要同一高度的空地';
@@ -397,6 +407,6 @@ window.World = (()=>{
     if(!afford(s,recipes[kind]))return '材料不足';
     return ''
   }
-  return {home,raid,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,tech,craft,count,available,afford,add,names,buildError,overlaps,
-    trees,skills,knows,validSkills,health,oldSkills,weapons,isCombatTool,armory,hidden,diagrams,forgeLoot,smithDrop,crops,seedFor,seedChoices,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,mana,sell,shop,valuables};
+  return {home,raid,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,tech,count,available,afford,add,names,buildError,overlaps,
+    trees,skills,knows,validSkills,health,oldSkills,weapons,isCombatTool,armory,hidden,diagrams,forgeLoot,smithDrop,crops,seedFor,seedChoices,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,sell,shop,collectibles,valuables};
 })();

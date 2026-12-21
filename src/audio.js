@@ -4,6 +4,8 @@ window.Sound = (() => {
   let ctx, output, noise, keys, lead, music, timer, next, tick;
   let enabled = true, unlocked = false, theme = 'home';
   const played = Object.create(null);
+  const impacts = new Set(['meleeHit','heavyHit','punchHit','rangedHit','magicHit','killHit']);
+  let lastImpact = -Infinity;
   const pitch = note => 440 * 2 ** ((note - 69) / 12);
 
   // Each row is one bar: bass, three-note broken chord, then four melody
@@ -41,17 +43,17 @@ window.Sound = (() => {
     source.connect(amp);
     amp.connect(bus);
   }
-  function note(bus, at, hz, length, volume, waveform = 'sine', end = hz, attack = .006) {
+  function note(bus, at, hz, length, volume, waveform = 'sine', end = hz, attack = .006, sweep = length) {
     const osc = ctx.createOscillator();
     if (typeof waveform === 'string') osc.type = waveform;
     else osc.setPeriodicWave(waveform);
     osc.frequency.setValueAtTime(hz, at);
-    if (end !== hz) osc.frequency.exponentialRampToValueAtTime(end, at + length);
+    if (end !== hz) osc.frequency.exponentialRampToValueAtTime(end, at + sweep);
     voice(bus, osc, at, length, volume, attack);
     osc.start(at);
     osc.stop(at + length + .015);
   }
-  function brush(at, hz, end, length, volume, bus = output) {
+  function brush(at, hz, end, length, volume, bus = output, attack = .007) {
     const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter();
     source.buffer = noise;
     filter.type = 'bandpass';
@@ -59,7 +61,7 @@ window.Sound = (() => {
     filter.frequency.setValueAtTime(hz, at);
     filter.frequency.exponentialRampToValueAtTime(end, at + length);
     source.connect(filter);
-    voice(bus, filter, at, length, volume, .007);
+    voice(bus, filter, at, length, volume, attack);
     source.start(at, Math.random() * .3);
     source.stop(at + length + .015);
   }
@@ -169,16 +171,46 @@ window.Sound = (() => {
     if (!ctx || !enabled || document.hidden || ctx.state !== 'running') return;
     const t = ctx.currentTime + .003;
     if (t - played[id] < .048) return;
+    // A volley shares one transient. Let the final shatter through at reduced gain.
+    const impact = impacts.has(id), stacked = impact && t - lastImpact < .048;
+    if (stacked && id !== 'killHit') return;
+    if (impact) lastImpact = t;
     played[id] = t;
+    const gain = stacked ? .6 : 1, detune = impact ? .96 + Math.random()*.08 : 1;
+    const thump = (hz,end,length,volume,delay=0) =>
+      note(output,t+delay,hz*detune,length,volume*gain,'triangle',end,.0015,.026);
     const blip = (hz, end, length, volume=.095, delay=0, wave=keys) =>
-      note(output,t+delay,hz,length,volume,wave,end);
+      note(output,t+delay,hz*detune,length,volume*gain,wave,end*detune,impact ? .002 : .006);
     const tune = (notes, gap=.078, length=.32, volume=.092) =>
       notes.forEach((n,i)=>note(output,t+i*gap,pitch(n),length,volume,lead));
-    const hiss = (hz,end,len,volume,delay=0) => brush(t+delay,hz,end,len,volume);
+    const hiss = (hz,end,len,volume,delay=0) => brush(t+delay,hz,end,len,volume*gain,output,impact ? .0015 : .007);
     switch (id) {
       case 'click': blip(760,580,.074,.07); break;
       case 'open': tune([69,76],.055,.16,.073); break;
       case 'loot': tune([78,81,86],.055,.31,.08); break;
+      // Keep the final attack inside each search interval, even in a full crate.
+      case 'reveal0':
+        thump(510,275,.085,.077); hiss(3100,970,.048,.072); break;
+      case 'reveal1':
+        blip(392,440,.11,.072,0,'triangle');
+        blip(622,659,.135,.064,.065,'triangle'); break;
+      case 'reveal2':
+        // Two glass strikes, each with a short, inharmonic overtone.
+        for(const [hz,delay] of [[pitch(74),0],[pitch(86),.088]]){
+          blip(hz,hz,.245,.069,delay,'sine');
+          blip(hz*2.72,hz*2.72,.09,.017,delay,'sine')
+        }
+        break;
+      case 'reveal3':
+        hiss(480,3250,.196,.104);
+        blip(220,880,.19,.052,0,'sine');
+        for(const n of [66,73,81])note(output,t+.105,pitch(n),.33,.052,keys,pitch(n),.023);
+        blip(1319,1319,.18,.027,.235,'sine'); break;
+      case 'reveal4':
+        thump(247,73,.32,.16); hiss(3700,540,.24,.105);
+        tune([62,69,78,81,86],.067,.32,.082);
+        blip(587,587,.32,.05,.268,'triangle');
+        blip(1760,1760,.24,.032,.386,'sine'); break;
       case 'dig': hiss(1200,150,.26,.24); blip(165,75,.17,.125); break;
       case 'build': blip(244,94,.13,.14); blip(370,142,.16,.12,.12); hiss(800,230,.16,.18,.11); break;
       case 'plant': blip(242,520,.14); hiss(1700,350,.14,.1); break;
@@ -190,7 +222,8 @@ window.Sound = (() => {
       case 'break': hiss(1460,240,.24,.24); blip(264,74,.17,.13); hiss(740,215,.15,.12,.1); break;
       case 'jump': blip(156,367,.12,.045); hiss(490,1500,.1,.05); break;
       case 'land': hiss(450,170,.105,.073); blip(125,66,.075,.035); break;
-      case 'dash': hiss(450,2600,.26,.18); break;
+      case 'roll': hiss(520,2300,.19,.19);hiss(1650,330,.21,.15,.105);break;
+      case 'rollLand': thump(182,72,.13,.12);hiss(980,265,.11,.09);break;
       case 'door': blip(148,66,.26,.14); blip(739,635,.12,.08,.14); hiss(1230,225,.34,.18); break;
       case 'rescue': tune([69,74,78,81,78],.104,.48); break;
       case 'depart': hiss(380,1030,.58,.16); tune([57,62,69,74],.156,.62,.1); break;
@@ -205,9 +238,38 @@ window.Sound = (() => {
       case 'shot': hiss(2380,180,.18,.36); blip(188,55,.23,.17); break;
       case 'bow': blip(364,160,.23,.12,0,'triangle'); hiss(820,1750,.16,.12); break;
       case 'hit': blip(215,68,.135,.155); hiss(1660,375,.125,.21); break;
+      case 'wreckLight':
+        thump(184,70,.11,.14); hiss(1580,420,.105,.18);
+        blip(1320,870,.085,.066,.022,'sine'); thump(248,105,.074,.087,.09); break;
+      case 'wreckHeavy':
+        thump(170,47,.27,.29); hiss(1750,185,.2,.27);
+        blip(502,320,.14,.094,.014,'triangle'); hiss(2340,820,.11,.19,.1);
+        thump(137,52,.17,.16,.12); break;
+      case 'heavyHit':
+        // A short metal crack, low body and a delayed rattle in the tail.
+        hiss(4300,710,.074,.36); thump(290,58,.23,.32);
+        blip(948,705,.14,.084,.002,'sine'); blip(1680,1360,.102,.06,.007,'sine');
+        thump(138,67,.145,.14,.029); hiss(2070,480,.16,.16,.038); break;
+      case 'meleeHit':
+        thump(312,81,.19,.24); hiss(3600,590,.105,.29);
+        blip(1370,1180,.17,.073,.004,'sine'); blip(2190,2010,.11,.042,.008,'sine'); break;
+      case 'punchHit':
+        thump(221,68,.20,.27); hiss(1100,260,.13,.31);
+        blip(530,156,.068,.075,.002,'triangle'); break;
+      case 'rangedHit':
+        hiss(4650,1180,.062,.35); blip(1150,320,.061,.125,0,'triangle');
+        thump(320,105,.13,.19,.005); hiss(1850,510,.084,.14,.022); break;
+      case 'magicHit':
+        thump(275,90,.16,.19); hiss(2950,610,.11,.19);
+        blip(1030,670,.18,.095,0,'sine'); blip(1580,1890,.22,.062,.018,'sine'); break;
+      case 'killHit':
+        thump(354,59,.28,.28); hiss(3300,180,.23,.33);
+        blip(780,182,.19,.116,.009); hiss(2080,640,.14,.21,.052);
+        blip(1790,1330,.15,.055,.064,'sine'); break;
       case 'hurt': blip(235,67,.34,.16,0,'triangle'); blip(140,50,.23,.13,.056); break;
-      case 'break': hiss(2400,170,.43,.26); blip(290,56,.36,.12); tune([78,71,57],.069,.21,.061); break;
       case 'alarm': tune([74,74],.138,.18,.071); break;
+      case 'overload': blip(76,292,1.12,.14,0,'triangle'); hiss(310,2800,1.1,.14); tune([47,54,59,66],.22,.35); break;
+      case 'iceCrack': blip(152,46,.35,.16); hiss(3900,325,.39,.21); tune([92,87,81],.041,.24,.064); break;
       case 'zap': blip(816,166,.27,.087,0,'triangle'); break;
       case 'cast': blip(320,1060,.2,.085,0,'sine');tune([72,79],.05,.19,.035);break;
     }
