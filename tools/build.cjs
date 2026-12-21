@@ -1,0 +1,33 @@
+// Rebuild a directly playable, dependency-free HTML and both ZIPs with Node 22+.
+const fs=require('node:fs'),path=require('node:path'),z=require('node:zlib');
+process.chdir(path.resolve(__dirname,'..'));
+const text=p=>fs.readFileSync(p,'utf8');
+function zip(files){
+ const local=[],dir=[];let offset=0;
+ for(const [name,file] of Object.entries(files)){
+   const data=fs.readFileSync(file),compressed=z.deflateRawSync(data,{level:9}),filename=Buffer.from(name);
+   const h=Buffer.alloc(30),d=Buffer.alloc(46);
+   h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt16LE(2048,6);h.writeUInt16LE(8,8);h.writeUInt16LE(0x5d95,12);h.writeUInt32LE(z.crc32(data),14);
+   h.writeUInt32LE(compressed.length,18);h.writeUInt32LE(data.length,22);h.writeUInt16LE(filename.length,26);
+   d.writeUInt32LE(0x02014b50);d.writeUInt16LE(20,4);h.copy(d,6,4);d.writeUInt32LE(offset,42);
+   local.push(h,filename,compressed);dir.push(d,filename);offset+=h.length+filename.length+compressed.length;
+ }
+ const end=Buffer.alloc(22),dirs=Buffer.concat(dir);
+ end.writeUInt32LE(0x06054b50);end.writeUInt16LE(dir.length/2,8);end.writeUInt16LE(dir.length/2,10);
+ end.writeUInt32LE(dirs.length,12);end.writeUInt32LE(offset,16);
+ return Buffer.concat([...local,dirs,end])
+}
+const dir='dist';fs.mkdirSync(dir,{recursive:true});
+const kit=Object.fromEntries(fs.readdirSync('skin-kit').map(n=>[n,'skin-kit/'+n]));kit['skins.js']='src/skins.js';
+const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
+const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
+global.window={MAP_DATA:maps};require('../src/maps.js');
+const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
+const files='raster buildings nature icons skins maps world carry ground impact reefs render machines combat minimap audio network game coop ui main'.split(' ');
+const scripts=files.map(n=>'<script>\n'+text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')+'\n</script>').join('\n');
+let html=text('src/shell.html').replace('/*STYLE*/',()=>text('src/style.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
+fs.writeFileSync('index.html',html);fs.writeFileSync(dir+'/Tidehaven.html',html);
+const all=['index.html','server.cjs','README.md','联机说明.md','联机启动.cmd','package.json','.gitignore'].filter(n=>fs.existsSync(n));
+for(const folder of ['src','tools','maps','skin-kit','tests'])for(const file of fs.readdirSync(folder))all.push(folder+'/'+file);
+fs.writeFileSync(dir+'/Tidehaven-Project.zip',zip(Object.fromEntries(all.map(n=>[n,n]))));
+console.log('Built',maps.length,'maps,',Buffer.byteLength(html),'bytes,',all.length,'project files.');

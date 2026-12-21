@@ -1,0 +1,122 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+global.window=global;
+global.View={create:()=>({fx(){},invalidate(){}})};
+global.Sound={play(){},scene(){}};
+Object.defineProperty(global,'localStorage',{value:{getItem:()=>null,setItem(){}},configurable:true});
+for(const name of ['raster','skins','world','combat','game','coop'])require('../src/'+name+'.js');
+const snow={...require('../maps/01-snowpost.json'),enemies:[]};
+const dt=1/60;
+function run(g,n,input={}){
+  for(let i=0;i<n;i++)g.tick(dt,{...input})
+}
+function platform(height){
+  const g=Game.create();
+  for(const z of [1,2])g.s.edits['1,'+z]=Array.from({length:height+6},(_,i)=>i-5);
+  g.changed(true);
+  return g
+}
+const grounded=p=>assert.deepEqual([p.lift,p.vy],[0,0]);
+test('gaze is independent of strafing, reversing, braking and a dash',()=>{
+  const g=platform(0),p=g.p;
+  const look={x:0,z:-1};
+  run(g,12,{x:1,look});
+  assert.deepEqual([p.dx,p.dz],[0,-1]);
+  assert(p.x>.75&&p.leanX>.85&&p.leanZ===0);
+  run(g,12,{z:1,look});
+  assert(p.z>1.75&&p.leanZ>.85&&p.dz===-1);
+  run(g,30,{look});
+  assert.equal(p.leanX,0);assert.equal(p.leanZ,0);
+  const z=p.z;
+  g.tick(dt,{x:-1,dash:true,look});
+  run(g,5,{look:{x:1,z:0}});
+  assert(p.dx===1&&p.leanX<-1.35&&p.x<0&&p.z===z);
+  const wall=platform(2);
+  run(wall,50,{x:1,look});
+  assert(wall.p.x<.5&&wall.p.leanX===0);
+});
+test('walking and dashing stop at a step; only a manual jump reaches its top',()=>{
+  for(const dash of [false,true]){
+    const g=platform(1),p=g.p;
+    g.tick(dt,{x:1,dash});run(g,34,{x:1});
+    assert(p.x<.5&&p.x>.4);assert.equal(p.y,0);grounded(p);
+    g.tick(dt,{x:1,jump:true});run(g,17,{x:1});
+    assert(p.x>.5&&p.x<1.5);assert.equal(p.y,1);assert(p.lift>0&&p.lift<.4);
+    run(g,20);grounded(p);assert.equal(p.y,1);
+    // Stepping off the same ledge preserves foot height at the edge.
+    for(let i=0;p.x>=.5&&i<30;i++)g.tick(dt,{x:-1});
+    assert.equal(p.y,0);assert(p.lift>.95);
+    g.tick(dt,{});assert(p.lift<1&&p.vy<0);
+    run(g,20);grounded(p)
+  }
+});
+test('two-level wall blocks a jumping dash and there is no air jump',()=>{
+  const g=platform(2),p=g.p;
+  let peak=0;
+  for(let i=0;i<50;i++){
+    g.tick(dt,{x:1,jump:i===0||i===17||i===27,dash:i===10});
+    assert.equal(p.y,0);assert(p.x<.5);
+    peak=Math.max(peak,p.lift)
+  }
+  assert(peak>1.25&&peak<1.3);grounded(p);
+  g.tick(dt,{jump:true});assert(p.vy>0)
+});
+test('two-cell passages stop ascent; an extra cell permits a low hop only',()=>{
+  const g=platform(0),p=g.p;
+  g.s.edits['1,1']=[-5,-4,-3,0];
+  g.s.edits['1,2']=[-5,-4,-3,1];g.changed(true);
+  Object.assign(p,{x:1,z:1,y:-3});
+  g.tick(dt,{jump:true});grounded(p);
+  run(g,15,{z:1});assert.equal(Math.round(p.z),2);
+  g.tick(dt,{jump:true});
+  let peak=0;
+  for(let i=0;i<12;i++){
+    g.tick(dt,{z:-1});assert(p.z>1.5);
+    peak=Math.max(peak,p.lift)
+  }
+  assert(peak>.98&&peak<=1);run(g,28);grounded(p);
+  run(g,12,{z:-1});assert(p.z<1.5)
+});
+test('terrain edits never embed airborne players; recall resets jump and dash',()=>{
+  const g=platform(0),p=g.p;
+  g.tick(dt,{jump:true,dash:true});assert(p.dash>0&&p.lift>0);
+  const blocks=g.s.bag.block;g.select('block');
+  g.work({x:1,z:1,y:0});assert.equal(g.s.bag.block,blocks);
+  g.action('home');grounded(p);assert.equal(p.dash,0);
+  g.peer=g.actor(1,1);g.peer.lift=1.25;
+  g.work({x:1,z:1,y:0});assert.equal(g.s.bag.block,blocks)
+});
+test('walls, closed doors and trees stay solid while jumping in raids',()=>{
+  const g=Game.create();
+  g.tick(dt,{jump:true});g.start(snow);grounded(g.p);
+  for(const kind of ['wall','door','pine']){
+    const list=kind==='wall'?g.w.tiles:g.w.objects;
+    const o=list.find(o=>o.kind===kind&&!g.w.solid(o.x,o.z+1));assert(o);
+    Object.assign(g.p,g.actor(o.x,o.z+1));
+    g.tick(dt,{jump:true});run(g,8);
+    g.tick(dt,{z:-1,dash:true});run(g,12,{z:-1});
+    assert(g.p.lift>0);assert(g.p.z>o.z+.5,kind)
+  }
+  g.finish(false,'测试');grounded(g.p)
+});
+test('co-op retains taps between packets, applies each once and clears them on recall',()=>{
+  const g=Game.create(),wire=[];
+  global.Net={start(state,receive){this.state=state;this.receive=receive},send(m){wire.push(structuredClone(m))}};
+  const net=Coop(g),room=role=>({room:role?{role,peer:{name:'peer'}}:null,requests:[],visits:[]});
+  Net.state(room('guest'));
+  net(.008,{jump:true});net(.008,{dash:true});net(.04,{});
+  const packet=wire.find(m=>m.type==='input');assert(packet.jump&&packet.dash);
+  net(.055,{});
+  const released=wire.at(-1);assert(!released.jump&&!released.dash);
+  Net.state(room(null));Net.state(room('host'));
+  Net.receive(packet);Net.receive(released);
+  g.tick(dt,{});assert(g.peer.lift>0&&g.peer.dash>0);
+  assert(!g.remote.jump&&!g.remote.dash);
+  run(g,42);grounded(g.peer);
+  Net.receive(packet);g.tick(dt,{});assert(g.peer.vy>0);
+  Net.receive({type:'home'});grounded(g.peer);assert.equal(g.peer.dash,0)
+  Net.receive({type:'input',x:0,z:1,look:{x:-1,z:0}});
+  run(g,10);
+  assert(g.peer.dx===-1&&g.peer.dz===0&&g.peer.leanZ>.8);
+});

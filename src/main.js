@@ -1,0 +1,111 @@
+(()=>{
+ 'use strict';
+ const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas),ui=Interface(g);
+ const network=Coop(g);
+ let last=performance.now(),saving=0,held=new Set(),aim=null,dash=false,jump=false,click=false,offset=null,joystick=[0,0],auto=false;
+ // Accumulate key time between frames too. A tap gives fine control, and
+ // releasing a key stops the camera without snapping to a compass heading.
+ let turnAt=0,turnStart=0,pendingTurn=0;
+ function orbit(now){
+   const dir=Number(held.has('KeyE'))-Number(held.has('KeyQ'));
+   if(dir){
+     const t=Math.max(0,now-turnStart)/1000;
+     const elapsed=Math.min(.075,Math.max(0,now-turnAt)/1000);
+     pendingTurn+=dir*elapsed*(30+24*Math.min(1,t/.18))/90
+   }
+   turnAt=now
+ }
+ Sound.set(g.own.audio);
+ const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyG:'craft',KeyN:'net',KeyI:'friends',KeyV:'jobs',Tab:'map'};
+ function clear(){held.clear();dash=jump=false;pendingTurn=0;click=false;auto=false;aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
+ function act(){if(!g.paused)g.useNearby()}
+ document.addEventListener('keydown',e=>{
+   if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
+   if(e.target.tagName==='INPUT'&&e.code!=='Escape')return;
+   Sound.unlock();
+   if(['Space','Tab','ArrowUp','ArrowRight','ArrowLeft','ArrowDown'].includes(e.code))e.preventDefault();
+   if(e.repeat)return;
+   if(e.code==='Escape'){
+     if(!g.paused&&(g.carry||g.task||g.build||g.confirmBreak)){
+       g.cancelWork();
+       if(g.build){g.build=null;g.tool=g.own.weapon}
+       return
+     }
+     clear();ui.open(ui.page?'':'help');return
+   }
+   if(keys[e.code]){const page=(g.run&&e.code==='KeyM')?'map':keys[e.code];clear();ui.open(ui.page===page?'':page);return}
+   if(g.paused)return;
+   if(e.code==='KeyQ'||e.code==='KeyE'){turnStart=performance.now();orbit(turnStart)}
+   held.add(e.code);
+   if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash=true;
+   if(e.code==='Space')jump=true;
+   if(e.code==='KeyF')act();
+   if(e.code==='KeyR'&&!g.run)g.guest?g.send('home'):g.action('home');
+   if(e.code==='KeyH')g.heal();
+   if(e.code==='KeyX')ui.slot(8);
+   if(/^Digit[1-9]$/.test(e.code))ui.slot(+e.code.slice(-1)-1)
+ });
+ addEventListener('keyup',e=>{
+   if(e.code==='KeyQ'||e.code==='KeyE')orbit(performance.now());
+   held.delete(e.code)
+ });
+ addEventListener('blur',clear);
+ addEventListener('pagehide',()=>g.save());
+ document.addEventListener('visibilitychange',()=>{clear();last=performance.now();g.save()});
+ document.addEventListener('pointerdown',()=>Sound.unlock(),{passive:true});
+ canvas.addEventListener('contextmenu',e=>e.preventDefault());
+ canvas.addEventListener('wheel',e=>{e.preventDefault();g.view.zoom(e.deltaY<0?1.1:1/1.1)},{passive:false});
+ canvas.addEventListener('pointermove',e=>{offset=e;if(g.run&&click)aim=g.view.pointer(e,g.p.y).aim});
+ canvas.addEventListener('pointerleave',()=>{offset=null;g.pointerEvent=null});
+ canvas.addEventListener('pointerdown',e=>{
+   if(g.paused||![0,2].includes(e.button))return;
+   const plane=e.button===2&&(g.tool==='block'||g.tool==='pick'&&g.p.y<=-3);
+   const tile=g.view.pointer(e,g.p.y,plane);
+   if(g.run){
+     if(e.button===2)return act();
+     offset=e;aim=tile.aim;click=true;return
+   }
+   if(g.guest)return;
+   if(e.button===2&&['sword','bow','gun'].includes(g.tool))return act();
+   g.beginWork(tile,e.button===2);offset=e
+ });
+ addEventListener('pointerup',()=>{click=false;aim=null});
+ addEventListener('pointercancel',clear);
+ const joy=$('joystick');
+ function steer(e){
+   const r=joy.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+   const f=Math.max(1,Math.hypot(x,y)/30);
+   joystick=f===1&&Math.hypot(x,y)<7?[0,0]:[x/30/f,y/30/f];
+   joy.firstChild.style.transform='translate('+x/f+'px,'+y/f+'px)'
+ }
+ joy.onpointerdown=e=>{joy.setPointerCapture(e.pointerId);steer(e)};
+ joy.onpointermove=e=>{if(joy.hasPointerCapture(e.pointerId))steer(e)};
+ joy.onlostpointercapture=()=>{joystick=[0,0];joy.firstChild.style.transform=''};
+ $('dodge').onpointerdown=()=>dash=true;
+ $('jump').onpointerdown=()=>jump=true;
+ $('attack').onpointerdown=e=>{auto=true;e.currentTarget.setPointerCapture(e.pointerId)};
+ $('attack').onlostpointercapture=()=>auto=false;
+ $('use').onclick=act;
+ function frame(now){
+   let dt=Math.max(.001,Math.min(.05,(now-last)/1000));last=now;
+   if(!g.paused){
+     orbit(performance.now());
+     if(pendingTurn){g.view.rotate(g,pendingTurn,true);pendingTurn=0}
+   }
+   let x=+held.has('KeyD')-held.has('KeyA')+Number(held.has('ArrowRight'))-held.has('ArrowLeft')+joystick[0];
+   let y=+held.has('KeyS')-held.has('KeyW')+Number(held.has('ArrowDown'))-held.has('ArrowUp')+joystick[1];
+   const [vx,vz]=Iso.movement(x,y);
+   if(g.run&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
+   const look=g.view.look(offset,g.p);
+   let input=g.paused?{}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),aim,look,dash,jump};
+   dash=jump=false;
+   if(!g.paused||g.peer){
+     g.pointerEvent=offset;
+     network(dt,input);g.tick(dt,input);
+     if((saving+=dt)>4){saving=0;g.save()}
+   }else clear();
+   g.view.draw(g,dt);ui.update(dt);
+   requestAnimationFrame(frame)
+ }
+ requestAnimationFrame(frame)
+})();

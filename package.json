@@ -1,0 +1,13 @@
+{
+  "name": "tidehaven",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "node tools/build.cjs",
+    "start": "node server.cjs",
+    "test": "node tests/camera.cjs && node tests/jump.cjs && node tests/carry.cjs && node tests/maps.cjs && node tests/combat.cjs && node tests/machines.cjs && node tests/island.cjs && node tests/journey.cjs && node tests/network.cjs"
+  },
+  "engines": {
+    "node": ">=22.15.0"
+  }
+}

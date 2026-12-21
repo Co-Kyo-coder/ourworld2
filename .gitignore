@@ -1,0 +1,4 @@
+dist/
+.tide-server/
+node_modules/
+*.log

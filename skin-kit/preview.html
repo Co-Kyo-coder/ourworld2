@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>角色工坊 · 潮汐小岛</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#fff4d8;--muted:#aac4d1;--mint:#7ce3c4;--gold:#ffd37e;--night:#122738;--panel:#203a4f;--edge:#39596c;--bar:#2d5066;--border:1px solid var(--edge);font:14px/1.5 "Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;background:#112635;color:var(--paper)}
+body{margin:0;background:linear-gradient(135deg,#173a4b,#112635 60%);min-height:100vh}
+main{max-width:1400px;margin:auto;padding:clamp(14px,2.4vw,40px)}
+button,input,select{font:inherit;color:inherit;min-height:36px;padding:0 10px;min-width:0;border:1px solid #45687c;background:var(--bar);border-radius:5px;line-height:1.4}
+button,select,input[type=color],input[type=checkbox]{cursor:pointer}
+input,select{background:var(--night)}
+button{font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:disabled{opacity:.36;cursor:default}
+button:not(:disabled):hover,select:hover{border-color:var(--mint);filter:brightness(1.12)}
+button:not(:disabled):active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.primary,.active{background:var(--gold);border-color:#fff1b2;color:#263445;box-shadow:inset 0 -3px 0 #df9a49}
+.active{background:var(--mint);border-color:var(--mint);box-shadow:none}
+svg{flex-shrink:0}
+.row,header,footer,.brand{display:flex;align-items:center;gap:8px}
+header,footer,.spread{justify-content:space-between}
+header{margin-bottom:20px;flex-wrap:wrap;gap:14px}
+.brand{gap:14px}
+.brand strong{font-size:24px;letter-spacing:2px;display:block}
+.brand small{display:block;color:var(--mint);font-weight:600;letter-spacing:3px;font-size:11px}
+h2,p{margin:0}
+h2{font-size:16px;letter-spacing:1px;color:var(--paper)}
+h3{font-size:13px;color:var(--muted);font-weight:500;margin:0}
+.sub,footer{font-size:13px;color:var(--muted)}
+.mono{font:13px/1.45 Consolas,monospace;font-variant-numeric:tabular-nums}
+.fill{flex:1}
+#open,#save{min-height:40px;padding:0 18px}
+#undo,#redo{display:flex;min-height:40px}
+.layout{display:grid;grid-template-columns:minmax(215px,.86fr) minmax(360px,1.64fr) minmax(298px,1fr);gap:14px;align-items:stretch}
+.panel{border:var(--border);border-radius:10px;background:var(--panel);padding:17px;min-width:0;box-shadow:0 4px 0 #0a1b2738;display:flex;flex-direction:column;gap:14px}
+hr{height:1px;margin:0;width:100%;border:0;background:var(--edge)}
+#parts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#parts button{padding:0 9px;font-weight:500;justify-content:space-between}
+#parts small{font:13px Consolas,monospace;opacity:.85}
+#layers{position:relative;flex:1;min-height:180px;background:var(--night);border-radius:6px;overflow:hidden}
+.scroll{position:absolute;inset:0;overflow-y:auto;padding:4px;scrollbar-width:thin;scrollbar-color:#49657a var(--night)}
+.scroll button{border:none;background:none;width:100%;text-align:left;justify-content:start;padding:4px 9px;display:grid;grid-template-columns:15px 32px 1fr;gap:9px;color:var(--muted);margin-bottom:1px;font-weight:400;min-height:33px}
+.scroll button.selected{color:var(--paper);background:#35586d;box-shadow:inset 3px 0 var(--gold)}
+.scroll button:hover{background:#27475b}
+.scroll span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scroll i{width:14px;height:14px;border-radius:3px;border:1px solid #ffffff35}
+.scroll .mono{font-size:12px}
+#ops button{flex:1;padding:0 6px}
+#del{color:#ffb2a7}
+.middle{padding:0;overflow:hidden;gap:0}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}
+.details label,.fields label{display:grid;gap:6px;font-size:13px;color:var(--muted);min-width:0}
+.details input,.details select,.fields input{color:var(--paper);width:100%}
+.stage{position:relative;display:grid;place-items:center;flex:1;background:#142f42;touch-action:none}
+#live{display:block;width:100%;max-height:min(56vh,580px);max-width:min(56vh,580px);min-width:min(340px,100%);min-height:min(340px,100%);aspect-ratio:1;cursor:grab;image-rendering:pixelated;touch-action:none}
+#live:active{cursor:grabbing}
+.camera,.zoom,.compass{position:absolute;display:flex;gap:5px;align-items:center}
+.camera{left:12px;top:12px}
+.camera button,.zoom button,.camera select{min-height:30px;height:30px;font-size:13px;padding:0 8px}
+.camera button:not(.active),.zoom button,.camera select{background:#102638cc;border-color:#466476}
+.zoom{right:12px;bottom:12px}
+.zoom .mono{padding:0 4px;color:#f2f5ed}
+.compass{left:16px;bottom:18px;color:#95becc;pointer-events:none}
+.controls{padding:14px}
+.controls select{flex:1}
+#timeline{padding:0 14px 12px;color:var(--muted);font-size:13px}
+#timeline:not([hidden]){display:flex;gap:12px;align-items:center}
+#progress{flex:1;accent-color:var(--mint);padding:0;min-height:16px;cursor:ew-resize}
+#phase{min-width:4ch;text-align:right;color:var(--mint)}
+.guide{color:var(--muted);text-align:center;font-size:13px;margin:-4px 0 15px;padding:0 10px}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.fields input{padding:0 4px 0 8px;font:14px Consolas,monospace;min-height:34px}
+.fields label span{display:flex;gap:4px}
+.axis{font-family:Consolas,monospace;font-weight:bold}
+.x{color:#ffab92}.y{color:#98ebbb}.z{color:#85c9fa}
+#selection{font-size:13px;color:var(--gold)}
+#palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px}
+#palette button{padding:0;min-height:0;aspect-ratio:1;line-height:1;font:600 11px Consolas,monospace;position:relative;border:1px solid #ffffff42}
+#palette .chosen{outline:2px solid white;outline-offset:1px}
+#tint{border-radius:5px;padding:1px;background:none;border:none;width:39px;height:37px}
+#hex{max-width:120px;flex:1;color:var(--paper)}
+#plusColor{margin-left:auto}
+#key{color:var(--gold)}
+.check{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--muted)}
+.check input{margin:0;min-height:auto;accent-color:var(--gold)}
+#notice{color:var(--mint)}
+#notice.warning{color:#ffb49a}
+footer{padding:16px 0 0;flex-wrap:wrap}
+#bytes{white-space:nowrap}
+@media(max-width:1050px){
+ main{padding:15px}.layout{gap:9px;grid-template-columns:210px minmax(315px,1fr) 274px}
+ .panel:not(.middle){padding:12px}.controls{flex-wrap:wrap;gap:6px}.controls select{min-width:92px}.controls button{padding:0 8px}
+}
+@media(max-width:865px){
+ .layout{grid-template-columns:minmax(216px,1fr) minmax(324px,1.55fr)}.right{grid-column:1/-1}
+ #palette{grid-template-columns:repeat(15,minmax(0,1fr))}
+}
+@media(max-width:605px){
+ .layout{display:flex;flex-direction:column}.middle{order:-1}
+ .brand strong{font-size:21px} #save,#open{padding:0 10px}
+ #live{min-width:0;min-height:0}#palette{grid-template-columns:repeat(10,minmax(0,1fr))}
+ #parts{grid-template-columns:repeat(3,1fr)}
+ .controls{padding:9px}.guide{padding-top:6px}.camera{gap:4px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="brand">
+  <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+   <g fill="none" stroke="#0c2131" stroke-width="2.3" stroke-linejoin="round">
+    <path fill="#2a9893" d="M3 18 24 6 45 18V34L24 46 3 34Z"/>
+    <path fill="#ffbe5e" d="M3 18 24 30V46L3 34Z"/>
+    <path fill="#f18244" d="M45 18 24 30V46L45 34Z"/>
+    <path fill="#85ebbf" d="M3 18 24 6 45 18 24 30Z"/>
+    <path fill="#31af99" d="M13 8 24 2 35 8V18L24 24 13 18Z"/>
+    <path fill="#c6ffca" d="M13 8 24 2 35 8 24 14Z"/>
+    <path d="M24 14V24"/>
+   </g>
+  </svg>
+  <div><small>TIDEHAVEN</small><strong>潮汐小岛 · 角色工坊</strong></div>
+ </div>
+ <div class="row">
+  <button id="undo" title="撤销 Ctrl+Z" aria-label="撤销" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 3 2 8l5 5M2 8h11a4 4 0 0 1 0 8H9"/></svg></button>
+  <button id="redo" title="重做 Ctrl+Y" aria-label="重做" disabled><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 3l5 5-5 5m5-5H7a4 4 0 0 0 0 8h4"/></svg></button>
+  <button id="open">导入 JSON</button><input type="file" id="file" accept="application/json,.json" hidden>
+  <button id="save" class="primary"><svg viewBox="0 0 20 20" width="17" height="17" stroke-width="2" stroke="currentColor" fill="none"><path d="M10 1v12m-5-5 5 5 5-5M2 13v5h16v-5"/></svg>导出模型</button>
+ </div>
+</header>
+<div class="layout">
+ <section class="panel">
+  <div class="row spread"><h2>身体部件</h2><span class="sub" id="count"></span></div>
+  <div id="parts"></div>
+  <hr>
+  <div class="row spread"><h2>方块列表</h2><span class="sub">宽 × 高 × 深</span></div>
+  <div id="layers"><div class="scroll" id="blocks"></div></div>
+  <div class="row" id="ops"><button id="add" title="在部件上方新增方块">＋ 新增</button><button id="copy" title="复制方块 Ctrl+D">复制</button><button id="del" title="删除方块 Delete">删除</button></div>
+ </section>
+ <section class="panel middle">
+  <div class="details">
+   <label>模型模板<select id="preset"></select></label>
+   <label>角色名称<input id="name" autocomplete="off" spellcheck="false" maxlength="24"></label>
+  </div>
+  <div class="stage">
+   <canvas id="live" width="420" height="420" aria-label="拖动环视三维人物，点击选择方块"></canvas>
+   <div class="camera">
+    <select id="view" aria-label="选择预览角度">
+     <option value="drag">自由视角</option><option value="front">正面</option><option value="side">侧面</option><option value="back">背面</option><option value="top">俯视</option><option value="game">游戏视角</option>
+    </select>
+    <button id="spin" aria-pressed="false">自动旋转</button>
+   </div>
+   <div class="compass mono" id="yaw"></div>
+   <div class="zoom"><button id="minus" aria-label="缩小">−</button><span id="rate" class="mono"></span><button id="plus" aria-label="放大">＋</button><button id="reset">复位</button></div>
+  </div>
+  <div class="row controls"><button id="prev" title="左转 Q" aria-label="左转">↶ Q</button><button id="next" title="右转 E" aria-label="右转">E ↷</button>
+   <select id="motion" aria-label="预览动作">
+    <optgroup label="基础动作">
+     <option>待机</option><option>跑动</option><option>攻击</option><option>受击</option><option>挥手</option><option>跳跃</option>
+    </optgroup>
+    <optgroup label="采集与建设">
+     <option value="pick">挥镐挖掘</option><option value="axe">挥斧伐木</option><option value="hammer">锤击建造</option>
+     <option value="block">举放土块</option><option value="carry">搬运姿势</option>
+    </optgroup>
+    <optgroup label="田间劳作">
+     <option value="hoe">锄地</option><option value="water">浇水</option>
+     <option value="seed">播种</option><option value="spore">播种硝黄草</option>
+    </optgroup>
+   </select>
+   <button id="pause">暂停</button>
+  </div>
+  <label id="timeline" hidden>动作进度<input id="progress" type="range" min="0" max="100" value="0" aria-label="拖动暂停并查看动作"><output id="phase" class="mono">0%</output></label>
+  <p class="guide">拖动旋转 · 滚轮缩放 · 点击选块 · 右键拖动平移</p>
+ </section>
+ <section class="panel right">
+  <div class="row spread"><h2>方块属性</h2><span id="selection" class="mono"></span></div>
+  <div class="fields" id="fields"></div>
+  <label class="check"><input type="checkbox" id="highlight">在模型中高亮当前方块</label>
+  <p class="sub">坐标以部件原点为基准，定位方块底面中心。X 向角色左侧，Y 向上，Z 向前。</p>
+  <hr>
+  <div class="row spread"><h2>方块颜色</h2><span class="mono" id="key"></span></div>
+  <div id="palette"></div>
+  <div class="row"><input type="color" id="tint" aria-label="当前颜色"><input class="mono" type="text" id="hex" maxlength="7" spellcheck="false" aria-label="六位十六进制颜色"><button id="plusColor">独立色</button></div>
+  <p class="sub">点色块可为当前方块换色。修改色值会同步更新同色号的方块。选择「独立色」可单独调色。</p>
+ </section>
+</div>
+<footer><span id="notice" role="status">正在载入模型…</span><span id="bytes" class="mono"></span></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+function note(message,warning=false){
+  $('notice').textContent=message;
+  $('notice').classList.toggle('warning',warning);
+}
+function load(src,alternate){
+  const node=document.createElement('script');
+  node.src=src;
+  node.onerror=()=>alternate?load(alternate):note('无法加载 skins.js，请完整解压开发包。',true);
+  node.onload=init;
+  document.head.appendChild(node);
+}
+if(location.pathname.endsWith('/skin-kit/preview.html'))load('../src/skins.js','./skins.js');
+else load('./skins.js','../src/skins.js');
+
+function init(){
+  const partNames={head:'头部',body:'躯干',leftHand:'左手',rightHand:'右手',leftLeg:'左腿',rightLeg:'右腿'};
+  const live=$('live'),ctx=live.getContext('2d'),past=[],future=[],preset=$('preset');
+  const stack=()=>model.parts[part],block=()=>stack()[index],code=()=>block()[6];
+  const count=()=>Object.values(model.parts).reduce((n,p)=>n+p.length,0);
+  const raw=()=>JSON.stringify(model);
+  const bytes=()=>new TextEncoder().encode(raw()).length;
+  const clamp=(a,b,c)=>Math.max(b,Math.min(a,c));
+  const short=n=>Math.round(n*1000)/1000;
+  const num=i=>String(i+1).padStart(3,'0');
+  const rad=Math.PI/180;
+  const allowed='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  let model,part='head',index=0,base='',currentPreset='0';
+  let yaw=25,pitch=23,zoom=1,panX=0,panY=0,spin=false,paused=false,hit=null,drag=null;
+  function snapshot(){return {part,index,data:raw()}}
+  function entry(id,text){
+    const b=document.createElement('button');b.type='button';b.textContent=text;b.dataset.value=id;return b
+  }
+  function sizeText(){
+    const used=bytes();
+    $('count').textContent=count()+' / 640';
+    $('bytes').textContent='3D  ·  '+(used/1024).toFixed(1)+' / 64 KiB';
+    $('bytes').style.color=used>65536?'#ff9d88':'';
+    $('undo').disabled=!past.length;
+    $('redo').disabled=!future.length;
+    $('copy').disabled=$('add').disabled=count()>=640;
+    $('del').disabled=stack().length<=1;
+    $('plusColor').disabled=Object.keys(model.palette).length>=allowed.length;
+  }
+  function palette(){
+    const key=code(),color=model.palette[key],box=$('palette');
+    $('key').textContent='色号 '+key;
+    $('hex').value=color;
+    $('tint').value=color;
+    box.replaceChildren();
+    for(const [letter,hex] of Object.entries(model.palette)){
+      const b=entry(letter,letter);
+      b.title=letter+'  '+hex;
+      b.style.backgroundColor=hex;
+      const v=parseInt(hex.slice(1),16);
+      b.style.color=(v>>16)*.3+((v>>8)&255)*.6+(v&255)*.1>147?'#142537':'#fff7e5';
+      b.classList.toggle('chosen',key===letter);
+      box.append(b)
+    }
+  }
+  function sync(){
+    const group=$('parts');
+    group.replaceChildren();
+    for(const [id,label] of Object.entries(partNames)){
+      const b=entry(id,label),n=document.createElement('small');
+      n.textContent=model.parts[id].length;
+      b.append(n);b.classList.toggle('active',part===id);
+      group.append(b)
+    }
+    const list=$('blocks'),scroll=list.scrollTop,frag=document.createDocumentFragment();
+    stack().forEach((item,i)=>{
+      const b=entry(i,''),marker=document.createElement('i'),number=document.createElement('span'),whd=document.createElement('span');
+      marker.style.backgroundColor=model.palette[item[6]];
+      number.className=whd.className='mono';
+      number.textContent='#'+num(i);
+      whd.textContent=item.slice(3,6).map(short).join(' × ');
+      b.title='坐标 '+item.slice(0,3).map(short).join(', ')+' · 色号 '+item[6]+' · '+whd.textContent;
+      b.classList.toggle('selected',i===index);
+      b.append(marker,number,whd);frag.append(b)
+    });
+    list.replaceChildren(frag);list.scrollTop=scroll;
+    const b=list.children[index];
+    if(b.offsetTop<list.scrollTop)list.scrollTop=b.offsetTop-4;
+    else if(b.offsetTop+b.offsetHeight>list.scrollTop+list.clientHeight)list.scrollTop=b.offsetTop+b.offsetHeight-list.clientHeight+4;
+    $('selection').textContent=partNames[part]+'  #'+num(index);
+    $('name').value=model.name;
+    for(let i=0;i<6;i++)$('n'+i).value=block()[i];
+    palette();sizeText()
+  }
+  function mutate(fn){
+    const prev=snapshot();
+    model=JSON.parse(prev.data);
+    fn();
+    if(raw()!==prev.data){
+      past.push(prev);if(past.length>70)past.shift();
+      future.length=0;note('模型已修改，导出 JSON 后即可在游戏中使用。')
+    }
+    sync()
+  }
+  function restore(from,to){
+    if(!from.length)return;
+    to.push(snapshot());
+    const state=from.pop();
+    model=JSON.parse(state.data);part=state.part;index=state.index;
+    sync();note(from===past?'已撤销。':'已重做。')
+  }
+  function choose(id,i){
+    if(!model.parts[id]?.[i])return;
+    part=id;index=i;$('highlight').checked=true;sync()
+  }
+  function reset(data){
+    const parsed=Skins.parse(data);
+    if(!parsed.parts)throw Error('请使用新版模型开发包。');
+    model=parsed;base=raw();part='head';index=0;
+    past.length=future.length=0;
+    $('highlight').checked=false;
+    sync();resetView();note('已载入「'+model.name+'」。点击模型上的方块即可编辑。')
+  }
+  $('parts').onclick=e=>{const b=e.target.closest('button');if(b)choose(b.dataset.value,0)};
+  $('blocks').onclick=e=>{const b=e.target.closest('button');if(b)choose(part,+b.dataset.value)};
+  $('undo').onclick=()=>restore(past,future);
+  $('redo').onclick=()=>restore(future,past);
+  $('add').onclick=()=>mutate(()=>{
+    const c=code(),y=Math.max(...stack().map(v=>v[1]+v[4]));
+    index=stack().push([0,Math.min(24,short(y)),0,2,1,2,c])-1;
+    $('highlight').checked=true
+  });
+  $('copy').onclick=()=>mutate(()=>{
+    const v=[...block()];v[0]=short(v[0]+(v[0]<=23?1:-1));
+    index=stack().push(v)-1;$('highlight').checked=true
+  });
+  $('del').onclick=()=>{
+    if(stack().length<2)return;
+    mutate(()=>{stack().splice(index,1);index=Math.min(index,stack().length-1)})
+  };
+  ['X 位置','Y 位置','Z 位置','宽度','高度','深度'].forEach((text,i)=>{
+    const label=document.createElement('label'),span=document.createElement('span');
+    const n=document.createElement('input');n.id='n'+i;n.type='number';
+    n.min=i<3?-24:.05;n.max=i<3?24:32;n.step=.05;
+    span.textContent=text;if(i<3)span.className='axis '+'xyz'[i];
+    label.append(span,n);$('fields').append(label);
+    n.onchange=()=>{
+      const next=n.valueAsNumber;
+      if(!Number.isFinite(next)||next<+n.min||next>+n.max){
+        n.value=block()[i];note('数值范围为 '+n.min+' 至 '+n.max+'。',true);return
+      }
+      mutate(()=>{block()[i]=short(next)})
+    };
+    n.onkeydown=e=>{if(e.key==='Enter')n.blur()}
+  });
+  $('name').onchange=e=>{
+    const name=e.target.value.trim();
+    if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name)){
+      e.target.value=model.name;note('名称限 1–12 个字，可用文字、数字、空格和 · . _ -。',true);return
+    }
+    mutate(()=>{model.name=name})
+  };
+  $('palette').onclick=e=>{
+    const b=e.target.closest('button');if(b)mutate(()=>{block()[6]=b.dataset.value})
+  };
+  $('tint').onchange=$('hex').onchange=e=>{
+    const value=e.target.value.trim();
+    if(!/^#[\da-f]{6}$/i.test(value)){palette();note('颜色格式应为 # 加六位十六进制色值。',true);return}
+    mutate(()=>{model.palette[code()]=value})
+  };
+  $('plusColor').onclick=()=>{
+    const c=[...allowed].find(k=>!Object.hasOwn(model.palette,k));
+    if(!c)return;
+    mutate(()=>{model.palette[c]=model.palette[code()];block()[6]=c});
+    note('已给当前方块分配独立色号 '+c+'。修改下方色值可单独调色。')
+  };
+  function spinTo(value){
+    spin=value;
+    $('spin').classList.toggle('active',spin);
+    $('spin').setAttribute('aria-pressed',spin);
+    if(spin)$('view').value='drag'
+  }
+  function setView(y,p,id='drag'){
+    spinTo(false);
+    yaw=((y%360)+360)%360;pitch=clamp(p,0,88);
+    $('view').value=id
+  }
+  function setZoom(v){zoom=clamp(v,.5,2.6);$('rate').textContent=Math.round(zoom*100)+'%'}
+  function resetView(){setView(25,23);setZoom(1);panX=panY=0}
+  $('prev').onclick=()=>setView(yaw-45,pitch);
+  $('next').onclick=()=>setView(yaw+45,pitch);
+  $('view').onchange=e=>{
+    const v=e.target.value;
+    const [y,p]=({front:[0,0],side:[90,0],back:[180,0],top:[0,87],game:[0,35.5],drag:[yaw,pitch]})[v];
+    setView(y,p,v);panX=panY=0
+  };
+  $('spin').onclick=()=>spinTo(!spin);
+  $('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'播放':'暂停'};
+  $('minus').onclick=()=>setZoom(zoom/1.16);$('plus').onclick=()=>setZoom(zoom*1.16);$('reset').onclick=resetView;
+  live.addEventListener('wheel',e=>{e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12))},{passive:false});
+  live.oncontextmenu=e=>e.preventDefault();
+  live.onpointerdown=e=>{
+    if(drag)return;
+    live.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,yaw,pitch,panX,panY,pan:e.button===2||e.shiftKey,changed:false};
+    spinTo(false)
+  };
+  live.onpointermove=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    const x=e.clientX-drag.x,y=e.clientY-drag.y;
+    if(!drag.changed&&Math.hypot(x,y)<4)return;
+    drag.changed=true;
+    if(drag.pan){
+      panX=clamp(drag.panX+x*live.width/live.clientWidth,-400,400);
+      panY=clamp(drag.panY+y*live.height/live.clientHeight,-400,400)
+    }else setView(drag.yaw+x*.65,drag.pitch+y*.33)
+  };
+  live.onpointerup=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(!drag.pan&&!drag.changed){
+      const r=live.getBoundingClientRect();
+      const pick=hit?.pick?.(Math.floor((e.clientX-r.left)*live.width/r.width),Math.floor((e.clientY-r.top)*live.height/r.height));
+      if(pick)choose(...pick);else $('highlight').checked=false
+    }
+    drag=null
+  };
+  live.onlostpointercapture=()=>{drag=null};
+  document.addEventListener('keydown',e=>{
+    if(e.isComposing||['INPUT','SELECT'].includes(e.target.tagName))return;
+    const ctrl=e.ctrlKey||e.metaKey;
+    const target=ctrl?({KeyZ:e.shiftKey?'redo':'undo',KeyY:'redo',KeyD:'copy'})[e.code]:
+      ({KeyQ:'prev',KeyE:'next',Delete:'del'})[e.code];
+    if(target){e.preventDefault();$(target).click()}
+  });
+  function allowChange(){return raw()===base||confirm('模型尚未导出，确定要放弃当前修改吗？')}
+  Skins.builtins.forEach(({name},i)=>preset.add(new Option(name,i)));
+  const custom=new Option('导入的角色','custom');custom.disabled=true;preset.add(custom);
+  preset.onchange=()=>{
+    if(!allowChange()){preset.value=currentPreset;return}
+    currentPreset=preset.value;
+    reset(JSON.stringify(Skins.builtins[+currentPreset]))
+  };
+  $('open').onclick=()=>$('file').click();
+  $('file').onchange=async e=>{
+    const file=e.target.files[0];e.target.value='';
+    if(!file||!allowChange())return;
+    try{
+      if(file.size>65536)throw Error('文件不能超过 64 KiB。');
+      reset(await file.text());preset.value=currentPreset='custom'
+    }catch(err){note(err.message,true)}
+  };
+  $('save').onclick=()=>{
+    try{
+      const data=JSON.stringify(Skins.parse(raw()));
+      if(new TextEncoder().encode(data).length>65536)throw Error('导出文件超出 64 KiB，请精简方块。');
+      const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+      const a=document.createElement('a');
+      a.href=url;a.download=model.name+'.json';a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      base=raw();note('校验通过，已导出 '+a.download+'。在游戏中按 C 导入。')
+    }catch(err){note(err.message,true)}
+  };
+  function oval(x,y,w,h,c){
+    ctx.fillStyle=c;
+    for(let i=-h;i<=h;i++){
+      const a=Math.round(w*Math.sqrt(1-i*i/h/h));
+      ctx.fillRect(Math.round(x)-a,Math.round(y)+i,2*a+1,1)
+    }
+  }
+  let last=0,t=0,workTime=0;
+  const motion=$('motion'),progress=$('progress');
+  motion.onchange=()=>{workTime=0;$('timeline').hidden=motion.selectedIndex<6};
+  progress.oninput=()=>{
+    if(!paused)$('pause').click();
+    workTime=.48+Number(progress.value)*.012
+  };
+  function frame(now){
+    const dt=Math.min(.1,(now-last)/1000);last=now;
+    if(!paused){t+=dt;workTime=(workTime+dt)%1.94}
+    if(spin)yaw=(yaw+dt*32)%360;
+    $('yaw').textContent=Math.round(yaw)%360+'° / '+Math.round(pitch)+'°';
+    const a=yaw*rad,tilt=pitch*rad,action=motion.selectedIndex;
+    const tool=action>=6?motion.value:null,raised=tool==='block'||tool==='carry';
+    const work=tool?clamp((workTime-.48)/1.2,0,1):0;
+    if(tool){
+      progress.value=Math.round(100*work);
+      $('phase').value=progress.value+'%'
+    }
+    ctx.fillStyle='#142f42';ctx.fillRect(0,0,420,420);
+    for(let y=20;y<420;y+=20)for(let x=10;x<420;x+=20){
+      ctx.fillStyle='#214256';ctx.fillRect(x,y,2,2)
+    }
+    const baseScale=raised?4.15:tool?5.85:7.8;
+    const size=zoom*baseScale, x=210+panX,y=212+panY+(raised?35:tool?20:18)*size*Math.cos(tilt);
+    const ry=Math.max(3,Math.round(17*size*Math.sin(tilt)));
+    oval(x,y+6,17*size,ry,'#0c2333');
+    oval(x,y+2,17*size,ry,'#45738a');
+    oval(x,y,17*size,ry,'#23495f');
+    oval(x,y,14*size,Math.max(2,Math.round(ry*.82)),'#305870');
+    oval(x,y,14*size-1,Math.max(1,Math.round(ry*.82)-1),'#23495f');
+    oval(x,y,10*size,Math.max(2,Math.round(ry*.35)),'#112e41');
+    // Keep one high-resolution depth buffer at every zoom level. Picking uses
+    // the inverse viewport transform so wheel zoom never offsets a selection.
+    ctx.save();
+    ctx.imageSmoothingEnabled=false;
+    const cycle=t%1.24,hop=action===5?Math.max(0,8.8*cycle-15*cycle*cycle):0;
+    const feet=y-hop*size*6;
+    ctx.translate(x,feet);
+    ctx.scale(zoom,zoom);
+    const rendered=Skins.draw(ctx,model,0,0,{time:t,moving:action===1,air:Math.min(1,hop*2.6),dx:Math.sin(a),dy:Math.cos(a),scale:baseScale,pitch:tilt,tool,work,released:raised&&work>=.36,
+      attack:action===2?Math.max(0,1-(t%1)*2):0,hurt:action===3?Math.max(0,1-(t%1)*3):0,wave:action===4,
+      selected:$('highlight').checked?[part,index]:undefined});
+    ctx.restore();
+    const scale=zoom;
+    hit={pick:(u,v)=>rendered.pick((u-x)/scale,(v-feet)/scale)};
+    requestAnimationFrame(frame)
+  }
+  reset(JSON.stringify(Skins.builtins[0]));
+  requestAnimationFrame(frame)
+}
+</script>
+</body>
+</html>
+

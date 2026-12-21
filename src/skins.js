@@ -1,0 +1,587 @@
+// Tidehaven articulated block characters. Shared between the game and the offline modelling kit.
+(()=>{
+'use strict';
+// Strict input: no image references, functions, markup, or inherited properties.
+const dimensions = {head:[21,20],body:[12,15],leftHand:[6,6],rightHand:[6,6]};
+function legacyParse(source) {
+  const fail = why => {throw new Error(why);};
+  if(typeof source!=='string') fail('请选择 JSON 皮肤文件。');
+  if(source.length>65536 || new TextEncoder().encode(source).length>65536) fail('皮肤文件不能超过 64 KiB。');
+  let src;
+  try { src=JSON.parse(source.replace(/^\uFEFF/,'')); } catch { fail('皮肤不是有效的 JSON，请检查逗号与引号。'); }
+  if(src?.format!=='tidehaven-skin-1') fail('仅支持 tidehaven-skin-1 格式。');
+  const name = typeof src.name==='string'?src.name.trim():'';
+  if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name)) fail('名称限 1–12 个字，可用文字、数字、空格和 · . _ -。');
+  const object=o=>o && typeof o==='object' && !Array.isArray(o);
+  if(!object(src.palette)) fail('缺少 palette 调色板。');
+  const palette = {};
+  for (const [key,hex] of Object.entries(src.palette)) {
+    if(!/^[a-zA-Z0-9]$/.test(key) || typeof hex!=='string' || !/^#[0-9a-fA-F]{6}$/.test(hex))
+      fail('调色板的键为单个英文字母或数字，色值请用 #RRGGBB。');
+    palette[key]=hex;
+  }
+  const readPart=(obj,key,prefix='')=>{
+    const [w,h]=dimensions[key], part=obj[key], title=prefix+key;
+    if(!Array.isArray(part)||part.length!==h) fail(title+' 须有 '+h+' 行，每行 '+w+' 格。');
+    let visible=false;
+    part.forEach((row,i)=>{
+      if(typeof row!=='string'||row.length!==w) fail(title+' 第 '+(i+1)+' 行的长度应为 '+w+'。');
+      for (const [x,c] of [...row].entries()) {
+        if(c==='.') continue;
+        if(!Object.hasOwn(palette,c)) fail(title+' 第 '+(i+1)+' 行第 '+(x+1)+' 格的颜色未定义。');
+        visible=true;
+      }
+    });
+    if(!visible) fail(title+' 不能是全透明部件。');
+    return part;
+  };
+  const out={format:src.format,name,palette};
+  for(const key of Object.keys(dimensions)) out[key]=readPart(src,key);
+  for(const angle of ['oblique','side','back']) {
+    if(src[angle]===undefined) continue;
+    if(!object(src[angle])) fail(angle+' 应为包含 head 或 body 的对象。');
+    out[angle]={};
+    for(const key of ['head','body']) {
+      if(src[angle][key]!==undefined) out[angle][key]=readPart(src[angle],key,angle+'.');
+    }
+  }
+  if(src.blink!==undefined){
+    if(!object(src.blink)) fail('blink 应为对象。');
+    const {eyes,lash,skin}=src.blink, color=k=>typeof k==='string' && Object.hasOwn(palette,k);
+    if(typeof eyes!=='string'||!eyes.length||eyes.length>12||![...eyes].every(color)||!color(lash)||!color(skin))
+      fail('请检查 blink 的 eyes、lash、skin 色号。');
+    out.blink={eyes,lash,skin};
+  }
+  return out;
+}
+
+
+// The old atlas described surfaces. Give each joint a solid core, then merge
+// like-coloured regions into boxes with extra volume for hair, cuffs and boots.
+function convertLegacy(skin) {
+  const {palette,name}=skin;
+  const parts={head:[],body:[],leftHand:[],rightHand:[],leftLeg:[],rightLeg:[]};
+  const fallback=Object.keys(palette)[0];
+  const tint=(rows,other=fallback)=>{
+    const counts=new Map();
+    for(const row of rows)for(const c of row)if(c!=='.')counts.set(c,(counts.get(c)||0)+1);
+    return [...counts].sort((a,b)=>b[1]-a[1])[0]?.[0]??other;
+  };
+  // The old templates used an ink outline. Remove only the outside ink,
+  // retaining dark details inside the face and any custom solid-black parts.
+  function clean(src) {
+    const rows=src.map((row,y)=>[...row].map((c,x)=>c==='X'&&
+      [row[x-1],row[x+1],src[y-1]?.[x],src[y+1]?.[x]].some(n=>!n||n==='.')?'.':c).join(''));
+    const visible=rows.some(r=>/[^.]/.test(r))?rows:src;
+    const filled=visible.map(row=>row.search(/[^.]/));
+    const left=Math.min(...filled.filter(i=>i>=0));
+    const right=Math.max(...visible.map(row=>row.replace(/\.+$/,'').length));
+    const first=filled.findIndex(i=>i>=0);
+    if(first<0)return [];
+    return visible.slice(first,filled.findLastIndex(i=>i>=0)+1).map(r=>r.slice(left,right));
+  }
+  const round=n=>Math.round(n*1000)/1000;
+  const box=(part,c,...args)=>parts[part].push([...args.map(round),c]);
+  function surface(part,rows,width,height,depth,base,relief,reverse=false){
+    if(!rows.length)return;
+    const cols=rows[0].length, n=rows.length;
+    const cells=rows.map(r=>[...r]);
+    for(let y=0;y<n;y++)for(let x=0;x<cols;x++){
+      const c=cells[y][x];
+      if(c==='.')continue;
+      const extra=relief((x+.5)/cols,(y+.5)/n,c);
+      const same=(i,j)=>cells[j]?.[i]===c&&relief((i+.5)/cols,(j+.5)/n,c)===extra;
+      let w=1,h=1;
+      while(same(x+w,y))w++;
+      rows:while(y+h<n){
+        for(let i=x;i<x+w;i++)if(!same(i,y+h))break rows;
+        h++;
+      }
+      for(let j=y;j<y+h;j++)cells[j].fill('.',x,x+w);
+      // Back layers are mirrored in local X, preserving the original rear view.
+      const sign=reverse?-1:1;
+      box(part,c,sign*((x+w/2)/cols-.5)*width,base+height*(1-(y+h)/n),
+        sign*(depth+extra)/2,width*w/cols+.002,height*h/n+.002,depth+extra);
+    }
+  }
+  const face=clean(skin.head), hair=tint(face.slice(0,Math.ceil(face.length*.46)));
+  const flesh=tint(face.slice(Math.floor(face.length*.55)).map(r=>r.slice(Math.floor(r.length*.23),Math.ceil(r.length*.77))),hair);
+  const body=clean(skin.body.slice(0,11)), cloth=tint(body,tint(skin.body));
+  const scarf=tint(body.slice(0,3),cloth);
+  box('head',flesh,0,0,.1,13,11.9,10);
+  box('head',hair,0,7.15,-.35,14.9,5.4,11.6);
+  box('head',hair,0,12.3,-.65,12.5,.7,9.1);
+  box('head',hair,0,1.25,-3.7,14,8.6,3.9);
+  const lock=tint(face.slice(Math.floor(face.length*.36)).map(r=>r.slice(0,3)+r.slice(-3)),hair);
+  for(const sign of [-1,1]){
+    box('head',lock,sign*6.9,2.35,-1.45,1.2,6.6,8.3);
+    box('head',lock,sign*6.95,1.05,3.9,1.15,8.2,2.6);
+  }
+  const hairDepth=(x,y,c)=>y<.46||x<.16||x>.84||c===hair?1.5:.25;
+  surface('head',face,15,13,5.18,0,hairDepth);
+  box('body',cloth,0,0,0,7.65,7.5,4.75);
+  box('body',scarf,0,5.3,0,8.5,2.2,5.35);
+  surface('body',body,8,7.5,2.45,0,(x,y)=>y<.31?.58:.24);
+  for(const side of ['left','right']){
+    const hand=side+'Hand',leg=side+'Leg',glove=clean(skin[hand]);
+    box(hand,tint(glove),0,-1.9,0,3.8,3.8,3.8);
+    surface(hand,glove,4,4,1.9,-2,()=>.23);
+    const k=side==='left'?6:0,boot=clean(skin.body.slice(11).map(r=>r.slice(k,k+6)));
+    const leather=tint(boot,cloth);
+    box(leg,leather,0,-5.5,0,3.45,5.5,3.7);
+    box(leg,leather,0,-5.5,.35,3.55,1.65,4.45);
+    surface(leg,boot,3.5,5.5,1.87,-5.5,(x,y)=>y>.61?.88:.21);
+  }
+  // Retain detailed rear markings if they fit. Even a fully dithered front
+  // stays under budget after its least important accessories are simplified.
+  const total=()=>Object.values(parts).reduce((n,part)=>n+part.length,0);
+  if(total()>640)for(const key of ['leftHand','rightHand'])parts[key].length=1;
+  for(const [part,rows,w,h,d] of [['body',skin.back?.body?.slice(0,11),8,7.5,2.8],['head',skin.back?.head,15,13,6.25]]){
+    if(!rows)continue;
+    const keep=parts[part].length;
+    surface(part,clean(rows),w,h,d,0,()=>.25,true);
+    if(total()>640)parts[part].length=keep;
+  }
+  return {format:'tidehaven-model-2',name,palette:{...palette},parts};
+}
+
+// A model is six collections of cuboids. Each box is [x,baseY,z,width,height,depth,paint] in joint space.
+const partNames=['head','body','leftHand','rightHand','leftLeg','rightLeg'];
+const format='tidehaven-model-2';
+const paint={
+  X:'#24243a',D:'#713e2b',B:'#c86c26',C:'#e8912e',F:'#ffb83b',G:'#ffd85a',H:'#ffed99',
+  T:'#e79872',U:'#ffd196',V:'#ffe7bc',R:'#f08e79',Q:'#28334a',I:'#168776',J:'#45cf9d',W:'#fffef0',
+  m:'#134b56',n:'#167665',o:'#20b39a',p:'#98ffbf',a:'#708590',b:'#b2c9c4',e:'#fff8de',
+  j:'#392838',k:'#744536',l:'#ac6641',h:'#e0944a',g:'#ffd44a',r:'#e75e3e'
+};
+function make(name,colors={},style=''){
+  const parts=Object.fromEntries(partNames.map(k=>[k,[]]));
+  const put=(part,...box)=>parts[part].push(box);
+  const head=(...box)=>put('head',...box), body=(...box)=>put('body',...box);
+  const pilot=style==='pilot',sprout=style==='sprout',cat=style==='cat';
+  // A squared skull with inset eyes. Bangs, earmuffs and locks sit in front of the skull.
+  head(0,.35,.16,13.5,10.7,10.9,'V');
+  head(0,0,.28,11.6,.7,9.5,'U');
+  head(0,6.6,0,14,3,11.5,'U');
+  for(const s of [-1,1]){
+    head(s*3.15,2.8,5.72,2.25,3.4,.36,'Q');
+    head(s*3.15,2.72,5.97,1.7,2.1,.24,'I');
+    head(s*3.15,2.58,6.06,1.48,.83,.22,'J');
+    head(s*3.15-.48,4.74,6.07,.92,1.04,.4,'W');
+    head(s*3.1,5.97,5.92,2.78,.61,.37,'Q');
+    head(s*4.68,1.98,5.66,1.7,.72,.22,'R');
+    head(s*6.8,2.85,.82,1.48,2.8,2.5,'U');
+  }
+  head(.07,1.77,5.71,1.33,.4,.28,'T');
+  head(0,8.3,-.37,15.8,4.55,13.46,'G');
+  head(0,12.79,-.56,13.78,.81,11.45,'H');
+  head(0,1.4,-4.65,15,8.4,4.76,'F');
+  head(0,1.16,-5.87,14,1.5,2.48,'C');
+  for(let i=0;i<6;i++){
+    const x=(i-2.5)*2.43,low=[1,2.8,1.65,2.1,.7,1.44][i];
+    head(x,low,-6.72,2.55,10-low,1.17,['F','G','F','F','G','F'][i]);
+    head(x,low-.27,-6.7,2.21,1.14,1.24,'C');
+    head(x,12.8,-.36+i%3*.3,2.06,1.02,8.72+(i%2)*1.45,i%3===0?'G':'H')
+  }
+  for(const s of [-1,1]){
+    head(s*6.99,5.1,-.65,1.8,6,10.7,'F');
+    head(s*7.04,pilot?2.18:.16,-2.9,1.69,pilot?4.8:7,4.3,'C');
+    head(s*7.35,2.36,-3.34,1.1,7.8,3.66,'F');
+    head(s*7.62,4.15,2.69,1.26,6.34,3.5,'G');
+    head(s*6.69,pilot?2.7:.48,4.48,1.79,pilot?6.1:9.3,2.62,'F');
+    head(s*6.64,pilot?2.5:.16,4.76,1.4,1.65,2.39,'C');
+    if(!pilot)head(s*7.14,6.68,4.6,1.31,4.95,2.88,'G')
+  }
+  // Thick chevron fringe and separated, tiered hair tufts.
+  const fringe=[[-6.2,7.2,2.53],[-4.23,7.89,2.37],[-2.37,6.59,2.3],[-.52,7.57,2.6],[1.52,8.64,2.45],[3.45,7.33,2.55],[5.49,7.95,2.68]];
+  fringe.forEach(([x,y,w],i)=>{
+    head(x,y,5.82,w,12.4-y,1.76,'G');
+    head(x,y-.45,5.94,w-.32,1.32,1.74,'F');
+    if(i%3!==2)head(x,10.84,6.12,w-.38,.87,1.23,'H')
+  });
+  if(!style){
+    head(-1.33,13.48,-.75,3.43,1.52,4.96,'G');
+    head(.65,14.7,-1.4,2.63,1.23,3.1,'H');
+    head(4.14,13.36,2.43,2.48,1.17,3.75,'G');
+    head(6.41,7.27,6.33,3.12,.73,1.12,'o');
+    head(7.29,6.63,6.44,.99,1.95,1.08,'p')
+  }else if(sprout){
+    head(0,10.1,-.2,18.45,1.05,16.9,'h');head(0,10.87,-.2,18.25,.65,16.6,'g');
+    head(0,11.35,-.78,16.4,3.18,14.37,'o');head(0,11.32,-.61,16.61,1.55,14.55,'m');
+    head(-.7,14.5,-.65,13.7,.9,11.26,'o');head(-1,15.3,-.7,1.36,2.6,1.4,'m');
+    head(-2.86,16.6,-.4,3.36,1.59,3.4,'p');head(1.08,16,-.7,3.14,1.7,2.7,'o')
+  }else if(cat){
+    for(let s of [-1,1]){
+      head(s*5.31,12,-.8,4.8,2.8,4.55,'F');head(s*5.93,14.7,-.67,3.55,1.86,3.76,'G');
+      head(s*6.51,16.4,-.56,2.14,1.34,2.46,'D');head(s*5.59,13.44,1.47,2.32,1.82,.82,'R');
+      head(s*6.91,-1.73,-4.86,2.55,4.62,3.59,'F')
+    }
+  }else if(pilot){
+    head(0,8.88,-.2,16.6,4.46,14.95,'C');head(0,13.21,-.2,14.09,1.38,13.47,'F');
+    head(0,8.8,-.15,16.92,2.27,15.35,'j');
+    for(const s of [-1,1]){
+      head(s*3.97,8.02,7.08,6.43,4.3,2.36,'X');head(s*3.97,8.62,8.16,4.94,3.05,1.06,'m');
+      head(s*3.97,9.54,8.6,4.94,1.93,.39,'o');head(s*3.97-.97,10.39,8.86,1.59,.93,.42,'W');
+      head(s*7.83,2.63,0,2.36,6.11,5.15,'j');head(s*8.8,3.38,0,1.63,4.66,4.1,'h');head(s*9.61,4.14,0,.72,3.15,2.19,'g')
+    }
+  }
+  body(0,0,0,7.96,7.5,5.42,'e');body(0,0,0,8.21,1.86,5.7,'n');
+  body(0,1.65,0,8.37,.91,5.56,'k');body(.11,1.56,2.82,1.81,1.23,.52,'g');
+  body(0,5.79,0,9.27,2.3,6.65,'n');body(0,6.87,.25,9.65,1.49,6.79,'o');
+  body(-1.73,4.54,3.14,2.48,2.17,1.26,'o');body(-1.73,4.42,3.17,2.54,.59,1.33,'p');
+  body(1.06,5.74,3.47,1.15,1.12,.42,'g');
+  for(let i=0;i<4;i++)body(-1.18+i*1.14,2.21+i*.9,2.77,1.72,1.13,.58,'l');
+  body(0,.76,-3.5,6.68,5.55,2.5,'k');body(0,1.22,-4.66,5.85,4.73,1.23,'l');
+  body(0,3.49,-4.86,6.11,2.36,1.5,'h');body(0,3.04,-5.72,1.6,1.49,.32,'g');
+  for(const side of ['left','right']){
+    const leg=(...a)=>put(side+'Leg',...a),hand=(...a)=>put(side+'Hand',...a);
+    leg(0,-2.5,0,3.39,2.61,3.6,'m');leg(0,-4.81,.34,3.44,2.75,4.3,'k');
+    leg(0,-3,.32,3.57,.95,4.27,'l');leg(0,-5.49,.48,3.62,1.06,4.81,'j');
+    leg(0,-4.71,1.94,3.38,1.38,1.62,'l');
+    hand(0,-1.9,0,4,3.92,4.27,'e');hand(0,-1.78,-1.9,4.18,3.82,1.35,'n');
+    hand(0,-1.77,-1.06,4.19,3.78,.54,'o');hand(side==='left'?-1.89:1.89,-1.23,.79,1.28,1.94,1.8,'b')
+  }
+  return {format,name,palette:{...paint,...colors},parts}
+}
+const builtins=[
+  make('杏仁'),
+  make('芽芽',{C:'#b44229',F:'#e25b2e',G:'#fc9036',H:'#ffb760',o:'#6bad42',m:'#245745',n:'#408845',p:'#cce655',e:'#fff8c4'},'sprout'),
+  make('星铃',{D:'#553c73',C:'#88619f',F:'#b084dc',G:'#dfbef9',H:'#fff0ff',J:'#cd72e8',I:'#7c3eb5',m:'#5e3250',n:'#be3956',o:'#fc6a80',p:'#ffba95',e:'#71569c',b:'#342e65'},'cat'),
+  make('渡鸦',{D:'#4e343a',C:'#a04527',F:'#f18b32',G:'#f38f39',H:'#ffdb8e',T:'#bd7149',U:'#e19c6a',V:'#ffbf86',J:'#85e6ff',I:'#2698ce',m:'#163458',n:'#1271a5',o:'#28a5c4',e:'#526687',b:'#475970'},'pilot')
+];
+function parse(source){
+  if(typeof source!=='string'||source.length>65536||new TextEncoder().encode(source).length>65536)throw Error('请选择 64 KiB 以内的模型 JSON');
+  let data;
+  try{data=JSON.parse(source.replace(/^\uFEFF/,''))}catch{throw Error('模型文件不是有效的 JSON')}
+  if(data?.format==='tidehaven-skin-1')data=convertLegacy(legacyParse(source));
+  if(data?.format!==format)throw Error('请使用 tidehaven-model-2 或旧版皮肤文件');
+  const name=typeof data.name==='string'?data.name.trim():'';
+  if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name))throw Error('名称限 1–12 个字符，可使用文字、数字、空格和 · . _ -');
+  const palette={},parts={};
+  for(const [key,color] of Object.entries(data.palette||{})){
+    if(!/^[a-zA-Z0-9]$/.test(key)||typeof color!=='string'||!/^#[a-fA-F0-9]{6}$/.test(color))throw Error('检查调色板中的色号和颜色值');
+    palette[key]=color
+  }
+  let count=0;
+  for(const part of partNames){
+    const boxes=data.parts?.[part];
+    if(!Array.isArray(boxes)||!boxes.length)throw Error(part+' 需要至少一个方块');
+    if((count+=boxes.length)>640)throw Error('模型不能超过 640 个方块');
+    parts[part]=boxes.map((b,i)=>{
+      if(!Array.isArray(b)||b.length!==7||typeof b[6]!=='string'||!Object.hasOwn(palette,b[6])||
+         !b.slice(0,6).every((v,k)=>Number.isFinite(v)&&(k<3?Math.abs(v)<=24:v>=.05&&v<=32)))throw Error(part+' 第 '+(i+1)+' 个方块的坐标、尺寸或色号无效');
+      return b
+    })
+  }
+  return {format,name,palette,parts}
+}
+
+// Solid cuboid rasterizer. Project the six joint transforms into a small
+// local colour / depth / object buffer, then composite onto the scene canvas.
+const {cos,sin,hypot,max,min,round,ceil,floor,abs}=Math;
+// Equipment is part of the depth pass but independent of the player's palette
+// and selection IDs. The origin is the grip (or the bottom of a carried box).
+const propColors={...paint,steel:'#7194a8',edge:'#c2e6ed',ice:'#f0ffff',slate:'#40566e',
+  pond:'#278fbf',drop:'#8eeaff',grass:'#80bd4a',moss:'#589a43',lime:'#b3db66'};
+for(const key in propColors)propColors[key]=parseInt(propColors[key].slice(1),16);
+const haft=[
+  [0,-3.9,0,1.5,14.7,1.5,'l'],[0,1,0,1.55,6.9,1.55,'h'],
+  [0,-3.5,0,1.8,4.6,1.8,'k'],[0,-3.7,0,1.98,.88,1.98,'F'],
+  [0,2,0,1.86,.84,1.86,'G'],[0,7.35,0,1.94,1.9,1.94,'k']
+];
+function sack(herb){
+  const base=herb?'n':'l',main=herb?'o':'h',light=herb?'p':'V';
+  const bag=[[0,-5.2,0,5.7,1.2,4.5,base],[0,-4.65,0,6.9,4.2,5.4,main],
+    [0,-.55,0,5.7,1.1,4.4,main],[0,.5,0,4.4,1.22,3.4,base],[0,1.62,0,5.7,1,3.8,main],
+    [0,.38,0,5.09,.72,3.8,'G'],[0,1.12,0,4.84,.6,3.35,'C']];
+  for(const s of [-1,1])bag.push([0,-4.32,2.7*s,4.4,3.77,.24,light],
+    [0,-3.98,2.86*s,1.7,2.02,.27,herb?'F':'r'],[-.6,-2.3,2.89*s,1.46,.79,.32,'moss'],
+    [.66,-2.15,2.89*s,1.15,1.22,.32,herb?'G':'grass']);
+  return bag
+}
+function turf(){
+  const box=[[0,0,0,15.8,12,15.8,'l'],[0,11.9,0,16,3.2,16,'moss'],[0,14.16,0,16,1.6,16,'grass']];
+  // Wrap the grass fringe and flecks of gravel around all four faces.
+  for(const sign of [-1,1])for(const [x,y,w,h,c] of [
+    [-5.7,10,2.7,2.6,'moss'],[-1.3,8.9,2.2,3.4,'moss'],[4,11,3.4,2.1,'moss'],
+    [4.3,5.7,1.74,1.3,'k'],[6,7,1.2,1.6,'h'],[-4.9,2.2,1.8,1.2,'k'],
+    [-2.9,3.4,2,1.6,'h'],[1,7,1.52,1.5,'h'],[2.4,1.55,1.64,1.5,'k']
+  ])box.push([x*sign,y,7.91*sign,w,h,.23,c],[7.91*sign,y,-x*sign,.23,h,w,c]);
+  for(const [x,z,w,d,c] of [[-5,2,2,2,'lime'],[-3,.25,2,1.5,'lime'],[3,5,3,1.5,'moss'],
+    [5,-4,2,2,'lime'],[-3,-5,2,1.6,'moss'],[2,-2,3,1.5,'lime']])box.push([x,15.7,z,w,.14,d,c]);
+  return box
+}
+const props={
+  sword:[[0,-.55,0,1.1,1.1,6,'k'],[0,-.94,2.31,5.22,1.64,1.09,'g'],[0,-.65,7.62,2.35,1.09,10.14,'b'],[.84,.15,7.66,.67,.44,9.92,'W'],[0,-.52,13,1.27,.78,1.37,'W']],
+  gun:[[0,-.8,0,1.34,3.44,1.71,'k'],[0,1.31,2.38,2.13,2.1,6.88,'Q'],[0,2,6.73,1.41,1.26,4.44,'a'],[0,1.8,8.6,1.81,1.76,.97,'X'],[0,1,2.51,2.76,2.66,2.29,'l'],[0,3.3,2.5,1.19,.52,1.32,'g']],
+  bow:[[0,-4,0,1.15,8,1.25,'l'],[0,-1.4,0,1.42,2.77,1.52,'m'],[0,-6,-.95,1.11,2.33,1.24,'h'],[0,3.65,-.95,1.11,2.33,1.24,'h'],[0,-7.1,-2.21,1.04,1.59,1.6,'g'],[0,5.5,-2.21,1.04,1.59,1.6,'g'],[0,-6.67,-2.99,.32,13.34,.32,'e']],
+  pick:[...haft,[0,9,0,2.24,2.38,7.6,'steel'],[0,10.66,0,2.28,.88,7.45,'edge'],
+    ...[-1,1].flatMap(s=>[[0,8.15,s*4.47,1.94,2.58,2.35,'steel'],[0,9.79,s*4.47,2,.96,2.35,'edge'],
+      [0,7.28,s*6,1.52,2.45,1.13,'edge'],[0,6.29,s*6.98,1.08,2.18,.88,'ice']]),
+    [0,8.49,0,2.78,3.41,2.68,'k'],[0,9.3,0,2.99,1.45,1.4,'G'],[0,11.69,0,1.82,.7,1.73,'h']],
+  axe:[...haft,[0,8.06,-1.45,2.48,3.42,2.5,'steel'],[0,7.5,1.7,2.23,3.98,3.83,'slate'],
+    [0,8.73,1.76,2.29,2.95,3.72,'steel'],[0,6.63,3.85,1.86,5.6,2.17,'steel'],
+    [0,5.86,4.93,1.51,7.01,1.02,'edge'],[0,7.01,5.78,1.11,5.12,.77,'ice'],
+    [0,6.07,0,2.52,2.08,2.57,'r'],[0,8.11,0,2.94,3.96,2.34,'k'],[0,9.65,0,3.07,1.52,1.52,'G']],
+  hoe:[...haft,[0,8.64,.63,2.37,2.5,3.42,'slate'],[0,10.12,0,2.57,1.68,2.38,'F'],
+    [0,9.15,2.43,4.56,1.86,2.24,'steel'],[0,8.88,4.01,6.42,1.46,2.97,'steel'],
+    [0,8.64,5.16,6.58,1.18,1.66,'edge'],[0,8.55,6.26,6.55,.82,.71,'ice'],
+    [0,7.42,0,2.16,1.34,2.16,'o']],
+  hammer:[...haft,[0,7.84,0,4.06,4.46,7.65,'slate'],[0,9.41,0,4.11,2.97,7.68,'steel'],
+    [0,11.46,0,4.16,.94,7.73,'edge'],[0,7.67,3.92,4.66,4.95,1.43,'edge'],
+    [0,8.53,-4.23,3.72,3.73,1.58,'steel'],[0,8.1,-5.37,3.34,1.83,1.08,'edge'],
+    [0,7.54,0,4.42,5.29,2.49,'l'],[0,9.4,0,4.67,1.64,1.64,'G'],[0,12.64,0,2,.65,1.92,'F']],
+  water:[[0,-5.4,1,5.66,5.44,6.94,'o'],[0,-5.7,1,5.79,.9,7.11,'n'],[0,-3.62,1,5.8,.8,7.09,'G'],
+    [0,-.37,1,5.95,.88,7.23,'p'],[0,.32,1,4.4,.27,5.49,'m'],[0,.35,2.45,3.99,.26,1.93,'pond'],
+    [0,-4.08,-3.36,1.82,1.35,2.31,'n'],[0,-3.85,-4.43,1.82,6.42,1.27,'o'],
+    [0,1.6,-3.09,1.82,1.31,3.58,'o'],[0,.48,-1.43,1.76,1.64,1.32,'n'],
+    [0,-4.51,5.17,2.21,2.12,2.61,'n'],[0,-3.12,6.79,2.04,2.16,1.98,'o'],
+    [0,-1.51,8,1.81,2.18,1.34,'o'],[0,-.3,8.95,2.93,2.59,1.44,'steel'],
+    [0,.27,9.65,3.16,2.46,1.27,'edge']],
+  seed:sack(false),spore:sack(true),block:turf(),
+  drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
+  grain:[[0,0,0,1,.83,1.14,'G']]
+};
+const buffers=new Map(),compiled=new WeakMap(),crowns=new WeakMap();
+function ease(t,a,b){
+  const u=max(0,min(1,(t-a)/(b-a)));
+  return u*u*(3-2*u)
+}
+function overhead(skin,opt,angle,unit){
+  const {work=0,moving=false,time=0,air=0,pitch=.588,hurt=0}=opt;
+  if(!crowns.has(skin))crowns.set(skin,max(14,...skin.parts.head.map(b=>b[1]+b[4])));
+  const bob=moving?abs(sin(time*14))*(1-air)*.86:sin(time*3.5)*.42;
+  const load=ease(work,0,.25),toss=ease(work,.25,.5);
+  const y=14.65+crowns.get(skin)+bob+air-1.35*load+3.1*toss;
+  const x=(opt.side||0)*.86;
+  const z=(opt.forward||0)*.86-2.38*load+10.64*toss;
+  // Project the very same joint as draw(), so external carryables align with
+  // the hands even when the camera turns during a throw.
+  const point=[round((cos(angle)*x+sin(angle)*z+hurt*.82*cos(time*63))*unit),
+               round((sin(pitch)*(cos(angle)*z-sin(angle)*x)-cos(pitch)*y)*unit)];
+  return {x,y,z,point}
+}
+function carrying({tool,work=0,released=false}){
+  return (tool==='block'||tool==='carry')&&!released&&work<.5
+}
+function carryPoint(skin,opt={}){
+  if(!carrying(opt))return null;
+  return overhead(skin||builtins[0],opt,Math.atan2(opt.dx??0,opt.dy??1),1.425*(opt.scale??1)).point
+}
+function modelData(skin){
+  if(compiled.has(skin))return compiled.get(skin);
+  const palette={};
+  for(let key in skin.palette)palette[key]=parseInt(skin.palette[key].slice(1),16);
+  compiled.set(skin,palette);
+  return palette
+}
+function target(n){
+  if(buffers.has(n))return buffers.get(n);
+  const canvas=document.createElement('canvas');canvas.width=n;canvas.height=n;
+  const ctx=canvas.getContext('2d'),img=ctx.createImageData(n,n);
+  const frame={ctx,img,canvas,pixels:new Uint32Array(img.data.buffer),depth:new Float32Array(n*n),owners:new Int32Array(n*n)};
+  if(buffers.size>=6)buffers.delete(buffers.keys().next().value);
+  buffers.set(n,frame);
+  return frame
+}
+// The game and the modelling kit use one orthographic depth pass for articulated boxes.
+function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
+  const {time=0,hurt=0,scale=1,pitch=.588,selected}=opt;
+  const tilt=sin(pitch),flat=cos(pitch),unit=1.425*scale;
+  const size=max(48,ceil(span*scale)),ox=size>>1;
+  const oy=round(size*(pivot-max(0,tilt-.76)*.49));
+  const {canvas,img,pixels,depth,owners,ctx:output}=target(size);
+  pixels.fill(0);depth.fill(-1e8);owners.fill(-1);
+  const palette=modelData(skin);
+  // Orthographic image of a box face is a parallelogram. Interpolate true
+  // camera depth, retaining the joint and cuboid number at every visible pixel.
+  function quad(x,y,z,u,v,col,id){
+    const a=u[0],b=u[1],c=v[0],d=v[1],det=a*d-b*c;
+    if(abs(det)<1e-6)return;
+    const x0=max(0,floor(x+min(a,0)+min(c,0))),x1=min(size,ceil(x+max(a,0)+max(c,0)));
+    const y0=max(0,floor(y+min(b,0)+min(d,0))),y1=min(size,ceil(y+max(b,0)+max(d,0)));
+    const pa=d/det,pb=-c/det,qa=-b/det,qb=a/det;
+    for(let j=y0;j<y1;j++){
+      let p=(x0+.5-x)*pa+(j+.5-y)*pb,q=(x0+.5-x)*qa+(j+.5-y)*qb;
+      for(let i=x0;i<x1;i++,p+=pa,q+=qa){
+        if(p<-.000001||q<-.000001||p>1.000001||q>1.000001)continue;
+        const k=j*size+i,h=z+p*u[2]+q*v[2];
+        if(h<depth[k]-.00001)continue;
+        depth[k]=h;pixels[k]=col;owners[k]=id
+      }
+    }
+  }
+  function color(rgb,light){
+    const glow=min(.83,hurt*.91);
+    const r=min(255,(rgb>>16)*light*(1-glow)+255*glow);
+    const g=min(255,(rgb>>8&255)*light*(1-glow)+245*glow);
+    const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+218*glow);
+    return (255<<24)|(b<<16)|(g<<8)|r
+  }
+  function joint(part,tx,ty,tz,yaw,lean,roll=0){
+    const cy=cos(yaw),sy=sin(yaw),cl=cos(lean),sl=sin(lean),cr=cos(roll),sr=sin(roll);
+    const rotate=(i,j,k)=>{
+      const r=cr*i-sr*j,b=sr*i+cr*j,t=cl*b+sl*k,n=cl*k-sl*b;
+      const u=cy*r+sy*n,v=cy*n-sy*r;
+      return [u*unit,(tilt*v-flat*t)*unit,tilt*t+flat*v]
+    };
+    const axes=[rotate(1,0,0),rotate(0,1,0),rotate(0,0,1)];
+    const light=axes.map(a=>{
+      const sign=a[2]<0?-1:1;
+      const up=sign*(a[2]*tilt-a[1]*flat/unit),side=sign*a[0]/unit;
+      return .81+.3*up-.205*side+.168*abs(a[2])
+    });
+    const baseX=cos(angle)*tx+sin(angle)*tz+hurt*.82*cos(time*63);
+    const baseZ=cos(angle)*tz-sin(angle)*tx;
+    const px=ox+baseX*unit,py=oy+(tilt*baseZ-flat*ty)*unit,pz=tilt*ty+flat*baseZ;
+    const pi=partNames.indexOf(part),boxes=skin.parts[part]||props[part];
+    if(!boxes)return;
+    for(let index=0;index<boxes.length;index++){
+      const b=boxes[index],x=b[0]-b[3]*.5,y=b[1],z=b[2]-b[5]*.5;
+      const id=pi*1024+index;
+      const base=selected?.[0]===part&&selected[1]===index?0xffc632:skin.parts[part]?palette[b[6]]:propColors[b[6]];
+      const u=axes[0],v=axes[1],w=axes[2];
+      const sx=px+x*u[0]+y*v[0]+z*w[0],sy=py+x*u[1]+y*v[1]+z*w[1],sz=pz+x*u[2]+y*v[2]+z*w[2];
+      const sides=axes.map((a,i)=>[a[0]*b[3+i],a[1]*b[3+i],a[2]*b[3+i]]);
+      for(let i=0;i<3;i++){
+        const a=sides[i],front=a[2]>0;
+        quad(sx+(front?a[0]:0),sy+(front?a[1]:0),sz+(front?a[2]:0),sides[(i+1)%3],sides[(i+2)%3],color(base,light[i]),id)
+      }
+    }
+  }
+  pose(joint);
+  for(let i=size+1;i<pixels.length-size-1;i++){
+    const d=depth[i],near=max(depth[i-1],depth[i+1],depth[i-size],depth[i+size]);
+    if(d<-1e7){if(near>-1e7)pixels[i]=0xff392635;continue}
+    if(near>d+2.15){
+      const c=pixels[i];pixels[i]=0xff000000|((c&0xfefefe)>>>1)+((c&0xfcfcfc)>>>2)
+    }
+  }
+  opt.occlude?.(pixels,depth,size,ox,oy,unit,tilt,flat);
+  output.putImageData(img,0,0);
+  const left=round(x)-ox,top=round(y)-oy;
+  ctx.drawImage(canvas,left,top);
+  let height=0;
+  if(opt.measure){
+    let n=0;while(n<pixels.length&&!pixels[n])n++;
+    if(n<pixels.length)height=oy-floor(n/size)
+  }
+  return {height,pick(px,py){
+    const u=floor(px-left),v=floor(py-top);
+    if(u<0||u>=size||v<0||v>=size)return null;
+    const id=owners[v*size+u];
+    return id>=0?[partNames[id>>10],id%1024]:null
+  }}
+}
+function draw(ctx,skin,x,y,opt={}){
+  skin=skin||builtins[0];
+  const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
+  const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
+  const sow=tool==='seed'||tool==='spore',water=tool==='water',toss=tool==='block'||tool==='carry';
+  const equip=swingTool||sow||water||toss,weapon=equip?null:opt.weapon;
+  const angle=Math.atan2(dx,dy),unit=1.425*scale;
+  const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
+  const longReach=equip&&!toss||weapon;
+  const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):longReach?94:72;
+  // Steep overhead views need extra space below the feet for extended tools.
+  const pulse=!equip&&attack?sin((1-attack)*Math.PI):0;
+  const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
+  const lift=moving?abs(walk)*.86:breath;
+  // Shoulder backswing, contact at half-time and a slower return. Use the
+  // normalized action clock rather than frame time to match gameplay events.
+  const strike=equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
+  const wind=equip?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
+  const effort=swingTool?1:toss?.66:.57;
+  const bend=(.16*wind-.31*strike)*effort;
+  const dip=effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
+  const twist=toss?0:(.34*strike-.32*wind)*effort;
+  const turn=angle+(weapon==='sword'?pulse*.62:twist);
+  // Velocity is expressed along the facing axis and across it. Rocks,
+  // walls and braking affect the tilt even while a movement key is held.
+  const forward=opt.forward??(moving?1:0),strafe=opt.side||0;
+  const strength=(toss?.46:1)*(1-.32*air)*(1-.5*strike);
+  const pitchMove=forward*strength,rollMove=strafe*strength;
+  const forwardStep=max(-1,min(1,forward)),sideStep=max(-1,min(1,strafe));
+  const result=drawRig(ctx,skin,x,y,opt,angle,span,longReach?.63:.75,pose);
+  result.carry=load?.point||null;
+  return result;
+  function pose(joint){
+    const recoil=weapon==='gun'?attack*1.25:0;
+    joint('body',0,5.5+lift+dip*.68,.08-bend*2,turn+walk*.11+rollMove*.11,
+      bend-pitchMove*.18,-rollMove*.18);
+    joint('head',rollMove*1.45,13.28+lift+(moving?0:breath)+dip,pitchMove*1.45-bend*9,
+      angle+sin(time*2.1)*.037+twist*.28,.18+.026*sin(time*3.5)+recoil*.035+bend*.62-pitchMove*.078,
+      walk*.039-hurt*.083+twist*.14-rollMove*.078);
+    if(load&&tool==='block')joint('block',load.x,load.y,load.z,angle,0);
+    for(const sign of [-1,1]){
+      const left=sign===1,step=walk*sign,side=left?'left':'right';
+      const swing=!equip&&wave&&left&&!moving&&!attack;
+      const striking=!left&&weapon!=='bow'||left&&weapon==='bow';
+      const extension=striking?pulse:0;
+      joint(side+'Leg',sign*(2.02+.52*strike)+step*sideStep*.41,5.5+max(0,-step)*1.06+air*.7,
+        step*.6*forwardStep+sign*.68*strike,angle,step*.66*forwardStep+air*(sign*.42-.1)+sign*.2*strike,step*sideStep*.31);
+      let tx=sign*(7.76+(.25+breath)+extension*.7),ty=8.12+lift+sin(time*4+sign)*.29+abs(step)*.69;
+      let tz=2.15-step*3.25*forwardStep+pitchMove*.62;
+      tx+=rollMove*.72-step*sideStep*.8;
+      tx+=sign*air*1.45;ty+=air*2.16;tz+=air*sign*.6;
+      if(swing){ty+=6.9;tx+=1.61+sin(time*14)*1.16;tz+=1.2}
+      if(striking&&weapon){
+        tx=sign*(7.84-2.1*pulse);
+        ty+=weapon==='sword'?1.5*pulse:1.4+recoil;
+        tz=3.3+4.86*pulse-recoil*2;
+      }
+      let pitchHand=step*.28*forwardStep+extension*.24,rollHand=swing?sin(time*14)*.47:sign*(.08+air*.29);
+      if(load){
+        // Rest the two front lower corners on the gloves. A centered grip is
+        // easily hidden behind the load in a three-quarter overhead view.
+        tx=load.x+sign*(opt.grip??10.02);ty=load.y-.85;tz=load.z+(opt.grip?3.4:5.8);
+        pitchHand=1.28;rollHand=-sign*.3
+      }else if(toss){
+        const follow=opt.released&&work>=.35?1-ease(work,.35,.5):0;
+        tx+=sign*1.88*strike;ty+=5.3*strike+16*follow;tz+=8.5*strike+4*follow;
+        pitchHand=-.55*strike+1.26*follow
+      }else if(swingTool&&!left){
+        // All striking tools rotate around the gloved hand. Match the final
+        // shaft angle to the length of each cutting edge at ground contact.
+        const reach=tool==='hammer'?.28:tool==='axe'?.14:tool==='hoe'?.10:.01;
+        tx=-10.23-1.47*wind+5.3*strike;
+        ty=8.44+lift+air*1.75+8.67*wind-1.14*strike;
+        tz=3.5-step*1.22-5.45*wind+5.32*strike;
+        pitchHand=.51*wind-.69*strike;
+        rollHand=.23+.2*wind-.31*strike;
+        joint(tool,tx,ty,tz,angle-1.12+.9*wind+1.42*strike,
+          -.27+.94*wind-(1.3+reach)*strike+step*.13,.26-.01*wind-.26*strike)
+      }else if(swingTool){
+        tx+=1.64*strike;ty+=3.2*wind+dip;tz+=3.9*wind-4.88*strike
+      }else if(water&&!left){
+        tx=-9.1+4.7*strike;ty=9.75+lift+air+1.8*wind+4.6*strike;tz=4.9-step*1.38-2*wind+4.9*strike;
+        const tilt=-.02+.28*wind-.74*strike,dir=-.75+.97*strike;
+        pitchHand=tilt*.6;
+        // The glove grips the back loop. Rotate the can and nozzle together.
+        const offset=3*cos(tilt)+2*sin(tilt),base=ty-2*cos(tilt)+3*sin(tilt);
+        joint('water',tx+sin(dir)*offset,base,tz+cos(dir)*offset,angle+dir,tilt);
+        if(work>.39&&work<.85)for(let j=0;j<6;j++){
+          const p=((work-.39)*3.7+j/6)%1;
+          if(p>(work-.39)*5||p<(work-.7)*5)continue;
+          const out=offset+9.9*cos(tilt)-1.35*sin(tilt)+p*2.6;
+          const height=base+9.9*sin(tilt)+1.35*cos(tilt);
+          joint('drop',tx+out*sin(dir)+(j%3-1)*p*3,height*(1-p*p),tz+out*cos(dir)+sin(j*7)*1.5*p,angle,0)
+        }
+      }else if(sow&&!left){
+        tx=-8.5+1.28*wind;ty+=1.85+wind;tz=5.5-step*1.22;
+        joint(tool,tx,ty-.38,tz+2.22,angle+.53,0)
+      }else if(sow){
+        tx+=-12.46*wind-4.72*strike;ty+=3.3*wind+2.04*strike;tz+=5.53*wind+8.88*strike;
+        if(work>.44&&work<.93)for(let j=0;j<5;j++){
+          const p=(work-.44-j*.023)*2.55;
+          if(p<0||p>1)continue;
+          joint('grain',3+p*(j*2.68-8.4),10*(1-p)+sin(p*Math.PI)*4,10+p*(6+j%3*3),angle,p*3)
+        }
+      }
+      joint(side+'Hand',tx,ty,tz,angle,pitchHand,rollHand);
+      if(striking&&weapon)joint(weapon,tx-.25,ty,tz,angle+(weapon==='sword'?-.51+1.34*pulse:0),weapon==='sword'?.55-.53*pulse:recoil*.2)
+    }
+  }
+}
+window.Skins={builtins,parse,draw,carryPoint,drawRig};
+})();
