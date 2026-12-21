@@ -1,16 +1,46 @@
-// The map keeps the world's yaw but removes the camera's vertical compression.
+// The minimap follows the camera. Expedition charts keep north at the top.
 window.Mini = (()=>{
   'use strict';
-  const R=Math.round, cache=new WeakMap(), unit=10;
+  const R=Math.round, cache=new WeakMap();
   const sea='#185774', ink='#142e44', white='#fffef0';
   const paint={
     sand:0xf2d089,path:0xe1ad6b,bridge:0xc38b58,wall:0x52647b,
-    snow:0xcbe7ee,snowpath:0x91bdcf,grass:0x91c977
+    snow:0xcbe7ee,snowpath:0x91bdcf,grass:0x91c977,steel:0x627c92,guide:0x69d8d1
   };
+  // Build the expedition chart directly from the grid. Menu previews don't
+  // construct a simulation, and one compact chart serves all zoom levels.
+  function chart(map){
+    const unit=3,canvas=document.createElement('canvas'),lab=map.theme==='lab',snow=map.theme==='snow';
+    canvas.width=map.w*unit;canvas.height=map.h*unit;
+    const ctx=canvas.getContext('2d'),img=ctx.createImageData(canvas.width,canvas.height);
+    const pixels=new Uint32Array(img.data.buffer);
+    for(let z=0;z<map.h;z++)for(let x=0;x<map.w;x++){
+      const c=map.grid[z][x],light=Iso.hash(x,z);
+      const edge=map.grid[z-1]?.[x]==='~'||map.grid[z+1]?.[x]==='~'||map.grid[z][x-1]==='~'||map.grid[z][x+1]==='~';
+      const shore=c==='~'&&!lab&&[map.grid[z-1]?.[x],map.grid[z+1]?.[x],map.grid[z][x-1],map.grid[z][x+1]].some(v=>v&&v!=='~');
+      const height=parseInt(map.elevation?.[z][x]||'0',36);
+      const west=parseInt(map.elevation?.[z][x-1]||'0',36);
+      const north=parseInt(map.elevation?.[z-1]?.[x]||'0',36);
+      const slope=Math.max(-2,Math.min(2,2*height-north-west));
+      let col=c==='~'?(lab?0x0f1f30:shore?0x48abbc:light>.96?0x226681:0x185774):
+        c==='H'?(snow?0xc55131:0x23516c):c==='i'?0xf4c37d:
+        c==='^'?(snow?(height>=19?0xe3f4ff:height>=14?0x92b3d2:0x547697):0x526572):
+        c==='#'?(lab?0x253549:0x455975):c==='='?0xdb9959:c===':'?(lab?paint.guide:snow?0x809fb9:0xe8be74):
+        lab?paint.steel:edge?(snow?0xecfdff:0xffdf94):snow?(light<.3?0xc5d8e9:0xd6e7f1):(light<.25?0x75ac6c:0x85b972);
+      if(map.elevation&&(c==='.'||c==='^'))col=Iso.shade(col,c==='^'?1+slope*.12:.92+height*.009+slope*.026,0);
+      for(let j=0;j<unit;j++){
+        const i=(z*unit+j)*canvas.width+x*unit;
+        pixels.fill(Iso.pix(col),i,i+unit)
+      }
+    }
+    ctx.putImageData(img,0,0);
+    return {canvas,unit,x0:unit/2,y0:unit/2,cx:(map.w-1)/2,cz:(map.h-1)/2}
+  }
 
   // Both maps share a north-up texture. A fixed bounding circle keeps the atlas
   // scale and its centre stable for every heading, including fractional turns.
   function terrain(w){
+    const unit=10;
     const bounds=w.tiles.concat(w.objects);
     const xs=bounds.map(o=>o.x),zs=bounds.map(o=>o.z);
     const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...zs),bottom=Math.max(...zs);
@@ -60,7 +90,7 @@ window.Mini = (()=>{
       pixels[y*cw+x]=0xff000000 | ((c&255)<<16) | (c&0xff00) | (c>>>16);
     }
     ctx.putImageData(img,0,0);
-    return {canvas,x0,y0,cx,cz,reach};
+    return {canvas,x0,y0,cx,cz,reach,unit};
   }
   const colors={
     k:ink,w:white,b:'#90503e',c:'#ffd78e',o:'#ff9c3e',y:'#ffe454',r:'#df5146',s:'#ff8f57',
@@ -80,23 +110,28 @@ window.Mini = (()=>{
     door:['.kkk.','koook','kokok','kkkkk','kyyyk','kykyk','kkkkk'],
     open:['..kkk','..khk','..k..','kkkkk','khhhk','kkkkk'],
     radio:['.k...k.','..k.k..','kkkkkkk','kqqqdhk','kqqqdhk','kkkkkkk'],
+    hatch:['kkkkkkk','kqqqqqk','kqkkkqk','kqwwkqk','kqkkkqk','kqqqqqk','kkkkkkk'],
     friend:['.kk.kk.','kmmkmmk','kwmmmmk','kmmmmmk','.kmmmk.','..kmk..','...k...'],
     npc:['.kkk.','kpppk','kpwpk','.kkk.','kpppk','kkkkk'],
     exit:['..kkkkk..','.kaaaaak.','kafawafak','kafwwwfak','kawwwwwak','kaffwffak','kaffwffak','.kaaaaak.','..kkkkk..'],
     north:['k...k','kk..k','kk..k','k.k.k','k..kk','k..kk','k...k']
   };
-  const buildings={cabin:'木屋',workshop:'工坊',tower:'灯塔',greenhouse:'温室',factory:'枪械厂',boat:'出航'};
-  function draw(canvas,g,large=false){
+  const buildings={cabin:'木屋',workshop:'工坊',tower:'灯塔',greenhouse:'温室',factory:'枪械厂',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',boat:'出航'};
+  function draw(canvas,g,large=false,zoomIn=false){
     const {w,p,run}=g,W=canvas.width,H=canvas.height;
-    let data=cache.get(w);
-    if(!data){data=terrain(w);cache.set(w,data)}
-    const ctx=canvas.getContext('2d'),[C,S]=Iso.heading(1,0);
-    const k=large?Math.min(W-34,H-32)/(2*data.reach):5.15;
-    const cx=large?data.cx:p.x,cz=large?data.cz:p.z;
+    // The sailing menu is a static route preview. Live maps keep the chart
+    // and the return route but never reveal unseen actors and loot.
+    const sight=g.sight?.(),seen=o=>!sight||sight.inLayer(o)&&sight.visible(o);
+    const key=w.map||w,atlas=large&&!!w.map,overview=atlas&&!zoomIn;
+    let data=cache.get(key);
+    if(!data){data=w.map?chart(w.map):terrain(w);cache.set(key,data)}
+    const ctx=canvas.getContext('2d'),[C,S]=atlas?[1,0]:Iso.heading(1,0),{unit}=data;
+    const k=atlas?(zoomIn?Math.max(9,W/54):Math.min((W-26)/w.map.w,(H-26)/w.map.h)):large?Math.min(W-34,H-32)/(2*data.reach):5.15;
+    const cx=large&&!zoomIn?data.cx:p.x,cz=large&&!zoomIn?data.cz:p.z;
     const pos=o=>[R(W/2+(C*(o.x-cx)-S*(o.z-cz))*k),R(H/2+(S*(o.x-cx)+C*(o.z-cz))*k)];
     const box=(x,y,a,b,c)=>{ctx.fillStyle=c;ctx.fillRect(R(x),R(y),a,b)};
     ctx.save();ctx.imageSmoothingEnabled=false;
-    box(0,0,W,H,sea);
+    box(0,0,W,H,w.theme==='lab'?'#0f1f30':sea);
     ctx.save();
     ctx.transform(C*k/unit,S*k/unit,-S*k/unit,C*k/unit,W/2+.5,H/2+.5);
     ctx.drawImage(data.canvas,-data.x0-cx*unit,-data.y0-cz*unit);
@@ -115,13 +150,20 @@ window.Mini = (()=>{
       box(x-1,y-1,1,1,white);
     };
     if(w.home)for(const plot of Object.values(g.s?.plots||{})){
+      if(!seen(plot))continue;
       const [x,y]=pos(plot),r=Math.max(1,Math.floor(k*.4));
       box(x-r,y-r,r*2,r*2,'#ac7647');
-      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:'#ffd647');
+      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
     }
-    const visible=w.objects.filter(o=>!o.gone&&(o.kind!=='friend'||(!o.taken&&run?.candidate!=null)));
+    const visible=w.near?w.near(p.x,p.z,large?36:16):w.objects;
+    const room=w.roomAt?.(p.x,p.z);
+    const contacts=visible.filter(o=>!o.gone&&o!==w.exit&&o.kind!=='hatch'&&(!o.room||o.room===room)&&
+      (!w.near||Math.abs(o.x-p.x)<(large?29:16)&&Math.abs(o.z-p.z)<(large?23:16))&&
+      (o.kind!=='friend'||(!o.taken&&run?.candidate!=null))&&(o.kind==='boat'||seen(o)));
+    if(w.exit)contacts.push(w.exit);
+    if(w.hatch&&run?.found)contacts.push(w.hatch);
     const reserve=[],labels=[], annotated=new Set();
-    for(const o of visible){
+    if(!overview)for(const o of contacts){
       const [x,y]=pos(o),knd=o.kind;
       if(knd==='pine'||knd==='apple')sprite(knd==='apple'?'fruit':w.theme==='snow'?'snow':'pine',x,y,large&&k>8?2:1);
       if(knd==='rock'||knd==='ore'||knd==='bush'){
@@ -129,7 +171,7 @@ window.Mini = (()=>{
         box(x-2,y-1,4,3,bush?'#24684c':'#5e7385');box(x-1,y-2,3,2,bush?'#4f9864':knd==='ore'?colors.q:'#a9bfd0');
       }
     }
-    const zoom=large?2:1;
+    const zoom=large&&(!overview||W>400)?2:1;
     // Move both glyphs around the rim. Leave room for the location tag below it.
     const radius=Math.min(W,H)/2;
     const clearance=dy=>Math.max(0,dy-.7)/.3;
@@ -141,17 +183,34 @@ window.Mini = (()=>{
       if(!large||!text||annotated.has(text))return;
       annotated.add(text);labels.push({x,y,text,priority});
     }
-    for(const o of visible){
+    if(atlas)for(const place of w.map.places||[]){
+      const [x,y]=pos(place);
+      if(x<0||x>W||y<0||y>H)continue;
+      box(x-2,y-2,5,5,ink);box(x-1,y-1,3,3,'#fff3c8');
+      label(x,y,place.name,2)
+    }
+    for(const o of contacts){
       let [x,y]=pos(o), id=o.kind, used=o.used||o.open;
-      if(buildings[id]){
+      if(o.room){
+        if(!o.loot||overview||!large)continue;
+        id=used?'empty':id==='firstaid'||id==='locker'?'crate':'radio'
+      }else if(o.site){
+        if(o===room)continue;
+        if(overview)continue;
+        label(x,y,({station:o.name||'科考站',dome:'观测站',boathouse:'吊装棚',watchpost:'岗楼'})[id],2);
+        id='hut'
+      }else if(buildings[id]){
         label(x,y,buildings[id],id==='boat'?0:2); if(!['tower','boat'].includes(id))id='hut';
       }else if(id==='npc'){label(x,y,o.name.split(' · ')[0],1)}
       else if(id==='friend'){label(x,y,'待救援',1)}
       else if(id==='radio'){label(x,y,o.name,3);if(used)id='empty'}
       else if(id==='crate'){if(used)id='empty'}
       else if(id==='door'){label(x,y,o.name,1);if(used)id='open'}
-      else if(id==='exit'){
-        label(x,y,'撤离点',0);
+      else if(id==='console'){id=used?'empty':'radio';label(x,y,used?'已启动':'仪器',1)}
+      else if(id==='hatch'){label(x,y,'检修井',0)}
+      else if(id==='exit'||id==='lift'){
+        if(id==='lift')id='hatch';
+        label(x,y,o.name,0);
         if(!large){
           // Use the unrounded bearing so crossing north never snaps the marker.
           const [dx,dy]=Iso.heading(o.x-p.x,o.z-p.z);
@@ -170,12 +229,12 @@ window.Mini = (()=>{
       }
       sprite(id,x,y,zoom);
     }
-    for(const e of run?.c.enemies||[])if(e.hp>0){
+    for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&seen(e)){
       const [x,y]=pos(e);dot(x,y,colors.v,large?3:2);reserve.push([x-4,y-4,9,9]);
     }
-    for(const e of g.locals||[])sprite('friend',...pos(e));
-    if(g.peer&&g.peer.hp!==0)dot(...pos(g.peer),colors.u,large?4:2);
-    if(g.ally?.hp>0)sprite('friend',...pos(g.ally),zoom);
+    for(const e of g.locals||[])if(seen(e))sprite('friend',...pos(e));
+    if(g.peer&&g.peer.hp!==0&&seen(g.peer))dot(...pos(g.peer),colors.u,large?4:2);
+    if(g.ally?.hp>0&&seen(g.ally))sprite('friend',...pos(g.ally),zoom);
     const [px,py]=pos(p);
     if(large){
       reserve.push([px-10,py-10,21,21]);
@@ -193,7 +252,7 @@ window.Mini = (()=>{
       }
     }
     // Player heading in world coordinates. Inverse-sample a white, ink-edged chevron.
-    const [dx,dy]=Iso.heading(p.dx||0,p.dz??1),norm=Math.hypot(dx,dy);
+    const [dx,dy]=atlas?[p.dx||0,p.dz??1]:Iso.heading(p.dx||0,p.dz??1),norm=Math.hypot(dx,dy);
     const arrow=(x,y,vx,vy,s,c)=>{
       const r=Math.ceil(s*9);
       for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){

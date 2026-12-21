@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>柚巴 · 立绘试演</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#e4f0ed;background:#102333;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{display:grid;grid-template-columns:1.15fr 1fr;max-width:1140px;margin:auto;min-height:100svh;align-items:center;gap:32px;padding:24px}
+.stage{position:relative;overflow:hidden;display:grid;justify-items:center;background:radial-gradient(ellipse at 48% 40%,#92bdb1,#396575 57%,#173447);border-radius:20px;border:1px solid #66928f}
+#live{width:100%;max-height:90svh;object-fit:contain;filter:drop-shadow(8px 10px 12px #10213477)}
+h1{font-size:clamp(28px,4vw,44px);letter-spacing:.08em;margin:.1em 0 .35em}
+small{color:#eec27a;letter-spacing:.24em;font-weight:bold}
+p{font-size:14px;color:#b4cbcf;margin:6px 0 18px}
+.compare,.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+figure{margin:0;position:relative;border-radius:10px;background:#345264;overflow:hidden}
+figure canvas{width:100%;display:block}
+figcaption{position:absolute;top:9px;left:9px;background:#0e1e2bd9;color:#e5e6d8;border-radius:5px;font-size:12px;padding:2px 8px}
+.buttons{margin-top:24px}
+button{font:inherit;cursor:pointer;background:#234459;color:inherit;border:1px solid #547783;padding:11px 4px;font-weight:600;border-radius:9px}
+button:hover{border-color:#ffc56e}
+button[aria-pressed=true]{background:#ffce81;color:#412713;border-color:#ffe2ae}
+#clear{background:transparent}
+#hit{color:#ffb8aa}
+@media(max-width:720px){main{grid-template-columns:1fr;gap:14px;padding:14px;max-width:450px}#live{max-height:43svh}h1{font-size:24px}p{margin:0 0 10px}.buttons{margin-top:12px}button{padding:6px 4px}}
+</style>
+<main>
+ <section class="stage"><canvas id="live" width="1086" height="1448" aria-label="柚巴全身动态立绘"></canvas></section>
+ <section><small>潮汐小岛　/　角色衣橱</small>
+ <h1>柚巴</h1><p>对照原画查看表情。各项状态可叠加，受击后会自行恢复。</p>
+ <div class="compare">
+ <figure><canvas id="original" width="256" height="210"></canvas><figcaption>原画</figcaption></figure>
+ <figure><canvas id="face" width="256" height="210"></canvas><figcaption>实时表情</figcaption></figure>
+ </div>
+ <div class="buttons">
+ <button id="hit">模拟受击</button><button data-key="hp" aria-pressed="false">低生命</button>
+ <button data-key="energy" aria-pressed="false">低体力</button><button data-key="mana" aria-pressed="true">低魔力</button>
+ <button id="pause">暂停动作</button><button id="clear">恢复正常</button>
+ </div>
+ </section>
+</main>
+<script>/*RENDER*/</script>
+<script>
+const art=/*ART*/,puppet=Portraits.create(),status={mana:true},$=id=>document.getElementById(id);
+const buttons=document.querySelectorAll('[data-key]');
+let last=performance.now(),paused=false;
+function toggle(button,on){
+  status[button.dataset.key]=on;button.setAttribute('aria-pressed',String(on))
+}
+for(const button of buttons)button.onclick=()=>toggle(button,!status[button.dataset.key]);
+$('clear').onclick=()=>{for(const button of buttons)toggle(button,false);puppet.reset()};
+$('pause').onclick=()=>{paused=!paused;$('pause').textContent=paused?'继续动作':'暂停动作'};
+$('hit').onclick=()=>{if(paused)$('pause').click();status.hurt=1};
+function detail(id,image){
+  const c=$(id).getContext('2d');
+  c.clearRect(0,0,256,210);c.drawImage(image,407,265,256,210,0,0,256,210)
+}
+const img=new Image();img.onload=()=>detail('original',img);img.src=art.image;
+function step(now){
+  puppet.frame($('live'),art,paused?0:Math.min(.05,(now-last)/1000),status);
+  last=now;status.hurt=0;detail('face',$('live'));requestAnimationFrame(step)
+}
+requestAnimationFrame(step)
+</script></html>

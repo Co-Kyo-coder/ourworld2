@@ -5,7 +5,7 @@ global.window=global;
 global.View={create:()=>({fx(){},invalidate(){}})};
 global.Sound={play(){},scene(){}};
 Object.defineProperty(global,'localStorage',{value:{getItem:()=>null,setItem(){}},configurable:true});
-for(const name of ['raster','skins','world','combat','game','coop'])require('../src/'+name+'.js');
+for(const name of ['raster','skins','world','inventory','vision','combat','game','coop'])require('../src/'+name+'.js');
 const snow={...require('../maps/01-snowpost.json'),enemies:[]};
 const dt=1/60;
 function run(g,n,input={}){
@@ -18,6 +18,37 @@ function platform(height){
   return g
 }
 const grounded=p=>assert.deepEqual([p.lift,p.vy],[0,0]);
+test('jumps across terrain cells keep a continuous arc on level ground',()=>{
+  const g=Game.create();
+  g.start({...snow,w:14,h:9,objects:[],spawn:[6,4],exit:[1,1],
+    grid:Array(9).fill('..............'),elevation:Array(9).fill('00000000000000')});
+  const p=g.p,feet=()=>g.w.heightAt(p.x,p.z)+p.lift;
+  for(const direction of [1,-1])for(const approach of [.02,.23,.5,1.15,1.7]){
+    p.x=6.5-direction*approach;p.y=g.w.heightAt(p.x,p.z);
+    const start=feet();
+    let landed=false;
+    for(let i=0;i<46;i++){
+      const t=dt*(i+1);
+      g.tick(dt,{jump:i===0,x:direction});
+      if(!p.vy&&!p.lift)landed=true;
+      if(landed){grounded(p);continue}
+      assert(Math.abs(feet()-(start+9*t-15.75*t*t))<1e-7,'world height must not jump at the tile edge')
+    }
+    assert(landed);assert.equal(p.y,0);
+  }
+});
+test('a full block has a vertical edge and cannot be climbed by walking',()=>{
+  const g=Game.create();
+  g.start({...snow,w:14,h:9,objects:[],spawn:[6,4],exit:[1,1],
+    grid:Array(9).fill('..............'),elevation:Array(9).fill('00000001111111')});
+  assert.equal(g.w.heightAt(6.4999,4),0);
+  assert.equal(g.w.heightAt(6.5001,4),1);
+  run(g,25,{x:1});
+  assert(g.p.x<6.5);grounded(g.p);
+  g.tick(dt,{x:1,jump:true});
+  run(g,45,{x:1});
+  assert(g.p.x>7);assert.equal(g.p.y,1);grounded(g.p);
+});
 test('gaze is independent of strafing, reversing, braking and a dash',()=>{
   const g=platform(0),p=g.p;
   const look={x:0,z:-1};

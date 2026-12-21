@@ -46,15 +46,15 @@ window.Iso = (() => {
     const canvas=canv(w,h),ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h),pixels=new Uint32Array(img.data.buffer);
     const depth=new Float32Array(w*h).fill(-1e5);
     // Pixel-centre coverage, affine depth interpolation.
-    function raster(a,b,c,ink,corner=null) {
+    function raster(a,b,c,ink,corner=null,cull=false) {
+      const u=b[0]-a[0],v=b[1]-a[1],s=c[0]-a[0],t=c[1]-a[1],d=u*t-v*s;
+      if(cull?d<1e-8:Math.abs(d)<1e-8)return;
       // An affine parallelogram covers a square in barycentric space. A
       // box face can therefore visit each pixel once instead of twice.
       const end=corner||c;
       const x0=Math.max(0,Math.ceil(Math.min(a[0],b[0],c[0],end[0])-.50001)),x1=Math.min(w-1,Math.floor(Math.max(a[0],b[0],c[0],end[0])-.49999));
       const y0=Math.max(0,Math.ceil(Math.min(a[1],b[1],c[1],end[1])-.50001)),y1=Math.min(h-1,Math.floor(Math.max(a[1],b[1],c[1],end[1])-.49999));
       if(x0>x1||y0>y1)return;
-      let u=b[0]-a[0],v=b[1]-a[1],s=c[0]-a[0],t=c[1]-a[1],d=u*t-v*s;
-      if(Math.abs(d)<1e-8)return;
       const inv=1/d,pl=t*inv,ql=-s*inv,pm=-v*inv,qm=u*inv;
       const ax=a[0]-.5,ay=a[1]-.5,ad=a[2],bd=b[2]-ad,cd=c[2]-ad;
       for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
@@ -66,9 +66,9 @@ window.Iso = (() => {
         pixels[i]=typeof ink==='function'?ink(x,y,i):ink;
       }
     }
-    function face(p,col,parallel=false){
+    function face(p,col,parallel=false,cull=false){
       if(parallel)raster(p[0],p[1],p[3],col,p[2]);
-      else for(let i=2;i<p.length;i++)raster(p[0],p[i-1],p[i],col)
+      else for(let i=2;i<p.length;i++)raster(p[0],p[i-1],p[i],col,null,cull)
     }
     function finish(outline){
       if(outline){
@@ -135,16 +135,35 @@ window.Iso = (() => {
       face([k[3],k[0],k[4],k[7]],col,4);
       face([k[4],k[5],k[6],k[7]],col,5)
     }
-    Buildings.make(kind,{box,face});
+    const tree=kind.startsWith('tree:');
+    if(tree)Nature.tree(kind,face);
+    else Buildings.make(kind,{box,face});
     const ox=Math.ceil(radius)+3,oy=Math.ceil(above)+3;
     const w=ox*2,h=oy+Math.ceil(below)+3,buf=buffer(w,h);
     const sprite={canvas:buf.canvas,ox,oy,r:0,up:0,down:0,elevation:new Int8Array(w*h)};
-    return {faces,vertices,buf,sprite,angle:NaN}
+    return {faces,vertices,buf,sprite,tree,angle:NaN}
   }
   const models=new Map();
-  function model(kind){
+  function geometry(kind){
     let mesh=models.get(kind);
     if(!mesh){mesh=compile(kind);models.set(kind,mesh)}
+    return mesh
+  }
+  // Project the entire canopy onto the ground once, along the world sun
+  // direction. Camera turns only rotate this footprint, never the sun.
+  function treeShadow(kind){
+    const mesh=geometry(kind);
+    if(mesh.shadow)return mesh.shadow;
+    const scale=20,ox=36,oy=36,sunX=.46,sunZ=.24,buf=buffer(108,100);
+    const points=new Map();
+    for(const {x,y,z,out} of mesh.vertices){
+      points.set(out,[ox+(x+sunX*y)*scale,oy+(z+sunZ*y)*scale,0])
+    }
+    for(const f of mesh.faces)buf.face(f.p.map(p=>points.get(p)),pix(0x112f47));
+    return mesh.shadow={canvas:buf.finish(false),ox,oy,scale}
+  }
+  function model(kind){
+    const mesh=geometry(kind);
     const {buf,vertices,faces,sprite}=mesh;
     if(mesh.angle===turn)return sprite;
     const {ox,oy,elevation}=sprite,{width:w,height:h}=sprite.canvas;
@@ -166,7 +185,9 @@ window.Iso = (() => {
         const sign=f.x*vx+f.y*dY+f.z*vz>0?1:-1;
         factor=.79+sign*(.24*f.y+sx*f.x+sz*f.z)
       }
-      if(factor)buf.face(f.p,pix(shade(f.color,factor,Math.max(0,1-factor)*20)),f.axis!==0)
+      // Tree rings have consistent winding. Cull each triangle separately
+      // as the two triangles of a needle cluster need not be coplanar.
+      if(factor)buf.face(f.p,pix(shade(f.color,factor,Math.max(0,1-factor)*20)),f.axis!==0,mesh.tree)
     }
     buf.finish(true);
     elevations(buf,ox,oy,elevation);
@@ -187,5 +208,5 @@ window.Iso = (() => {
       let w=Math.round(rx*Math.sqrt(1-(i/ry)**2));ctx.fillRect(Math.round(x)-w,Math.round(y)+i,2*w+1,1)
     }
   }
-  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,draw,ellipse,TAU,Y}
+  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,treeShadow,draw,ellipse,TAU,Y}
 })();

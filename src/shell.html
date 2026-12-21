@@ -10,30 +10,31 @@
 <canvas id="scene" aria-label="潮汐小岛"></canvas>
 <div id="hud">
  <div class="vitals">
-  <button id="portrait" class="frame" data-go="skins" title="衣橱 C"><canvas width="36" height="36"></canvas></button>
+  <button id="portrait" class="frame" data-go="bag" aria-label="个人装备 B"><canvas width="36" height="36"></canvas></button>
   <div id="status" class="frame">
    <div class="meter red"><img data-icon="heart"><div id="hp"></div><span></span></div>
    <div class="meter blue"><img data-icon="bolt"><div id="en"></div><span></span></div>
+   <div class="meter blue mana" aria-label="魔力"><img data-icon="mana"><div id="mana"></div><span></span></div>
   </div>
  </div>
  <div id="target"></div>
  <div id="clock" class="frame"><img data-icon="sun"><div><b></b><time></time></div></div>
- <button id="mini" data-go="map" title="区域地图 Tab"><canvas width="112" height="112"></canvas><span class="frame"></span></button>
+ <button id="mini" data-go="map" aria-label="区域地图 Tab"><canvas width="112" height="112"></canvas><span class="frame"></span></button>
  <div id="tools">
-  <button class="frame" title="背包 B" data-go="bag"><img data-icon="bag"><kbd>B</kbd></button>
-  <button class="frame" title="岛屿手册 G" data-go="craft"><img data-icon="book"><kbd>G</kbd></button>
-  <button class="frame" title="联机好友 N" data-go="net"><img data-icon="people"><kbd>N</kbd><i></i></button>
-  <button class="frame" title="设置与帮助 Esc" data-go="help"><img data-icon="gear"></button>
+  <button class="frame" aria-label="个人装备 B" data-go="bag"><img data-icon="bag"><kbd>B</kbd></button>
+  <button class="frame" aria-label="工坊制作 G" data-go="craft"><img data-icon="book"><kbd>G</kbd></button>
+  <button class="frame" aria-label="联机好友 N" data-go="net"><img data-icon="people"><kbd>N</kbd><i></i></button>
+  <button class="frame" aria-label="设置与帮助 Esc" data-go="help"><img data-icon="gear"></button>
  </div>
  <div id="prompt"></div>
  <div id="hotbar" role="group" aria-label="快捷栏"></div>
- <button class="frame" id="sail" data-go="sail"><img data-icon="ship"><b>出航</b><kbd>M</kbd></button>
- <button id="tips" data-go="help" title="操作说明 Esc"></button>
+ <button class="frame" id="sail" data-go="sail" aria-label="出航"><img data-icon="ship"><kbd>M</kbd></button>
+ <button id="tips" class="frame" data-go="journal" aria-label="行动记录"><img data-icon="book"></button>
  <div id="joystick"><div></div></div>
  <div id="touch">
-  <button class="frame" id="dodge" aria-label="冲刺 Shift">闪</button>
-  <button class="frame" id="jump" aria-label="跳跃 空格">跳</button>
-  <button class="frame" id="attack" aria-label="攻击 J">攻</button>
+  <button class="frame" id="dodge" aria-label="冲刺 Shift"><img data-icon="dash"></button>
+  <button class="frame" id="jump" aria-label="跳跃 空格"><img data-icon="jump"></button>
+  <button class="frame" id="attack" aria-label="攻击 J"><img data-icon="sword"></button>
   <button class="frame" id="use" aria-label="互动 F">F</button>
  </div>
 </div>

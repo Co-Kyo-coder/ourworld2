@@ -23,11 +23,15 @@ const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
 const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
 global.window={MAP_DATA:maps};require('../src/maps.js');
 const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
-const files='raster buildings nature icons skins maps world carry ground impact reefs render machines combat minimap audio network game coop ui main'.split(' ');
+const files='raster buildings nature icons skins portrait-store maps world inventory vision carry ground impact reefs render machines combat minimap audio network game coop pack-ui ui main'.split(' ');
 const scripts=files.map(n=>'<script>\n'+text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')+'\n</script>').join('\n');
-let html=text('src/shell.html').replace('/*STYLE*/',()=>text('src/style.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
+let html=text('src/shell.html').replace('/*STYLE*/',()=>text('src/style.css')+'\n'+text('src/pack.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
 fs.writeFileSync('index.html',html);fs.writeFileSync(dir+'/Tidehaven.html',html);
+const portrait=JSON.parse(text('examples/柚巴-动态立绘.json')).portrait;
+fs.writeFileSync(dir+'/柚巴-立绘试演.html',text('tools/portrait-preview.html')
+  .replace('/*RENDER*/',()=>text('src/portraits.js'))
+  .replace('/*ART*/',()=>JSON.stringify(portrait).replaceAll('<','\\u003c')));
 const all=['index.html','server.cjs','README.md','联机说明.md','联机启动.cmd','package.json','.gitignore'].filter(n=>fs.existsSync(n));
-for(const folder of ['src','tools','maps','skin-kit','tests'])for(const file of fs.readdirSync(folder))all.push(folder+'/'+file);
+for(const folder of ['src','tools','maps','skin-kit','tests','examples'])for(const file of fs.readdirSync(folder))all.push(folder+'/'+file);
 fs.writeFileSync(dir+'/Tidehaven-Project.zip',zip(Object.fromEntries(all.map(n=>[n,n]))));
 console.log('Built',maps.length,'maps,',Buffer.byteLength(html),'bytes,',all.length,'project files.');

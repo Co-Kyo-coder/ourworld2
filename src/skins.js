@@ -1,7 +1,7 @@
 // Tidehaven articulated block characters. Shared between the game and the offline modelling kit.
 (()=>{
 'use strict';
-// Strict input: no image references, functions, markup, or inherited properties.
+// Legacy skin format has no attachments.
 const dimensions = {head:[21,20],body:[12,15],leftHand:[6,6],rightHand:[6,6]};
 function legacyParse(source) {
   const fail = why => {throw new Error(why);};
@@ -249,12 +249,40 @@ const builtins=[
   make('星铃',{D:'#553c73',C:'#88619f',F:'#b084dc',G:'#dfbef9',H:'#fff0ff',J:'#cd72e8',I:'#7c3eb5',m:'#5e3250',n:'#be3956',o:'#fc6a80',p:'#ffba95',e:'#71569c',b:'#342e65'},'cat'),
   make('渡鸦',{D:'#4e343a',C:'#a04527',F:'#f18b32',G:'#f38f39',H:'#ffdb8e',T:'#bd7149',U:'#e19c6a',V:'#ffbf86',J:'#85e6ff',I:'#2698ce',m:'#163458',n:'#1271a5',o:'#28a5c4',e:'#526687',b:'#475970'},'pilot')
 ];
+const maxPNG=2*1024*1024,maxFile=3*1024*1024;
+function pngSize(image){
+  const prefix='data:image/png;base64,';
+  if(typeof image!=='string'||!image.startsWith(prefix))throw Error('立绘只支持内嵌 PNG');
+  const body=image.slice(prefix.length);
+  if(body.length>4*Math.ceil(maxPNG/3)||body.length%4||!/^[a-zA-Z0-9+/]+={0,2}$/.test(body))throw Error('请使用 2 MiB 以内的 PNG');
+  const header=atob(body.slice(0,32));
+  const bytes=new DataView(Uint8Array.from(header,c=>c.charCodeAt(0)).buffer);
+  if(header.length<24||!header.startsWith('\x89PNG\r\n\x1a\n\0\0\0\rIHDR')||body.length/4*3-(body.endsWith('==')?2:body.endsWith('=')?1:0)>maxPNG)
+    throw Error('立绘 PNG 格式或大小无效');
+  const w=bytes.getUint32(16),h=bytes.getUint32(20);
+  if(!w||!h||w>3072||h>3072||w*h>5000000)throw Error('立绘最长边 3072 像素，总计最多 500 万像素');
+  return [w,h]
+}
+function parsePortrait(value){
+  const {image,rig='basic',mouth=[.5,.26],faces}=value||{};
+  const [w,h]=pngSize(image);
+  if(rig==='youba-v1'&&w===1086&&h===1448){
+    if(!pngSize(faces).every(n=>n===640))throw Error('表情图集尺寸应为 640 × 640');
+    return {image,rig,faces}
+  }
+  if(rig!=='basic'||!Array.isArray(mouth)||mouth.length!==2||!mouth.every(v=>Number.isFinite(v)&&v>=0&&v<=1))
+    throw Error('请检查立绘绑定类型、尺寸和嘴部位置');
+  return {image,rig,mouth}
+}
+function modelOnly({format,name,palette,parts}){return {format,name,palette,parts}}
 function parse(source){
-  if(typeof source!=='string'||source.length>65536||new TextEncoder().encode(source).length>65536)throw Error('请选择 64 KiB 以内的模型 JSON');
+  if(typeof source!=='string'||source.length>maxFile||new TextEncoder().encode(source).length>maxFile)throw Error('含立绘的皮肤文件不能超过 3 MiB');
   let data;
   try{data=JSON.parse(source.replace(/^\uFEFF/,''))}catch{throw Error('模型文件不是有效的 JSON')}
   if(data?.format==='tidehaven-skin-1')data=convertLegacy(legacyParse(source));
   if(data?.format!==format)throw Error('请使用 tidehaven-model-2 或旧版皮肤文件');
+  const {portrait,...model}=data;
+  if(new TextEncoder().encode(portrait===undefined?source:JSON.stringify(model)).length>65536)throw Error('三维模型不能超过 64 KiB');
   const name=typeof data.name==='string'?data.name.trim():'';
   if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name))throw Error('名称限 1–12 个字符，可使用文字、数字、空格和 · . _ -');
   const palette={},parts={};
@@ -273,7 +301,9 @@ function parse(source){
       return b
     })
   }
-  return {format,name,palette,parts}
+  const skin={format,name,palette,parts};
+  if(portrait!==undefined)skin.portrait=parsePortrait(portrait);
+  return skin
 }
 
 // Solid cuboid rasterizer. Project the six joint transforms into a small
@@ -312,6 +342,18 @@ function turf(){
   return box
 }
 const props={
+  saber:[[0,-.5,0,1.3,1.3,7,'r'],[0,-.94,3,5,1.6,1.1,'G'],[0,-.6,9.8,2.9,1.2,13.5,'steel'],
+    [1.15,.2,10,.7,.6,13.6,'ice'],[.45,-.46,17,1.9,.88,2.3,'edge'],[1,-.45,18.3,.86,.74,1.3,'ice']],
+  maul:[[0,-.7,5,1.5,1.5,18,'l'],[0,-1,1,2,2,2,'G'],[0,-2.6,13,9.7,5.2,5.2,'slate'],
+    [0,-2.8,13,2.6,5.6,5.6,'G'],...[-1,1].map(i=>[i*5,-3,13,1.8,6,6,'steel'])],
+  crossbow:[[0,-.8,3,2.5,2,12,'l'],[0,1,4,1,1,14,'edge'],[0,-.6,7,14,1.4,1.8,'steel'],
+    ...[-1,1].map(i=>[i*7,-.7,5.5,1.2,1.5,4.5,'G']),[0,.4,3.6,14,.36,.4,'e']],
+  magicBook:[[0,1,0,1.2,1.4,6,'G'],...[-1,1].flatMap(i=>[
+    [i*2.7,.9,0,5.2,.8,6.8,'pond'],[i*2.6,1.7,0,4.6,1,6,'W'],
+    [i*4.7,2.2,0,.6,.6,6,'g'],[i*2.6,2.25,0,2.6,.2,.4,'l'],
+    [i*2.6,2.25,1,2.6,.2,.4,'l']]),[0,3.5,0,1.5,1.5,1.5,'drop']],
+  staff:[[0,-7,0,1.4,17,1.4,'l'],[0,7.6,0,2.3,2,2.3,'G'],[0,10,0,3.7,4.2,3.7,'pond'],
+    [0,11,0,4,2.1,4,'drop'],[0,14,0,1.8,1.6,1.8,'ice'],...[-1,1].map(i=>[i*2.5,9,0,1,3,1,'g'])],
   sword:[[0,-.55,0,1.1,1.1,6,'k'],[0,-.94,2.31,5.22,1.64,1.09,'g'],[0,-.65,7.62,2.35,1.09,10.14,'b'],[.84,.15,7.66,.67,.44,9.92,'W'],[0,-.52,13,1.27,.78,1.37,'W']],
   gun:[[0,-.8,0,1.34,3.44,1.71,'k'],[0,1.31,2.38,2.13,2.1,6.88,'Q'],[0,2,6.73,1.41,1.26,4.44,'a'],[0,1.8,8.6,1.81,1.76,.97,'X'],[0,1,2.51,2.76,2.66,2.29,'l'],[0,3.3,2.5,1.19,.52,1.32,'g']],
   bow:[[0,-4,0,1.15,8,1.25,'l'],[0,-1.4,0,1.42,2.77,1.52,'m'],[0,-6,-.95,1.11,2.33,1.24,'h'],[0,3.65,-.95,1.11,2.33,1.24,'h'],[0,-7.1,-2.21,1.04,1.59,1.6,'g'],[0,5.5,-2.21,1.04,1.59,1.6,'g'],[0,-6.67,-2.99,.32,13.34,.32,'e']],
@@ -338,14 +380,152 @@ const props={
     [0,-4.51,5.17,2.21,2.12,2.61,'n'],[0,-3.12,6.79,2.04,2.16,1.98,'o'],
     [0,-1.51,8,1.81,2.18,1.34,'o'],[0,-.3,8.95,2.93,2.59,1.44,'steel'],
     [0,.27,9.65,3.16,2.46,1.27,'edge']],
-  seed:sack(false),spore:sack(true),block:turf(),
+  seed:sack(false),spore:[...sack(true),[0,-3,3,3,3,1,'r']],sulfurSeed:[...sack(false),[0,-3,3,3,3,1,'G']],wireSeed:[...sack(true),[0,-3,3,3,3,1,'ice']],block:turf(),
   drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
   grain:[[0,0,0,1,.83,1.14,'G']]
 };
+// Local +Z runs from the grip to the muzzle or blade tip.
+const mirrored=make=>[-1,1].flatMap(make);
+function shaft(end,color='l'){
+  return [[0,-.75,(end-5)/2,1.5,1.5,end+5,color],[0,-1,-4,2,2,1.6,'steel'],[0,-1,end-1,2,2,2,'G']]
+}
+function limbs(length,color){
+  return [[0,-4,0,1.5,8,1.5,'G'],[0,-length,-4,.45,length*2,.45,'e'],
+    ...mirrored(i=>[[0,i*5-2,-1,1.6,4,2,color],[0,i*(length+6)/2-(length-6)/2,-2.5,1.3,length-6,2,color],[0,i*length-1,-3.5,1.6,2,2,'G']])]
+}
+function stock(end,color){
+  return [[0,-.5,-3,2.6,3.2,7,color],[0,-1,0,2,4,2,'k'],[0,.7,3,2.8,2.8,8,'Q'],
+    [0,2,3,2,1.6,8,'steel'],[0,1.9,(end+6)/2,1.48,1.48,end-6,'a'],[0,1.7,end,2,2,1.5,'Q']]
+}
+Object.assign(props,{
+  knife:[...shaft(1,'r'),[0,-1,1,4,1.5,1,'G'],[0,-.7,4,2.4,1,5,'steel'],[0,-.6,7,1.2,.9,2,'ice']],
+  wildCrossbow:[...props.crossbow,...mirrored(i=>[[i*7,-1,7,3,2,3,'r'],[i*8,-.5,9,1.5,1.5,4,'ice']])],
+  longbow:limbs(12,'k'),
+  fanbow:[...limbs(8,'o'),...mirrored(i=>[ [i*1.5,-4,0,1.2,8,1.5,'p'] ])],
+  carbine:[...stock(14,'m'),[0,-2.7,4,2,4,3,'slate'],[0,1,8,2.5,1.7,4,'o'],[0,3.4,2,1,1.2,2,'G']],
+  shotgun:[...stock(10,'l'),[0,.7,7,3.8,1.6,5,'h'],...mirrored(i=>[[i,2,9,1.9,2,7,'slate'],[i,2,12,2,2,1,'Q']])],
+  rifle:[...stock(20,'k'),[0,1,9,2,1.4,8,'l'],[0,3,3,1,2,2,'G'],[0,4,3,2,2,7,'Q'],[0,3.6,6.5,3,3,1,'o']],
+  dagger:[...shaft(2,'r'),[0,-.75,2,5,1.5,1,'G'],[0,-.65,5,3,1.3,5,'steel'],[-1,.2,6,1,.6,6,'W'],[-1.5,-.45,8,1.5,1,4,'ice']],
+  rapier:[...shaft(2,'m'),[0,-1,2,5,2,2,'G'],[2,-1,0,1,2,4,'g'],[0,-.49,12,1.05,1,19,'ice']],
+  greatsword:[...shaft(4,'m'),[0,-1,4,9,2,2,'G'],[0,-1,12,6,2,15,'steel'],[0,1,13,2,.6,16,'o'],
+    ...mirrored(i=>[[i*2.6,.25,12,1,1,15,'ice']]),[0,-.8,20,4,1.6,3,'edge'],[0,-.6,22,2,1.2,2,'ice']],
+  spear:[...shaft(20),[0,-1,18,2,2,3,'r'],[0,-.65,22,3,1.3,5,'steel'],[0,-.5,25,1.5,1,4,'ice']],
+  glaive:[...shaft(15,'m'),[0,-1,18,4,2,7,'steel'],[1,-.8,22,3,1.6,5,'edge'],[-1.8,.3,19,1,1,7,'ice'],[2,-.4,24,2,.8,3,'ice']],
+  trident:[...shaft(16,'o'),[0,-1,16,8,2,2,'G'],[0,-.7,20,1.6,1.5,8,'ice'],...mirrored(i=>[[i*3.5,-.6,19,1.3,1.3,7,'p']])],
+  halberd:[...shaft(21,'k'),[0,-.7,23,1.8,1.4,6,'edge'],[3,-1,18,6,2,4,'steel'],[5,-.7,17,2,1.4,9,'ice'],[-2,-.6,19,4,1.2,2,'r']],
+  mace:[...shaft(10),[0,-2.5,13,5,5,6,'slate'],[0,-3.4,13,2,7,3,'steel'],[0,-1,13,8,2,3,'G']],
+  greataxe:[...shaft(21,'r'),...mirrored(i=>[[i*3,-1,16,6,2,6,'steel'],[i*6,-.7,16,2,1.4,10,'edge'],[i*7,-.4,16,1,.8,8,'ice']])],
+  anchor:[...shaft(21,'slate'),[0,-1.3,6,9,2.6,2,'G'],[0,-2,18,12,4,4,'slate'],
+    ...mirrored(i=>[[i*6,-1.7,16,4,3.4,5,'steel'],[i*7,-1.3,13,2,2.6,5,'edge']])]
+});
 const buffers=new Map(),compiled=new WeakMap(),crowns=new WeakMap();
 function ease(t,a,b){
   const u=max(0,min(1,(t-a)/(b-a)));
   return u*u*(3-2*u)
+}
+// Hand position and blade orientation in the character's local frame.
+// Both the solid sword and its afterimage use this exact trajectory.
+function blade(kind,q,m){
+  if(m?.type==='arc'){
+    const theta=m.start+m.turn*q;
+    const spin=kind==='spin'?m.turn*q:Math.abs(m.turn)>3?theta*.55:0;
+    const yaw=theta-spin,pitch=m.pitch+q*m.rise;
+    return {x:8*sin(yaw),y:10+4*sin(pitch),z:2+8*cos(yaw),yaw,pitch,spin,twist:yaw*.46,bend:-.18*sin(q*Math.PI)}
+  }
+  if(m?.type==='thrust'){
+    const lunge=ease(q,.05,.68)*(1-.48*ease(q,.72,1));
+    return {x:-6+5*lunge,y:10+m.lift*(2*lunge-1),z:1+11*lunge,yaw:-.16*(1-lunge),
+      pitch:m.lift*.04+.28*(1-lunge),spin:0,twist:-.6+.84*lunge,bend:-.38*lunge}
+  }
+  if(m?.type==='slam'){
+    const drop=ease(q,.04,.83);
+    return {x:m.tilt*5,y:20-12*drop,z:3+7*drop,yaw:m.tilt,pitch:1.85-2.18*drop,
+      spin:0,twist:m.tilt*(1-2*drop),bend:.3-.86*drop}
+  }
+  if(kind==='cleave'){
+    const pitch=1.79-2.22*q,drop=ease(q,.16,.95);
+    return {x:-10.8+9.4*ease(q,0,.7),y:20.8-13.2*drop,z:8.4+3.3*drop,
+      yaw:.09,pitch,spin:0,twist:-.24+.59*q,bend:.16-.5*drop}
+  }
+  if(kind==='spin'){
+    return {x:-8.7,y:8.4+1.8*sin(q*Math.PI),z:6.34,
+      yaw:-.94,pitch:-.12+.26*q,spin:q*Math.PI*2,twist:.44,bend:-.13}
+  }
+  const yaw=2.8*q-1.4;
+  return {x:9.5*sin(yaw),y:10.5-2*q,z:2+8.3*cos(yaw),
+    yaw,pitch:.09-.18*q,spin:0,twist:yaw*.5,bend:-.13*sin(q*Math.PI)}
+}
+const trails={
+  sweep:[0x117ba4,0x23e8df,0xaffff0,0xffffea],
+  cleave:[0x434fd4,0x69acff,0xccefff,0xffffff],
+  spin:[0xc75426,0xff9322,0xffeb72,0xffffef]
+};
+// Sweep a tapering ribbon through 3D space. Depth testing puts the rear
+// half of the spin behind the torso even at an oblique camera angle.
+function bladeTrail(s,angle,frame,ox,oy,size,unit,tilt,flat){
+  if(!s.cut||s.recover>=1)return;
+  const {pixels,depth}=frame,spin=s.kind==='spin',vertical=s.kind==='cleave';
+  const inks=trails[s.kind].map(c=>(c&255)<<16|(c&65280)|(c>>16));
+  const fade=1-s.recover,tail=spin?.74:.82,head=s.cut+tail*s.recover;
+  const count=ceil((spin?220:116)*unit);
+  function paint(x,y,d,tone,alpha){
+    x=round(x);y=round(y);
+    if(x<0||x>=size||y<0||y>=size)return;
+    const i=x+y*size;
+    if(depth[i]>d+.2)return;
+    const a=round(255*fade*alpha);
+    if(a<5)return;
+    // A translucent glint in front of a solid model must not turn the
+    // character transparent. Blend it over the visible surface.
+    const dst=pixels[i],src=inks[tone];
+    if(dst>>>24===255&&a<255){
+      const w=a/255,k=1-w;
+      pixels[i]=0xff000000|((dst&255)*k+(src&255)*w)|
+        (((dst>>8&255)*k+(src>>8&255)*w)<<8)|(((dst>>16&255)*k+(src>>16&255)*w)<<16)
+    }else{
+      if((dst>>>24)>a&&abs(depth[i]-d)<.7)return;
+      pixels[i]=src|(a<<24)
+    }
+    depth[i]=d
+  }
+  for(let n=max(0,ceil((head-tail)*count));n<=s.cut*count;n++){
+    const q=n/count,b=blade(s.kind,q,s.motion),a=angle+b.spin;
+    const hx=ox+(cos(a)*b.x+sin(a)*b.z)*unit,hz=cos(a)*b.z-sin(a)*b.x;
+    const hy=oy+(hz*tilt-b.y*flat)*unit,hd=hz*flat+b.y*tilt;
+    const x=sin(a+b.yaw)*cos(b.pitch)*unit,z=cos(a+b.yaw)*cos(b.pitch),y=sin(b.pitch);
+    const v=(z*tilt-y*flat)*unit,d=z*flat+y*tilt;
+    const energy=1-(head-q)/tail;
+    const rim=(s.motion?.tip??15)+energy*4.3,wide=(s.motion?.type==='thrust'?4:spin?10:vertical?11:9)*energy;
+    const point=(r,ink,alpha,offset=0)=>paint(hx+x*r+offset,hy+v*r,hd+d*r,ink,alpha);
+    for(let j=-1;j<=wide;j+=.52/unit){
+      const f=j/max(.1,wide);
+      const ink=j<0?0:f<.23?3:f<.49?2:1;
+      const alpha=j<0?.64:f<.49?1:1-(f-.49)*1.6;
+      point(rim-j,ink,alpha*min(1,energy*2.4));
+      if(vertical){
+        point(rim-j,ink,alpha*energy,-1);
+        point(rim-j,1,alpha*.76*energy,1)
+      }
+    }
+    if(sin(q*24)>.05)point(rim+2.2,2,energy*.94);
+    if(spin&&sin(9*q+.5)>.3)point(rim+3.5,1,energy*.85);
+    if(sin(q*37)<.42)point(rim-wide-1.4,1,energy*.86);
+    if(n%17===0){
+      const r=rim+3.6+sin(n*7)*2;
+      point(r,3,energy);
+      if(n%51===0)for(const k of [-1,1]){
+        point(r,2,energy,k);
+        paint(hx+x*r,hy+v*r+k,hd+d*r,2,energy)
+      }
+    }
+    if(n===floor(s.cut*count)&&!s.recover){
+      const r=rim-.9,u=hx+x*r,w=hy+v*r;
+      for(let j=-3;j<=3;j++){
+        paint(u,w+j,hd+d*r+.5,abs(j)<2?3:2,1-abs(j)*.14);
+        paint(u+j,w,hd+d*r+.5,abs(j)<2?3:2,1-abs(j)*.19)
+      }
+    }
+  }
 }
 function overhead(skin,opt,angle,unit){
   const {work=0,moving=false,time=0,air=0,pitch=.588,hurt=0}=opt;
@@ -353,8 +533,8 @@ function overhead(skin,opt,angle,unit){
   const bob=moving?abs(sin(time*14))*(1-air)*.86:sin(time*3.5)*.42;
   const load=ease(work,0,.25),toss=ease(work,.25,.5);
   const y=14.65+crowns.get(skin)+bob+air-1.35*load+3.1*toss;
-  const x=(opt.side||0)*.86;
-  const z=(opt.forward||0)*.86-2.38*load+10.64*toss;
+  const x=(opt.side||0)*1.28;
+  const z=(opt.forward||0)*1.28-2.38*load+10.64*toss;
   // Project the very same joint as draw(), so external carryables align with
   // the hands even when the camera turns during a throw.
   const point=[round((cos(angle)*x+sin(angle)*z+hurt*.82*cos(time*63))*unit),
@@ -418,7 +598,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+218*glow);
     return (255<<24)|(b<<16)|(g<<8)|r
   }
-  function joint(part,tx,ty,tz,yaw,lean,roll=0){
+  function joint(part,tx,ty,tz,yaw,lean,roll=0,partScale=1){
     const cy=cos(yaw),sy=sin(yaw),cl=cos(lean),sl=sin(lean),cr=cos(roll),sr=sin(roll);
     const rotate=(i,j,k)=>{
       const r=cr*i-sr*j,b=sr*i+cr*j,t=cl*b+sl*k,n=cl*k-sl*b;
@@ -431,6 +611,8 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
       const up=sign*(a[2]*tilt-a[1]*flat/unit),side=sign*a[0]/unit;
       return .81+.3*up-.205*side+.168*abs(a[2])
     });
+    // Scale around the joint after computing lighting from unit normals.
+    if(partScale!==1)for(const axis of axes)for(let i=0;i<3;i++)axis[i]*=partScale;
     const baseX=cos(angle)*tx+sin(angle)*tz+hurt*.82*cos(time*63);
     const baseZ=cos(angle)*tz-sin(angle)*tx;
     const px=ox+baseX*unit,py=oy+(tilt*baseZ-flat*ty)*unit,pz=tilt*ty+flat*baseZ;
@@ -457,6 +639,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
       const c=pixels[i];pixels[i]=0xff000000|((c&0xfefefe)>>>1)+((c&0xfcfcfc)>>>2)
     }
   }
+  if(opt.stroke)bladeTrail(opt.stroke,Math.atan2(opt.dx??0,opt.dy??1),{pixels,depth},ox,oy,size,unit,tilt,flat);
   opt.occlude?.(pixels,depth,size,ox,oy,unit,tilt,flat);
   output.putImageData(img,0,0);
   const left=round(x)-ox,top=round(y)-oy;
@@ -477,61 +660,107 @@ function draw(ctx,skin,x,y,opt={}){
   skin=skin||builtins[0];
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=tool==='seed'||tool==='spore',water=tool==='water',toss=tool==='block'||tool==='carry';
-  const equip=swingTool||sow||water||toss,weapon=equip?null:opt.weapon;
-  const angle=Math.atan2(dx,dy),unit=1.425*scale;
+  const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed',water=tool==='water',toss=tool==='block'||tool==='carry';
+  const equip=swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
+  const weapon=equip||unarmed?null:opt.weapon;
+  const bow=['bow','longbow','fanbow'].includes(weapon);
+  const firearm=['gun','carbine','rifle','shotgun'].includes(weapon);
+  const crossbow=weapon==='crossbow'||weapon==='wildCrossbow';
+  const braced=crossbow||firearm&&weapon!=='gun';
+  const melee=weapon&&weapon!=='staff'&&weapon!=='magicBook'&&!bow&&!braced&&!firearm;
+  const recoil=firearm?(opt.kick??attack):0;
+  const stroke=melee&&opt.stroke;
+  const cut=stroke&&blade(stroke.kind,stroke.cut,stroke.motion);
+  const power=stroke?ease(stroke.wind,0,1)*(1-ease(stroke.recover,0,1)):0;
+  const angle=Math.atan2(dx,dy)+(cut?cut.spin:0),unit=1.425*scale;
   const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
   const longReach=equip&&!toss||weapon;
-  const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):longReach?94:72;
+  const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
   const pulse=!equip&&attack?sin((1-attack)*Math.PI):0;
+  const jab=unarmed?ease(1-attack,.1,.51)*(1-ease(1-attack,.51,.95)):0;
   const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
-  const lift=moving?abs(walk)*.86:breath;
+  const leap=weapon==='anchor'&&cut?power*6*(1-ease(stroke.cut,.1,.62)):0;
+  const lift=(moving?abs(walk)*.86:breath)+leap;
   // Shoulder backswing, contact at half-time and a slower return. Use the
   // normalized action clock rather than frame time to match gameplay events.
   const strike=equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
   const wind=equip?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
   const effort=swingTool?1:toss?.66:.57;
-  const bend=(.16*wind-.31*strike)*effort;
-  const dip=effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
-  const twist=toss?0:(.34*strike-.32*wind)*effort;
-  const turn=angle+(weapon==='sword'?pulse*.62:twist);
+  const bend=cut?cut.bend*power:(.16*wind-.31*strike)*effort+recoil*.17-jab*.19;
+  const dip=cut?bend*4:effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
+  const twist=cut?cut.twist*power:toss?0:(.34*strike-.32*wind)*effort+jab*.42;
+  const turn=angle+(melee&&!cut?pulse*.62:twist);
   // Velocity is expressed along the facing axis and across it. Rocks,
   // walls and braking affect the tilt even while a movement key is held.
   const forward=opt.forward??(moving?1:0),strafe=opt.side||0;
-  const strength=(toss?.46:1)*(1-.32*air)*(1-.5*strike);
-  const pitchMove=forward*strength,rollMove=strafe*strength;
+  const strength=(toss?.46:1)*(1-.32*air)*(1-.5*strike)*(1-.6*power);
+  const pitchMove=forward*strength*.36,rollMove=strafe*strength*.36;
+  // Swing the neck around the hips with the torso, including during a dash.
+  const neckX=7.78*sin(rollMove),neckZ=7.78*sin(pitchMove)*cos(rollMove);
+  const neckY=7.78*cos(pitchMove)*cos(rollMove);
   const forwardStep=max(-1,min(1,forward)),sideStep=max(-1,min(1,strafe));
   const result=drawRig(ctx,skin,x,y,opt,angle,span,longReach?.63:.75,pose);
   result.carry=load?.point||null;
   return result;
   function pose(joint){
-    const recoil=weapon==='gun'?attack*1.25:0;
-    joint('body',0,5.5+lift+dip*.68,.08-bend*2,turn+walk*.11+rollMove*.11,
-      bend-pitchMove*.18,-rollMove*.18);
-    joint('head',rollMove*1.45,13.28+lift+(moving?0:breath)+dip,pitchMove*1.45-bend*9,
-      angle+sin(time*2.1)*.037+twist*.28,.18+.026*sin(time*3.5)+recoil*.035+bend*.62-pitchMove*.078,
-      walk*.039-hurt*.083+twist*.14-rollMove*.078);
+    const raise=weapon==='rifle'?3.8:weapon==='shotgun'?-1.4:weapon==='carbine'?2.9:1.5;
+    const barrelPitch=crossbow?-.16*pulse:recoil*(weapon==='gun' ? .76 : weapon==='rifle' ? .18 : .32);
+    const bowTilt=weapon==='fanbow' ? .88 : weapon==='longbow' ? -.15 : .27;
+    joint('body',0,5.5+lift+dip*.68,.08-bend*2,turn+walk*.11+rollMove*.3,
+      bend-pitchMove,-rollMove);
+    // Keep the gaze level with the horizon while the torso leans into a step.
+    joint('head',neckX,5.5+neckY+lift+(moving?0:breath)+dip,neckZ-bend*9,
+      angle+twist*.28,recoil*.035+bend*.62,
+      walk*.039-hurt*.083+twist*.14-rollMove*.26);
     if(load&&tool==='block')joint('block',load.x,load.y,load.z,angle,0);
     for(const sign of [-1,1]){
       const left=sign===1,step=walk*sign,side=left?'left':'right';
       const swing=!equip&&wave&&left&&!moving&&!attack;
-      const striking=!left&&weapon!=='bow'||left&&weapon==='bow';
+      const striking=left===bow;
       const extension=striking?pulse:0;
-      joint(side+'Leg',sign*(2.02+.52*strike)+step*sideStep*.41,5.5+max(0,-step)*1.06+air*.7,
+      joint(side+'Leg',sign*(2.02+.52*strike)+step*sideStep*.41,5.5+leap+max(0,-step)*1.06+air*.7,
         step*.6*forwardStep+sign*.68*strike,angle,step*.66*forwardStep+air*(sign*.42-.1)+sign*.2*strike,step*sideStep*.31);
       let tx=sign*(7.76+(.25+breath)+extension*.7),ty=8.12+lift+sin(time*4+sign)*.29+abs(step)*.69;
-      let tz=2.15-step*3.25*forwardStep+pitchMove*.62;
-      tx+=rollMove*.72-step*sideStep*.8;
+      let tz=2.15-step*3.25*forwardStep+neckZ*.45;
+      tx+=neckX*.45-step*sideStep*.8;
       tx+=sign*air*1.45;ty+=air*2.16;tz+=air*sign*.6;
       if(swing){ty+=6.9;tx+=1.61+sin(time*14)*1.16;tz+=1.2}
-      if(striking&&weapon){
+      if(unarmed){
+        tx=sign*(5.9-(left?.6:4.6)*jab);
+        ty=10.5+lift+(left?1.3:.6*jab);
+        tz=5.4+(left?-1.4:9.5)*jab+neckZ*.45
+      }else if(bow){
+        const draw=weapon==='longbow'?1.45:weapon==='fanbow' ? .65 : 1;
+        tx=sign*(5.5-3.6*attack);ty+=draw*(1+2*attack);
+        tz=left?6+4*attack:2+attack*6-pulse*4*draw
+      }else if(braced||firearm&&striking){
+        const pump=weapon==='shotgun'?pulse*3:crossbow?pulse*5:0;
+        tx=left ? .9 : weapon==='gun' ? -6 : -3;
+        ty+=raise+recoil*(left?2.9:1.6);
+        tz=(left?10-pump:weapon==='gun'?6+attack*3:4)-recoil*3.5
+      }else if(weapon==='magicBook'){
+        tx=sign*(striking?4:6);ty+=striking?2+2*pulse:1+3*pulse;
+        tz=6+4*pulse+sin(time*3)*.35
+      }else if(striking&&weapon==='knife'){
+        tx=-6+pulse*4;ty+=pulse*5;tz=3+pulse*10
+      }else if(striking&&weapon){
         tx=sign*(7.84-2.1*pulse);
-        ty+=weapon==='sword'?1.5*pulse:1.4+recoil;
+        ty+=melee?1.5*pulse:1.4+recoil;
         tz=3.3+4.86*pulse-recoil*2;
       }
       let pitchHand=step*.28*forwardStep+extension*.24,rollHand=swing?sin(time*14)*.47:sign*(.08+air*.29);
-      if(load){
+      if(cut&&!left){
+        tx+=(cut.x-tx)*power;ty+=(cut.y-ty)*power;tz+=(cut.z-tz)*power;
+        pitchHand=cut.pitch*power;
+        rollHand=-twist*.35
+      }else if(cut&&stroke.motion?.tip>=20&&weapon!=='rapier'){
+        tx+=(cut.x+4*sin(cut.yaw)-tx)*power;
+        ty+=(cut.y+4*sin(cut.pitch)-ty)*power;
+        tz+=(cut.z+4*cos(cut.yaw)-tz)*power
+      }else if(cut){
+        tx+=1.45*power;ty+=1.4*power;tz-=5*twist+2*power
+      }else if(load){
         // Rest the two front lower corners on the gloves. A centered grip is
         // easily hidden behind the load in a three-quarter overhead view.
         tx=load.x+sign*(opt.grip??10.02);ty=load.y-.85;tz=load.z+(opt.grip?3.4:5.8);
@@ -578,10 +807,14 @@ function draw(ctx,skin,x,y,opt={}){
           joint('grain',3+p*(j*2.68-8.4),10*(1-p)+sin(p*Math.PI)*4,10+p*(6+j%3*3),angle,p*3)
         }
       }
-      joint(side+'Hand',tx,ty,tz,angle,pitchHand,rollHand);
-      if(striking&&weapon)joint(weapon,tx-.25,ty,tz,angle+(weapon==='sword'?-.51+1.34*pulse:0),weapon==='sword'?.55-.53*pulse:recoil*.2)
+      joint(side+'Hand',tx,ty,tz,angle+(cut&&!left?cut.yaw*power:0),pitchHand,rollHand);
+      if(cut&&!left)joint(weapon,tx,ty,tz,angle-.51+(cut.yaw+.51)*power,.55+(cut.pitch-.55)*power);
+      else if(striking&&weapon==='magicBook')joint(weapon,tx+1,ty+.5,tz,angle,.3-.5*pulse);
+      else if(striking&&bow)joint(weapon,tx,ty,tz,angle,weapon==='longbow' ? .26*attack : 0,bowTilt*(1+pulse*.44));
+      else if(striking&&(braced||firearm))joint(weapon,tx,ty,tz,angle,barrelPitch);
+      else if(striking&&weapon)joint(weapon,tx-.25,ty,tz,angle+(melee?-.51+1.34*pulse:0),melee?.55-.53*pulse:weapon==='staff'?-.2-.84*pulse:recoil*.2)
     }
   }
 }
-window.Skins={builtins,parse,draw,carryPoint,drawRig};
+window.Skins={builtins,parse,parsePortrait,modelOnly,maxFile,maxPNG,draw,carryPoint,drawRig};
 })();

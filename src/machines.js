@@ -99,6 +99,75 @@ window.Machines=(()=>{
   }
   const rig={parts,palette};
   const sizes={crawler:.77,drone:.8,guard:.84};
+  // Keep the panel markings, but leave the optics and thrusters unpowered.
+  const wreck={parts:{...parts,
+    chip:[[0,0,0,2.4,1.7,1.7,'edge'],[0,.3,0,1.4,1.7,1.2,'white']]
+  },palette:{
+    black:'#242424',rubber:'#414141',iron:'#636363',steel:'#909090',edge:'#bcbcbc',
+    dark:'#393939',rust:'#696969',orange:'#959595',tangerine:'#ababab',
+    bronze:'#595959',gold:'#8c8c8c',lemon:'#adadad',ivory:'#c5c5c5',white:'#b2b2b2',
+    ember:'#353535',lamp:'#484848',hot:'#494949',teal:'#343434',ice:'#454545',arc:'#484848'
+  }};
+  function drawCorpse(ctx,{kind,dx,dz},x,y,occlude,progress=0){
+    const yaw=atan2(...Iso.heading(dx,dz));
+    return Skins.drawRig(ctx,wreck,x,y,{occlude,scale:sizes[kind]},yaw,progress?116:90,.55,joint=>{
+      // Stagger the joints in model space so the pieces keep their paths
+      // through camera turns and both clients see the same motion.
+      let index=0;
+      function put(part,a,b,c,turn=0,pitch=0,roll=0){
+        if(!progress)return joint(part,a,b,c,yaw+turn,pitch,roll);
+        const i=++index,seed=Iso.hash(i,1);
+        const t=max(0,(progress-.16*seed)/.71);
+        if(t>=1)return;
+        const angle=atan2(a,c)+(seed-.5)*1.45,spin=(Iso.hash(i,2)-.5)*5*t;
+        const distance=(6+7*Iso.hash(i,3))*t,scale=1-t*t;
+        const height=b*scale+4*t*(1-t)*(6+7*seed);
+        joint(part,a+sin(angle)*distance,height,c+cos(angle)*distance,
+          yaw+turn+spin,pitch+spin*.7,roll+spin*.5,scale)
+      }
+      if(progress>0){
+        for(let i=0;i<(kind==='guard'?27:18);i++){
+          const seed=Iso.hash(i,4),t=(progress-.08-.32*seed)/.6;
+          if(t<=0||t>=1)continue;
+          const angle=i*2.4,r=4+seed*7+t*(9+11*Iso.hash(i,5));
+          const h=(1-t)*(6+t*(32+44*Iso.hash(i,6)));
+          joint('chip',sin(angle)*r,h,cos(angle)*r,yaw+angle,t*7,angle, min(1,t*6,(1-t)*3))
+        }
+      }
+      if(kind==='crawler'){
+        put('shell',0,0,0);
+        put('aerial',-4.96,10,-3.3,0,1.3);
+        for(const s of [-1,1]){
+          for(let i=-1;i<=1;i++){
+            put('link',s*8,2,i*4.4,-s*i*.32);
+            put('shin',s*10,2,i*4.4,-s*i*.54,0,s*1.43)
+          }
+          put('claw',s*10,0,6,s*.41);
+          put('mandible',s*10,0,10,s*.18)
+        }
+      }else if(kind==='drone'){
+        put('pod',0,4.5,0,0,.11);
+        put('lens',0,3,5.3,0,-.12);
+        for(const s of [-1,1]){
+          const turn=s*.27;
+          put('fan',s*12,4.1,s*1.6,turn);
+          put('rotor',s*12,6.65,s*1.6,turn+.52)
+        }
+      }else{
+        // On its back, with the visor facing up and arms spread to the sides.
+        const flat=PI/2;
+        put('trunk',0,8.8,6,0,flat);
+        put('helm',0,10.2,-6.86,0,flat);
+        for(const s of [-1,1]){
+          put('boot',s*5,5,6,s*.23,flat);
+          put('stack',s*5,2.4,-6.14,0,flat);
+          put('shoulder',s*12.32,6,-3.68,0,flat);
+          put('arm',s*13,5,-2.4,s*.39,flat);
+          put('fist',s*17,5.4,7,s*.39,flat)
+        }
+      }
+    })
+  }
   function draw(ctx,e,x,y,time,occlude){
     const [dx,dz]=Iso.heading(e.dx,e.dz),yaw=atan2(dx,dz);
     const t=time*4+e.id*1.83,beat=sin(t),walk=e.moving?sin(e.stride):0;
@@ -160,5 +229,5 @@ window.Machines=(()=>{
       }
     }
   }
-  return {draw}
+  return {draw,drawCorpse}
 })();

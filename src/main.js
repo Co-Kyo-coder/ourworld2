@@ -1,11 +1,15 @@
-(()=>{
+(async()=>{
  'use strict';
- const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas),ui=Interface(g);
+ const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas);
+ const missing=g.own.custom.some(s=>s.portraitId)&&await PortraitStore.restore(g.own.custom);
+ const ui=Interface(g);
+ if(missing)ui.notice('部分皮肤附件缺失，重新导入原文件可恢复');
  const network=Coop(g);
  let last=performance.now(),saving=0,held=new Set(),aim=null,dash=false,jump=false,click=false,offset=null,joystick=[0,0],auto=false;
  // Accumulate key time between frames too. A tap gives fine control, and
  // releasing a key stops the camera without snapping to a compass heading.
  let turnAt=0,turnStart=0,pendingTurn=0;
+ let tap=false,tapAim=null;
  function orbit(now){
    const dir=Number(held.has('KeyE'))-Number(held.has('KeyQ'));
    if(dir){
@@ -16,8 +20,8 @@
    turnAt=now
  }
  Sound.set(g.own.audio);
- const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyG:'craft',KeyN:'net',KeyI:'friends',KeyV:'jobs',Tab:'map'};
- function clear(){held.clear();dash=jump=false;pendingTurn=0;click=false;auto=false;aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
+ const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyG:'craft',KeyN:'net',KeyI:'friends',KeyV:'house',Tab:'map'};
+ function clear(){held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
  function act(){if(!g.paused)g.useNearby()}
  document.addEventListener('keydown',e=>{
    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -25,6 +29,8 @@
    Sound.unlock();
    if(['Space','Tab','ArrowUp','ArrowRight','ArrowLeft','ArrowDown'].includes(e.code))e.preventDefault();
    if(e.repeat)return;
+   if(ui.page==='search'&&e.code==='KeyF'){clear();ui.open('');return}
+   if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
      if(!g.paused&&(g.carry||g.task||g.build||g.confirmBreak)){
        g.cancelWork();
@@ -39,11 +45,13 @@
    held.add(e.code);
    if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash=true;
    if(e.code==='Space')jump=true;
-   if(e.code==='KeyF')act();
+   if(e.code==='KeyJ'&&g.run)tap=true;
+   if(e.code==='KeyF'){act();if(g.paused)clear()}
    if(e.code==='KeyR'&&!g.run)g.guest?g.send('home'):g.action('home');
    if(e.code==='KeyH')g.heal();
-   if(e.code==='KeyX')ui.slot(8);
-   if(/^Digit[1-9]$/.test(e.code))ui.slot(+e.code.slice(-1)-1)
+   if(e.code==='KeyX')ui.slot('X');
+   if((e.code==='KeyT'||e.code==='KeyZ')&&g.run)ui.slot(e.code.slice(-1));
+   if(/^Digit[0-9]$/.test(e.code))ui.slot(e.code.slice(-1))
  });
  addEventListener('keyup',e=>{
    if(e.code==='KeyQ'||e.code==='KeyE')orbit(performance.now());
@@ -63,10 +71,10 @@
    const tile=g.view.pointer(e,g.p.y,plane);
    if(g.run){
      if(e.button===2)return act();
-     offset=e;aim=tile.aim;click=true;return
+     offset=e;tapAim=aim=tile.aim;tap=click=true;return
    }
    if(g.guest)return;
-   if(e.button===2&&['sword','bow','gun'].includes(g.tool))return act();
+   if(e.button===2&&World.isCombatTool(g.tool))return act();
    g.beginWork(tile,e.button===2);offset=e
  });
  addEventListener('pointerup',()=>{click=false;aim=null});
@@ -83,7 +91,7 @@
  joy.onlostpointercapture=()=>{joystick=[0,0];joy.firstChild.style.transform=''};
  $('dodge').onpointerdown=()=>dash=true;
  $('jump').onpointerdown=()=>jump=true;
- $('attack').onpointerdown=e=>{auto=true;e.currentTarget.setPointerCapture(e.pointerId)};
+ $('attack').onpointerdown=e=>{tap=auto=true;e.currentTarget.setPointerCapture(e.pointerId)};
  $('attack').onlostpointercapture=()=>auto=false;
  $('use').onclick=act;
  function frame(now){
@@ -97,8 +105,8 @@
    const [vx,vz]=Iso.movement(x,y);
    if(g.run&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
    const look=g.view.look(offset,g.p);
-   let input=g.paused?{}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),aim,look,dash,jump};
-   dash=jump=false;
+   let input=g.paused?{}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump};
+   dash=jump=tap=false;tapAim=null;
    if(!g.paused||g.peer){
      g.pointerEvent=offset;
      network(dt,input);g.tick(dt,input);

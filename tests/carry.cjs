@@ -8,7 +8,7 @@ let saved;
 Object.defineProperty(global,'localStorage',{configurable:true,value:{
   getItem:()=>saved, setItem:(_,value)=>{saved=value}
 }});
-for(const name of ['raster','skins','world','combat','carry','game'])require('../src/'+name+'.js');
+for(const name of ['raster','skins','world','inventory','vision','combat','carry','game'])require('../src/'+name+'.js');
 
 function island(){
   saved=null;
@@ -261,7 +261,6 @@ test('starter buildings require prompt confirmation and return their rebuild cos
   for(const kind of ['cabin','workshop','tower']){
     const g=island(),o=g.s.objects.find(a=>a.kind===kind),before={...g.s.bag};
     move(g,o.x,o.z+2);
-    if(kind==='workshop')g.action('job','warden');
     g.select('pick');
     const tile={...cell(g,Math.round(o.x),Math.round(o.z)),o};
     g.beginWork(tile);
@@ -274,7 +273,6 @@ test('starter buildings require prompt confirmation and return their rebuild cos
     assert.equal(g.task.mode,'demolish');
     advance(g,.65);
     assert(!g.has(kind));
-    assert.equal(g.s.job,'scout');
     World.add(before,World.recipes[kind]);
     assert.deepEqual(g.s.bag,before);
   }

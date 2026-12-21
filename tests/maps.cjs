@@ -18,7 +18,8 @@ const maps = validate(raw);
 const simulation = {Iso: {}};
 simulation.window = simulation;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/world.js'), 'utf8'), simulation);
-const obstacles = ['pine', 'apple', 'bush', 'ore', 'rock'];
+const obstacles = ['pine', 'apple', 'bush', 'ore', 'rock', 'radar', 'fan', 'tank','dome','boathouse','watchpost',
+  'bunk','bedfoot','heater','shelf','recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
 // Four-way paths are conservative for actual traversal. When probing for lock
 // bypasses, allow diagonals across corners and interaction from tile edges.
 function flood(map, locked, diagonals = false) {
@@ -30,7 +31,7 @@ function flood(map, locked, diagonals = false) {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       if (dx && dz && !diagonals) continue;
       const next = [x + dx, z + dz], key = String(next);
-      if (seen.has(key) || blocked.has(key) || !['.', ':', '='].includes(map.grid[z + dz]?.[x + dx])) continue;
+      if (seen.has(key) || blocked.has(key) || !['.', ':', '=','i'].includes(map.grid[z + dz]?.[x + dx])) continue;
       seen.add(key);
       queue.push(next);
     }
@@ -40,11 +41,59 @@ function flood(map, locked, diagonals = false) {
 function reachableLoot(map, loot, reachable) {
   return map.objects.filter(o => o.loot?.[loot] && reachable.reaches([o.x, o.z]));
 }
-for (const m of maps) {
+for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   const locked = flood(m, true);
   const open = flood(m, false);
   const liberal = flood(m, true, true);
   const game = simulation.World.raid(m);
+  if(m.elevation){
+    let flat=0,peaks=0;
+    for(const {x,z,y} of game.tiles){
+      assert(Number.isInteger(y),m.name+' 地形必须使用整格高度 '+[x,z]);
+      if(m.grid[z][x]==='^'){
+        assert(y>0&&game.solid(x,z));
+        peaks++;
+      }else if(m.grid[z][x]!=='#'){
+        assert.equal(y,0,m.name+' 通路与地基必须平整 '+[x,z]);
+        flat++;
+      }
+      if(!game.solid(x,z)){
+        assert.equal(game.floor(x,z),0);
+        assert.equal(game.floor(x+.49,z-.49),0);
+      }
+    }
+    if(['snowpost','tideport'].includes(m.id))assert(peaks>0&&flat>peaks*9);
+    for(const o of game.objects){
+      assert.equal(o.y,game.heightAt(o.x,o.z));
+      if(o.kind==='station'){
+        assert(open.reaches([o.x,o.z+4]),o.name+' 门前不可达');
+        assert(open.reaches([o.x,o.z]),o.name+' 室内不可达');
+        for(let j=-3;j<=3;j++)for(let i=-3;i<=3;i++){
+          if(Math.max(Math.abs(i),Math.abs(j))===3)assert.equal(game.solid(o.x+i,o.z+j),i!==0||j!==3);
+        }
+        const furnishings=game.objects.filter(v=>v.room===o);
+        const lab={weather:'microscope',relay:'receiver',ice:'freezer',rescue:'monitor',wind:'dynamo'}[o.role];
+        for(const kind of ['recorder',lab,'locker','firstaid','heater','bunk','shelf']){
+          const item=furnishings.find(v=>v.kind===kind);
+          assert(item&&game.solid(item.x,item.z),o.name+' 缺失 '+kind);
+          assert([[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>open.reaches([item.x+a,item.z+b])),o.name+' 无法接近 '+kind)
+        }
+      }else if(o.site)for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
+        assert(game.solid(o.x+i,o.z+j),m.name+' 建筑可穿过');
+        assert.equal(game.heightAt(o.x+i,o.z+j),o.y);
+      }
+    }
+    if(m.id==='snowpost'){
+      const sites=game.objects.filter(o=>o.kind==='station');
+      assert.equal(sites.length,15);
+      assert.equal(new Set(sites.map(o=>o.role)).size,5);
+      assert.equal(new Set(sites.map(o=>o.exterior)).size,15);
+      const layouts=sites.map(o=>game.objects.filter(v=>v.room===o).map(v=>[v.kind,v.x-o.x,v.z-o.z].join()).sort().join('|'));
+      assert.equal(new Set(layouts).size,15);
+      assert(game.peak>=12);
+      assert(game.objects.some(o=>o.kind==='dome'&&o.x===37&&o.z===76&&o.y===0&&locked.reaches([o.x,o.z+2])));
+    }
+  }
   const doors = game.objects.filter(o => o.kind === 'door');
   for (const door of doors) assert(game.solid(door.x, door.z));
   for (const [x, z] of locked.cells) assert(!game.solid(x, z), m.name + ' 实际地形与通路不符');
@@ -53,6 +102,19 @@ for (const m of maps) {
   const next = simulation.World.raid(m);
   for (const door of doors) assert(next.solid(door.x, door.z), m.name + ' 门锁状态污染下一局');
   assert(locked.reaches(m.exit), m.name + ' 无钥匙无法撤离');
+  for (const [x,z] of [m.spawn,m.returnAt].filter(Boolean)) {
+    for (const dx of [-1,0,1]) assert(locked.reaches([x+dx,z]),m.name+' 队伍落点被阻挡');
+  }
+  if (m.basement) assert(locked.reaches([game.hatch.x,game.hatch.z]));
+  if (m.theme==='lab') {
+    assert.equal(game.exit.kind,'lift');
+    for (const o of m.objects.filter(o=>o.kind==='console')) assert(locked.reaches([o.x,o.z]));
+    assert.equal(reachableLoot(m,'weatherLog',liberal).length,0);
+    assert.equal(reachableLoot(m,'weatherLog',open).length,1);
+  } else {
+    assert(game.near(...m.spawn,20,'tiles').length < game.tiles.length/4);
+    for(const o of game.objects) assert(game.near(o.x,o.z,2).includes(o));
+  }
   for (const e of m.enemies) {
     assert(open.reaches([e.x, e.z]), m.name + ' 敌人被困');
     assert(Math.hypot(e.x - m.spawn[0], e.z - m.spawn[1]) >= 7, m.name + ' 出生点离怪物过近');
@@ -91,6 +153,14 @@ assert(maps.some(m => m.id === 'snowpost') && maps.some(m => m.id === 'tideport'
 assert.throws(() => validate([raw[0], raw[0]]), /重复/);
 assert.throws(() => validate([{...raw[0], spawn: [-1, 0]}]), /不可通行/);
 assert.throws(() => validate([{...raw[0], w: raw[0].w + 1}]), /地形/);
+const brokenLab = structuredClone(raw[0]);
+brokenLab.basement.objects=brokenLab.basement.objects.filter(o=>o.kind!=='console');
+assert.throws(() => validate([brokenLab]), /两台仪器/);
+assert.throws(() => validate([{...raw[0],elevation:[]}]), /高程/);
+const magicLoot=structuredClone(raw[0]);
+Object.assign(magicLoot.objects.find(o=>o.kind==='crate').loot,
+  Object.fromEntries([...simulation.World.magicLoot,'longbow','longbowPlan'].map(id=>[id,1])));
+assert.doesNotThrow(()=>validate([magicLoot]));
 const badLoot = structuredClone(raw[0]);
 badLoot.objects.find(o => o.kind === 'crate').loot.invalid = 3;
 assert.throws(() => validate([badLoot]), /奖励无效/);

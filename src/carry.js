@@ -92,7 +92,7 @@ window.Carry=(()=>{
     if(err)return err;
     const c=g.carry;
     if(c.o){
-      if(c.o.resource)c.o.variant??=Math.round(Math.abs(c.o.x*5+c.o.z*7))%8;
+      if(c.o.resource)c.o.variant??=World.variant(c.o);
       Object.assign(c.o,{x,z,y:g.w.floor(x,z)});
     }else{
       const from=g.w.get(c.x,c.z),to=g.w.get(x,z)||[];

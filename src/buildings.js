@@ -10,7 +10,30 @@
   const unit = a => a.map(n => n/Math.hypot(...a));
   const tau = Math.PI*2;
 
-  function make(kind,g) {
+  function make(model,g) {
+    const [kind,role='weather',option,used]=model.split(':');
+    const kit=Number(option)||0;
+    const accent=({weather:'#bb5036',relay:'#405991',ice:'#288caa',wind:'#e6932b',rescue:'#33947b'})[role];
+    // Fit the snow cabin's original gables and weather mast to its walkable
+    // footprint. The platform meets the floor at the doorstep.
+    if(kind==='station'){
+      const out=g,up=y=>y<=.62?y*.2:.124+(y-.62)*1.35;
+      g={
+        box(x,y,z,w,h,d,c){out.box(x*2.12,up(y),(z+.15)*2.46,w*2.12,up(y+h)-up(y),d*2.46,c)},
+        face(points,c){out.face(points.map(([x,y,z])=>[x*2.12,up(y),(z+.15)*2.46]),c)}
+      }
+    }
+    // Models normally face +Z. The two rows of equipment instead face
+    // each other across the aisle, including the hinges and opened lids.
+    const facing=kind==='station'||kind.startsWith('stationCut')?0:option!=null?Number(option):
+      ['locker','emptyLocker','microscope','analysed'].includes(kind)?-1:['heater','firstaid','emptyAid'].includes(kind)?1:0;
+    if(facing){
+      const out=g;
+      g={
+        box(x,y,z,w,h,d,c){out.box(z*facing,y,-x*facing,d,h,w,c)},
+        face(points,c){out.face(points.map(([x,y,z])=>[z*facing,y,-x*facing]),c)}
+      }
+    }
     const B = (...args) => g.box(...args);
     const Q = (...args) => g.face(...args);
 
@@ -270,6 +293,109 @@
       B(-.076,.63,.735,.095,.198,.174,slate);
       // Firewood at the foot of the bench.
       for (let i=0;i<5;i++) B(.599,.193+i*.057,.738,.84-i*.04,.055,.302,i%2 ? cedar : sand);
+    }
+
+    function platform(w,d) {
+      B(0,.01,0,w,.13,d,bark);
+      for(let i=0;i<6;i++)B(0,.14,d*(i-2.5)/6,w,.07,d/6-.008,i%2?cedar:honey);
+    }
+    function gym() {
+      platform(2.4,1.6);
+      for(const x of [-1.04,1.04]){
+        B(x,.21,-.48,.15,1.95,.16,oak);
+        B(x,.21,-.48,.24,.25,.26,iron);
+        beam([x,.3,.34],[x,1.12,-.48],.12,cedar);
+        beam([x,1.6,-.48],[x*.56,2.11,-.48],.1,cedar)
+      }
+      B(0,2.06,-.48,2.36,.15,.19,bark);
+      B(-.46,2.06,-.48,.82,.16,.2,slate);
+      // Heavy bag suspended by a pair of straps.
+      for(const i of [-1,1])beam([.58,2.1,-.48],[.58+i*.18,1.73,-.35],.05,ink);
+      drum(.58,.52,-.35,.31,1.23,cherry);
+      for(const h of [.56,1.57])drum(.58,h,-.35,.322,.11,ink);
+      drum(.58,1.28,-.35,.32,.14,pearl);
+      B(-.38,.21,.28,.29,.31,.89,iron);
+      B(-.38,.52,.28,.48,.14,.96,teal);
+      B(-.38,1.01,.16,1.56,.095,.09,pearl);
+      for(const i of [-1,1]){
+        const x=-.38+i*.49;
+        B(x,.21,.16,.08,.82,.1,iron);
+        B(x+i*.1,.78,.16,.16,.54,.49,ink);
+        B(x+i*.22,.86,.16,.1,.38,.36,slate);
+      }
+    }
+    function alchemy() {
+      for(const x of [-.74,.74])for(const z of [-.32,.32])B(x,0,z,.18,.79,.16,oak);
+      B(0,.13,0,1.62,.09,.75,cedar);
+      B(0,.68,0,1.78,.14,.9,bark);
+      B(0,.82,0,1.84,.075,.96,pine);
+      B(0,.38,.04,.69,.52,.93,teal);
+      B(0,.45,.51,.48,.05,.03,gold);
+      B(0,.65,.52,.28,.08,.03,pearl);B(0,.55,.52,.085,.28,.03,pearl);
+      for(const x of [-.78,.78])B(x,.88,-.37,.08,.74,.1,oak);
+      B(0,1.52,-.34,1.75,.085,.32,cedar);
+      function bottle(x,y,z,r,c){
+        cone(x,y,z,r*.72,r,r*.9,c);cone(x,y+r*.9,z,r,r*.45,r*.65,c);
+        drum(x,y+r*1.55,z,r*.42,r*.64,pearl);drum(x,y+r*2.19,z,r*.48,r*.28,oak)
+      }
+      [coral,teal,gold,'#9974ef',mint].forEach((c,i)=>bottle((i-2)*.29,1.61,-.34,.11+.025*(i%2),c));
+      bottle(-.54,.9,.12,.21,teal);bottle(-.15,.9,.17,.14,coral);
+      cone(.45,.9,.04,.2,.36,.35,iron);drum(.45,1.24,.04,.38,.08,slate);
+      drum(.45,1.32,.04,.31,.02,'#8aec65');beam([.48,1.24,.04],[.76,1.8,.08],.09,pine)
+    }
+    function smithy() {
+      B(0,.01,0,2.4,.2,1.8,iron);
+      B(.42,.21,-.27,1.29,1.43,1.07,'#944338');
+      chimney(.5,1.68,-.38,1.11);
+      for(const y of [.32,1.49])B(.42,y,-.23,1.44,.16,1.2,ink);
+      B(.42,1.65,-.23,1.27,.14,1.04,slate);
+      B(.42,.49,.29,.94,.85,.12,ink);
+      B(.42,.48,.45,1.17,.13,.65,iron);
+      B(.42,.61,.37,.76,.48,.12,coral);
+      for(let i=0;i<5;i++)cone(.11+i*.16,.61,.48,.14,.018,[.37,.56,.76,.41,.27][i],i%2?pearl:gold,5);
+      for(const i of [-1,1])for(let j=0;j<4;j++)B(.42+i*.56,.56+j*.23,.32,.21,.2,.23,j%2?oak:cedar);
+      drum(-.64,.21,.25,.41,.48,oak);drum(-.64,.61,.25,.43,.08,bark);
+      B(-.64,.69,.25,.74,.1,.52,ink);B(-.64,.79,.25,.38,.25,.34,iron);
+      B(-.64,1.04,.25,.94,.21,.42,ink);B(-.64,1.25,.25,.96,.055,.43,slate);
+      for(let i=0;i<4;i++)B(-.71,.21+.1*i,-.55,.79-i*.08,.095,.36,i%2?slate:iron)
+    }
+    function enchant() {
+      const purple='#7344ac',glow='#7efff7';
+      drum(0,.01,0,.77,.2,ink);drum(0,.21,0,.65,.08,gold);
+      cone(0,.29,0,.54,.39,.54,purple);drum(0,.83,0,.62,.17,ink);
+      drum(0,1,0,.59,.055,gold);drum(0,1.055,0,.49,.04,'#47266f');
+      for(const x of [-.56,.56])for(const z of [-.56,.56]){
+        drum(x,0,z,.14,.81,iron,5);drum(x,.81,z,.15,.09,gold,5);
+        cone(x,.9,z,.12,.01,.28,glow,5)
+      }
+      cone(0,1.26,0,.01,.36,.39,['#6745ba','#9b79ff'],6);
+      cone(0,1.65,0,.36,.01,.66,['#9e8aff','#ddbcff',glow],6);
+      for(const i of [-1,1]){
+        B(.21*i,1.09,.33,.43,.07,.41,cherry);
+        beam([0,1.17,.33],[.37*i,1.25,.33],.1,butter);
+        B(.21*i,1.16,.33,.35,.07,.36,pearl)
+      }
+    }
+    function market() {
+      platform(2.2,1.4);
+      for(const x of [-.96,.96]){
+        B(x,.2,-.52,.14,1.91,.15,oak);
+        B(x,.2,.44,.11,1.58,.12,cedar);
+        beam([x,2.1,-.58],[x,1.79,.63],.09,bark)
+      }
+      for(let i=0;i<9;i++){
+        const x=(i-4)*.26,c=i%2?pearl:teal;
+        Q([[x-.13,2.21,-.69],[x-.13,1.87,.71],[x+.13,1.87,.71],[x+.13,2.21,-.69]],c);
+        B(x,1.71,.71,.26,.17,.055,c);B(x,1.65,.71,.19,.07,.055,c)
+      }
+      B(0,.21,.28,1.94,.56,.62,oak);B(0,.77,.28,2.15,.09,.77,honey);
+      for(const x of [-.85,-.45,.45,.85])B(x,.22,.61,.065,.54,.044,cedar);
+      disk(0,.54,.63,.24,bark);disk(0,.54,.66,.19,gold);disk(0,.54,.68,.09,oak,4);
+      for(const i of [-1,1]){
+        B(i*.58,.86,.26,.68,.15,.5,cedar);
+        for(let j=0;j<5;j++)drum(i*.58+(j%3-1)*.19,1,.19+(j%2)*.17,.125,j===1?.26:.18,i<0?coral:'#a6d74b',6)
+      }
+      lantern(0,.86,.25);pennant(-.96,2.17,-.52,.59,.65)
     }
 
     function factory() {
@@ -538,6 +664,41 @@
         B(x,.49,.101,.044,.046,.018,oak);
       }
     }
+    function homeDoor(low,open){
+      const height=low?.84:2.05;
+      for(const x of [-.447,.447]){
+        B(x,0,0,.132,height,.18,oak);
+        B(x,0,0,.156,.17,.21,iron);
+        B(x,height-.06,0,.165,.082,.22,pine);
+        B(x,height-.16,0,.142,.061,.19,teal)
+      }
+      if(!low){
+        B(0,height-.08,0,1.07,.14,.25,cedar);
+        B(0,height+.06,0,1.12,.069,.28,teal);
+        B(0,height-.04,0,.18,.10,.27,gold)
+      }
+      // Swing the panel, straps and handle together around the left jamb.
+      function leaf(x,y,z,w,h,d,c){
+        if(open)B(-.38+z,y,.38-x,d,h,w,c);
+        else B(x,y,z,w,h,d,c)
+      }
+      for(const y of [.17,height-.32]){
+        B(-.386,y,0,.092,.14,.21,ink);
+        leaf(0,y,0,.76,.111,.121,low?honey:iron)
+      }
+      if(low){
+        for(const x of [-.31,0,.31])leaf(x,.093,0,.085,.61,.084,cedar);
+        if(open)beam([-.30,.19,.68],[-.30,.58,.08],.07,pine);
+        else beam([-.30,.19,.08],[.30,.58,.08],.07,pine)
+      }else{
+        leaf(0,.029,0,.757,1.93,.068,bark);
+        for(let i=-2;i<=2;i++)leaf(i*.151,.046,0,.138,1.9,.098,i%2?cedar:honey);
+        for(const y of [.19,1.75])for(const x of [-.29,.29])leaf(x,y,0,.045,.06,.146,gold)
+      }
+      const latch=low?.51:.9;
+      leaf(.255,latch,0,.116,.18,.147,ink);
+      leaf(.255,latch+.045,0,.09,.087,.235,gold)
+    }
     function bench() {
       for (const s of [-1,1]) {
         for (const z of [-.19,.19]) B(s*.603,0,z,.107,.348,.109,iron);
@@ -584,6 +745,55 @@
         B(0,.647,side*.252,.121,.085,.046,ink);
         for(const x of [-.357,.357]) B(x,.551,z,.053,.057,.055,slate);
       }
+    }
+    function gate(open){
+      for(const s of [-1,1]){
+        B(s*.93,0,0,.86,2.27,1.13,iron);
+        for(const d of [-1,1]){
+          B(s*.94,.13,d*.59,.66,1.83,.14,slate);
+          B(s*.64,.13,d*.65,.16,1.96,.16,ink);
+          B(s*1.17,.95,d*.69,.14,.74,.08,coral);
+          lantern(s*.98,1.27,d*.78)
+        }
+      }
+      B(0,2.05,0,2.96,.3,1.54,ink);
+      B(0,2.35,0,3.12,.16,1.65,slate);
+      B(0,2.51,0,3.18,.09,1.69,pearl);
+      for(let i=-6;i<=6;i++)B(i*.2,2.12,.77,.2,.16,.04,i%2?gold:ink);
+      if(!open){
+        B(0,0,0,1,2.08,.27,ink);
+        for(let j=0;j<10;j++)B(0,j*.2,0,.94,.161,.32,j===4?coral:iron);
+        B(0,.74,.19,.48,.56,.16,ink);
+        B(0,.81,.29,.3,.28,.06,gold);
+        B(0,1.09,.29,.17,.12,.05,pearl)
+      }
+      B(0,1.93,.36,.7,.1,.26,open?'#47ffbc':coral)
+    }
+    function watchpost(){
+      for(const s of [-1,1]){
+        for(const x of [-.97,.97]){
+          B(x,0,s*.97,.25,2.88,.25,iron);
+          B(x,0,s*.97,.41,.55,.38,slate);
+          beam([x,.36,s*.94],[-x,2.55,s*.94],.128,cedar)
+        }
+        for(const z of [-1,1])beam([s*.96,.44,z], [s*.96,2.58,-z],.12,oak)
+      }
+      B(0,2.58,0,2.89,.28,2.89,ink);B(0,2.86,0,2.96,.12,2.96,honey);
+      B(0,2.98,0,2.05,.58,2.05,coral);B(0,3.56,0,2,.83,2,'#ffc363');
+      for(const s of [-1,1]){
+        for(let i=-1;i<=1;i++){
+          B(i,3.51,s, .105,.94,.11,ink);B(s,3.51,i,.11,.94,.105,ink);
+          B(i*1.38,2.98,s*1.38,.075,.48,.075,iron);
+          B(s*1.38,2.98,i*1.38,.075,.48,.075,iron)
+        }
+        B(0,3.45,s*1.38,2.84,.068,.075,sand);
+        B(s*1.38,3.45,0,.075,.068,2.84,sand)
+      }
+      B(0,4.38,0,2.62,.18,2.62,ink);
+      shell([[-1.36,4.56,1.36],[1.36,4.56,1.36],[1.36,4.56,-1.36],[-1.36,4.56,-1.36]],
+        [[-.51,5,.51],[.51,5,.51],[.51,5,-.51],[-.51,5,-.51]],teal);
+      B(0,5,0,1.1,.12,1.1,pearl);
+      pennant(0,5.1,0,1.04,.88)
     }
     function radio(used) {
       const signal=used ? '#34485d' : '#51ffda';
@@ -658,15 +868,563 @@
         B(0,.337,.413,.061,.109,.036,ink);
       }
     }
+    // Instruments on the roof are built around their own axes, so the cups
+    // and windsock keep their shape when the camera passes behind the ridge.
+    function weatherMast(x,y,z){
+      drum(x,y,z,.055,1.63,ink,6);
+      for(let i=0;i<3;i++){
+        const a=tau*i/3+.32,u=x+.42*Math.cos(a),v=z+.42*Math.sin(a);
+        beam([x,y+1.58,z],[u,y+1.58,v],.047,slate);
+        cone(u,y+1.5,v,.072,.126,.17,iron,6)
+      }
+      const hoop=i=>ring(0,0,0,.19-.02*i,8).map(([u,,v])=>[x+.06+.24*i,y+1.15+u-.022*i*i,z+v+.06*i]);
+      for(let i=0;i<5;i++)shell(hoop(i),hoop(i+1),i%2?pearl:coral,false)
+    }
+    // The four specialist stations use the same walkable foundation but
+    // have their own roof sections, facade, plant and roof equipment.
+    function polarModule(){
+      B(0,.24,-.1,3.13,.38,2.87,iron);
+      B(0,.62,-.16,2.88,1.64,2.45,accent);
+      for(const s of [-1,1]){
+        const x=s*1.45;
+        B(x,.75,-.16,.08,.22,2.5,ink);
+        for(const z of [-1.36,-.16,1.04]){
+          B(x,.62,z,.15,1.7,.11,slate);
+          for(const y of [.7,1.99])B(x,y,z,.18,.14,.17,gold)
+        }
+        for(const z of [-.77,.44]){
+          B(x,1.18,z,.09,.76,.91,ink);
+          B(x,1.26,z,.12,.6,.81,role==='ice'?'#81dbea':'#ffc870');
+          B(x,1.48,z,.14,.36,.81,role==='ice'?'#c3ffff':butter);
+          B(x,1.19,z,.16,.75,.067,iron);B(x,1.12,z,.24,.12,.99,pearl)
+        }
+        B(1*s,1.08,1.08,.67,.78,.12,ink);
+        if(role==='rescue'){
+          B(s,1.13,1.17,.59,.67,.07,pearl);
+          B(s,1.38,1.23,.46,.17,.046,cherry);B(s,1.22,1.23,.17,.49,.046,cherry)
+        }else if(role==='wind'){
+          for(let j=0;j<5;j++)B(s,1.15+j*.14,1.17,.58,.07,.14,slate)
+        }else{
+          B(s,1.17,1.17,.56,.6,.07,'#feb454');
+          B(s,1.37,1.21,.56,.4,.041,butter);
+          B(s,1.17,1.23,.06,.62,.08,iron)
+        }
+        B(s*.49,.62,1.16,.12,1.55,.19,iron);
+        B(s*.87,.63,1.25,.49,.29,.35,kit===1?cedar:slate);
+        B(s*.87,.92,1.25,.52,.07,.39,pearl)
+      }
+      B(0,.62,1.12,.94,1.5,.17,ink);B(0,.63,1.22,.75,1.33,.075,role==='wind'?teal:coral);
+      B(0,1.38,1.28,.55,.42,.07,'#90dcea');B(.22,1.05,1.29,.16,.06,.07,gold);
+      B(0,2.05,1.26,1.28,.11,.55,ink);B(0,2.16,1.26,1.31,.09,.55,pearl);
+      for(let i=0;i<3;i++)B(0,.2*i,1.69-.145*i,1.05,.2,.22,i===1?gold:slate);
+      lantern(-.49,1.47,1.39);
+      if(role==='ice'){
+        // Barrel vault with transverse steel ribs and a glazed end cap.
+        const arc=(z,r)=>Array.from({length:13},(_,i)=>[1.57*r*Math.cos(i*tau/24),2.24+1.19*r*Math.sin(i*tau/24),z]);
+        shell(arc(-1.51,1),arc(1.18,1),['#b8d8f0','#e8f6ff',pearl,'#e2f5ff']);
+        for(const z of [-1.52,-.62,.28,1.16])shell(arc(z,1.034),arc(z+.069,1.034),accent,false);
+        porthole(0,2.74,1.21,.32,1);
+        for(const x of [-.6,.6])drum(x,2.9,-.87,.18,.7,iron);
+      }else if(role==='wind'){
+        // High western edge of a single-pitch metal roof.
+        const panel=(z)=>[[-1.56,2.24,z],[-1.56,3.24,z],[1.56,2.4,z],[1.56,2.24,z]];
+        shell(panel(-1.56),panel(1.21),iron);
+        for(let i=0;i<11;i++){
+          const z=-1.56+i*.25;
+          beam([-1.61,3.27,z],[1.61,2.42,z],.245,i%4?pearl:'#a5becf')
+        }
+        const x=-.76+.22*kit;
+        drum(x,2.9,-.32,.12,1.94,slate);drum(x,4.62,-.32,.14,.22,coral);
+        for(let i=0;i<3;i++){
+          const a=i*tau/3+kit*.41,pt=r=>[x+Math.sin(a)*r,4.78+Math.cos(a)*r,-.16];
+          beam(pt(0),pt(.94),.132,pearl);beam(pt(.94),pt(1.16),.12,coral)
+        }
+        disk(x,4.78,-.05,.18,iron)
+      }else{
+        B(0,2.26,-.16,3.2,.21,2.87,ink);
+        B(0,2.47,-.16,3.21,.17,2.89,'#dfedfb');
+        if(role==='relay'){
+          // Mount the dish from the surface radar on the roof platform.
+          const out=g,dx=kit*.24-.5;
+          g={
+            box(x,y,z,w,h,d,c){out.box(dx+x,2.64+y,z-.35,w,h,d,c)},
+            face(points,c){out.face(points.map(([x,y,z])=>[dx+x,2.64+y,z-.35]),c)}
+          };
+          antenna();g=out;
+          for(const x of [-1.46,1.46]){
+            for(const z of [-1.46,-.24,1.04])B(x,2.64,z,.067,.37,.067,iron);
+            B(x,3,-.21,.08,.08,2.55,gold)
+          }
+        }else{
+          B(0,2.64,-.16,2.66,.26,2.28,teal);B(0,2.9,-.16,2.75,.13,2.36,pearl);
+          B(0,3.03,-.16,1.68,.046,.54,cherry);B(0,3.03,-.16,.54,.046,1.68,cherry);
+          weatherMast(-1.11,2.96,-.88)
+        }
+      }
+      // Different field kits are legible from the approach to the door.
+      if(kit===1){
+        for(const x of [-1.19,-.82]){
+          drum(x,.65,1.33,.184,.91,teal);drum(x,1.23,1.33,.19,.12,pearl);drum(x,1.56,1.33,.078,.096,gold)
+        }
+        pennant(1.44,1.93,.91,1.68,.89,coral)
+      }else if(kit===2){
+        for(const x of [.87,1.33])B(x,.54,1.29,.088,2.45,.085,iron);
+        for(let i=0;i<9;i++)B(1.1,.7+i*.27,1.3,.5,.074,.091,gold);
+        B(-1.39,1.94,.86,.15,1.31,.15,ink);drum(-1.39,3.25,.86,.14,.29,coral)
+      }
+    }
+    // Raised survey cabin. The coastal version has a loading gantry, a
+    // tiled roof and a net loft instead of the alpine snow cap and mast.
+    function fieldHouse(snow){
+      if(snow&&role!=='weather')return polarModule();
+      const trim=snow?'#ab352b':'#235777',paint=snow?'#ef5932':'#299999';
+      const roof=snow?'#963340':'#1c536b';
+      for(const x of [-1.26,0,1.26])for(const z of [-1.1,1.02]){
+        B(x,0,z,.24,.46,.24,iron);
+        B(x,0,z,.35,.12,.34,slate)
+      }
+      B(0,.34,0,3.1,.18,2.8,ink);B(0,.52,0,3.04,.1,2.76,sand);
+      B(0,.62,-.18,2.85,1.64,2.24,paint);
+      for(const s of [-1,1]){
+        const x=1.43*s;
+        B(x,1.72,-.18,.05,.24,2.24,butter);
+        B(x,.64,-.18,.08,.14,2.31,trim);
+        for(const z of [-1.26,.91])B(x,.6,z,.12,1.67,.14,trim);
+        for(const z of [-.64,.23]){
+          B(x,1.05,z,.086,.84,.78,ink);
+          B(x,1.14,z,.12,.65,.63,'#ffbd57');
+          B(x,1.32,z,.143,.47,.55,'#ffeb96');
+          B(x,1.08,z,.167,.75,.065,trim);
+          B(x,1.01,z,.23,.093,.91,pearl)
+        }
+        // Snow hangs irregularly past the edge of the corrugated roof.
+        const panel=(u,v,a,b,h,col)=>{
+          const pt=(d,z)=>[s*d,3.56-.81*d+h,z];
+          Q([pt(u,a),pt(v,a),pt(v,b),pt(u,b)],col)
+        };
+        panel(0,1.68,-1.57,1.24,0,roof);
+        for(let i=0;i<10;i++){
+          const a=-1.57+i*.281,edge=1.58-.12*((i*7+(s+1))%4);
+          panel(.025,snow?edge:1.67,a,a+.282,.075,snow?(i%3?'#e6f5ff':'#c7ddf5'):(i%3?'#337891':'#408fad'));
+          if(snow&&i%3===0)cone(1.64*s,1.95,a,.012,.061,.27,'#c8e9ff',5);
+          if(!snow)beam([0,3.62,a],[s*1.67,2.27,a],.062,teal)
+        }
+        for(const z of [-1.56,1.24]){
+          beam([0,3.56,z],[1.69*s,2.2,z],.155,roof);
+          if(snow)beam([0,3.65,z],[1.51*s,2.43,z],.106,pearl)
+        }
+        B(1.63*s,2.14,-.16,.12,.16,2.9,ink);
+        B(.99*s,1.02,.97,.64,.87,.13,ink);
+        B(.99*s,1.14,1.05,.5,.65,.06,'#ffde77');
+        B(.99*s,1.12,1.11,.055,.73,.072,trim);
+        B(.99*s,1.44,1.11,.53,.055,.073,trim);
+        B(.99*s,.95,1.04,.78,.12,.31,snow?pearl:cedar);
+        B(1.37*s,.62,1.34,.091,.59,.093,iron);
+        B(.98*s,1.14,1.34,.89,.071,.088,sand);
+        B(.58*s,.61,1.34,.085,.56,.088,iron)
+      }
+      for(const z of [-1.31,.95]){
+        Q([[-1.44,2.23,z],[1.44,2.23,z],[0,3.52,z]],trim);
+        B(0,2.1,z,2.91,.16,.15,butter);
+        porthole(0,2.64,z+(z>0?.08:-.08),.293,z>0?1:-1)
+      }
+      B(0,3.56,-.16,.18,.15,2.91,snow?pearl:slate);
+      B(0,.62,1,.93,1.46,.22,ink);B(0,.64,1.14,.71,1.29,.076,snow?teal:cedar);
+      B(0,1.26,1.19,.44,.46,.07,'#89e0ea');B(.23,.99,1.21,.084,.105,.06,gold);
+      for(let j=0;j<3;j++)B(0,.18*j,1.74-.155*j,1.04,.18,.24,j===1?oak:cedar);
+      lantern(.51,1.63,1.18);
+      if(snow){
+        weatherMast(.38,3.25,-.56);
+        if(kit===1)pennant(-.11,3.62,.64,1.25,.87,teal);
+        if(kit===2)for(const x of [-.85,-.4])drum(x,2.61,.56,.125,1.51,iron);
+        drum(-1.08,2.48,-.7,.135,1.16,iron);
+        drum(-1.08,3.55,-.7,.203,.13,ink);
+        B(-1.26,.1,1.49,.47,.4,.33,coral)
+      }else{
+        B(1.34,0,1.53,.17,3.26,.17,oak);
+        beam([1.34,2.34,1.53],[.64,3.16,1.53],.13,honey);
+        B(.86,3.1,1.53,1.6,.18,.18,cedar);
+        drum(.21,2.15,1.53,.038,1,ink,6);
+        lantern(.21,1.74,1.53);
+        pennant(-1.02,2.64,-.53,1.5,.86,coral)
+      }
+    }
+    // Spans terminate at the shared corner posts. Build the entire cutaway
+    // in one depth buffer so the cap, timber and plaster meet at every yaw.
+    function stationWall(side,low){
+      function panel(u,y,d,w,h,t,color){
+        const v=d-3;
+        if(side===0)B(u,y,v,w,h,t,color);
+        if(side===1)B(-v,y,u,t,h,w,color);
+        if(side===2)B(-u,y,-v,w,h,t,color);
+        if(side===3)B(v,y,-u,t,h,w,color)
+      }
+      for(const [u,w] of side===2?[[-1.68,1.92],[1.68,1.92]]:[[0,5.28]]){
+        panel(u,0,0,w,.16,.69,ink);
+        panel(u,.16,0,w,.14,.71,oak);
+        if(low)panel(u,.30,0,w,.04,.69,cedar);
+        if(low)continue;
+        panel(u,.3,0,w,2.12,.61,accent);
+        panel(u,.3,.32,w,2.12,.07,role==='weather'?'#ffda98':role==='rescue'?'#e2f2df':'#c0d9df');
+        for(let j=0;j<4;j++)panel(u,.31+j*.145,.395,w,.12,.12,role==='weather'?(j%2?oak:cedar):(j%2?iron:accent));
+        panel(u,.9,.38,w,.095,.18,bark);
+        panel(u,2.33,0,w,.18,.68,bark);
+        panel(u,2.51,0,w,.082,.71,role==='weather'?honey:accent);
+        for(const x of [u-w/2+.09,u+w/2-.09])panel(x,.23,.15,.2,2.17,.57,oak)
+      }
+      if(low)return;
+      const windowAt=u=>{
+        panel(u,1.03,.42,1.69,1.18,.09,ink);
+        panel(u,1.15,.48,1.48,.94,.08,'#74b9d8');
+        panel(u,1.15,.54,1.44,.34,.04,'#d3efff');
+        for(let i=0;i<5;i++)panel(u-.53+i*.23,1.49,.54,.16,.05+.045*(i%3),.04,pearl);
+        panel(u,1.11,.58,.083,1.02,.06,oak);panel(u,1.65,.58,1.53,.074,.06,oak);
+        panel(u,1,.48,1.9,.12,.34,cedar)
+      };
+      if(side===0&&role==='ice'){
+        windowAt(-1.4);windowAt(1.4);
+        for(let i=-2;i<=2;i++){
+          const x=.16*i;
+          panel(x,1.03,.51,.117,1.17,.12,iron);
+          panel(x,1.89-.053*i*i,.58,.11,.225+.053*i*i,.09,i%2?mint:pearl)
+        }
+      }else if(side===0&&role==='rescue'){
+        panel(0,1.3,.42,3.35,.98,.18,teal);
+        for(const i of [-1,0,1]){
+          panel(i*1.08,1.36,.57,1.02,.84,.13,pearl);
+          if(!i){
+            panel(0,1.69,.66,.58,.18,.06,cherry);
+            panel(0,1.49,.66,.18,.58,.06,cherry)
+          }else{
+            panel(i*.74,1.57,.68,.074,.31,.052,slate);
+            for(const j of [0,1,2])panel(i*1.24,1.86+.096*j,.66,.46,.046,.045,iron)
+          }
+        }
+      }else if(side===0&&role==='wind'){
+        panel(0,1.34,.46,4.6,.96,.1,ink);
+        for(let j=0;j<2;j++)panel(0,1.96+.18*j,.56,4.43,.076,.086,j?gold:coral);
+        for(let i=-4;i<=4;i++){
+          const x=i*.46;
+          panel(x,1.55,.61,.089,.63,.07,pearl);
+          panel(x,1.5,.61,.205,.25,.097,i%2?mint:honey);
+          panel(x,2.09,.61,.22,.09,.1,slate)
+        }
+      }else if(side===0&&role==='relay'){
+        panel(0,1.22,.42,4.7,1.03,.15,ink);
+        for(let i=-7;i<=7;i++){
+          panel(i*.29,1.32,.54,.037,.85,.044,teal);
+          panel(i*.29,1.81+.16*Math.sin(i*.69),.58,.3,.063,.043,mint)
+        }
+        for(const x of [-1.61,.13,1.5]){
+          panel(x,1.46,.61,.054,.53,.046,coral);panel(x,1.98,.61,.16,.16,.061,gold)
+        }
+      }else if(side===0){
+        // Isobar chart, hanging clipboard and two rows of sample bottles.
+        panel(0,1.02,.42,2.9,1.18,.12,oak);panel(0,1.1,.5,2.69,1.02,.06,'#345870');
+        for(let i=-6;i<=6;i++){
+          panel(i*.17,1.59+Math.sin(i*.72)*.19,.55,.17,.065,.04,mint);
+          panel(i*.17,1.82+Math.cos(i*.58)*.14,.55,.19,.047,.04,gold)
+        }
+        panel(-2.07,1.34,.45,.65,.78,.09,pearl);panel(-2.07,2,.52,.25,.15,.05,slate);
+        for(let i=0;i<3;i++)panel(-2.09,1.48+.15*i,.51,.39,.048,.045,iron);
+        for(const y of [1.17,1.7]){
+          panel(2.06,y,.5,1.05,.085,.32,oak);
+          for(let i=0;i<4;i++)panel(1.7+i*.24,y+.09,.54,.15,.22+.09*(i%2),.16,[teal,pearl,coral,gold][i])
+        }
+      }else if(side===2){
+        windowAt(-1.68);windowAt(1.68)
+      }else{
+        windowAt(-1.4);windowAt(1.4);
+        panel(0,.35,.43,.17,1.99,.17,oak);
+        panel(0,1.56,.58,.32,.44,.26,ink);panel(0,1.64,.63,.36,.27,.26,'#ffeb93')
+      }
+    }
+    function stationCut(mask){
+      for(let i=0;i<4;i++)stationWall(i,!(mask&(1<<i)));
+      for(const x of [-1,1])for(const z of [-1,1]){
+        const high=mask&((x>0?2:8)|(z>0?4:1));
+        const h=high?2.54:.29;
+        B(x*3,0,z*3,.72,h,.72,oak);
+        B(x*3,0,z*3,.78,.21,.78,iron);
+        B(x*3,h-.075,z*3,.78,.13,.78,bark);
+        B(x*3,h+.055,z*3,.8,.085,.8,cedar);
+        B(x*3,h+.14,z*3,.54,.025,.54,honey);
+        if(high){
+          for(const y of [.46,2.09])B(x*3,y,z*3,.748,.1,.748,iron)
+        }
+      }
+    }
+    function apparatus(k){
+      const led=used?slate:'#7affce';
+      B(0,.04,0,.94,.12,.82,ink);
+      if(k==='receiver'){
+        B(0,.16,0,.86,1.6,.78,slate);
+        for(const y of [.27,.75,1.23]){
+          B(0,y,.4,.8,.41,.07,ink);B(-.12,y+.11,.46,.43,.21,.06,led);
+          disk(.23,y+.21,.48,.097,pearl);
+          for(let j=0;j<3;j++)B(j*.12-.24,y+.136,.51,.05,.08+.035*j,.017,teal)
+        }
+        for(const x of [-.26,.26])drum(x,1.76,-.18,.032,.49,iron);
+      }else if(k==='freezer'){
+        B(0,.16,0,.96,.59,.82,teal);B(0,.75,0,1,.11,.9,pearl);
+        B(0,.86,0,.89,.07,.77,ink);B(0,.93,-.35,.94,.77,.078,iron);
+        for(const x of [-.28,0,.28]){
+          drum(x,.93,0,.12,used?.11:.57,'#a9eaff');
+          drum(x,used?1.04:1.5,0,.13,.085,used?slate:gold)
+        }
+        B(0,.45,.42,.5,.11,.07,led)
+      }else if(k==='monitor'){
+        B(0,.16,0,.79,.71,.71,pearl);
+        for(const y of [.27,.51])B(0,y,.37,.43,.087,.09,teal);
+        B(0,.87,0,.91,.7,.54,slate);B(0,.94,.29,.79,.56,.06,ink);
+        for(let j=-5;j<=5;j++)B(.063*j,1.22+(used?0:j===-1?.16:j===0?-.16:0),.34,.07,.055,.05,led);
+        B(.38,.4,-.22,.047,1.71,.07,iron);B(.22,2,-.22,.36,.068,.08,iron);
+        B(.088,1.66,-.22,.24,.35,.13,'#ace2ed')
+      }else{
+        B(0,.16,0,1,.61,.85,accent);B(0,.28,.44,.7,.35,.05,ink);
+        for(let j=-2;j<=2;j++)B(.123*j,.32,.48,.063,.27,.05,slate);
+        drum(0,.77,0,.39,.16,ink);
+        for(let j=0;j<5;j++)drum(0,.93+.094*j,0,j%2?.31:.36,.094,used?iron:j%2?oak:honey);
+        drum(0,1.4,0,.4,.116,slate);drum(0,1.52,0,.14,.154,led)
+      }
+    }
+    function furnishings(k){
+      const lit='#8efce1',steel='#7391a2',canvas='#f6de9a';
+      if(k==='bunk'||k==='bedfoot'){
+        const head=k==='bunk';
+        B(0,.05,0,.97,.19,1,oak);B(0,.24,0,.93,.17,1,pearl);
+        B(0,.41,0,.98,.12,1,role==='rescue'?(head?'#f2e3c5':'#e77259'):head?'#33778a':'#468795');
+        B(0,.14,head?-.46:.46,1.02,head?.72:.43,.11,bark);
+        if(head)B(0,.53,-.16,.81,.18,.45,'#fff8db');
+        else for(const z of [.09,.26])B(0,.53,z,.95,.036,.084,sand);
+        return
+      }
+      if(k==='heater'){
+        B(0,0,0,.99,.105,.95,slate);B(0,.105,0,.72,.88,.74,ink);
+        for(const y of [.18,.87])B(0,y,0,.8,.074,.81,iron);
+        B(0,.32,.38,.56,.4,.045,'#ff6a27');
+        for(let i=-2;i<=2;i++)B(i*.084,.33,.42,.076,.13+.08*(i%2===0),.03,'#ffdc5d');
+        drum(-.22,.98,-.15,.113,1.06,iron);drum(-.22,1.96,-.15,.16,.14,ink);
+        drum(.13,.99,.08,.19,.19,teal);drum(.13,1.18,.08,.14,.05,slate);
+        return
+      }
+      if(k==='shelf'){
+        const rows=facing?2:3;
+        B(0,0,-.31,.99,.5*rows+.15,.14,bark);
+        for(const x of [-.46,.46])for(const z of [-.27,.32])B(x,0,z,.094,.5*rows+.21,.095,oak);
+        for(let j=0;j<=rows;j++)B(0,.11+.5*j,0,1,.087,.8,cedar);
+        for(let j=0;j<rows;j++)for(let i=0;i<4;i++){
+          const col=[teal,coral,sand,'#529bd4'][(i+j)%4];
+          B(i*.195-.29,.2+j*.5,.1,.162,i%2?.31:.36,.38,col);
+          B(i*.195-.29,.28+j*.5,.3,.11,.06,.041,pearl)
+        }
+        return
+      }
+      if(k==='locker'||k==='emptyLocker'){
+        const open=k==='emptyLocker';
+        B(0,0,0,1,1.46,.86,iron);B(0,1.46,0,1.06,.09,.92,slate);
+        for(const s of [-1,1]){
+          B(s*.503,.11,0,.04,1.23,.7,slate);
+          for(const y of [.18,1.23])B(s*.53,y,0,.037,.067,.75,iron);
+          B(s*.53,.77,0,.04,.14,.29,open?iron:gold);
+          B(s*.238,.1,.44,.42,1.27,.05,open?ink:teal);
+          if(open){
+            B(s*.47,.1,.65,.06,1.26,.51,teal);B(s*.24,.71,.46,.44,.052,.1,slate)
+          }else{
+            for(let i=0;i<3;i++)B(s*.24,1.05+.086*i,.492,.29,.038,.056,ink);
+            B(s*.14,.61,.509,.068,.25,.067,gold)
+          }
+        }
+        return
+      }
+      if(k==='firstaid'||k==='emptyAid'){
+        const open=k==='emptyAid';
+        B(0,0,0,.97,.47,.76,cherry);B(0,.04,0,1,.09,.8,iron);
+        B(0,.47,0,.84,.044,.62,ink);B(0,open?.47:.51,open?-.35:0,1,open?.55:.15,open?.13:.81,coral);
+        B(0,.16,.4,.47,.107,.045,pearl);B(0,.058,.4,.11,.33,.048,pearl);
+        if(!open){B(0,.66,0,.12,.03,.46,pearl);B(0,.66,0,.46,.03,.12,pearl)}
+        return
+      }
+      const desk=k==='recorder'||k==='recording',w=desk?2.58:1.03;
+      for(const x of [-1,1])B(x*(w/2-.1),0,0,.12,.75,.76,iron);
+      B(0,.69,0,w,.14,.97,cedar);B(0,.83,0,w,.063,.99,canvas);
+      if(desk){
+        if(role==='relay'||role==='wind'){
+          // Split-screen signal plots with a bank of physical switches.
+          for(const x of [-.61,.61]){
+            B(x,.89,-.18,1.17,.94,.39,iron);B(x,1.02,.029,1.04,.72,.066,ink);
+            for(let i=-4;i<=4;i++)B(x+i*.095,1.09,.079,.057,.14+.38*Math.abs(Math.sin(i*.6+x)),.04,used?lit:gold);
+            for(let i=-2;i<=2;i++)B(x+i*.16,.89,.26,.086,.1,.16,i===1?coral:pearl)
+          }
+          return
+        }
+        if(role==='ice'||role==='rescue'){
+          B(-.49,.9,-.19,1.36,.83,.42,pearl);B(-.49,.99,.04,1.19,.64,.078,ink);
+          for(let i=-6;i<=6;i++)B(-.49+i*.08,1.29+Math.sin(i*.75)*.19,.09,.085,.091,.052,used?lit:gold);
+          for(const y of [.92,1.21]){
+            B(.72,y,0,.87,.08,.66,iron);
+            for(let i=-1;i<=1;i++)drum(.72+.23*i,y+.08,0,.082,.21,role==='ice'?'#85d3ec':i?coral:mint)
+          }
+          B(-.36,.9,.31,1.12,.063,.21,slate);
+          return
+        }
+        // Anemograph, calibrated pressure dial, plotter, keyboard and logbook.
+        B(-.34,.89,-.18,1.33,.93,.27,ink);B(-.34,.96,-.035,1.18,.76,.043,'#133a52');
+        for(let i=-6;i<=6;i++)B(-.34+i*.08,1.29+Math.sin(i*.75)*.19,.005,.085,.091,.052,k==='recording'?lit:gold);
+        B(-.33,.9,.27,1.02,.046,.29,iron);
+        for(let i=-3;i<=3;i++)B(-.33+i*.13,.95,.3,.084,.019,.124,pearl);
+        B(.75,.89,-.19,.67,.78,.37,steel);
+        disk(.75,1.31,.03,.275,ink);disk(.75,1.31,.05,.227,pearl);
+        beam([.75,1.31,.09],[.88,1.43,.09],.043,cherry);
+        B(.79,.91,.27,.64,.05,.34,pearl);B(.78,.969,.31,.39,.016,.04,coral);
+        lantern(-1.1,.9,.12)
+      }else{
+        B(0,.89,.05,.76,.079,.61,ink);B(.23,.96,-.14,.14,.78,.18,steel);
+        B(0,1.23,.05,.64,.076,.49,iron);B(-.09,1.31,.1,.3,.07,.18,k==='analysed'?slate:lit);
+        beam([-.14,1.49,.06],[.12,1.95,-.1],.22,pearl);
+        beam([.11,1.94,-.1],[.18,2.07,-.17],.18,ink);
+        B(.09,1.68,-.111,.37,.11,.135,slate)
+      }
+    }
+    function observatory(){
+      drum(0,.04,0,1.5,.33,ink,12);
+      drum(0,.37,0,1.41,1.23,'#bcd9e4',12);
+      for(const y of [.4,1.41])drum(0,y,0,1.46,.15,coral,12);
+      drum(0,1.56,0,1.52,.26,iron,16);
+      for(let i=0;i<12;i++){
+        const a=i*tau/12;
+        B(1.35*Math.sin(a),.91,1.35*Math.cos(a),.27,.35,.27,i%3?gold:teal)
+      }
+      for(let j=0;j<5;j++){
+        const r=i=>1.44*Math.cos(i*Math.PI/10),y=i=>1.81+1.55*Math.sin(i*Math.PI/10);
+        shell(ring(0,y(j),0,r(j),16),ring(0,y(j+1),0,r(j+1),16),
+          Array.from({length:16},(_,i)=>i===0?ink:i%3?'#ecf9ff':'#bad7ec'),false)
+      }
+      const band=(t,r)=>ring(0,0,0,r,12).map(([u,,v])=>[u,2.45+t*.49+v*.87,t*.87-v*.49]);
+      shell(band(.6,.34),band(1.92,.34),iron);
+      shell(band(1.36,.39),band(1.51,.39),coral);
+      shell(band(1.89,.45),band(2.12,.45),ink);
+      shell(band(2.12,.34),band(2.15,.34),'#4cd6f5');
+      B(0,.1,1.36,.82,1.32,.26,ink);B(0,.12,1.52,.63,1.19,.11,teal);
+      B(0,.83,1.59,.44,.32,.08,butter);B(0,.02,1.61,.93,.15,.3,iron)
+    }
+    // The surface antenna and the instruments below it share the station's
+    // orange paint, enamel panels and blue-green indicator lights.
+    function antenna(){
+      drum(0,0,0,.63,.18,iron);
+      for(const x of [-.4,.4])for(const z of [-.4,.4])beam([x,.12,z],[0,1.53,0],.11,coral);
+      for(let i=0;i<5;i++)drum(0,i*.28+.16,0,.17,.28,i%2?pearl:cherry);
+      drum(0,1.53,0,.36,.25,ink);
+      const axis=unit([.51,.81,.38]),a=unit(cross(axis,[0,1,0])),b=cross(axis,a),hub=[0,1.84,0];
+      const rim=(r,d)=>Array.from({length:16},(_,i)=>add(add(add(hub,axis,d),a,r*Math.cos(i*tau/16)),b,r*Math.sin(i*tau/16)));
+      const edge=rim(1.13,.44),lip=rim(1.13,.34),focus=add(hub,axis,1.09);
+      shell(rim(.16,0),rim(.65,.14),pearl,false);
+      shell(rim(.65,.14),edge,['#c2d9df',pearl,pearl,pearl],false);
+      shell(lip,edge,iron,false);shell(rim(.21,-.16),lip,slate,false);
+      for(const i of [0,5,10])beam(edge[i],focus,.05,ink);
+      B(focus[0],focus[1]-.12,focus[2],.26,.24,.26,coral);
+      B(-.55,0,-.44,.16,2.64,.16,iron);B(-.55,2.64,-.44,.19,.2,.19,'#ff563b')
+    }
+    // An isobar plot on a steel plinth. Separate bezels and control lamps
+    // keep the display readable from above as well as from the gallery.
+    function forecast(ready){
+      B(0,0,0,1.64,.23,.86,ink);
+      for(const s of [-1,1]){
+        B(.66*s,.23,0,.2,.58,.39,slate);
+        B(1.31*s,.67,0,.11,1.84,.36,coral)
+      }
+      B(0,.58,0,2.58,2.05,.34,ink);
+      B(0,.71,.18,2.36,1.77,.04,'#104760');
+      for(let i=-3;i<=3;i++)B(.295*i,.72,.21,.025,1.75,.018,'#246882');
+      for(let j=1;j<6;j++)B(0,.72+.29*j,.21,2.35,.025,.018,'#246882');
+      for(let arm=0;arm<3;arm++)for(let i=0;i<16;i++){
+        const a=arm*tau/3+i*.19,r=.16+.044*i;
+        const x=Math.cos(a)*r*1.2,y=1.56+Math.sin(a)*r*.82;
+        B(x,y,.247,.126,.109,.04,i<4?gold:i<10?'#83ffce':'#35bced')
+      }
+      B(0,1.54,.25,.16,.16,.05,pearl);
+      B(0,.52,.32,2.1,.13,.38,iron);
+      for(let i=-4;i<=4;i++)B(i*.193,.65,.4,.112,.05,.098,i>1?gold:mint);
+      for(const s of [-1,1])B(s*.94,2.63,0,.47,.105,.24,ready?'#75ffc4':gold)
+    }
+    function fan(){
+      B(0,0,0,1.82,1.86,.72,iron);
+      B(0,.13,.38,1.6,1.6,.12,ink);
+      const point=(r,a,z)=>[Math.cos(a)*r,.93+Math.sin(a)*r,z];
+      for(let i=0;i<16;i++){
+        const a=i*tau/16,b=(i+1)*tau/16;
+        beam(point(.77,a,.48),point(.77,b,.48),.12,i%4?slate:gold);
+        if(!(i%2))Q([point(.14,a,.48),point(.67,a+.32,.47),point(.69,a+.74,.48),point(.18,a+.48,.57)],i%4?pearl:'#98cce0')
+      }
+      B(0,.77,.55,.32,.32,.15,coral);
+      for(const x of [-.78,.78])B(x,1.86,0,.19,.1,.56,gold)
+    }
+    function hatch(lift){
+      B(0,0,0,1.36,.1,1.36,ink);
+      B(0,.1,0,1.24,.06,1.23,slate);
+      for(const s of [-1,1]){
+        B(s*.284,.16,0,.54,.043,.91,iron);
+        for(let i=-4;i<=4;i++)B(i*.13,.163,s*.538,.128,.04,.142,i%2?ink:gold);
+        B(s*.42,.21,.04,.07,.023,.38,mint)
+      }
+      if(lift){
+        B(0,.1,-.57,1.36,1.7,.2,ink);
+        for(const x of [-.32,.32])B(x,.2,-.45,.59,1.5,.06,slate);
+        B(0,1.75,-.55,1.47,.19,.39,gold);
+        for(const x of [-.62,.62])B(x,.16,-.4,.085,1.54,.07,'#78ffe1');
+        for(let i=-2;i<=2;i++)B(i*.088,1.36-Math.abs(i)*.085,-.39,.09,.09,.07,'#c8fff8')
+      }else{
+        drum(0,.2,0,.25,.065,ink);drum(0,.27,0,.16,.035,gold)
+      }
+    }
+    function terminal(on){
+      const glow=on?'#78ffd2':'#ffc550';
+      B(0,0,0,1.05,.18,.78,ink);B(0,.18,-.04,.91,.53,.61,slate);
+      B(0,.65,.08,1.12,.16,.82,pearl);
+      for(let i=-2;i<=2;i++)B(i*.158,.812,.34,.12,.055,.12,i===2?glow:iron);
+      B(0,.78,-.18,1.08,.84,.3,ink);B(0,.86,-.018,.92,.67,.045,'#123f59');
+      for(let i=-5;i<=5;i++)B(i*.075,1.13+Math.sin(i*1.2)*.145,.02,.08,.085,.03,glow);
+      for(let j=0;j<3;j++)B(-.33+j*.2,1.42,.02,.14,.045,.03,teal);
+      B(.39,1.6,-.18,.16,.11,.16,glow)
+    }
+    if(kind.startsWith('stationCut'))return stationCut(Number(kind.slice(10)));
     switch (kind) {
+      case 'receiver':case 'freezer':case 'monitor':case 'dynamo':return apparatus(kind);
+      case 'bunk':case 'bedfoot':case 'heater':case 'shelf':case 'recorder':case 'recording':
+      case 'microscope':case 'analysed':case 'locker':case 'emptyLocker':case 'firstaid':case 'emptyAid':
+        return furnishings(kind);
+      case 'watchpost':return watchpost();
+      case 'gate':case 'raisedGate':return gate(kind==='raisedGate');
+      case 'station':case 'boathouse':return fieldHouse(kind==='station');
+      case 'dome':return observatory();
+      case 'radar':return antenna();
+      case 'forecast':case 'tracking':return forecast(kind==='tracking');
+      case 'fan':return fan();
+      case 'lift':case 'hatch':return hatch(kind==='lift');
+      case 'console':case 'online':return terminal(kind==='online');
+      case 'labLamp':
+        drum(0,0,0,.22,.12,ink);drum(0,.12,0,.16,.33,'#8dffff');drum(0,.45,0,.19,.065,iron);
+        return drum(0,.515,0,.13,.02,'#cefff8');
+      case 'tank':
+        drum(0,0,0,.46,.24,ink);drum(0,.23,0,.376,1.38,['#62e3da','#338d9f','#57d6db','#95fbea']);
+        for(const y of [.26,1.39])drum(0,y,0,.435,.13,iron);
+        for(const x of [-.34,.34])B(x,.24,0,.081,1.35,.17,slate);
+        drum(0,1.58,0,.42,.17,pearl);drum(0,1.75,0,.23,.12,coral);
+        return B(0,.74,.381,.36,.35,.057,ink);
       case 'cabin': return cabin();
       case 'workshop': return workshop();
+      case 'gym': return gym();
+      case 'alchemy': return alchemy();
+      case 'smithy': return smithy();
+      case 'enchant': return enchant();
+      case 'market': return market();
       case 'factory': return factory();
       case 'greenhouse': return greenhouse();
       case 'tower': return tower();
       case 'boat': return boat();
       case 'dock': return dock();
       case 'fence': return fence();
+      case 'woodDoor':case 'fenceGate':return homeDoor(kind==='fenceGate',role==='open');
       case 'bench': return bench();
       case 'lamp': return lamp();
       case 'sign': return sign();

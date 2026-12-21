@@ -10,7 +10,7 @@ const files = process.argv.slice(2);
 if (!files.length) files.push(here('template.json'), here('example.json'));
 for (const file of files) {
   try {
-    if (fs.statSync(file).size > 65536) throw new Error('皮肤文件不能超过 64 KiB。');
+    if (fs.statSync(file).size > window.Skins.maxFile) throw new Error('皮肤文件不能超过 3 MiB。');
     const skin = parse(fs.readFileSync(file,'utf8'));
     const parts = Object.values(skin.parts);
     const blocks = parts.reduce((total, boxes)=>total+boxes.length, 0);

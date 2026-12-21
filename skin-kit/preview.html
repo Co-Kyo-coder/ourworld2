@@ -211,14 +211,15 @@ function init(){
   const live=$('live'),ctx=live.getContext('2d'),past=[],future=[],preset=$('preset');
   const stack=()=>model.parts[part],block=()=>stack()[index],code=()=>block()[6];
   const count=()=>Object.values(model.parts).reduce((n,p)=>n+p.length,0);
-  const raw=()=>JSON.stringify(model);
+  // Keep the attachment out of the 70-step model undo history.
+  const raw=()=>JSON.stringify(Skins.modelOnly(model));
   const bytes=()=>new TextEncoder().encode(raw()).length;
   const clamp=(a,b,c)=>Math.max(b,Math.min(a,c));
   const short=n=>Math.round(n*1000)/1000;
   const num=i=>String(i+1).padStart(3,'0');
   const rad=Math.PI/180;
   const allowed='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let model,part='head',index=0,base='',currentPreset='0';
+  let model,portrait,part='head',index=0,base='',currentPreset='0';
   let yaw=25,pitch=23,zoom=1,panX=0,panY=0,spin=false,paused=false,hit=null,drag=null;
   function snapshot(){return {part,index,data:raw()}}
   function entry(id,text){
@@ -304,7 +305,7 @@ function init(){
   function reset(data){
     const parsed=Skins.parse(data);
     if(!parsed.parts)throw Error('请使用新版模型开发包。');
-    model=parsed;base=raw();part='head';index=0;
+    portrait=parsed.portrait;model=Skins.modelOnly(parsed);base=raw();part='head';index=0;
     past.length=future.length=0;
     $('highlight').checked=false;
     sync();resetView();note('已载入「'+model.name+'」。点击模型上的方块即可编辑。')
@@ -433,14 +434,13 @@ function init(){
     const file=e.target.files[0];e.target.value='';
     if(!file||!allowChange())return;
     try{
-      if(file.size>65536)throw Error('文件不能超过 64 KiB。');
+      if(file.size>Skins.maxFile)throw Error('文件不能超过 3 MiB。');
       reset(await file.text());preset.value=currentPreset='custom'
     }catch(err){note(err.message,true)}
   };
   $('save').onclick=()=>{
     try{
-      const data=JSON.stringify(Skins.parse(raw()));
-      if(new TextEncoder().encode(data).length>65536)throw Error('导出文件超出 64 KiB，请精简方块。');
+      const data=JSON.stringify(Skins.parse(JSON.stringify({...model,portrait})));
       const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
       const a=document.createElement('a');
       a.href=url;a.download=model.name+'.json';a.click();

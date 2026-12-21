@@ -9,6 +9,10 @@ window.Sound = (() => {
   // Each row is one bar: bass, three-note broken chord, then four melody
   // slots. Zero means rest. The second pass leaves more space between phrases.
   const scores = {
+    lab: { bpm: 72, bars: [
+      [35,54,59,62, 0,0,78,0], [35,54,57,62, 0,73,0,0],
+      [31,50,57,62, 0,0,74,71], [33,52,59,61, 0,0,0,0]
+    ]},
     home: { bpm: 82, bars: [
       [38,57,64,66,  0,69,74,76], [43,59,62,66, 78, 0,74,71],
       [47,57,62,66, 69, 0,66, 0], [45,57,61,64, 64, 0, 0, 0],
@@ -194,7 +198,10 @@ window.Sound = (() => {
       case 'fail': tune([67,64,59,52],.21,.74,.1); break;
       case 'craft': blip(328,225,.12,.11); tune([76,83],.115,.38,.082); break;
       case 'friend': tune([71,74,69],.088,.34,.08); break;
+      case 'punch': hiss(900,180,.12,.12); blip(170,65,.09,.06,.06); break;
       case 'slash': hiss(2200,280,.24,.21); blip(375,113,.13,.063); break;
+      case 'cleave': hiss(3200,160,.28,.23); blip(510,86,.17,.09,.07); break;
+      case 'spin': hiss(940,3400,.21,.18); hiss(2700,225,.29,.22,.16); blip(285,78,.31,.085,.09); break;
       case 'shot': hiss(2380,180,.18,.36); blip(188,55,.23,.17); break;
       case 'bow': blip(364,160,.23,.12,0,'triangle'); hiss(820,1750,.16,.12); break;
       case 'hit': blip(215,68,.135,.155); hiss(1660,375,.125,.21); break;
@@ -202,6 +209,7 @@ window.Sound = (() => {
       case 'break': hiss(2400,170,.43,.26); blip(290,56,.36,.12); tune([78,71,57],.069,.21,.061); break;
       case 'alarm': tune([74,74],.138,.18,.071); break;
       case 'zap': blip(816,166,.27,.087,0,'triangle'); break;
+      case 'cast': blip(320,1060,.2,.085,0,'sine');tune([72,79],.05,.19,.035);break;
     }
   }
   return {unlock, play, set, scene};

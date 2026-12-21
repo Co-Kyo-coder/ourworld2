@@ -48,7 +48,7 @@ function inspect(pixels, depth, size, ox, oy, unit, tilt, flat) {
   assert(count > 40 && (near - far) * unit > 2, 'missing or flat model');
 }
 
-function frame(enemy, mask = 'inspect') {
+function frame(enemy, mask = 'inspect', corpse = false, progress = 0) {
   const original = structuredClone(enemy);
   let rgba, calls = 0, bars = 0;
   const ctx = {
@@ -68,7 +68,9 @@ function frame(enemy, mask = 'inspect') {
     inspect(...args);
     if (mask === 'hide') args[0].fill(0);
   }
-  Combat.drawEnemy(ctx, enemy, 112, 96, .37, mask === 'none' ? undefined : occlude);
+  const clip = mask === 'none' ? undefined : occlude;
+  if (corpse) Machines.drawCorpse(ctx, enemy, 112, 96, clip, progress);
+  else Combat.drawEnemy(ctx, enemy, 112, 96, .37, clip);
   assert.deepEqual(enemy, original, 'render mutated the combat snapshot');
   assert.equal(calls, mask === 'none' ? 0 : 1);
   assert(rgba, 'no model image submitted');
@@ -89,11 +91,28 @@ for (const kind of ['crawler', 'drone', 'guard']) {
   models.push(idle);
   frame({ ...enemy, hp: enemy.hp / 2 });
 
+  const corpse = {kind, dx:enemy.dx, dz:enemy.dz};
+  const body = frame(corpse, 'inspect', true);
+  const pieces = frame(corpse, 'inspect', true, .4);
+  assert(pieces.equals(frame(corpse, 'inspect', true, .4)), kind + ' unstable debris');
+  assert(!pieces.equals(frame(corpse, 'inspect', true, .6)), kind + ' static debris');
+  assert(!frame(corpse, 'hide', true, .4).some(Boolean), kind + ' visible through wall');
+  assert(!frame(corpse, 'none', true, 1).some(Boolean), kind + ' debris left behind');
+  assert(!frame(corpse, 'hide', true).some(Boolean), kind + ' corpse ignored occlusion');
+  for (let i = 0; i < body.length; i += 4) {
+    const [r,g,b] = body.subarray(i,i+3);
+    // The shared ink outline and shadows have a slight tint.
+    assert(Math.max(r,g,b)-Math.min(r,g,b) <= 20, kind + ' corpse retained colour');
+  }
+
   // Freeze the simulation clock. Only the camera changes over one revolution.
   let previous = idle;
   for (let i = 1; i <= 32; i++) {
     Iso.rotate(.125);
     const next = frame(enemy);
+    const remains = frame(corpse, 'inspect', true);
+    frame(corpse, 'inspect', true, .5);
+    assert.equal(body.equals(remains), i === 32, kind + ' corpse camera rotation');
     assert(!previous.equals(next), kind + ' unchanged at angle ' + Iso.turn);
     previous = next;
   }

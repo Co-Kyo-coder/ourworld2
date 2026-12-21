@@ -54,6 +54,12 @@
     line(chestnut,4,19,15,8); line(sand,8,13,12,9);
     for(let i=0;i<3;i++) line(i===2?amber:chestnut,3+i*2,18-i*2,5+i*2,20-i*2);
   }
+  function potion(dark,bright){
+    oval(mist,12,14,7);oval(ice,11,13,6);rect(mist,9,4,6,6);rect(ice,9,4,4,6);
+    rect(oak,9,2,6,4);rect(chestnut,9,4,6,2);rect(honey,8,6,8,2);
+    oval(dark,12,15,5);oval(bright,11,14,4);rect(bright,8,11,8,2);
+    spark(white,9,13,2);dot(white,14,17,15,14)
+  }
   function packet(herbal) {
     poly(bark,6,2,10,3,15,2,18,3,15,7,20,13,20,19,18,21,5,21,3,19,3,14,8,7);
     poly(herbal?jade:timber,7,3,10,4,16,3,14,6,9,6);
@@ -75,7 +81,48 @@
       dot(lime,9,10,14,10,11,11);
     }
   }
+  function longGun(stock,barrel,end){
+    poly(bark,1,15,7,12,9,15,3,21);line(stock,2,16,8,13);line(stock,3,18,8,14);
+    poly(navy,6,12,14,7,17,10,9,16);line(steel,7,12,15,7);
+    line(barrel,13,9,end,23-end);line(navy,14,10,end,24-end);rivet(11,12);
+    line(honey,7,15,9,17,11,15)
+  }
   const art = {
+    packedSword() {
+      rect(bark,1,10,8,4);rect(jade,2,11,6,2);
+      rect(honey,1,10,2,4);rect(cream,1,10,1,2);
+      dot(aqua,3,11,5,11);dot(deep,4,12,6,12);
+      poly(slate,8,9,19,9,22,11,22,12,19,14,8,14);
+      rect(mist,8,10,12,3);rect(ice,8,10,13,2);
+      line(white,10,9,19,9,22,11);line(steel,9,13,19,13,21,12);
+      line(sky,12,12,16,12);dot(white,14,11,15,10,17,11,18,10);
+      poly(chestnut,6,7,8,7,10,10,10,13,8,16,6,16,7,13,7,10);
+      line(gold,6,7,7,7,9,10,9,13,7,15,6,15);
+      rect(oak,7,10,3,4);rect(aqua,8,11,2,2);put(white,8,11);
+    },
+    packedWood() {
+      for(const [x,y] of [[4,6],[2,10],[5,13]]){
+        rect(bark,x,y,16,5);rect(timber,x+2,y,13,4);line(oak,x+3,y,x+14,y);
+        line(chestnut,x+6,y+2,x+10,y+2);put(cream,x+5,y);
+        oval(bark,x+1,y+2,2);rect(sand,x,y+1,3,3);put(timber,x+1,y+2);
+      }
+      rect(chestnut,10,6,3,12);rect(oak,10,6,2,11);rect(cream,10,6,2,2);
+    },
+    packedStone() {
+      art.stone();
+      poly(ink,2,15,5,11,10,12,13,16,12,19,3,19);
+      poly(slate,3,15,6,12,10,13,12,16,11,18,4,18);
+      poly(mist,3,15,6,12,10,13,8,15);line(steel,4,16,9,16,11,14);
+    },
+    unarmed() {
+      poly(chestnut,4,8,6,5,18,5,20,8,20,14,17,19,7,19,4,14);
+      rect(oak,6,9,13,6);rect(timber,7,15,10,3);
+      for(const [x,y] of [[5,5],[9,3],[13,4],[17,6]]){
+        rect(chestnut,x,y,4,7);rect(sand,x,y,3,5);rect(cream,x,y,3,1)
+      }
+      rect(chestnut,3,10,10,5);rect(sand,3,10,9,3);rect(cream,4,10,7,1);
+      rect(jade,7,17,10,4);rect(aqua,7,17,10,2);rect(white,8,17,3,1);
+    },
     sword() {
       poly(slate,7,13,17,3,21,2,20,6,10,16);
       poly(mist,8,13,17,4,21,2,20,6,11,15);
@@ -128,7 +175,26 @@
       line(cream,10,6,13,3,15,5); rivet(13,6);
     },
     seed(){ packet(false); },
-    spore(){ packet(true); },
+    spore(){
+      packet(true);poly(rose,7,11,10,9,12,11,14,9,17,11,17,13,12,18,7,13);
+      poly(red,8,11,10,10,12,12,14,10,16,11,16,13,12,17,8,13);dot(white,9,11,9,12)
+    },
+    sulfurSeed(){packet(false);poly(amber,6,16,9,11,11,12,14,9,17,16);poly(gold,7,15,9,12,12,14,14,10,16,15);dot(white,9,12,14,11)},
+    powder(){
+      poly(navy,3,20,4,13,9,8,7,2,16,2,14,8,20,13,21,20);
+      poly(slate,4,18,5,13,10,9,8,3,14,3,13,9,18,13,19,18);
+      rect(honey,7,6,10,2);line(cream,9,7,14,7,18,10);
+      oval(ink,10,15,5);spark(red,10,15,4);spark(gold,10,15,2);
+      dot(steel,5,20,15,20,19,19,17,16,21,18,15,17)
+    },
+    shell(){
+      for(const [x,y] of [[3,5],[13,2]]){
+        rect(rose,x,y,8,19-y);rect(scarlet,x+1,y+1,5,18-y);rect(blush,x+2,y+1,1,16-y);
+        rect(ink,x+1,y,6,2);rect(amber,x,15,8,6);rect(honey,x+1,15,5,5);
+        rect(gold,x-1,19,10,2);line(white,x+2,16,x+2,19)
+      }
+    },
+    shellPlan(){art.blueprint();rect(scarlet,13,10,5,9);rect(gold,13,17,5,2);spark(white,18,11,2)},
     hammer() {
       haft();
       poly(navy,6,6,10,2,14,2,21,9,21,13,17,17,14,15,14,12,10,8,7,8);
@@ -169,6 +235,43 @@
       rect(white,7,11,8,6); rect(scarlet,10,11,3,7); rect(scarlet,8,13,7,3);
       line(rose,10,17,12,17); dot(red,10,11,8,13,9,13);
       line(white,7,19,11,19);
+    },
+    helmet() {
+      poly(navy,3,14,4,8,8,4,15,4,19,8,20,15,16,20,12,19,11,15,5,16);
+      poly(steel,4,11,5,8,9,4,15,4,19,8,20,13,17,18,14,17,13,11);
+      poly(mist,5,10,7,6,11,4,15,5,17,10);line(ice,6,8,9,5,12,5);
+      rect(pine,3,10,17,3);rect(teal,3,10,13,1);rect(navy,2,12,13,2);
+      rect(ink,7,8,6,6);rect(amber,8,8,4,5);rect(gold,8,9,4,3);rect(white,8,9,3,2);
+      rect(slate,15,12,4,5);rect(mist,16,13,2,3);
+    },
+    armor() {
+      poly(navy,2,10,4,5,8,3,12,6,16,3,20,5,22,10,18,12,18,20,12,22,6,20,6,12);
+      poly(steel,5,6,8,4,12,8,16,4,19,6,17,12,12,15,7,12);
+      poly(mist,7,6,11,9,16,7,15,11,12,13,8,11);
+      poly(jade,2,10,4,5,8,4,6,10);poly(teal,16,4,20,5,22,10,18,10);
+      line(aqua,2,9,4,5,7,4);line(aqua,17,4,20,5,21,8);
+      line(honey,7,4,12,8,17,4);rect(cream,11,8,2,2);
+      for(let y=13;y<=17;y+=4){line(steel,7,y,12,y+2,17,y);line(mist,7,y,11,y+2)}
+      rect(bark,6,16,12,2);rect(honey,10,15,4,4);rect(chestnut,11,16,2,2);
+    },
+    trailPack() {
+      rect(ink,8,2,8,5);rect(aqua,10,3,4,2);
+      rect(pine,5,6,14,15);rect(jade,6,6,12,13);
+      rect(deep,3,11,3,8);rect(jade,18,11,3,8);
+      rect(teal,4,5,16,6);rect(aqua,6,5,11,1);
+      rect(pine,7,12,10,6);rect(teal,7,12,9,5);
+      rect(ink,10,9,4,5);rect(honey,11,10,2,3);
+      line(aqua,8,13,9,13);rect(oak,6,18,12,2);
+    },
+    surveyPack() {
+      rect(ink,5,3,14,18);rect(navy,6,4,12,16);
+      rect(steel,3,10,3,10);rect(steel,18,10,3,10);
+      rect(sea,6,6,12,8);rect(blue,7,7,8,6);
+      rect(oak,3,3,18,5);rect(sand,4,3,15,2);
+      rect(bark,6,3,2,6);rect(bark,15,3,2,6);
+      rect(mist,7,14,10,5);rect(steel,8,16,8,3);
+      rect(ink,10,11,4,5);rect(gold,11,12,2,3);
+      rect(cream,3,11,3,2);rect(cream,18,11,3,2);
     },
     bag() {
       poly(ink,8,6,8,3,10,2,14,2,16,4,16,6,14,6,13,4,10,4,10,6);
@@ -325,6 +428,14 @@
       line(slate,7,15,11,12,13,12); line(steel,16,10,18,8,19,11);
       line(navy,12,18,16,14,19,14); dot(ice,6,10,5,11); dot(mist,6,14,10,11);
     },
+    ironOre() {
+      art.stone();
+      for(const [x,y] of [[6,10],[12,7],[15,13],[9,15]]){
+        poly(bark,x-2,y+1,x,y-2,x+3,y-1,x+2,y+3,x-2,y+3);
+        poly(timber,x-2,y+1,x,y-2,x+2,y-1,x+1,y+2,x-2,y+2);
+        line(sand,x-1,y,x,y-1,x+1,y-1);put(cream,x,y-1)
+      }
+    },
     iron() {
       poly(navy,2,13,13,5,19,5,21,12,11,19,2,19);
       poly(steel,3,13,11,13,20,6,21,11,10,18,3,18);
@@ -396,6 +507,14 @@
       }
     },
     herb() {
+      line(pine,12,21,12,8);line(leaf,11,20,11,10);
+      poly(moss,11,19,4,18,2,12,7,13);line(lime,3,13,8,16);
+      poly(moss,12,20,16,15,21,14,18,19);line(lime,19,15,14,18);
+      poly(rose,4,5,7,2,10,2,12,5,15,2,18,2,21,5,21,9,12,16,4,9);
+      poly(0xdf5185,5,5,8,3,11,5,12,7,16,3,19,5,20,8,12,15,5,8);
+      line(0xff9fc4,6,8,6,6,8,4,10,5);dot(white,7,6,8,5,17,5)
+    },
+    sulfur() {
       line(pine,8,21,12,13,13,6); line(leaf,7,21,11,13,12,6);
       poly(moss,9,18,5,16,2,9,7,11); line(lime,2,9,7,13,8,16);
       poly(moss,10,19,14,15,21,13,17,18); line(leaf,11,19,16,16,20,14);
@@ -451,6 +570,23 @@
       line(ice,9,5,11,3,15,6,18,7);
       poly(bark,9,8,14,3,17,6,12,11); line(amber,10,8,14,4); line(honey,11,9,15,5); rivet(13,7);
     },
+    woodDoor() {
+      rect(bark,4,4,16,17);rect(chestnut,5,5,14,16);
+      for(const x of [7,10,13,16])rect(oak,x,6,2,14);
+      for(const y of [7,17]){rect(slate,6,y,12,2);dot(ice,7,y,16,y)}
+      rect(pine,3,2,18,3);rect(teal,3,2,18,1);
+      rect(ink,14,11,3,4);rect(gold,14,11,2,2);
+    },
+    fenceGate() {
+      for(const x of [6,11,16])rect(chestnut,x,7,2,11);
+      for(const y of [8,15]){rect(timber,4,y,16,3);rect(sand,5,y,14,1)}
+      line(oak,6,15,16,9);line(cream,6,16,16,10);
+      for(const x of [2,18]){
+        rect(chestnut,x,5,4,15);rect(oak,x,6,2,13);
+        rect(teal,x,5,4,2);rect(cream,x,4,4,1);
+      }
+      rect(slate,15,8,5,3);dot(gold,16,9,18,9);
+    },
     house() {
       rect(chestnut,4,11,16,10); rect(oak,5,11,14,9);
       poly(cream,6,10,12,5,18,11,18,18,6,18);
@@ -472,6 +608,260 @@
       poly(red,10,14,14,13,12,17,10,17); line(cream,10,14,12,14);
       line(ink,9,10,10,12,8,15); rect(ice,4,11,4,4); rect(ink,5,12,2,2); put(white,5,12);
       dot(aqua,12,10,14,11,19,9); put(rose,3,15);
+    },
+    elixir(){potion(rose,red)},
+    manaPotion(){potion(0x5939af,0x8d74ff);spark(sky,14,16)},
+    mana(){
+      poly(0x584bbe,3,12,12,1,21,12,12,22);
+      poly(0x9982ff,4,12,12,2,17,12,12,20);poly(sky,5,12,12,3,10,12,12,18);spark(white,11,9,2)
+    },
+    wireSeed(){packet(true);oval(steel,11,14,4);oval(ice,11,13,3);dot(white,10,11,13,12)},
+    softWire(){
+      for(let x=7;x<=17;x+=5){
+        line(teal,11,21,x,9);oval(slate,x,x===12?6:10,5);oval(mist,x,x===12?5:9,4);oval(white,x-1,x===12?4:8,2)
+      }
+    },
+    fiber(){
+      for(let i=0;i<3;i++){
+        const x=7+i*4;line(slate,x-4,20,x+3,4,x+5,4,x-2,20);
+        line(ice,x-3,19,x+4,4);line(teal,x-2,19,x+5,4)
+      }
+      line(amber,5,10,17,14,17,15,5,11);line(gold,6,9,18,13)
+    },
+    charcoal(){
+      poly(ink,2,15,6,7,14,3,21,10,18,19,9,21);
+      poly(navy,3,14,7,7,12,6,15,12,10,18);poly(slate,7,7,14,3,20,9,14,11);
+      line(steel,8,7,14,4,17,6);line(rose,13,18,16,13,20,11);dot(red,16,14,18,12)
+    },
+    ingot(){art.iron();line(amber,3,19,11,19,21,12);line(sand,4,18,10,18)},
+    steel(){art.iron();line(sea,4,18,11,18,21,11);line(sky,4,17,10,17,20,10);spark(white,6,13,3)},
+    stoneArrow(){
+      line(oak,3,20,18,5);line(cream,4,20,19,5);
+      poly(slate,12,5,21,2,19,11);poly(mist,13,5,21,2,16,8);
+      line(leaf,3,17,7,13,7,16,4,19);line(lime,6,20,10,16)
+    },
+    ironArrow(){
+      art.stoneArrow();poly(steel,12,4,22,1,19,11,17,7);line(white,13,4,21,2,16,7);
+      line(teal,3,17,7,13,7,16,4,19);line(sky,6,20,10,16);spark(ice,18,5,2)
+    },
+    knife(){
+      haft();poly(steel,8,12,21,2,13,17);poly(white,9,13,21,2,12,15);
+      line(red,6,11,13,18);line(gold,7,10,14,17);line(sky,2,10,11,3)
+    },
+    wildCrossbow(){
+      art.crossbow();line(scarlet,3,6,10,4,19,13,20,18);
+      poly(cream,3,5,2,1,7,4);poly(cream,19,17,22,20,18,20);rivet(12,11)
+    },
+    blastPlan(){art.blueprint();spark(honey,16,15,5)},
+    wildCrossbowPlan(){art.blueprint();spark(red,16,15,5)},
+    longbowPlan(){art.blueprint();line(amber,11,17,13,11,20,9,11,17);line(mint,10,12,18,17,16,17)},
+    fanbowPlan(){art.blueprint();spark(aqua,16,15,5)},
+    rapierPlan(){art.blueprint();spark(white,16,15,5)},
+    greatswordPlan(){art.blueprint();spark(sky,16,15,5)},
+    riflePlan(){
+      art.blueprint();oval(navy,15,14,5);oval(ice,15,14,4);oval(deep,15,14,3);
+      line(white,9,14,21,14);line(white,15,8,15,20);put(scarlet,15,14)
+    },
+    blastFurnace(){
+      art.furnace();rect(slate,4,1,6,8);rect(steel,3,1,8,2);rect(honey,4,5,6,1);
+      rect(oak,13,5,6,1);rect(amber,2,8,20,2);rect(gold,3,8,18,1);spark(white,12,16,3)
+    },
+    furnace(){
+      rect(chestnut,13,2,6,8);rect(slate,12,2,8,2);
+      rect(slate,3,7,18,14);rect(steel,4,8,16,3);rect(ink,6,11,12,9);rect(amber,2,19,20,3);
+      poly(red,7,18,8,12,10,15,13,9,14,16,16,13,17,18);poly(gold,9,18,12,14,14,18)
+    },
+    magicBook(){
+      art.book();poly(0x553d9a,8,6,18,4,18,14,8,16);line(0xae8aff,9,7,17,5,17,13,9,15,9,7);
+      spark(gold,13,10,4);spark(white,20,4,3);spark(sky,5,14,2)
+    },
+    castingCore(){
+      oval(deep,12,12,8);oval(teal,12,12,6);oval(sky,11,11,4);spark(white,10,10,3);
+      for(const [x,y] of [[10,2],[10,18],[2,10],[18,10]]){
+        rect(chestnut,x,y,5,5);rect(amber,x,y,4,4);rect(gold,x,y,4,1)
+      }
+    },
+    castingUnit(){
+      rect(steel,3,6,18,13);rect(navy,5,7,14,10);
+      for(const i of [3,18])for(const j of [5,15])rect(gold,i,j,3,5);
+      oval(jade,12,12,6);oval(aqua,12,12,4);spark(white,12,12,3);line(cream,4,7,8,7,8,9)
+    },
+    magicCrystal(){
+      poly(0x593982,5,11,13,1,19,7,16,18,9,22);poly(0x9067dd,6,11,13,2,15,9,9,21);
+      poly(0xcfafff,13,2,18,7,15,10);poly(0xaf97ff,10,20,15,10,18,8,15,17);
+      line(ice,6,11,13,2,15,9);spark(white,9,9,3);spark(aqua,19,16,3)
+    },
+    slime(){
+      oval(pine,12,15,10,6);oval(moss,12,13,9,8);oval(lime,12,12,8,7);oval(mint,11,11,7,5);
+      rect(ink,8,11,2,4);rect(ink,14,11,2,4);line(moss,11,15,12,16,13,15);
+      rect(white,8,8,3,2);dot(white,12,7,5,13);spark(gold,19,5,3)
+    },
+    haste(){
+      line(sky,1,6,11,6);line(teal,3,10,9,10);line(aqua,1,14,8,14);
+      poly(sea,13,3,20,3,16,13,21,15,20,19,7,19,7,16);
+      poly(ice,14,4,19,4,15,14,20,16,19,17,9,17);line(gold,13,7,18,7);
+      poly(aqua,14,11,4,4,8,11,3,9,9,15);spark(white,18,4,3)
+    },
+    slimeScroll(){art.blueprint();oval(moss,15,14,6,5);oval(mint,15,13,5,4);rect(pine,12,13,2,3);rect(pine,16,13,2,3)},
+    hasteScroll(){art.blueprint();poly(aqua,9,10,21,10,14,18);line(white,9,10,20,10,13,18);line(ice,8,13,16,13)},
+    pulse(){art.mana();spark(white,18,6,3);spark(gold,4,17,2)},
+    wisp(){
+      poly(jade,3,16,6,9,11,7,15,2,15,9,21,6,19,16,15,21,6,20);
+      oval(teal,11,14,7);oval(aqua,10,14,5);rect(pine,7,13,2,3);rect(pine,12,13,2,3);spark(white,7,6,2)
+    },
+    sentinel(){
+      rect(slate,3,18,18,4);rect(steel,6,14,12,5);rect(amber,8,9,8,7);rect(gold,7,10,10,2);
+      poly(honey,5,7,12,1,19,7,12,12);poly(cream,8,7,12,2,16,7,12,10);spark(white,12,6,2)
+    },
+    mend(){
+      oval(pine,12,12,10);oval(jade,12,12,8);rect(aqua,9,5,6,14);rect(aqua,5,9,14,6);
+      rect(white,11,6,2,12);rect(white,6,11,12,2);spark(mint,18,5,2)
+    },
+    barrier(){art.shield();oval(sea,12,11,5);spark(sky,12,11,4);spark(white,18,5,2)},
+    vigor(){potion(moss,lime)},
+    stoneSkin(){potion(navy,steel);rect(cream,10,14,5,2)},
+    dagger(){
+      poly(steel,9,13,14,8,21,6,17,13,12,16);poly(ice,9,13,15,9,20,7,12,15);
+      line(sky,12,14,17,11);line(rose,5,19,10,14);line(scarlet,4,19,9,14);
+      line(honey,6,11,13,18,16,18);rivet(5,19)
+    },
+    rapier(){
+      line(mist,5,19,21,3);line(white,5,18,21,2);line(jade,3,20,8,15);
+      line(honey,5,11,13,19,10,20,7,19,5,17);line(cream,4,11,11,18);spark(white,17,6,2)
+    },
+    greatsword(){
+      haft();poly(steel,5,12,15,2,22,1,21,8,11,18);poly(ice,6,12,16,3,21,2,20,7,11,17);
+      line(teal,8,14,20,3);line(deep,10,15,19,6);line(honey,3,10,14,21);rivet(9,15)
+    },
+    spear(){
+      haft();poly(steel,12,9,15,4,22,1,19,8,14,11);line(white,13,9,21,2);
+      poly(scarlet,12,9,10,6,3,9,7,4,12,5);line(gold,10,10,14,13)
+    },
+    trident(){
+      haft();line(teal,3,20,18,5);line(aqua,3,19,20,2);
+      line(honey,14,3,9,8,15,14,21,8);line(gold,10,8,16,14);
+      for(const [x,y] of [[11,2],[17,1],[19,7]])poly(ice,x,y,x+3,y,x+3,y+3)
+    },
+    glaive(){
+      haft();poly(jade,9,11,14,4,22,3,17,7,14,15);poly(mist,9,11,12,5,16,2,22,2,16,6,12,13);
+      line(white,9,10,13,4,17,2,22,2);line(honey,8,10,13,15)
+    },
+    halberd(){
+      haft();poly(steel,12,9,21,2,17,10,22,10,19,15,12,17,15,13);
+      line(ice,12,10,21,2);line(ice,21,11,17,15,12,17);poly(red,12,9,5,5,10,5);rivet(13,10)
+    },
+    mace(){
+      haft();oval(slate,15,8,6);oval(steel,15,8,4);
+      for(const [x,y] of [[15,1],[15,14],[8,7],[21,7],[19,3]])rect(ice,x-1,y,3,2);
+      spark(gold,15,8,3);rivet(4,19)
+    },
+    greataxe(){
+      haft();poly(slate,3,7,9,1,15,2,12,6,17,11,22,8,22,14,15,20,13,13,9,9);
+      line(ice,3,7,9,1,15,2);line(ice,22,9,21,14,15,20);line(amber,9,13,18,4);rivet(13,9)
+    },
+    anchor(){
+      oval(honey,5,18,4);oval(deep,5,18,2);
+      poly(slate,5,16,16,5,19,8,8,19);line(steel,6,17,17,6);line(gold,5,11,12,18);
+      poly(steel,6,3,15,3,20,8,20,17,16,13,17,9,13,6,10,7);line(ice,6,3,14,3,20,9,20,17)
+    },
+    carbine(){
+      longGun(teal,steel,21);poly(slate,11,14,14,12,18,16,15,19);line(aqua,14,11,17,15);rect(honey,10,7,3,2)
+    },
+    rifle(){
+      longGun(timber,mist,22);line(oak,13,12,18,8);line(navy,6,10,14,3);line(steel,6,9,14,2);
+      rect(slate,12,2,4,4);rect(sky,14,2,2,2);rect(amber,8,8,2,3)
+    },
+    shotgun(){
+      longGun(oak,mist,19);line(slate,12,12,21,5);line(ice,12,11,20,4);
+      line(chestnut,13,13,17,10);line(oak,14,13,18,10);rect(scarlet,18,16,3,5);rect(honey,18,20,3,2)
+    },
+    longbow(){
+      line(cream,2,4,19,21);poly(bark,2,4,12,2,20,10,20,21,17,13,10,6);
+      line(oak,2,4,12,2,20,10,20,21);line(ice,4,19,20,3);poly(ice,16,3,21,2,20,7);rivet(13,8)
+    },
+    fanbow(){
+      line(aqua,3,5,18,20);line(teal,3,5,9,4,19,14,18,20);line(mint,4,6,9,5,18,14,17,19);
+      for(const [x,y] of [[9,2],[18,4],[21,13]]){line(honey,5,18,x,y);rect(ice,x-1,y,3,2)}
+    },
+    saber(){
+      haft();poly(slate,7,14,18,3,22,1,20,8,10,17);poly(ice,8,14,20,3,18,8,10,16);
+      line(sky,10,14,18,6);line(honey,5,11,13,19);line(gold,6,10,14,18)
+    },
+    maul(){
+      haft();poly(navy,6,6,12,1,22,11,16,17);poly(steel,7,6,12,2,21,11,16,15);
+      line(ice,9,6,12,3,19,10);line(amber,11,11,16,6);line(gold,12,12,17,7);rivet(13,9)
+    },
+    crossbow(){
+      haft();line(slate,3,4,12,19,20,20);line(ice,3,5,19,20);
+      poly(chestnut,2,6,10,3,20,13,20,21,17,15,8,6);line(oak,3,5,9,4,18,13,20,19);
+      line(ice,7,17,20,3);poly(mist,15,3,21,2,20,8);rivet(12,11)
+    },
+    staff(){
+      haft();line(gold,3,20,15,8);poly(amber,8,6,14,11,20,11,18,14,11,13);
+      poly(sea,12,6,17,1,22,6,17,11);poly(sky,13,6,17,2,20,6,17,9);
+      spark(white,16,5,2);spark(gold,7,4)
+    },
+    fireball(){
+      poly(rose,2,20,5,8,7,12,14,3,13,7,21,3,18,16,12,21);
+      oval(red,10,14,7);oval(honey,9,15,5);oval(cream,8,16,3);spark(gold,18,7)
+    },
+    frost(){
+      poly(sea,2,21,6,10,21,2,14,18);poly(sky,2,21,9,10,21,2,12,16);
+      line(white,3,20,16,8);spark(ice,6,5,2);spark(sky,18,17,2)
+    },
+    lightning(){
+      poly(0x9258ed,14,2,4,14,10,14,6,22,21,9,14,9,19,2);
+      poly(ice,15,3,7,12,13,12,9,19,18,10,12,10);spark(sky,6,5);spark(white,18,17)
+    },
+    gym() {
+      rect(steel,1,10,22,4);rect(ice,1,10,22,1);
+      for(const x of [4,15]){
+        rect(ink,x,4,5,16);rect(scarlet,x+1,5,3,14);rect(blush,x+1,5,1,11);
+        rect(rose,x+1,16,3,3);rect(mist,x===4?2:20,7,2,10)
+      }
+    },
+    scrap() {
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/4,x=Math.round(8*Math.cos(a)),y=Math.round(8*Math.sin(a));
+        for(const d of [-1,1])rect(slate,9+d*x,9+d*y,4,4)
+      }
+      oval(steel,11,11,7);oval(mist,10,10,5);oval(navy,11,11,4);oval(0,11,11,2);
+      line(bark,12,21,19,14,21,16,15,22);line(timber,12,20,18,14);rect(oak,17,13,5,3)
+    },
+    lacquer() {
+      poly(rose,2,8,8,3,13,5,21,3,18,9,21,15,14,21,9,19,3,21,6,13);
+      poly(scarlet,3,8,8,4,13,6,20,4,16,10,19,14,14,18,9,17,5,19,7,13);
+      poly(blush,3,8,8,4,13,6,8,7,7,11);line(cream,5,7,8,5,10,6);
+      poly(oak,11,17,17,11,19,14,14,18);dot(bark,9,13,15,7,9,14)
+    },
+    wire() {
+      rect(bark,4,6,16,12);
+      for(let i=0;i<4;i++){
+        const x=6+i*3;
+        line(chestnut,x,5,x+1,18);line(timber,x+1,5,x+2,18);line(sand,x+1,8,x+1,11)
+      }
+      for(const x of [2,18]){rect(slate,x,3,4,18);rect(mist,x,3,3,12);rect(ice,x,4,1,6)}
+      line(oak,13,15,14,20,17,21,21,21)
+    },
+    vase() {
+      poly(blue,7,3,17,3,15,7,20,13,19,17,15,21,9,21,5,17,4,13,9,7);
+      poly(ice,8,4,15,4,13,7,18,13,17,17,14,20,9,20,6,16,5,13,10,7);
+      rect(honey,6,2,12,2);rect(gold,7,20,10,2);rect(amber,8,7,8,2);
+      line(sea,5,13,8,15,12,11,15,15,19,13);line(blue,6,16,10,18,16,17);
+      spark(white,18,7,2)
+    },
+    whale() {
+      poly(deep,2,11,6,7,12,7,17,12,16,6,20,9,22,7,21,14,16,17,7,18,2,15);
+      poly(teal,3,11,6,8,12,8,17,13,18,9,20,11,21,9,20,14,15,16,6,16,3,14);
+      line(aqua,3,11,7,8,11,8,15,12);line(mint,3,14,8,16,13,16);
+      poly(jade,9,13,15,14,12,18,9,16);rect(ink,6,11,2,2);put(white,6,11);
+      rect(chestnut,4,19,15,3);rect(honey,5,19,13,1);spark(gold,13,5,2)
+    },
+    watch() {
+      oval(honey,12,4,3);oval(0,12,4,1);oval(chestnut,12,14,8);
+      oval(gold,11,13,8);oval(amber,11,13,6);oval(navy,11,13,5);
+      line(cream,11,9,11,13,14,15);dot(honey,7,13,11,17,15,13);
+      spark(white,6,8,2);spark(gold,19,5,1)
     },
     coin() {
       oval(chestnut,12,12,9); oval(amber,11,11,9); oval(honey,11,11,8);
@@ -514,6 +904,63 @@
       line(aqua,5,16,7,13,17,13); line(white,6,15,10,10);
       rect(bark,7,2,9,4); rect(timber,8,2,7,3); rect(sand,8,2,6,1);
       rect(steel,7,6,9,2); rect(white,7,6,6,1); dot(aqua,8,17,12,15,13,16,16,17);
+    },
+    weatherLog() { art.book() },
+    chest() {
+      rect(bark,3,7,18,13);rect(oak,4,9,16,9);rect(chestnut,5,13,14,5);
+      rect(amber,4,5,16,6);rect(gold,5,5,14,2);rect(bark,3,10,18,2);
+      for(const x of [5,17]){rect(honey,x,6,2,13);rect(cream,x,6,1,12)}
+      rect(ink,9,9,6,6);rect(gold,10,10,4,4);dot(bark,11,11,12,11,12,12)
+    },
+    monitor() {
+      rect(steel,9,16,6,4);rect(ice,6,20,12,1);
+      rect(navy,2,4,20,14);rect(mist,3,4,18,1);rect(deep,4,6,16,9);
+      line(aqua,4,11,7,11,9,8,12,14,15,8,17,11,19,11);
+      rect(gold,17,16,2,1)
+    },
+    thermometer() {
+      rect(ice,8,3,6,14);oval(ice,11,17,5);
+      rect(steel,10,4,2,13);rect(red,10,9,2,8);oval(scarlet,11,17,3);
+      rect(blush,10,10,1,7);for(let i=0;i<3;i++)rect(cream,15,5+i*3,3,1)
+    },
+    wind() {
+      line(sky,2,9,15,9,17,7,17,5,15,3,13,3,11,5);
+      line(ice,3,10,15,10,18,7,18,5,15,2,13,2,10,5);
+      line(aqua,6,13,20,13,21,12);line(ice,2,16,13,16,15,18,13,21,10,21,8,19);
+      line(sky,3,15,13,15,16,18,15,20)
+    },
+    gauge() {
+      oval(steel,11,12,10);oval(cream,11,12,8);oval(navy,11,12,7);
+      for(const [x,y] of [[5,12],[7,8],[11,6],[15,8],[17,12]])rect(ice,x,y,2,2);
+      line(red,10,14,15,7,12,14);oval(gold,11,14,2)
+    },
+    warning() {
+      poly(amber,2,19,11,3,13,3,22,19,21,21,2,21);
+      poly(gold,3,18,12,4,21,18);rect(ink,11,8,3,6);rect(ink,11,16,3,2)
+    },
+    check() {
+      oval(moss,11,12,10);oval(leaf,11,11,9);
+      poly(ice,4,12,7,9,10,12,17,5,20,8,10,18)
+    },
+    exit() {
+      rect(pine,3,3,14,18);rect(mint,4,4,11,16);rect(moss,6,6,7,14);
+      poly(pine,9,9,15,9,15,5,23,12,15,19,15,15,9,15);
+      poly(aqua,9,10,16,10,16,7,21,12,16,17,16,14,9,14)
+    },
+    lift() {
+      rect(slate,3,2,18,20);rect(aqua,4,3,16,18);rect(deep,6,4,12,16);
+      poly(white,8,10,12,5,16,10);poly(gold,8,13,16,13,12,18)
+    },
+    lock() {
+      oval(ice,12,9,7);oval(ink,12,9,4);rect(amber,3,10,18,11);
+      rect(gold,4,11,16,7);oval(ink,12,14,2);rect(ink,11,14,3,4)
+    },
+    jump() {
+      rect(steel,4,19,16,2);rect(ice,6,18,12,1);
+      poly(aqua,3,11,12,2,21,11,15,11,15,16,9,16,9,11)
+    },
+    dash() {
+      for(const x of [2,11])poly(x===2?amber:gold,x,4,x+4,4,x+11,12,x+4,20,x,20,x+6,12)
     },
   };
 

@@ -79,16 +79,80 @@ for(const skin of Skins.builtins){
   const gap=-y/1.425-13.28-crown;
   assert(gap>=0&&gap<2,'load rests just above the crown');
 }
-for(const weapon of ['sword','gun','bow']){
+for(const weapon of ['unarmed','sword','gun','bow','saber','maul','crossbow','staff','magicBook']){
   assert(!frame({weapon}).equals(frame({weapon,attack:.5})));
 }
+require('../src/combat.js');
+for(const turn of [0,.58,1.7,3.1]){
+  const dx=Math.sin(turn),dy=Math.cos(turn),seen=new Set();
+  for(const [stage,kind] of ['sweep','cleave','spin'].entries()){
+    const attack=.34,stroke=Combat.stroke(stage,attack);
+    assert.equal(stroke.kind,kind);
+    const image=frame({dx,dy,weapon:'sword',attack,stroke});
+    assert(image.some((n,i)=>i%4===3&&n>0&&n<255),'fading trail behind the blade');
+    seen.add(image.toString('base64'))
+  }
+  assert.equal(seen.size,3,'different poses for each sword stroke')
+}
 console.log('camera / six-part 3D models / legacy import passed');
+
+// A flat bar along the gaze axis and a thin vertical torso make joint angles
+// measurable from actual projected geometry without depending on a hairstyle.
+const rig={palette:{A:'#ffffff'},parts:{
+  head:[[0,2,0,1,.6,12,'A']],body:[[0,0,0,1,7,1,'A']]
+}};
+function pose(forward,side=0){
+  const view=Skins.draw({drawImage(){}},rig,108,162,{
+    scale:3,pitch:0,dx:side?0:1,dy:side?1:0,forward,side,moving:!!(forward||side),time:.36
+  });
+  const rows={head:new Set(),body:[]};
+  for(let y=60;y<162;y++)for(let x=40;x<175;x++){
+    const part=view.pick(x,y)?.[0];
+    if(part==='head')rows.head.add(y);
+    if(part==='body')rows.body.push(x);
+  }
+  assert(rows.head.size>=2&&rows.head.size<=3,'head stays level in profile');
+  return Math.max(...rows.body)-Math.min(...rows.body)
+}
+const idle=pose(0),walking=pose(1);
+assert(walking>idle+7&&pose(-1)>idle+7&&pose(0,1)>idle+7,'torso leans into movement');
+assert(pose(1.6)>walking+3,'dash leans farther');
+console.log('level gaze, walking, strafing and dash lean passed');
 
 // Project real block faces. A back object must disappear only up to the
 // parapet. A foreground object at the exact same screen pixel stays visible.
 require('../src/world.js');
+const silhouettes=new Set();
+for(const [weapon,spec] of Object.entries(World.armory)){
+  const attack=.47,opts={weapon,dx:.91,dy:.48,attack,kick:spec.kick*.48,
+    stroke:spec.motion?Combat.stroke(0,attack,weapon):null};
+  const image=frame(opts);
+  silhouettes.add(image.toString('base64'));
+  if(spec.kick)assert(!image.equals(frame({...opts,kick:0})),weapon);
+}
+assert.equal(silhouettes.size,Object.keys(World.armory).length);
 require('../src/ground.js');
 require('../src/buildings.js');
+require('../src/nature.js');
+for(const kind of ['snowpine','pine','apple']){
+  const silhouettes=new Set();
+  for(let variant=0;variant<(kind==='apple'?8:16);variant++){
+    const key=Nature.treeKey(kind,variant);
+    const mesh=Iso.model(key),first=mesh.elevation.slice();
+    assert(mesh.up>32&&mesh.r>5&&first.some(h=>h>30));
+    assert.equal(Iso.model(key),mesh,'shared model cache');
+    silhouettes.add(first.join(','));
+    const shadow=Iso.treeShadow(key);
+    assert(shadow.canvas.width>0&&last.some(n=>n),'nonempty shadow');
+    Iso.rotate(.63);
+    assert.notDeepEqual(Iso.model(key).elevation,first,'visible branches change during a turn');
+    assert.equal(Iso.treeShadow(key),shadow,'sun projection is fixed in world space');
+    Iso.rotate(-.63);
+    assert.deepEqual(Iso.model(key).elevation,first,'turning back restores the model');
+  }
+  assert.equal(silhouettes.size,kind==='apple'?8:16);
+}
+console.log('3D trees, variants and world-space shadow cache passed');
 for(let turn=0;turn<4;turn++){
   const buf=Iso.buffer(128,128),h=1.35;
   const point=(x,y,z)=>Iso.coords(x,y,z,64,64);
@@ -110,7 +174,12 @@ for(let turn=0;turn<4;turn++){
   mask.actor(0,-14,0,false)(pixels,depth,64,32,48,1,.6,.8);
   assert.equal(pixels[41*64+32],0);
   assert.equal(pixels[24*64+32],0xffffffff);
-  for(const k of ['crate','door','radio','radioUsed']){
+  for(const kind of ['woodDoor','fenceGate'])for(const facing of [0,1]){
+    const closed=Iso.model(kind+':closed:'+facing),open=Iso.model(kind+':open:'+facing);
+    assert(closed.up>0&&open.up>0);
+    assert.notDeepEqual(open.elevation,closed.elevation);
+  }
+  for(const k of ['crate','door','radio','radioUsed','gym','alchemy','smithy','enchant','market']){
     const mesh=Iso.model(k);
     assert(mesh.up>0&&mesh.r>0&&mesh.elevation.some(v=>v>0));
   }
