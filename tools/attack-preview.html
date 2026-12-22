@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮汐小岛 · 武器试炼场</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:15px/1.5 "Microsoft YaHei UI",sans-serif;color:#e6f4ef;background:#0b1d2c;--gold:#ffda83;--sea:#84e8ce}
+body{margin:0;background:radial-gradient(ellipse at top,#1c4053,transparent 75%);min-height:100vh;padding:clamp(12px,3vw,38px)}
+main{max-width:1050px;margin:auto}
+header,.bar,.tags,button,.readout{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:16px}
+header strong{color:var(--gold);letter-spacing:2px;font-size:19px}
+small,label,output{color:#a5c4d0;font-size:13px}
+section{display:grid;grid-template-columns:230px minmax(0,1fr);gap:16px}
+aside,article{background:#142e42;border:1px solid #36576a;border-radius:10px;box-shadow:0 5px #061523;overflow:hidden}
+aside{display:flex;flex-direction:column;min-height:0}
+aside>strong{padding:16px;color:#c4dce3;border-bottom:1px solid #36576a}
+nav{height:0;flex:1;overflow:auto;padding:8px;scrollbar-width:thin;scrollbar-color:#4a7486 transparent}
+button,select{border:1px solid #456678;color:inherit;background:#203f54;border-radius:5px;padding:9px 14px;font:inherit;cursor:pointer}
+button:hover,select:hover{background:#2d5369}
+button:focus-visible,select:focus-visible{outline:2px solid var(--gold)}
+button[aria-pressed=true]{background:#23585d;border-color:#5ba799;color:var(--sea)}
+nav button{padding:7px 9px;width:100%;background:none;border-color:transparent;font-size:14px}
+nav button small{margin-left:auto}
+img,canvas{image-rendering:pixelated}
+img{width:32px;height:32px;filter:drop-shadow(0 2px #0b1c2b)}
+.info,.controls{padding:18px 22px}
+.info{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+h1{margin:0 0 3px;font-size:25px;color:var(--gold)}
+.tags{gap:5px;flex-wrap:wrap}
+.tags span{color:var(--sea);background:#0e2838;border-radius:3px;padding:3px 8px;font-size:13px}
+canvas{width:100%;display:block;cursor:grab;touch-action:none;background:radial-gradient(ellipse at 50% 60%,#205166,#0c2436 78%)}
+canvas:active{cursor:grabbing}
+.readout{padding:10px 22px;background:#0f2739;justify-content:space-between;flex-wrap:wrap}
+.readout strong{color:var(--sea);font-size:14px}
+#steps{display:flex;gap:6px;margin-bottom:18px}
+#steps span{flex:1;text-align:center;border-top:3px solid #456678;padding-top:8px;color:#abc6d0;font-size:14px}
+#steps .active{border-color:var(--gold);color:var(--gold)}
+.bar{flex-wrap:wrap}
+.bar label{margin-left:auto}
+#try{touch-action:none;background:var(--gold);color:#302715;font-weight:bold;border-color:#ffd48c;box-shadow:0 3px #a96b40;user-select:none}
+#try:active{transform:translateY(2px)}
+@media(min-width:761px){
+ aside{contain:size}
+ canvas{max-height:max(290px,100dvh - 385px);object-fit:contain}
+}
+@media(max-width:760px){
+section{display:flex;flex-direction:column;gap:10px}aside>strong,nav small{display:none}
+nav{display:flex;gap:6px;flex:auto;height:auto}nav button{flex:none;width:auto;white-space:nowrap}
+.info,.controls,.readout{padding:12px}.bar{gap:7px}.bar label{font-size:0}select,button{padding:7px;font-size:14px}
+#steps span{font-size:12px}#steps b{display:block}header strong{font-size:16px}h1{font-size:20px}
+}
+</style>
+<main>
+ <header><strong>潮汐小岛　武器试炼场</strong><small>拖动画面旋转视角</small></header>
+ <section>
+  <aside><strong id="total"></strong><nav id="list" aria-label="选择武器"></nav></aside>
+  <article>
+   <div class="info"><div><h1 id="name"></h1><small id="source"></small></div><div class="tags" id="tags"></div></div>
+   <canvas width="520" height="300" id="stage" aria-label="武器动作预览"></canvas>
+   <div class="readout"><strong id="state"></strong><output id="detail"></output></div>
+   <div class="controls">
+    <div id="steps"></div>
+    <div class="bar">
+     <button id="try">按住试招　J</button><button id="auto" aria-pressed="true">自动演示</button>
+     <label>播放速度 <select id="rate" aria-label="播放速度"><option value=".25">0.25 倍</option><option value=".5">0.5 倍</option><option value="1" selected>1 倍</option></select></label>
+    </div>
+   </div>
+  </article>
+ </section>
+</main>
+<script src="../src/raster.js"></script>
+<script src="../src/icons.js"></script>
+<script src="../src/skins.js"></script>
+<script src="../src/attacks.js"></script>
+<script src="../src/world.js"></script>
+<script src="../src/combat.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=$('stage'),ctx=canvas.getContext('2d');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let c,env,profile,yaw=1.08,drag,auto=true,held=false,tap=false,last=0;
+function reset(){
+  c=Combat.create({w:20,h:20});
+  env={weapon:env?.weapon,player:{x:0,z:0,hp:100,energy:100,mana:1e6,dx:1,dz:0},spell:'pulse',
+    bag:{},stock:()=>100,spendAmmo:()=>true,solid:()=>false,notify(){},sound(){}};
+  tap=held=false
+}
+function choose(id){
+  reset();env.weapon=id;profile=World.attacks[id];
+  for(const b of $('list').children)b.setAttribute('aria-pressed',b.value===id);
+  const list=$('list'),selected=list.querySelector('[aria-pressed=true]');
+  list.scrollLeft+=selected.getBoundingClientRect().left-list.getBoundingClientRect().left-(list.clientWidth-selected.offsetWidth)/2;
+  list.scrollTop+=selected.getBoundingClientRect().top-list.getBoundingClientRect().top-(list.clientHeight-selected.offsetHeight)/2;
+  const tags=World.weaponTags[id];
+  $('name').textContent=World.db[id];
+  $('tags').innerHTML=tags.map(t=>'<span>'+t+'</span>').join('');
+  $('source').textContent=profile===AttackAnimations.unique[id]?'武器专属动作':
+    profile===AttackAnimations.types[tags[3]]?tags[3]+'通用动作':tags.slice(0,3).join(' / ')+' 通用动作';
+  $('steps').innerHTML=profile.steps.map((s,i)=>'<span><b>'+(i+1)+'</b> '+s.name+'</span>').join('');
+  $('detail').textContent=profile.spinThrow?'松手掷出，实战中按 F 捡回':profile.charge?profile.charge.seconds+' 秒蓄满，松手发射':'按住连续攻击，松手收招';
+  $('try').textContent=profile.spinThrow?'按住旋转　J':profile.charge?'按住蓄力　J':'按住试招　J'
+}
+$('total').textContent='武器库　'+World.weapons.length;
+for(const id of Object.keys(World.weaponTags)){
+  const button=document.createElement('button');
+  button.value=id;button.onclick=()=>choose(id);
+  button.innerHTML='<img alt="" src="'+Icons.url(id)+'">'+World.db[id]+'<small>'+World.attacks[id].steps.length+' 段</small>';
+  $('list').append(button)
+}
+function autoplay(on){
+  auto=on;$('auto').setAttribute('aria-pressed',auto);reset()
+}
+function press(){
+  if(auto)autoplay(false);
+  held=tap=true
+}
+$('auto').onclick=()=>autoplay(!auto);
+$('try').onpointerdown=e=>{e.currentTarget.setPointerCapture(e.pointerId);press()};
+$('try').onlostpointercapture=()=>held=false;
+$('try').oncontextmenu=e=>e.preventDefault();
+window.onkeydown=e=>{if(!e.repeat&&e.code==='KeyJ')press()};
+window.onkeyup=e=>{if(e.code==='KeyJ')held=false};
+window.onblur=reset;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e.clientX};
+canvas.onpointermove=e=>{if(drag!=null){yaw+=(e.clientX-drag)*.016;drag=e.clientX}};
+canvas.onlostpointercapture=()=>drag=null;
+const pitch=.38;
+function project(x,z,h=0){return [260+68*x,194+68*z*Math.sin(pitch)-68*h*Math.cos(pitch)]}
+function draw(now){
+  const dt=Math.min(.04,(now-last)/1000)*Number($('rate').value);last=now;
+  const p=env.player,hand=c.hands[0],dx=p.dx=Math.sin(yaw),dz=p.dz=Math.cos(yaw);
+  env.attack=auto?(profile.charge?hand.cooldown<=0&&!(hand.charge?.fullAge>.32):true):held;
+  env.tap=tap;tap=false;
+  if(profile.spinThrow){
+    if(auto)env.attack=!c.shots.length&&!(hand.swing?.cut>=2);
+    if(c.shots.length)env.attack=env.tap=false;
+    if(!hand.swing)p.energy=100
+  }
+  Combat.step(c,dt,env);
+  if(profile.spinThrow&&c.shots.length)c.shots[0].scale=2.4;
+  const {combo,swing,charge,kick}=hand;
+  const attack=p.attack,stroke=swing?Combat.stroke(combo,attack,env.weapon,swing):null;
+  ctx.clearRect(0,0,520,300);
+  for(const [y,r,color] of [[208,154,'#081b29'],[203,154,'#214659'],[199,154,'#609597'],[199,151,'#173c50'],[199,140,'#285368'],[199,138,'#21495d'],[199,40,'#102f41']])
+    Iso.ellipse(ctx,260,y,r,Math.round(r*Math.sin(pitch)),color);
+  const fx=()=>Combat.drawFX(ctx,c,project,c.clock,undefined,undefined,undefined,reduced.matches);
+  if(dz<0)fx();
+  Skins.draw(ctx,Skins.builtins[0],260,194,{weapon:profile.spinThrow&&c.shots.length?null:env.weapon,scale:2.9,time:c.clock,dx,dy:dz,pitch,
+    attack,stroke,kick,charge,steady:reduced.matches,reduceFlash:reduced.matches});
+  if(dz>=0)fx();
+  const current=profile.spinThrow&&c.shots.length?1:charge||attack?combo:-1;
+  for(const [i,step] of Array.from($('steps').children).entries())step.classList.toggle('active',i===current);
+  const shot=c.shots[0];
+  $('state').textContent=profile.spinThrow&&swing?(swing.spent?'体力耗尽 · 松手掷出':'原地旋转 · 体力 '+Math.ceil(p.energy)):charge?charge.level===1?'蓄力已满':'蓄力 '+Math.floor(charge.level*100)+'%':
+    profile.charge&&shot?'箭速 '+shot.speed.toFixed(1)+' 格/秒':current<0?'待机':'第 '+(current+1)+' 段　'+profile.steps[current].name;
+  requestAnimationFrame(draw)
+}
+choose('bow');requestAnimationFrame(draw);
+</script>
+</html>

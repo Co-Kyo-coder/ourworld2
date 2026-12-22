@@ -421,7 +421,6 @@
     {"kind":"radio","x":179,"z":77,"name":"港务调度台","text":"值班记录还在循环播放，巡逻队也听见了动静。","loot":{"core":2,"iron":4},"alarm":[[181,81],[175,75]]},
     {"kind":"radar","x":182,"z":75},
     {"kind":"radar","x":37,"z":92},
-    {"kind":"friend","x":34,"z":34},
     {"kind":"boathouse","x":179,"z":75},
     {"kind":"boathouse","x":165,"z":117},
     {"kind":"boathouse","x":189,"z":157},

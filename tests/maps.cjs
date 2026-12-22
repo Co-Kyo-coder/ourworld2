@@ -8,16 +8,22 @@ const dir = path.join(__dirname, '../maps');
 const code = fs.readFileSync(path.join(__dirname, '../src/maps.js'), 'utf8');
 const raw = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort()
   .map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
-function validate(data) {
-  const window = {MAP_DATA: data};
+function validate(data, window={}) {
+  window.MAP_DATA=data;
   vm.runInNewContext(code, {window}, {filename: 'src/maps.js'});
   return window.Maps;
 }
 
-const maps = validate(raw);
+const schema={};
+const maps = validate(raw,schema);
 const simulation = {Iso: {}};
 simulation.window = simulation;
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/attacks.js'), 'utf8'), simulation);
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/world.js'), 'utf8'), simulation);
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/inventory.js'), 'utf8'), simulation);
+for(const k of schema.MapRewards)assert(simulation.World.expeditionLoot.has(k),'联机结算遗漏地图奖励 '+k);
+for(const k of simulation.World.diagrams)assert(!schema.MapRewards.has(k),'地图固定奖励不能包含 BOSS 图纸 '+k);
+for(const k of simulation.World.expeditionLoot)assert(simulation.Inventory.spec[k],'奖励缺少背包定义 '+k);
 const obstacles = ['pine', 'apple', 'bush', 'ore', 'rock', 'radar', 'fan', 'tank','dome','boathouse','watchpost',
   'bunk','bedfoot','heater','shelf','recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
 // Four-way paths are conservative for actual traversal. When probing for lock
@@ -137,7 +143,10 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   // Keep bespoke progression checks independent of the general map schema.
   const vaultLoot = {snowpost: ['blueprint', 'pass', 'core'], tideport: ['lens']}[m.id];
   if (vaultLoot) {
-    assert.equal(m.objects.filter(o => o.kind === 'friend').length, 1);
+    const fixed=m.objects.filter(o=>o.kind==='friend').map(o=>[o.keyNpc,o.x,o.z]);
+    assert.deepEqual(fixed,m.id==='snowpost'?[['herbalist',217,170]]:[]);
+    const spot=game.rescueSpot(()=>0);
+    assert(spot&&locked.reaches([spot.x,spot.z]),m.name+' 缺钥匙无法救援通常 NPC');
     const door = m.objects.find(o => o.kind === 'door');
     assert.equal(door.key, m.id === 'snowpost' ? 'brassKey' : 'pass');
     if (m.id === 'snowpost') assert(reachableLoot(m, door.key, locked).length);
@@ -171,8 +180,11 @@ assert.throws(()=>validate([surfaceBoss]), /霜眼/);
 assert.throws(() => validate([{...raw[0],elevation:[]}]), /高程/);
 const magicLoot=structuredClone(raw[0]);
 Object.assign(magicLoot.objects.find(o=>o.kind==='crate').loot,
-  Object.fromEntries([...simulation.World.magicLoot,'longbow','longbowPlan'].map(id=>[id,1])));
+  Object.fromEntries([...simulation.World.magicLoot,'longbow','blastPlan','blueprint'].map(id=>[id,1])));
 assert.doesNotThrow(()=>validate([magicLoot]));
+const fixedDiagram=structuredClone(raw[0]);
+fixedDiagram.objects.find(o=>o.kind==='crate').loot.longbowPlan=1;
+assert.throws(()=>validate([fixedDiagram]),/奖励无效 longbowPlan/);
 const badLoot = structuredClone(raw[0]);
 badLoot.objects.find(o => o.kind === 'crate').loot.invalid = 3;
 assert.throws(() => validate([badLoot]), /奖励无效/);

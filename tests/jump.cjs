@@ -1,15 +1,18 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-global.window=global;
-global.View={create:()=>({fx(){},invalidate(){}})};
-global.Sound={play(){},scene(){}};
-Object.defineProperty(global,'localStorage',{value:{getItem:()=>null,setItem(){}},configurable:true});
-for(const name of ['raster','skins','world','inventory','vision','combat','game','coop'])require('../src/'+name+'.js');
+require('./game-fixture.cjs').install();
+require('../src/coop.js');
 const snow={...require('../maps/01-snowpost.json'),enemies:[]};
 const dt=1/60;
 function run(g,n,input={}){
   for(let i=0;i<n;i++)g.tick(dt,{...input})
+}
+function terrain(row){
+  const g=Game.create();
+  g.start({...snow,w:row.length,h:9,objects:[],spawn:[6,4],exit:[1,1],
+    grid:Array(9).fill('.'.repeat(row.length)),elevation:Array(9).fill(row)});
+  return g
 }
 function platform(height){
   const g=Game.create();
@@ -31,9 +34,7 @@ test('a roll travels the same distance at 30, 60 and 120 Hz, even when the aim r
   }
 });
 test('jumps across terrain cells keep a continuous arc on level ground',()=>{
-  const g=Game.create();
-  g.start({...snow,w:14,h:9,objects:[],spawn:[6,4],exit:[1,1],
-    grid:Array(9).fill('..............'),elevation:Array(9).fill('00000000000000')});
+  const g=terrain('00000000000000');
   const p=g.p,feet=()=>g.w.heightAt(p.x,p.z)+p.lift;
   for(const direction of [1,-1])for(const approach of [.02,.23,.5,1.15,1.7]){
     p.x=6.5-direction*approach;p.y=g.w.heightAt(p.x,p.z);
@@ -71,9 +72,7 @@ test('one early jump or dash is remembered briefly without repeating or crossing
   }
 });
 test('a full block has a vertical edge and cannot be climbed by walking',()=>{
-  const g=Game.create();
-  g.start({...snow,w:14,h:9,objects:[],spawn:[6,4],exit:[1,1],
-    grid:Array(9).fill('..............'),elevation:Array(9).fill('00000001111111')});
+  const g=terrain('00000001111111');
   assert.equal(g.w.heightAt(6.4999,4),0);
   assert.equal(g.w.heightAt(6.5001,4),1);
   run(g,25,{x:1});

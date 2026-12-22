@@ -1,108 +1,196 @@
 window.World = (()=>{
   'use strict';
   const {hash}=Iso, key=(x,z)=>x+','+z, dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
-  const size={cabin:[3.7,2.9],tower:[1.8,1.8],workshop:[2.6,1.8],factory:[3.4,2.6],greenhouse:[3.2,2.5],bench:[1.6,.7],fence:[1,.45],lamp:[.45,.45],sign:[.6,.5],pine:[.78,.78],apple:[.85,.85],rock:[.86,.86],ore:[.9,.9],bush:[.6,.6],dock:[2,4],boat:[3.1,1.5]};
-  Object.assign(size,{gym:[2.4,1.6],alchemy:[1.8,.94],smithy:[2.4,1.8],enchant:[1.4,1.4],market:[2.2,1.4],woodDoor:[1,1],fenceGate:[1,1]});
+  const size={cabin:[3.7,2.9],tower:[1.8,1.8],workshop:[2.6,1.8],factory:[3.4,2.6],greenhouse:[3.2,2.5],sofa:[1.9,.96],chair:[.76,.78],bench:[1.6,.7],fence:[1,.45],lamp:[.45,.45],sign:[.6,.5],pine:[.78,.78],apple:[.85,.85],rock:[.86,.86],ore:[.9,.9],bush:[.6,.6],dock:[2,4],boat:[3.1,1.5]};
+  Object.assign(size,{warehouse:[1,1],gym:[2.4,1.6],alchemy:[1.8,.94],smithy:[2.4,1.8],enchant:[1.4,1.4],market:[2.2,1.4],woodDoor:[1,1],fenceGate:[1,1]});
+  size.blastFurnace=[2,2];
   const isHomeDoor=kind=>kind==='woodDoor'||kind==='fenceGate';
   const db={
     woodDoor:'木门',fenceGate:'栅栏门',
-    gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',
+    warehouse:'仓库',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',
     book:'书',magicBook:'魔法书',castingUnit:'施术单元',castingCore:'施术核心',magicCrystal:'具魔结晶',
-    slime:'史莱姆召唤',haste:'神行术',slimeScroll:'史莱姆召唤卷轴',hasteScroll:'神行术卷轴',
+    slime:'史莱姆召唤',haste:'神行术',
     staff:'简易法杖',unarmed:'空手',ironOre:'铁矿',ingot:'铁锭',charcoal:'木炭',steel:'精钢',
     stoneArrow:'石箭',ironArrow:'铁箭',wireSeed:'钢丝棉种子',softWire:'细软钢丝',fiber:'硬化纤维',
-    furnace:'冶铁升级',blastFurnace:'高炉',blastPlan:'高炉图纸',
+    furnace:'冶铁升级',blastFurnace:'高炉',blastPlan:'钢铁是怎样炼成的',collector:'简易采集装置',
     elixir:'生命药水',vigor:'活力药水',stoneSkin:'石肤药水',
     manaPotion:'魔力药水',pulse:'星辉弹',fireball:'火球术',frost:'冰霜箭',lightning:'闪电术',
     wisp:'召唤灵火',sentinel:'召唤雷塔',mend:'群体治愈',barrier:'守护结界',
     scrap:'废零件',lacquer:'漆皮',wire:'旧线圈',vase:'描金瓷瓶',whale:'翡翠鲸雕',watch:'鎏金怀表',
     wood:'木材',stone:'石材',iron:'铁片',block:'草土块',seed:'萝卜种子',spore:'心心草种子',turnip:'白萝卜',herb:'心心草',
     sulfurSeed:'硝磺草种子',sulfur:'硝磺',powder:'火药',ammo:'简易弹丸',shell:'简易霰弹子弹',
-    med:'药膏',core:'精密核心',brassKey:'黄铜钥匙',pass:'港区通行证',blueprint:'枪械图纸',lens:'聚光镜片',weatherLog:'风暴档案',
+    med:'药膏',core:'精密核心',brassKey:'黄铜钥匙',pass:'港区通行证',blueprint:'易燃易爆物质妥善存储方案书',lens:'聚光镜片',weatherLog:'风暴档案',
+    canvasPack:'帆布行囊',trailPack:'轻行背包',surveyPack:'科考背包',
     helmet:'勘探头盔',armor:'防护甲',sword:'短剑',pick:'采掘镐',carry:'搬运',hoe:'锄头',hammer:'建造锤',water:'洒水壶',
-    cabin:'木屋',workshop:'工坊',tower:'灯塔',factory:'枪械厂',greenhouse:'温室',lamp:'路灯',fence:'木栅栏',bench:'长椅',sign:'路牌',boat:'帆船',dock:'码头',
+    cabin:'木屋',workshop:'工坊',tower:'灯塔',factory:'枪械厂',greenhouse:'温室',lamp:'路灯',fence:'木栅栏',sofa:'沙发',chair:'椅子',bench:'长椅',sign:'路牌',boat:'帆船',dock:'码头',
     apple:'苹果树',rock:'石块',ore:'矿石',pine:'松树',bush:'灌木',
     axe:'采集',map:'航海图',bag:'背包',shirt:'衣橱',people:'岛民'
   };
   const recipes={
-    cabin:{wood:10,stone:6},workshop:{wood:6,stone:4},factory:{wood:8,iron:5,core:1},greenhouse:{wood:7,stone:4,lens:1},
+    warehouse:{wood:4,stone:2},
+    cabin:{wood:10,stone:6},workshop:{wood:6,stone:4},factory:{wood:8,iron:5,core:1},greenhouse:{wood:7,stone:4},
     gym:{wood:5,stone:3,iron:1},alchemy:{wood:4,stone:2},smithy:{wood:4,stone:6,iron:2},
-    enchant:{stone:5,iron:2,core:1},market:{wood:5,stone:2,iron:1},
-    woodDoor:{wood:3},fence:{wood:1},fenceGate:{wood:2},lamp:{wood:1,iron:1},bench:{wood:2},sign:{wood:1},tower:{stone:12,wood:6,core:1}
+    blastFurnace:{stone:8,iron:3},enchant:{stone:5,iron:2,core:1},market:{wood:5,stone:2,iron:1},
+    woodDoor:{wood:3},fence:{wood:1},fenceGate:{wood:2},lamp:{wood:1,iron:1},sofa:{wood:4},chair:{wood:1},bench:{wood:2},sign:{wood:1},tower:{stone:12,wood:6,core:1}
   };
-  const tech={factory:'blueprint',greenhouse:'lens'};
+  const buildGroups={
+    家具:['sofa','chair','bench','lamp','sign'],
+    生产:['smithy','blastFurnace','factory','alchemy','enchant'],
+    设施:['warehouse','market','greenhouse','gym','tower'],
+    建筑:['cabin','workshop','woodDoor','fence','fenceGate']
+  };
+  // Each row branches from an island level. Expanding makes the row available
+  // for research, but never pays for a building or teaches its recipes.
+  const islandLevels=[
+    {cost:{},nodes:{
+      warehouse:[{wood:1},'存放 120 格物品。相邻仓库相连，可自动补足建造和制作材料。'],
+      smithy:[{wood:1,stone:1},'研究冶铁、近战武器和弓弩，制作铁片与木炭。'],
+      alchemy:[{herb:1},'研究并调配恢复生命、体力和魔力的药水。'],
+      fence:[{wood:1},'围出庭院或房间，留一格空位可以装门。'],
+      chair:[{wood:1},'放在屋内或户外，靠近按 F 可以休息。']
+    }},
+    {cost:{wood:6,stone:4},nodes:{
+      market:[{wood:2,stone:1},'安排至少一名居民负责贸易后，可出售战利品、购买补给。'],
+      factory:[{blueprint:1},'研究和制作火药、弹药与枪械。','这本方案书收在雪松哨站军械库的保管箱里。'],
+      blastFurnace:[{blastPlan:1},'用 2 铁矿和 1 木炭炼成 1 精钢，可用于研究和制作简易采集装置。','搜查物资箱、补给柜和重装守卫残骸有机会找到这本书。'],
+      woodDoor:[{wood:2},'装在围墙的空位，关门可以遮光。'],
+      fenceGate:[{wood:1},'可以透光的门，靠近按 F 开关。']
+    }},
+    {cost:{wood:9,stone:6,core:1},nodes:{
+      greenhouse:[{lens:1},'使全岛浇过水的作物生长速度提高 70%。','在青苔旧港的船坞寻找聚光镜片。'],
+      gym:[{stone:2},'锻炼身体，提升生命上限、短剑伤害和体力恢复速度。'],
+      lamp:[{iron:1},'夜间照亮道路和周围的设施。'],
+      sign:[{wood:1},'标记道路，靠近按 F 查看航行手册。'],
+      bench:[{wood:2},'在路边或庭院设置休息处。']
+    }},
+    {cost:{wood:12,stone:8,core:2},nodes:{
+      enchant:[{stone:3,iron:1},'研究魔法书、法杖与法术。'],
+      tower:[{stone:3,wood:2},'照亮海岸，靠近按 F 查看岛屿等级。'],
+      workshop:[{wood:2,stone:1},'研究和制作稀奇古怪的小玩意。'],
+      sofa:[{wood:2},'布置客厅，靠近按 F 可以休息。']
+    }}
+  ];
+  const cabinNodes={};
+  for(const [level,row] of islandLevels.entries()){
+    for(const [k,[cost,effect,hint]] of Object.entries(row.nodes)){
+      cabinNodes[k]={name:db[k],icon:'house',requires:null,level,cost,effect,hint}
+    }
+  }
+  const buildingPlans={lens:'greenhouse'};
+  const buildLock=(s,k)=>k==='cabin'||knows(s,k)?'':'请在木屋科技树解锁'+db[k];
   // spore/herb are the basic herb in saves, recipes and map templates.
+  // Even a crop grown entirely under the greenhouse bonus takes 30 minutes.
+  const greenhouseRate=1.7,cropTime=30*60*greenhouseRate;
   const crops={seed:'turnip',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur'};
   const seedChoices=s=>Object.keys(crops).filter(k=>k==='seed'||k==='spore'||available(s,k)>0);
+  const rescueChance=.15;
+  const restraints={suspended:'放下并解绳',caged:'开笼并解绳',seated:'解开绳索'};
+  const poses=Object.keys(restraints);
   const herbalist=1; // 芽芽, a built-in resident. Player outfits don't count.
   const hasHerbalist=s=>s.friends.some(f=>f.skin===herbalist);
   const cartridges=['ammo','shell'];
   const seedFor=Object.fromEntries(Object.entries(crops).map(([k,v])=>[v,k]));
   const count={knife:6,stoneArrow:12,ironArrow:12,ammo:24,shell:8};
-  const hidden=['wildCrossbow','fanbow','rapier','greatsword','shell','rifle','longbow'];
-  const diagrams=['blastPlan',...hidden.map(k=>k+'Plan')];
-  const forgeLoot=['ironOre','stoneArrow','wireSeed',...diagrams,...hidden];
+  const hidden=['wildCrossbow','fanbow','rapier','greatsword','shell','rifle','longbow',
+    'dagger','spear','glaive','trident','halberd','maul','mace','greataxe','anchor'];
+  const diagrams=hidden.map(k=>k+'Plan');
+  const scrollSpells=['frost','lightning','wisp','sentinel','mend','barrier','slime','haste'];
+  const hiddenSpells=Object.fromEntries(scrollSpells.map(k=>[k,k+'Scroll']));
+  for(const k of scrollSpells)db[hiddenSpells[k]]=db[k]+'卷轴';
+  const scrolls=Object.values(hiddenSpells);
+  const diagramFor={...Object.fromEntries(hidden.map(k=>[k,k+'Plan'])),...hiddenSpells};
+  const diagramTargets=Object.fromEntries(Object.entries(diagramFor).map(([k,id])=>[id,k]));
+  const diagramKnown=(s,id)=>knows(s,diagramTargets[id]);
+  const forgeLoot=['ironOre','stoneArrow','wireSeed','blastPlan',...hidden];
+  const bossDiagramChance=.0448;
   const armory={};
-  function weapon(branch,id,name,study,make,size,action,damage,delay,reach,mechanics){
+  function weapon(branch,id,name,study,make,size,damage,delay,reach,mechanics){
     db[id]=name;
-    armory[id]={branch,requires:'furnace',study,make,size,action,damage,delay,reach,...mechanics};
+    armory[id]={branch,requires:'furnace',study,make,size,damage,delay,reach,...mechanics};
     if(branch==='枪械')armory[id].ammo=id==='shotgun'?'shell':'ammo'
   }
   const shot=(speed,kick=0,pellets=1,spread=0)=>({speed,kick,pellets,spread});
-  weapon('投掷','knife','飞刀',{iron:1},{iron:2,wood:1},[2,1,70],'甩腕投掷',19,.31,5.8,shot(14));
-  weapon('弓弩','bow','猎弓',{wood:2},{wood:4,herb:1},[3,2,1300],'快拉平射',27,.57,8.2,shot(12.075));
-  weapon('弓弩','crossbow','弩',{iron:3,wood:3},{iron:3,wood:4,core:1},[3,2,1950],'托弩直射',56,.83,10,shot(17));
-  weapon('弓弩','wildCrossbow','野人弩',{wood:3,softWire:1},{wood:5,iron:2,fiber:1},[3,2,2160],'重弩贯射',82,.94,11,shot(19));
-  weapon('弓弩','longbow','紫杉长弓',{wood:4,herb:2},{wood:7,iron:2,herb:2},[4,2,1800],'高举满弦',68,1.02,12,shot(23));
-  weapon('弓弩','fanbow','三羽短弓',{wood:3,softWire:1},{wood:6,iron:1,fiber:1},[3,2,1550],'斜持三箭齐射',22,.71,7,shot(13.8,0,3,.16));
-  weapon('枪械','gun','左轮',{iron:2},{iron:4,wood:2},[2,2,1650],'单手速射',25,.26,8.6,shot(16,.48));
-  weapon('枪械','carbine','卡宾枪',{iron:3,wood:2},{iron:6,wood:3,core:1},[3,2,2450],'抵肩连射',18,.145,9,shot(19,.36));
-  weapon('枪械','shotgun','短管霰弹枪',{iron:4,stone:3},{iron:6,wood:4},[3,2,2900],'腰射散弹',19,.89,5.5,shot(14,1.2,5,.105));
-  weapon('枪械','rifle','鹰眼步枪',{iron:4,core:1},{iron:8,wood:4,core:1},[4,2,3300],'架枪精射',92,1.14,13,shot(27,.98));
-  // Radians in the local facing plane, shared by the swing animation and hit test.
-  const arc=(start,turn,pitch,rise,wind,tip)=>({motion:{type:'arc',start,turn,pitch,rise,wind,tip}});
-  const thrust=(width,wind,tip,lift)=>({motion:{type:'thrust',width,wind,tip,lift}});
-  const slam=(width,wind,tip,tilt)=>({motion:{type:'slam',width,wind,tip,tilt}});
-  weapon('刀剑','saber','精钢长刀',{iron:1,wood:1},{steel:2,wood:2},[3,1,1650],'右上斜斩',36,.39,2.15,arc(-1.38,2.7,.62,-1.02,.22,19));
-  weapon('刀剑','dagger','月牙匕首',{iron:2},{iron:3,wood:1},[2,1,560],'反手上挑',23,.215,1.32,arc(.94,-1.98,-.44,1.25,.13,10));
-  weapon('刀剑','rapier','银质细剑',{iron:1,herb:1},{steel:2,wood:2},[3,1,1180],'弓步直刺',43,.41,2.58,thrust(.19,.21,21,1.5));
-  weapon('刀剑','greatsword','浪潮阔剑',{stone:4,iron:1},{steel:3,wood:3,core:1},[4,2,3150],'双手过顶劈',83,.92,2.38,slam(.58,.38,23,.14));
-  weapon('长柄武器','spear','白蜡长枪',{wood:3,iron:1},{wood:5,iron:2},[4,1,1750],'收枪平扎',40,.48,3.24,thrust(.28,.28,27,0));
-  weapon('长柄武器','glaive','偃月刀',{wood:4,stone:2},{wood:5,iron:5},[4,2,2650],'低位横扫',53,.69,2.86,arc(-1.82,3.75,-.34,.48,.31,25));
-  weapon('长柄武器','trident','涌潮三叉戟',{iron:3,herb:2},{wood:4,iron:6},[4,2,2400],'下潜叉击',57,.65,2.94,thrust(.64,.32,24,-3));
-  weapon('长柄武器','halberd','破阵戟',{wood:4,core:1},{wood:5,iron:6,core:1},[4,2,3050],'回身钩斩',71,.86,2.83,arc(2.3,-4.55,.78,-1.03,.36,26));
-  weapon('重武器','maul','破岩重锤',{iron:3,stone:3},{iron:4,stone:5,wood:2},[3,2,3200],'蓄力旋锤',65,.87,1.91,arc(-.94,Math.PI*2,-.12,.26,.25,16));
-  weapon('重武器','mace','铆钉战棍',{stone:3,iron:2},{iron:4,wood:3},[3,1,2120],'侧身抡击',48,.52,1.84,arc(1.47,-2.68,.28,-.66,.24,16));
-  weapon('重武器','greataxe','双刃战斧',{iron:4,wood:3},{iron:7,wood:4},[3,2,3500],'转腰大回砍',79,.96,2.33,arc(-2.36,4.86,.36,-.61,.39,21));
-  weapon('重武器','anchor','深海巨锚',{stone:5,core:1},{iron:8,stone:5,core:1},[4,2,4300],'跳起砸地',110,1.24,2.42,slam(1.06,.43,21,-.22));
+  weapon('投掷','knife','飞刀',{iron:1},{iron:2,wood:1},[2,1,70],19,.31,5.8,shot(14));
+  weapon('弓弩','bow','猎弓',{wood:2},{wood:4,herb:1},[3,2,1300],27,.57,8.2,shot(12.075));
+  weapon('弓弩','crossbow','弩',{iron:3,wood:3},{iron:3,wood:4,core:1},[3,2,1950],56,.83,10,shot(17));
+  weapon('弓弩','wildCrossbow','野人弩',{wood:3,softWire:1},{wood:5,iron:2,fiber:1},[3,2,2160],82,.94,11,shot(19));
+  weapon('弓弩','longbow','紫杉长弓',{wood:4,herb:2},{wood:7,iron:2,herb:2},[4,2,1800],68,1.02,12,shot(23));
+  weapon('弓弩','fanbow','三羽短弓',{wood:3,softWire:1},{wood:6,iron:1,fiber:1},[3,2,1550],22,.71,7,shot(13.8,0,3,.16));
+  weapon('枪械','gun','左轮',{iron:2},{iron:4,wood:2},[2,2,1650],25,.26,8.6,shot(16,.48));
+  weapon('枪械','carbine','卡宾枪',{iron:3,wood:2},{iron:6,wood:3,core:1},[3,2,2450],18,.145,9,shot(19,.36));
+  weapon('枪械','shotgun','短管霰弹枪',{iron:4,stone:3},{iron:6,wood:4},[3,2,2900],19,.89,5.5,shot(14,1.2,5,.105));
+  weapon('枪械','rifle','鹰眼步枪',{iron:4,core:1},{iron:8,wood:4,core:1},[4,2,3300],92,1.14,13,shot(27,.98));
+  weapon('刀剑','saber','精钢长刀',{steel:1,wood:1},{steel:2,wood:2},[3,1,1650],36,.34,2.15);
+  weapon('刀剑','dagger','月牙匕首',{iron:2},{iron:3,wood:1},[2,1,560],23,.215,1.32);
+  weapon('刀剑','rapier','银质细剑',{iron:1,herb:1},{steel:2,wood:2},[3,1,1180],43,.41,2.58);
+  weapon('刀剑','greatsword','浪潮阔剑',{stone:4,iron:1},{steel:3,wood:3,core:1},[4,2,3150],83,.92,2.38);
+  weapon('长柄武器','spear','白蜡长枪',{wood:3,iron:1},{wood:5,iron:2},[4,1,1750],40,.48,3.24);
+  weapon('长柄武器','glaive','偃月刀',{wood:4,stone:2},{wood:5,iron:5},[4,2,2650],53,.69,2.86);
+  weapon('长柄武器','trident','三叉戟',{iron:3,herb:2},{wood:4,iron:6},[4,2,2400],57,.65,2.94);
+  weapon('长柄武器','halberd','破阵戟',{wood:4,core:1},{wood:5,iron:6,core:1},[4,2,3050],71,.86,2.83);
+  weapon('重武器','maul','破岩重锤',{iron:3,stone:3},{iron:4,stone:5,wood:2},[3,2,3200],65,.87,1.91);
+  weapon('重武器','mace','铆钉战棍',{stone:3,iron:2},{iron:4,wood:3},[3,1,2120],48,.52,1.84);
+  weapon('重武器','greataxe','双刃战斧',{iron:4,wood:3},{iron:7,wood:4},[3,2,3500],79,.96,2.33);
+  weapon('重武器','anchor','沉重船锚',{stone:5,core:1},{iron:8,stone:5,core:1},[4,2,4300],110,1.24,2.42);
   for(const k of hidden)db[k+'Plan']=db[k]+'图纸';
   for(const [k,parent] of Object.entries({
     bow:'stoneArrow',crossbow:'stoneArrow',longbow:['bow','fiber'],wildCrossbow:'fiber',fanbow:'fiber',
     gun:'ammo',carbine:'ammo',shotgun:'shell',rifle:'carbine',
-    saber:'blastFurnace',rapier:'blastFurnace',greatsword:'blastFurnace'
+    saber:'sword',rapier:'blastFurnace',greatsword:'blastFurnace'
   }))armory[k].requires=parent;
   const casters=['magicBook','staff'];
   const weapons=['sword',...Object.keys(armory),...casters];
+  // 攻击距离、武器类别、持握方式、具体类型。标签独立于科技树分支和战斗数值。
+  const weaponTags={
+    sword:       ['近战','冷兵器','单手','匕首'],
+    dagger:      ['近战','冷兵器','单手','匕首'],
+    saber:       ['近战','冷兵器','单手','长刀'],
+    rapier:      ['近战','冷兵器','单手','细剑'],
+    greatsword:  ['近战','冷兵器','双手','阔剑'],
+    spear:       ['近战','冷兵器','双手','长枪'],
+    glaive:      ['近战','冷兵器','双手','长柄刀'],
+    trident:     ['近战','冷兵器','双手','三叉戟'],
+    halberd:     ['近战','冷兵器','双手','戟'],
+    maul:        ['近战','冷兵器','双手','重锤'],
+    mace:        ['近战','冷兵器','单手','战棍'],
+    greataxe:    ['近战','冷兵器','双手','战斧'],
+    anchor:      ['近战','冷兵器','双手','船锚'],
+    knife:       ['远程','冷兵器','单手','飞刀'],
+    bow:         ['远程','冷兵器','双手','弓'],
+    longbow:     ['远程','冷兵器','双手','弓'],
+    fanbow:      ['远程','冷兵器','双手','弓'],
+    crossbow:    ['远程','冷兵器','双手','弩'],
+    wildCrossbow:['远程','冷兵器','双手','弩'],
+    gun:         ['远程','热兵器','单手','手枪'],
+    carbine:     ['远程','热兵器','双手','步枪'],
+    rifle:       ['远程','热兵器','双手','步枪'],
+    shotgun:     ['远程','热兵器','双手','霰弹枪'],
+    magicBook:   ['远程','法器','双手','魔法书'],
+    staff:       ['远程','法器','单手','法杖']
+  };
+  const attacks=Object.fromEntries([...weapons,'unarmed'].map(k=>[k,AttackAnimations.resolve(k,weaponTags[k])]));
   const isCombatTool=k=>k==='unarmed'||weapons.includes(k);
   const mana={max:100,regen:4,potion:60};
   const potions=['elixir','vigor','stoneSkin','manaPotion'];
   const supplies=['med','knife',...cartridges,'stoneArrow','ironArrow',...potions];
-  const spells=['pulse','fireball','frost','lightning','wisp','sentinel','mend','barrier','slime','haste'];
-  const hiddenSpells={slime:'slimeScroll',haste:'hasteScroll'};
-  const scrolls=Object.values(hiddenSpells);
+  const spells=['pulse','fireball',...scrollSpells];
   const spellSlot=tool=>tool==='magicBook'?'bookSpell':'spell';
   const spellFor=(s,tool=s.weapon)=>s[spellSlot(tool)];
-  const canCast=(s,k)=>spells.includes(k)&&knows(s,'magicBook')&&(k==='pulse'||knows(s,k)&&visibleSkill(s,k));
+  const canCast=(s,k)=>spells.includes(k)&&knows(s,'magicBook')&&(k==='pulse'||knows(s,k)&&discoveredSkill(s,k));
   const magicLoot=['castingCore','magicCrystal',...scrolls];
   const plans={
     elixir:{turnip:2,herb:1},vigor:{turnip:1,spore:2},stoneSkin:{herb:2,stone:3},manaPotion:{herb:2,spore:1},
     book:{wood:2,herb:1},magicBook:{book:1,herb:2},castingUnit:{castingCore:1,iron:1},staff:{wood:4,herb:2},
     powder:{sulfur:1},ammo:{powder:1,iron:1},shell:{powder:1,iron:2},
-    charcoal:{wood:1},iron:{ironOre:1},steel:{ironOre:2,charcoal:1},
+    charcoal:{wood:1},iron:{ironOre:1},steel:{ironOre:2,charcoal:1},collector:{steel:2,wood:2,iron:1},
     stoneArrow:{wood:1,stone:1},ironArrow:{wood:1,iron:1},fiber:{softWire:2},sword:{iron:2,wood:2}
   };
-  // A branch label groups nodes in the UI. Dependencies are checked independently by the simulation.
+  // Scroll spells are entries in the spellbook, never material research.
+  const scrollSpell=(k,branch,effect)=>({name:db[k],icon:k,branch,effect,scroll:hiddenSpells[k],requires:null,cost:{}});
+  const productionTrees=['smithy','factory','alchemy','enchant','workshop'];
   const trees={
+    cabin:{name:'岛屿',icon:'house',nodes:cabinNodes},
+    workshop:{name:'工坊',icon:'gear',nodes:{}},
     gym:{name:'练体',icon:'gym',nodes:{
       vitality:{name:'强身',icon:'heart',effect:'生命上限 +20',cost:{turnip:1,stone:2}},
       strength:{name:'臂力',icon:'sword',effect:'短剑基础伤害 +5',cost:{iron:3,wood:4}},
@@ -117,34 +205,44 @@ window.World = (()=>{
       furnace:{name:db.furnace,icon:'furnace',effect:'点燃铁匠铺的炉火，解锁木炭和铁片配方。',cost:{stone:4,iron:1}},
       stoneArrow:{name:db.stoneArrow,icon:'stoneArrow',requires:null,effect:'解锁基础弓弩。石箭每支伤害 +4。',cost:{stone:1,wood:1}},
       sword:{name:db.sword,icon:'sword',requires:'furnace',branch:'刀剑',effect:'解锁短剑配方。可重复制作，每次获得一把短剑。',cost:{iron:1,wood:1}},
-      blastFurnace:{name:db.blastFurnace,icon:'blastFurnace',requires:'furnace',effect:'用木炭和铁矿冶炼精钢。',cost:{stone:4,iron:2},discovery:'blastPlan',hint:'从远征物资箱或补给柜带回高炉图纸'},
+      collector:{name:db.collector,icon:'collector',requires:null,effect:'远征时靠近树木、石块或矿石按 F 开始采集。每次完成消耗 1 点耐久，移动或攻击可中断。',cost:{steel:1}},
       ironArrow:{name:db.ironArrow,icon:'ironArrow',requires:['stoneArrow','furnace'],effect:'铁箭每支伤害 +10，优先于石箭使用。',cost:{iron:1,wood:1}},
-      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:'护送芽芽回岛，在贸易站购买硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
+      fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，用播种工具切换种子，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
+    }},
+    factory:{name:'火器',icon:'gun',nodes:{
+      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:s=>'护送'+(s.residentNames?.[herbalist]||'芽芽')+'回岛，在贸易站购买硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
       ammo:{name:db.ammo,icon:'ammo',requires:['powder','furnace'],effect:'制作基础弹药，开启左轮与卡宾枪图纸。',cost:{powder:1,iron:1}},
-      shell:{name:db.shell,icon:'shell',requires:'ammo',effect:'制作霰弹。每发可同时射出 5 颗弹丸。',cost:{ammo:3,iron:1}},
-      fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，按 9 切换播种，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
+      shell:{name:db.shell,icon:'shell',requires:'ammo',effect:'制作霰弹。每发可同时射出 5 颗弹丸。',cost:{ammo:3,iron:1}}
     }},
     enchant:{name:'魔法',icon:'star',nodes:{
       book:{name:db.book,icon:'book',effect:'将木材和心心草制成书，用于制作魔法书。',cost:{wood:2}},
       magicBook:{name:db.magicBook,icon:'magicBook',requires:'book',effect:'解锁施法与星辉弹。可在背包中为魔法书装配法术。',cost:{herb:2,iron:1}},
       castingUnit:{name:db.castingUnit,icon:'castingUnit',requires:'magicBook',effect:'搜查怪物残骸获得施术核心，用它制作施术单元。',cost:{iron:1,herb:1}},
       staff:{name:db.staff,icon:'staff',requires:'castingUnit',effect:'用一个施术单元研究法杖。法杖可独立装配法术。',cost:{castingUnit:1,wood:2}},
-      lightning:{branch:'毁灭',requires:'staff',name:db.lightning,icon:'lightning',effect:'放出连锁闪电，至多击中 3 个目标，每个目标受到 34 点伤害。',cost:{iron:3,magicCrystal:1}},
+      lightning:scrollSpell('lightning','毁灭','放出连锁闪电，至多击中 3 个目标，每个目标受到 34 点伤害。'),
       fireball:{branch:'毁灭',requires:'magicBook',name:'火球术',icon:'fireball',effect:'命中造成 42 点伤害并爆炸，波及附近敌人。',cost:{herb:2,stone:2}},
-      frost:{branch:'毁灭',requires:'fireball',name:'冰霜箭',icon:'frost',effect:'冻结目标 1 秒',cost:{herb:3,core:1}},
-      slime:{branch:'唤魔',requires:'magicBook',name:db.slime,icon:'slime',effect:'召唤一只跟随你的史莱姆，自动向附近敌人喷射黏液，持续 20 秒。',cost:{herb:2,turnip:1}},
-      haste:{branch:'支援',requires:'magicBook',name:db.haste,icon:'haste',effect:'移动速度提高 50%，持续 8 秒。',cost:{herb:2,wood:1}},
-      wisp:{branch:'唤魔',requires:'magicBook',name:'召唤灵火',icon:'wisp',effect:'灵火跟随施法者，自动攻击 12 秒',cost:{herb:2,wood:2}},
-      sentinel:{branch:'唤魔',requires:'wisp',name:'召唤雷塔',icon:'sentinel',effect:'在原地召唤雷塔，自动攻击 18 秒',cost:{iron:3,core:1}},
-      mend:{branch:'支援',requires:'magicBook',name:'群体治愈',icon:'mend',effect:'为自己和附近同伴恢复 35 生命',cost:{herb:2,turnip:1}},
-      barrier:{branch:'支援',requires:'mend',name:'守护结界',icon:'barrier',effect:'为自己和附近同伴提供 40 点护盾',cost:{stone:3,core:1}}
+      frost:scrollSpell('frost','毁灭','冻结目标 1 秒'),
+      slime:scrollSpell('slime','唤魔','召唤一只跟随你的史莱姆，自动向附近敌人喷射黏液，持续 20 秒。'),
+      haste:scrollSpell('haste','支援','移动速度提高 50%，持续 8 秒。'),
+      wisp:scrollSpell('wisp','唤魔','灵火跟随施法者，自动攻击 12 秒'),
+      sentinel:scrollSpell('sentinel','唤魔','在原地召唤雷塔，自动攻击 18 秒'),
+      mend:scrollSpell('mend','支援','为自己和附近同伴恢复 35 生命'),
+      barrier:scrollSpell('barrier','支援','为自己和附近同伴提供 40 点护盾')
     }}
   };
   for(const [k,a] of Object.entries(armory)){
     plans[k]=a.make;
     const damage=a.damage+(a.pellets>1?' × '+a.pellets:'');
-    const effect=a.action+' · 伤害 '+damage+' · 间隔 '+a.delay+' 秒';
-    trees.smithy.nodes[k]={name:db[k]+'图纸',icon:k,effect,branch:a.branch,requires:a.requires,cost:a.study}
+    const {steps,charge}=attacks[k];
+    a.action=AttackAnimations.describe(attacks[k]);
+    const hits=steps.some(step=>step.power)?'一二三四五'[steps.length-1]+'段伤害 '+steps.map(step=>Math.round(a.damage*(step.power??1))).join(' / ')
+      :'伤害 '+damage+' · 间隔 '+a.delay+' 秒';
+    const spin=attacks[k].spinThrow;
+    const effect=spin?'按住原地旋转，每秒消耗 '+spin.drain+' 体力，每圈伤害 '+Math.round(a.damage*spin.power)+
+      '。松手掷出 '+spin.range+' 格，命中伤害 '+a.damage+'。靠近落点按 F 捡回。':
+      a.action+' · '+hits+(charge?' · 按住蓄力 '+charge.seconds+' 秒，松开发射':'');
+    const tree=a.branch==='枪械'?trees.factory:trees.smithy;
+    tree.nodes[k]={name:db[k]+'图纸',icon:k,effect,branch:a.branch,requires:a.requires,cost:a.study}
   }
   const skills={};
   for(const [building,tree] of Object.entries(trees)){
@@ -153,59 +251,161 @@ window.World = (()=>{
   }
   const knows=(s,k)=>!!s?.learned?.includes(k);
   const parents=k=>[].concat(skills[k].requires||[]);
-  function visibleSkill(s,k){
-    if(Object.hasOwn(hiddenSpells,k))return !!s.blueprints?.includes(hiddenSpells[k]);
-    if(k==='shotgun')return knows(s,'shell')&&visibleSkill(s,'shell');
-    return !hidden.includes(k)||s.blueprints.includes(k+'Plan')
+  const hasDiagram=(ids,k)=>Object.hasOwn(diagramFor,k)&&ids.includes(diagramFor[k]);
+  function discoveredSkill(s,k){
+    if(skills[k]?.scroll)return knows(s,k);
+    if(k==='shotgun')return discoveredSkill(s,'shell');
+    // Possession and legacy weapon discovery flags cannot teach a hidden recipe.
+    return !hidden.includes(k)||knows(s,k)&&hasDiagram(s.blueprints,k)
   }
   function missingSkill(s,k){
-    if(!visibleSkill(s,k))return Object.hasOwn(hiddenSpells,k)?'尚未发现卷轴':'尚未发现图纸';
-    const node=skills[k],missing=parents(k).filter(id=>!knows(s,id));
+    const node=skills[k];
+    if(node.building==='cabin')return !knows(s,k)&&s.level<node.level?'需要岛屿 '+node.level+' 级':'';
+    if(knows(s,k)&&hasDiagram(s.blueprints,k))return '';
+    if(!discoveredSkill(s,k))return node.scroll?'请回岛使用对应卷轴':'请先使用对应图纸';
+    const missing=parents(k).filter(id=>!knows(s,id));
     if(missing.length)return '先学习'+missing.map(id=>skills[id].name).join('、');
     if(node.anyOf&&!node.anyOf.some(id=>knows(s,id)))return '先学习'+node.anyOf.map(id=>db[id]).join('或');
-    if(node.discovery&&!s.blueprints.includes(node.discovery))return node.hint;
+    if(node.discovery&&!s.blueprints.includes(node.discovery))return typeof node.hint==='function'?node.hint(s):node.hint;
     return ''
   }
-  const validSkills=a=>Array.isArray(a)&&a.length===new Set(a).size&&a.every(k=>typeof k==='string'&&
-    Object.hasOwn(skills,k)&&parents(k).every(id=>a.includes(id))&&(!skills[k].anyOf||skills[k].anyOf.some(id=>a.includes(id))));
+  // Only a learned diagram target may bypass its parents. Other nodes still
+  // need their own discoveries and prerequisites, irrespective of materials.
+  const visibleSkill=(s,k)=>Object.hasOwn(skills,k)&&!missingSkill(s,k);
+  const validSkills=(a,ids=[])=>Array.isArray(ids)&&Array.isArray(a)&&a.length===new Set(a).size&&a.every(k=>typeof k==='string'&&
+    Object.hasOwn(skills,k)&&(hasDiagram(ids,k)||parents(k).every(id=>a.includes(id))&&(!skills[k].anyOf||skills[k].anyOf.some(id=>a.includes(id)))));
   const health=s=>100+(knows(s,'vitality')?20:0);
   const stations={manaPotion:'elixir',charcoal:'furnace',iron:'furnace',steel:'blastFurnace'};
   const planSkill=k=>stations[k]||k;
   const planNeeds=k=>k==='manaPotion'?['elixir','magicBook']:[planSkill(k)];
-  const recipeStation=k=>skills[planSkill(k)].building;
+  const recipeStation=k=>k==='steel'?'blastFurnace':skills[planSkill(k)].building;
   function recipeLock(s,k){
     if(!Object.hasOwn(plans,k))return '无此配方';
     for(const id of planNeeds(k)){
-      if(!visibleSkill(s,id))return '尚未发现图纸';
+      if(!discoveredSkill(s,id))return '请先使用对应图纸';
       if(!knows(s,id))return '先学习'+skills[id].name
     }
     return ''
   }
   const oldSkills={potency:'elixir',brewing:'vigor',tonic:'stoneSkin',masonry:'saber',loading:'maul',precision:'crossbow',ward:'fireball',blink:'frost',flame:'lightning'};
   const collectibles=['vase','whale','watch'];
-  const sell={scrap:4,lacquer:3,wire:6,vase:85,whale:125,watch:180};
+  const placeables=[...collectibles,'block'];
+  const sell={scrap:4,lacquer:3,wire:6,magicCrystal:6,vase:85,whale:125,watch:180};
+  const tradeLoot=Object.keys(sell);
+  const expeditionLoot=new Set(['wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','turnip','med','seed','ammo','weatherLog',
+    ...forgeLoot,...diagrams,...weapons,...magicLoot,...tradeLoot]);
+  // Base bids are per item. Retail offers below are priced per bundle.
+  Object.assign(sell,{
+    wood:1,stone:1,ironOre:2,iron:3.5,ingot:4,charcoal:1.2,steel:7,block:.8,seed:.75,spore:1.25,herb:2,turnip:2,
+    wireSeed:5,softWire:3,fiber:7,sulfurSeed:2,sulfur:2,powder:3,med:4,ammo:.55,shell:1,ironArrow:.6,stoneArrow:.3,
+    core:45,brassKey:24,pass:32,blueprint:60,blastPlan:52,lens:48,weatherLog:150,castingCore:18,castingUnit:26,book:6,
+    magicBook:25,staff:35,elixir:8,vigor:9,stoneSkin:12,manaPotion:10,collector:24,
+    helmet:22,armor:40,canvasPack:9,trailPack:18,surveyPack:28,sword:12
+  });
+  for(const k of [...diagrams,...scrolls])sell[k]=scrolls.includes(k)?44:52;
+  for(const [k,a] of Object.entries(armory)){
+    const cost=Object.entries(a.make).reduce((total,[id,n])=>total+sell[id]*n,0);
+    sell[k]=Math.round(cost*120/(count[k]||1))/100
+  }
   const shop={
+    canvasPack:{n:1,price:15},trailPack:{n:1,price:30},surveyPack:{n:1,price:45},
     wood:{n:4,price:6},stone:{n:4,price:6},iron:{n:2,price:10},med:{n:2,price:12},
     seed:{n:4,price:5},spore:{n:3,price:6},sulfurSeed:{n:3,price:9},ammo:{n:12,price:18},core:{n:1,price:75}
   };
-  const inStock=(s,k)=>Object.hasOwn(shop,k)&&(k!=='sulfurSeed'||hasHerbalist(s));
+  const cents=value=>Math.round(value*100);
+  const productIds=Object.keys(sell);
+  const shelfPool=['wood','iron','surveyPack','med','seed','ammo','stone','core','spore','canvasPack','trailPack'];
+  const newTrade=day=>({day,bought:{},sales:[{},{},{},{}]});
+  function tradeDay(s){
+    const trade=s.trade;
+    if(trade.day!==s.day){
+      for(let d=0;d<Math.min(4,s.day-trade.day);d++){trade.sales.unshift({});trade.sales.pop()}
+      trade.day=s.day;trade.bought={}
+    }
+    return trade
+  }
+  function quote(s,k){
+    if(!Object.hasOwn(sell,k))return;
+    const {sales}=tradeDay(s);
+    // Today's sales affect the next three days, not the next click.
+    const volume=(sales[1][k]||0)+.6*(sales[2][k]||0)+.3*(sales[3][k]||0);
+    const pressure=Math.round(48*volume/(volume+6));
+    const change=Math.floor(hash(s.day,productIds.indexOf(k),463)*41)-20-pressure;
+    const unit=Math.round(sell[k]*(100+change))/100;
+    const price=Object.hasOwn(shop,k)?Math.round(shop[k].price*(100+change))/100:null;
+    const recent=sales.slice(1).reduce((n,items)=>n+(items[k]||0),0);
+    return {unit,price,change,pressure,recent,sold:sales[0][k]||0}
+  }
+  function shelf(s){
+    const {bought}=tradeDay(s),seedDay=s.day%2===1;
+    const size=Math.min(seedDay?5:6,4+s.day%3);
+    const ids=Array.from({length:size},(_,i)=>shelfPool[((s.day-1)*5+i)%shelfPool.length]);
+    if(seedDay&&hasHerbalist(s))ids.push('sulfurSeed');
+    return ids.map(k=>{
+      const limit=shop[k].price>=30?1:2+Math.floor(hash(s.day,productIds.indexOf(k),732)*4);
+      return {k,n:shop[k].n,limit,left:Math.max(0,limit-(bought[k]||0)),...quote(s,k)}
+    })
+  }
+  const inStock=(s,k)=>shelf(s).some(i=>i.k===k&&i.left>0);
+  const jobs={farm:'种地',craft:'制作',trade:'贸易'};
+  const jobCount=(s,job)=>s.friends.reduce((n,f)=>n+(f.job===job?1:0),0);
+  const hasTrader=s=>s.friends.some(f=>f.job==='trade');
+  const craftBonusPerWorker=25;
+  const craftBonus=s=>jobCount(s,'craft')*craftBonusPerWorker;
+  const queueSize=8,maxBatches=99;
+  // Milliseconds per batch, including recipes that make multiple items.
+  const batchTime={
+    charcoal:1350,iron:2500,steel:7500,collector:9500,stoneArrow:1800,ironArrow:2800,fiber:3500,
+    elixir:2400,vigor:2100,stoneSkin:4200,manaPotion:3600,
+    book:3200,magicBook:9800,castingUnit:6500,staff:11500,
+    powder:1600,ammo:2200,shell:3000,gun:9000,carbine:14000,shotgun:12500,rifle:18500,
+    bow:5000,crossbow:8000,wildCrossbow:9300,longbow:8600,fanbow:8200,
+    sword:4500,knife:3800,saber:10000,dagger:4800,rapier:10500,greatsword:17000,
+    spear:5500,glaive:11000,trident:12000,halberd:16000,maul:13500,mace:7000,greataxe:15000,anchor:20000
+  };
+  const batchDuration=(base,bonus)=>Math.round(base*100/(100+bonus));
+  const craftTime=(s,k)=>batchDuration(batchTime[k],craftBonus(s));
+  const orderTime=(order,bonus)=>order.n*batchDuration(order.base,bonus);
+  const batchCost=(k,n)=>Object.fromEntries(Object.entries(plans[k]).map(([id,m])=>[id,m*n]));
+  const ordersAt=(s,kind)=>s.orders.filter(order=>recipeStation(order.k)===kind);
+  // The first unclaimed order is either ready or currently running.
+  function craftHeads(s){
+    const heads={},bonus=craftBonus(s);
+    for(const order of s.orders){
+      const kind=recipeStation(order.k);
+      heads[kind]??={end:order.end,duration:orderTime(order,bonus)}
+    }
+    return heads
+  }
   function valuables(guard=false,random=Math.random){
     const rare=random()<(guard ? .25 : .06);
     const pool=rare?collectibles:['scrap','lacquer','wire'];
     return {[pool[Math.floor(random()*pool.length)]]:rare?1:1+Math.floor(random()*3)}
   }
   // One extra roll per container. Lockers and guards have better odds.
-  function smithDrop(rich=false,random=Math.random){
+  function smithDrop(rich=false,random=Math.random,allowEquipment=true){
     const roll=random()/(rich?1.6:1);
     if(roll<.035)return {blastPlan:1};
     if(roll<.075)return {wireSeed:1};
-    if(roll<.115){
+    if(roll<.087){
       const k=hidden[Math.floor(random()*hidden.length)];
-      return {[roll<.103?k+'Plan':k]:1}
+      return !allowEquipment&&weapons.includes(k)?{}:{[k]:1}
     }
-    if(roll<.16)return {ironOre:2};
-    if(roll<.20)return {stoneArrow:6};
+    if(roll<.132)return {ironOre:2};
+    if(roll<.172)return {stoneArrow:6};
     return {}
+  }
+  // Hidden is a research rule. Only item quality gates monster weapons.
+  function monsterDrop(kind,random=Math.random){
+    const loot=kind==='guard'||kind==='frostEye'?smithDrop(true,random,false):{};
+    if(kind==='frostEye'&&random()<bossDiagramChance){
+      loot[diagrams[Math.floor(random()*diagrams.length)]]=1
+    }
+    if(random()<.002){
+      const pool=weapons.filter(k=>Inventory.spec[k].quality===0);
+      if(pool.length)loot[pool[Math.floor(random()*pool.length)]]=1
+    }
+    return loot
   }
   function magicDrop(source,random=Math.random){
     if(source==='ore')return random()<.30?{magicCrystal:1}:{};
@@ -215,8 +415,28 @@ window.World = (()=>{
     return {}
   }
   const add=(bag,items,sign=1)=>{for(const [k,n] of Object.entries(items))bag[k]=(bag[k]||0)+n*sign};
-  const available=(s,k)=>(s.bag[k]||0)+(s.storage?.[k]||0);
-  const afford=(s,cost)=>Object.keys(cost).every(k=>available(s,k)>=cost[k]);
+  const warehouses=s=>(s.objects||[]).filter(o=>o.kind==='warehouse'&&o.grid);
+  function connected(s,start){
+    const left=new Map(warehouses(s).filter(o=>o.y===start.y).map(o=>[key(o.x,o.z),o]));
+    if(left.get(key(start.x,start.z))!==start)return [];
+    const group=[start];
+    left.delete(key(start.x,start.z));
+    for(const {x,z} of group){
+      for(const id of [key(x+1,z),key(x,z+1),key(x-1,z),key(x,z-1)]){
+        if(left.has(id)){group.push(left.get(id));left.delete(id)}
+      }
+    }
+    return group
+  }
+  const stored=(s,k)=>warehouses(s).reduce((n,o)=>n+o.grid.items.reduce((v,i)=>v+(i.k===k?i.n:0),0),0);
+  // One snapshot for an entire list of recipes. Payments read live stock.
+  function materials(s){
+    const stock={};
+    for(const o of warehouses(s))for(const {k,n} of o.grid.items)stock[k]=(stock[k]||0)+n;
+    return stock
+  }
+  const available=(s,k,stock)=>(s.bag[k]||0)+(stock?stock[k]||0:stored(s,k));
+  const afford=(s,cost,stock)=>Object.keys(cost).every(k=>available(s,k,stock)>=cost[k]);
   const names=items=>Object.keys(items).filter(k=>items[k]).map(k=>db[k]+' ×'+items[k]).join('　');
   function variant(o){
     if(o.variant!=null)return o.variant;
@@ -244,9 +464,9 @@ window.World = (()=>{
     const plots={};
     for(let z=1;z<=2;z++)for(let x=2;x<=5;x++){
       let plant=x===2?'turnip':x===3?'herb':null;
-      plots[key(x,z)]={x,z,y:0,plant,water:!!plant,age:x===2?50:12};
+      plots[key(x,z)]={x,z,y:0,plant,water:!!plant,age:x===2?cropTime:x===3?cropTime/3:0};
     }
-    return {version:1,forgeVersion:3,coins:0,learned:[],spell:'pulse',bookSpell:'pulse',clock:0,day:1,minute:480,level:0,objects,plots,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[1,2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,lastWork:0,harvests:0,log:[],cleared:[],nextSeed:0};
+    return {version:1,forgeVersion:7,coins:0,trade:newTrade(1),orders:[],rescueModels:[],learned:[],spell:'pulse',bookSpell:'pulse',day:1,minute:480,level:0,objects,plots,cropTime,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,harvests:0,log:[],cleared:[]};
   }
   // Integer cells are indexed by the height of their top face. Gaps remain air.
   const bottom=-5;
@@ -256,6 +476,15 @@ window.World = (()=>{
     return (1+.047*Math.sin(5*a+.8)+.044*Math.cos(3*a)+.032*Math.cos(8*a)+.045*(hash(x,z)-.5)-r)*7;
   }
   function dock(x,z){return Math.abs(x)<=.5&&z>=5.5&&z<=9.45}
+  function bounds(w){
+    if(!w.home)return {left:0,top:0,width:w.map.w,height:w.map.h};
+    let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+    for(const {x,z} of w.tiles){
+      left=Math.min(left,x);right=Math.max(right,x);
+      top=Math.min(top,z);bottom=Math.max(bottom,z)
+    }
+    return {left,top,width:right-left+1,height:bottom-top+1}
+  }
   function home(s){
     const cols=Object.create(null), tiles=[],byCell=Object.create(null);
     for(let z=-13;z<=13;z++)for(let x=-17;x<=17;x++){
@@ -304,9 +533,35 @@ window.World = (()=>{
   }
   // Chunk lists hold references only. Collision, sight and navigation use
   // flat cell indices so no string keys are allocated while moving.
-  function raid(map,rollLoot=true){
+  const gatherTime={pine:1.6,apple:1.6,rock:2,ore:2.4};
+  const gatherable=k=>Object.hasOwn(gatherTime,k);
+  // One forecast per three game hours. Both peers derive it from the island clock.
+  const climates={
+    clear:{name:'晴',light:1,visibility:1},
+    rain:{name:'降雨',light:.86,visibility:.85,rain:1},
+    snow:{name:'降雪',light:.9,visibility:.8,snow:1},
+    fog:{name:'浓雾',light:.93,visibility:.65,fog:1},
+    lab:{name:'地下',light:1,visibility:1}
+  };
+  function forecast(day,slot,theme){
+    const roll=hash(day,slot,10);
+    return roll<.5?climates.clear:roll>=.8?climates.fog:theme==='snow'?climates.snow:climates.rain
+  }
+  function weather(s,theme='home'){
+    if(theme==='lab')return climates.lab;
+    const slot=Math.floor(s.minute/180),next=forecast(s.day,slot,theme);
+    // Derive the entire 12-second fade from the shared clock, including at midnight.
+    const t=(s.minute%180)/24;
+    if(t>=1)return next;
+    const prev=slot?forecast(s.day,slot-1,theme):forecast(s.day-1,7,theme);
+    if(prev===next)return next;
+    const a=t*t*(3-2*t),mix=k=>(prev[k]||0)*(1-a)+(next[k]||0)*a;
+    return {name:'转'+next.name.slice(-1),light:mix('light'),visibility:mix('visibility'),
+      rain:mix('rain'),snow:mix('snow'),fog:mix('fog')}
+  }
+  function raid(map,rollLoot=true,includeKey=true){
     const {theme,w:width,h:height}=map,lab=theme==='lab',span=12;
-    const tiles=[],objects=map.objects.map(o=>({...o,y:0}));
+    const tiles=[],objects=map.objects.filter(o=>includeKey||!o.keyNpc).map(o=>({...o,y:0}));
     const cols=Math.ceil(width/span),rows=Math.ceil(height/span);
     const chunks=Array.from({length:cols*rows},()=>({tiles:[],objects:[]}));
     const chunk=(x,z)=>chunks[Math.floor(z/span)*cols+Math.floor(x/span)];
@@ -358,6 +613,7 @@ window.World = (()=>{
     const nearbyStation=(x,z)=>{const t=cellAt(x,z);return t?.room||t?.porch};
     const flags=[],fixtures=[];
     for(const [i,o] of objects.entries()){
+      if(o.keyNpc==='herbalist')o.skin=herbalist;
       // Roll once per expedition on the host's copy, never on a reopened box or a manual drop.
       if(rollLoot&&o.loot&&['crate','locker','firstaid'].includes(o.kind)){
         o.loot={...o.loot};add(o.loot,valuables());
@@ -382,31 +638,85 @@ window.World = (()=>{
     }
     function solid(x,z){
       const i=index(Math.round(x),Math.round(z)),o=blocked[i];
-      return !cells[i]||!!walls[i]||!!o&&!o.open
+      return !cells[i]||!!walls[i]||!!o&&!o.open&&!o.gone
     }
     const tile=(x,z)=>cells[index(x,z)];
     const hatch=fixtures.find(o=>o.kind==='hatch');
-    return {theme,tiles,tile,objects,solid,home:false,map,near,exit,hatch,flags,fixtures,walls,levels,heightAt,peak,roomAt,nearbyStation,
+    // Append the host's roll in the same slot on both clients. Never move the fixed NPC.
+    function placeRescue(point){
+      if(!point||lab)return;
+      const {x,z,skin,restraint}=point;
+      if(!Number.isInteger(skin)||skin<0||skin===herbalist||!poses.includes(restraint)||
+         !Number.isInteger(x)||!Number.isInteger(z)||solid(x,z)||roomAt(x,z))return;
+      const o={kind:'friend',x,z,y:heightAt(x,z),skin,restraint};
+      flags.push(objects.length);objects.push(o);chunk(x,z).objects.push(o);
+      return o
+    }
+    function rescueSpot(random=Math.random){
+      if(lab||random()>=rescueChance)return null;
+      // Flood with doors closed. Sample reachable ground without replacement
+      // so the expensive clearance checks only run on a handful of cells.
+      const seen=new Uint8Array(cells.length),queue=[];
+      function visit(x,z){
+        const i=index(x,z);
+        if(i<0||seen[i]||solid(x,z))return;
+        seen[i]=1;queue.push(cells[i])
+      }
+      visit(...map.spawn);
+      for(let n=0;n<queue.length;n++){
+        const {x,z}=queue[n];
+        visit(x-1,z);visit(x+1,z);visit(x,z-1);visit(x,z+1);
+      }
+      if(!seen[index(exit.x,exit.z)])return null;
+      const restraint=poses[Math.floor(random()*poses.length)];
+      for(let n=queue.length;n>0;n--){
+        const i=Math.floor(random()*n),t=queue[i],{x,z}=t;
+        queue[i]=queue[n-1];
+        if(dist(t,exit)<8||t.room||t.porch||t.y!==0||t.kind==='bridge'||Math.hypot(x-map.spawn[0],z-map.spawn[1])<8)continue;
+        if(solid(x-1,z)||solid(x+1,z)||solid(x,z-1)||solid(x,z+1))continue;
+        if(near(x,z,2).some(o=>dist(t,o)<2)||map.enemies?.some(e=>dist(t,e)<6))continue;
+        return {x,z,restraint}
+      }
+      return null
+    }
+    return {theme,tiles,tile,objects,solid,home:false,map,near,exit,hatch,flags,fixtures,walls,levels,heightAt,peak,roomAt,nearbyStation,placeRescue,rescueSpot,
       floor:(x,z)=>solid(x,z)?null:heightAt(x,z),visible:(x,z)=>tile(x,z)?.y??null}
   }
   function overlaps(x,z,kind,o){
     const [w,d]=size[kind]||[.95,.95],[a,b]=size[o.kind]||[.8,.8];
     return Math.abs(o.x-x)<(w+a)/2-.01&&Math.abs(o.z-z)<(d+b)/2-.01
   }
-  function buildError(s,w,p,kind,x,z){
-    let [a,b]=size[kind],y=w.floor(x,z);
+  const outside=(x,z)=>Math.abs(x)>16||Math.abs(z)>12;
+  const protectedCell=(x,z)=>x===0&&(z===1||z>=5&&z<=9);
+  function footprintError(kind,x,z,check){
+    const [a,b]=size[kind];
+    for(let i=Math.floor(x-a/2+.5);i<=Math.ceil(x+a/2-.5);i++){
+      for(let j=Math.floor(z-b/2+.5);j<=Math.ceil(z+b/2-.5);j++){
+        const issue=check(i,j);
+        if(issue)return issue
+      }
+    }
+    return ''
+  }
+  function buildError(s,w,p,kind,x,z,peer,locals=[]){
+    const y=w.floor(x,z);
     if(y==null)return '需要陆地';
     if(isHomeDoor(kind)&&y<0)return '请在地表安装门';
     if(Math.hypot(x-p.x,z-p.z)>5.25)return '请靠近建造位置';
     if(s.displays?.some(o=>overlaps(x,z,kind,o)))return '请先收回工艺品';
     if(s.objects.some(o=>overlaps(x,z,kind,o))||overlaps(x,z,kind,p)||overlaps(x,z,kind,{x:0,z:1}))return '这里已有物体或占用了出生点';
-    for(let i=Math.floor(x-a/2+.5);i<=Math.ceil(x+a/2-.5);i++)for(let j=Math.floor(z-b/2+.5);j<=Math.ceil(z+b/2-.5);j++){
-      if(w.floor(i,j)!==y||w.floor(i,j,p.y)!==y||s.plots[key(i,j)])return '需要同一高度的空地';
-    }
-    if(tech[kind]&&!s.blueprints.includes(tech[kind]))return '尚未解锁科技';
+    const issue=footprintError(kind,x,z,(i,j)=>{
+      if(w.floor(i,j)!==y||w.floor(i,j,p.y)!==y||s.plots[key(i,j)])return '需要同一高度的空地'
+    });
+    if(issue)return issue;
+    if(peer&&overlaps(x,z,kind,peer))return '好友在这里';
+    if(isHomeDoor(kind)&&locals.some(a=>overlaps(x,z,kind,a)))return '请等岛民离开门口';
+    const lock=buildLock(s,kind);
+    if(lock)return lock;
     if(!afford(s,recipes[kind]))return '材料不足';
     return ''
   }
-  return {home,raid,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,tech,count,available,afford,add,names,buildError,overlaps,
-    trees,skills,knows,validSkills,health,oldSkills,weapons,isCombatTool,armory,hidden,diagrams,forgeLoot,smithDrop,crops,seedFor,seedChoices,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,sell,shop,collectibles,valuables};
+  return {home,raid,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
+    jobs,jobCount,hasTrader,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
+    productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,collectibles,placeables,valuables};
 })();

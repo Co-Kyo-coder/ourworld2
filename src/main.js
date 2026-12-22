@@ -9,7 +9,7 @@
  // Accumulate key time between frames too. A tap gives fine control, and
  // releasing a key stops the camera without snapping to a compass heading.
  let turnAt=0,turnStart=0,pendingTurn=0;
- let tap=false,tapAim=null;
+ let tap=false,tapAim=null,cancelAttack=false;
  function orbit(now){
    const dir=Number(held.has('KeyE'))-Number(held.has('KeyQ'));
    if(dir){
@@ -20,8 +20,8 @@
    turnAt=now
  }
  Sound.set(g.own.audio);
- const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyG:'craft',KeyN:'net',KeyI:'friends',KeyV:'house',Tab:'map'};
- function clear(){held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
+ const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyN:'net',KeyI:'friends',KeyV:'house',Tab:'map'};
+ function clear(){cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
  function act(){if(!g.paused)g.useNearby()}
  document.addEventListener('keydown',e=>{
    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -36,11 +36,8 @@
    if(ui.page==='search'&&e.code==='KeyF'){clear();ui.open('');return}
    if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
-     if(!g.paused&&(g.carry||g.task||g.build||g.display||g.confirmBreak)){
-       g.cancelWork();
-       if(g.build){g.build=null;g.tool=g.own.weapon}
-       return
-     }
+     if(!g.paused&&g.tool==='hammer')return g.select(g.own.weapon);
+     if(!g.paused&&(g.carry||g.task||g.p.gather||g.display||g.confirmBreak))return g.cancelWork();
      clear();ui.open(ui.page?'':'help');return
    }
    if(keys[e.code]){const page=(g.run&&e.code==='KeyM')?'map':keys[e.code];clear();ui.open(ui.page===page?'':page);return}
@@ -72,7 +69,7 @@
  canvas.addEventListener('pointerdown',e=>{
    if(g.paused||![0,2].includes(e.button))return;
    if(e.button===2&&g.display)return g.dropCollectible();
-   const plane=e.button===2&&(g.tool==='block'||g.tool==='pick'&&g.p.y<=-3);
+   const plane=g.display?.level||e.button===2&&g.tool==='pick'&&g.p.y<=-3;
    const tile=g.view.pointer(e,g.p.y,plane);
    if(g.run){
      if(e.button===2)return act();
@@ -82,7 +79,11 @@
    if(e.button===2&&World.isCombatTool(g.tool))return act();
    g.beginWork(tile,e.button===2);offset=e
  });
- addEventListener('pointerup',()=>{click=false;aim=null});
+ addEventListener('pointerup',e=>{
+   if(!click||e.button!==0)return;
+   if(g.run&&!g.paused)tapAim=g.view.pointer(e,g.p.y).aim;
+   click=false;aim=null
+ });
  addEventListener('pointercancel',clear);
  const joy=$('joystick');
  function steer(e){
@@ -110,7 +111,8 @@
    const [vx,vz]=Iso.movement(x,y);
    if(g.run&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
    const look=g.view.look(offset,g.p);
-   let input=g.paused?{}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump};
+   let input=g.paused?{cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
+   cancelAttack=false;
    dash=jump=tap=false;tapAim=null;
    if(!g.paused||g.peer){
      g.pointerEvent=offset;

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 module.exports=function placeContents(g,I,flush=()=>{}){
   const {w,h}=I.packs[g.pack().type];
   for(const k of Object.keys(g.container.goods)){
-    while(g.container.goods[k]){
+    while(g.container?.goods[k]){
       const {goods,key,rev}=g.container;
       const {n,id}=g.container.grid.items.find(i=>i.k===k);
       const positions=g.pack().items.filter(i=>i.k===k).map(({x,y,pocket})=>({x,y,pocket}));
@@ -13,7 +13,24 @@ module.exports=function placeContents(g,I,flush=()=>{}){
       const op=positions.map(pos=>({...pos,key,rev,k,id,n,rot:false})).find(o=>I.receive(g.pack(),o).pack);
       assert(op,'No slot for '+k);
       g.takeLoot(op);flush();
-      assert((g.container.goods[k]||0)<goods[k],'Transfer was not committed: '+k)
+      assert((g.container?.goods[k]||0)<goods[k],'Transfer was not committed: '+k)
     }
   }
+};
+
+// Route tests differ in how they move the player and which VM owns the bag.
+module.exports.collectTarget=function collectTarget(g,o,moveToGift,place){
+  assert.equal(g.find(),o,'unexpected target '+o.kind);
+  g.interact();
+  if(o.giftText){
+    assert.equal(g.talk,o);
+    g.endTalk(true);
+    for(const d of g.run.drops.filter(d=>d.gift)){
+      if(!g.run.drops.includes(d))continue;
+      moveToGift(d);assert(g.useNearby());
+      if(g.container?.nearby)place()
+    }
+  }
+  if(o.sourceId&&g.container?.key===o.sourceId)place();
+  return o
 };

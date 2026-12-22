@@ -38,6 +38,7 @@ window.View=(()=>{
    // Pick the painted body, not the floor behind a tall enemy. The model
    // renderer shares a scratch buffer, so retain each visible silhouette.
    const targets=[];
+   const craftSigns=[];
    let targetCount=0;
    const landings=new WeakMap();
    function targetAt(x,y){
@@ -81,7 +82,7 @@ window.View=(()=>{
    }
    function draw(g,dt){
      let ctx=scene;
-     const {p,w,s,t,run,ally,peer}=g,under=w.home&&(p.y<0||w.roof(p.x,p.z,p.y));
+     const {p,w,s,t,run,peer}=g,under=w.home&&(p.y<0||w.roof(p.x,p.z,p.y));
      const cut=under?p.y+2:max(10,w.peak||0);
      const scale=(under?1.32:1)*zoom;
      const ratio=innerWidth/innerHeight,side=min(760,max(377,363*ratio))/scale;
@@ -135,7 +136,7 @@ window.View=(()=>{
      impulse(w,run?.c.hands[g.guest?1:0]?.impact,dt,reducedMotion?.matches?0:(g.own.shake??100)/100);
      ox+=kickX;oy+=kickY;
      ground.update(ox,oy,width,height);
-     const hover=g.pointerEvent&&!run&&!g.guest?pointer(g.pointerEvent,p.y):null;
+     const hover=g.pointerEvent&&!run&&!g.guest?pointer(g.pointerEvent,p.y,g.display?.level):null;
      const fill=(x,y,a,b,col)=>{ctx.fillStyle=col;ctx.fillRect(R(x),R(y),a,b)};
      fill(0,0,width,height,w.theme==='snow'?'#185582':'#138fad');
      ctx.drawImage(ground.canvas,ox-ground.ox,oy-ground.oy);
@@ -152,14 +153,6 @@ window.View=(()=>{
        else if(pulse<-.35)fill(a,b,R(2+v*5),1,'#0a57792b');
      }
      if(w.home&&!under)Reefs.draw(ctx,g,screen,ground,ox,oy,width,height);
-     if(snow)for(let j=0;j<160;j++){
-       const x=(hash(j,4)*width+t*9+sin(t+j)*4)%width,y=(hash(j,3)*height+t*(7+hash(j,2)*10))%height;
-       if(reveal&&station){
-         const [i,k]=inverse(x-ox,y-oy,station.y);
-         if(abs(i-station.x)<3.5&&abs(k-station.z)<3.5)continue
-       }
-       fill(x,y,j%6?1:2,1,'#ffffffcf')
-     }
      if(w.home&&!under){
        for(let j=0;j<3;j++){
          let x=((t*12+width*.71+j*17)%(width+90))-45,y=height*.135+sin(t*.48+j)*4+j*4;
@@ -239,7 +232,7 @@ window.View=(()=>{
      shots=[];nearby=[];targetCount=0;
      for(const o of ground.objects){
         if(held&&held.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
-        if(o.gone||o.y>cut||under&&o.y>p.y||o.kind==='friend'&&(run?.candidate==null||o.taken)||o.kind==='door'&&o.open&&lab)continue;
+        if(o.gone||o.y>cut||under&&o.y>p.y||o.kind==='friend'&&o.taken||o.kind==='door'&&o.open&&lab)continue;
         const k=o.kind;
         if(k==='station'){
           if(o===station&&reveal)stamp(o,'inside',-61);
@@ -281,13 +274,19 @@ window.View=(()=>{
      }
      if(run)for(const f of run.c.fx)if(f.type==='dismantle')stampDrop(f);
      for(const d of g.groundDrops())if(run||d.y<=cut&&(!under||d.y<=p.y))stampDrop(d);
-     const preview=hover&&g.display&&{x:hover.x,z:hover.z,y:hover.y,kind:'display',
-       k:g.display.k,preview:true,valid:g.canDisplay(hover)};
+     const movingArt=hover&&!job&&g.carry?.kind==='display';
+     const placing=g.display||(movingArt&&g.carry.o);
+     const preview=hover&&placing&&{x:hover.x,z:hover.z,kind:'display',k:placing.k,preview:true,
+       y:placing.k==='block'?g.blockHeight(hover)-1:hover.y,
+       valid:movingArt?!Carry.check(g,hover.x,hover.z):g.canDisplay(hover)};
      if(w.home){
-       for(const d of s.displays||[])if(d.y<=cut&&(!under||d.y<=p.y))stamp(d,'display');
-       if(preview)stamp(preview,'display',1)
+       for(const d of s.displays||[]){
+         if(held?.kind==='display'&&held.x===d.x&&held.z===d.z)continue;
+         if(d.y<=cut&&(!under||d.y<=p.y))stamp(d,'display')
+       }
+       if(preview&&preview.k!=='block')stamp(preview,'display',1)
      }
-     if(ally&&ally.hp>0)stamp(ally,'ally');
+     for(const ally of run?.allies||[])if(ally.hp>0)stamp(ally,'ally');
      if(peer)stamp(peer,'peer',.3);
      if(w.home)for(const f of g.locals||[])if(f.y<=cut)stamp(f,'worker');
      stamp(p,'player',.5);
@@ -295,6 +294,9 @@ window.View=(()=>{
      const roomCenter=station&&reveal?screen(station.x,station.z,station.y):null;
      // Keep the model's scale identical at the origin, in hand and at the destination.
      function prop(kind,x,y,variant=0,side=false){
+       if(kind==='display'&&World.collectibles.includes(held?.k))return ItemModels.draw(ctx,held.k,x,y-4,{
+         yaw:.36-Iso.turn*Math.PI/2,scale:held.k==='whale' ? .98 : 1.12,grounded:true
+       });
        if(treeKinds.includes(kind))return Nature.draw(ctx,kind,x,y,variant);
        if(kind!=='block'&&!Object.hasOwn(World.size,kind))return;
        if(World.isHomeDoor(kind)||kind==='fence')return Iso.draw(ctx,railModel(kind,held?.open,side),x,y);
@@ -309,14 +311,20 @@ window.View=(()=>{
      if(held&&!under&&illuminate(held))footprint(held.x,held.z,held.y,held.kind,'#8ad5df');
      if(preview){
        const {x,z,y}=preview;
-       footprint(x,z,y,'display',preview.valid?'#63ffd0':'#ff725b')
-     }else if(hover&&w.home&&!g.guest&&!job&&!World.isCombatTool(g.tool)&&g.tool!=='med'&&illuminate(g.workTarget(hover))){
+       const color=preview.valid?'#63ffd0':'#ff725b';
+       if(preview.k==='block'){
+         ctx.globalAlpha=preview.valid ? .65 : .25;
+         prop('block',...screen(x,z,y));
+         ctx.globalAlpha=1;
+         footprint(x,z,y+1,'block',color)
+       }else footprint(x,z,y,'display',color)
+     }else if(hover&&w.home&&!g.guest&&!job&&(g.tool!=='hammer'||g.build)&&!World.isCombatTool(g.tool)&&g.tool!=='med'&&illuminate(g.workTarget(hover))){
        let {x,z,y}=hover;if(under)y=hover.plane??p.y;
        const build=g.tool==='hammer'&&g.build,move=g.tool==='carry';
        const source=(move||g.tool==='pick')&&!held&&hover.o;
        if(source){x=source.x;z=source.z;y=source.y}
        const kind=build||held?.kind||source?.kind;
-       const bad=build?World.buildError(s,w,p,build,x,z):
+       const bad=build?g.buildError(hover):
          held?Carry.check(g,x,z):source?(!Carry.canTake(source)||hypot(x-p.x,z-p.z)>(move?5.25:source.resource?2.5:3.3)):hypot(x-p.x,z-p.z)>3.3;
        if(held)y=kind==='block'?(w.get(x,z)?.at(-1)??-1):w.floor(x,z)??y;
        footprint(x,z,y,kind,bad?'#ff785e':move?'#6dffcf':'#fffab1');
@@ -332,7 +340,7 @@ window.View=(()=>{
        const take=job?.mode==='take',place=job?.mode==='place'||job?.mode==='put';
        const kind=held?.kind||(place&&job.kind);
        if(!kind||place&&job.hit)return;
-       if(kind!=='block'&&!Object.hasOwn(World.size,kind))return;
+       if(kind!=='block'&&kind!=='display'&&!Object.hasOwn(World.size,kind))return;
        const variant=held?.variant||0;
        const rim=kind==='block'?max(0,Iso.model('cargoBlock').down-3):load?max(0,load.down-3):0;
        const toX=x+(anchor?.[0]||0),toY=y+(anchor?.[1]??-43)-rim;
@@ -347,6 +355,8 @@ window.View=(()=>{
        prop(kind,toX+(u-toX)*t,toY+(v-toY)*t-arc*13,variant)
      }
      const marks=[];
+     craftSigns.length=0;
+     const heads=w.home&&!under&&(g.guest?s.crafting:s.orders?.length?World.craftHeads(s):null);
      for(let {o,k,x,y,feet} of shots.sort((a,b)=>a.sort-b.sort)){
        if(!(o.kind==='station'?illuminate(o):illuminate(o,x,y)))continue;
        const u=x-ox,v=y-oy;
@@ -362,9 +372,10 @@ window.View=(()=>{
          continue
        }
        const variant=World.variant(o);
-       if(k==='crop'){paint(17,23,7,()=>Nature.draw(ctx,o.plant+(o.age>=36?2:o.age>=13?1:0),x,y,variant));continue}
+       if(k==='crop'){paint(17,23,7,()=>Nature.draw(ctx,o.plant+(o.age>=World.cropTime?2:o.age>=World.cropTime/3?1:0),x,y,variant));continue}
        if(k==='display'){
          if(!World.collectibles.includes(o.k))continue;
+         if(!o.preview)nearby.push({o,px:x,py:y,w:12,h:27});
          // A fixed orientation and a low, brass-edged plinth distinguish
          // placed pieces from loose loot even when motion is disabled.
          ctx.save();
@@ -448,13 +459,14 @@ window.View=(()=>{
          continue
        }
        if(['player','peer','worker','ally','npc','friend'].includes(k)){
-         const hero=k==='player',isActor=hero||k==='peer',skin=k==='npc'?Skins.builtins[3]:k==='friend'?g.skin(run.candidate):hero?g.mySkin:k==='peer'?g.peerSkin:g.skin(o.skin);
+         const hero=k==='player',isActor=hero||k==='peer',skin=k==='npc'?Skins.builtins[3]:hero?g.mySkin:k==='peer'?g.peerSkin:g.skin(o.skin);
          const lift=o.lift||0;
          shadow(max(5,11-R(lift*2)));
          if(lift)y=screen(o.x,o.z,feet+lift)[1];
          const owner=isActor&&w.home&&hero!==!!g.guest;
-         const motion=owner&&job,tool=owner?(motion?.tool||(held?'carry':hand?.tool)):null;
-         const handState=run&&isActor&&o.hp>0?run.c.hands[hero!==!!g.guest?0:1]:null;
+         const gathering=run&&isActor&&o.gather;
+         const motion=gathering||owner&&job,tool=gathering?'collector':owner?(motion?.tool||(held?'carry':hand?.tool)):null;
+         const handState=run&&isActor&&!gathering&&o.hp>0?run.c.hands[hero!==!!g.guest?0:1]:null;
          const swing=handState?.swing,contact=handState?.impact;
          const impact=contact&&{...contact,age:max(0,run.c.clock-contact.at)};
          const attack=swing?Combat.attackPose(handState,o.attack,run.c.clock):o.attack||0;
@@ -464,18 +476,21 @@ window.View=(()=>{
          const leanX=o.leanX||0,leanZ=o.leanZ||0;
          const forward=leanX*dx+leanZ*dz,side=leanX*dz-leanZ*dx;
          const gear=isActor?g.playerGear(!hero):null;
-         const weapon=!isActor||o.hp<=0?null:run?(hero?g.weapon:g.peerWeapon):g.heldWeapon(!hero);
+         const weapon=!isActor||o.hp<=0||gathering?null:run?(hero?g.weapon:g.peerWeapon):g.heldWeapon(!hero);
          if(o.hp<=0)ctx.globalAlpha=.43;
          const release=motion&&(motion.mode==='place'||motion.mode==='put');
          const pose=Skins.draw(ctx,skin||Skins.builtins[0],x,y,{
-           time:t,moving:o.moving,air:min(1,lift*2.6),weapon,gear,wave:k==='friend'||k==='worker',dx:dxs,dy:dys,
+           time:t,moving:o.moving,air:min(1,lift*2.6),weapon,gear,wave:!!o.keyNpc||k==='worker',dx:dxs,dy:dys,
+           restraint:o.restraint,measure:k==='friend',
            roll:rolling?1-o.dash/Game.rollTime:null,steady:reducedMotion?.matches,
            forward:isActor?forward:undefined,side:isActor?side:undefined,
-           attack,impact,kick:handState?.kick||0,stroke:swing?Combat.stroke(handState.combo,attack,swing.weapon,swing):null,
+           attack,impact,kick:handState?.kick||0,charge:handState?.charge,reduceFlash,
+           stroke:swing?Combat.stroke(handState.combo,attack,swing.weapon,swing):null,
            hurt:(o.hurt||0)*(reduceFlash ? .16 : 1),occlude:ground.mask.actor(u,y-oy,feet+lift,hero),
            tool:weapon||tool==='carry'&&!held&&!release?null:tool,
            grip:owner&&held?({apple:5.6,pine:5.6,lamp:4.3,sign:4.3,ore:7,rock:7,bush:7})[held.kind]:undefined,
            work:motion&&motion.mode!=='take'?motion.progress:undefined,
+           drillPitch:gathering&&(gathering.kind==='pine'||gathering.kind==='apple'?0:-.37),
            released:!!(release&&motion.progress>=.36)
          });
          if(owner&&(held||release)){
@@ -483,11 +498,11 @@ window.View=(()=>{
            cargo(x,y,anchor)
          }
          ctx.globalAlpha=1;
-         if(k==='npc'&&!o.used||k==='friend')marks.push([o,x,y-47,k==='friend'?'#69ffe3':'#ffca4b']);
+         if(k==='npc'&&!o.used||k==='friend')marks.push([o,x,y-(pose.height||40)-8,k==='friend'?'#69ffe3':'#ffca4b']);
          if(k==='peer'||k==='ally'){
            fill(x-12,y-45,24,4,'#192b3d');fill(x-11,y-44,R(22*max(0,o.hp)/o.maxHp),2,k==='peer'?'#79ceff':'#78ee9c')
          }
-         if(k==='npc'||k==='worker'||k==='friend')nearby.push({o,px:x,py:y,w:16,h:40});
+         if(k==='npc'||k==='worker'||k==='friend')nearby.push({o,px:x,py:y,w:o.restraint?24:16,h:pose.height||40});
          continue
        }
        let h=({watchpost:132,door:57,station:115,dome:96,boathouse:99,radar:74,fan:46,lift:44,tank:42,console:41,cabin:81,workshop:54,greenhouse:52,tower:106,factory:72,pine:74,apple:61,lamp:46,boat:55})[k]||20;
@@ -511,6 +526,13 @@ window.View=(()=>{
        const sprite=!model?Nature.sprite(k,variant):null;
        if(tree||World.trees[k]||k==='market'||World.isHomeDoor(k)){h=model.up;a=model.r}
        nearby.push({o,px:x,py:y,w:a,h,model,sprite});
+       // Use the visible model's projected roof so the HUD follows rotation,
+       // zoom and elevation. Hidden or carried buildings never reach this pass.
+       if(heads?.[k]&&(k==='blastFurnace'||World.productionTrees.includes(k))&&x>=0&&x<=width&&y>=0&&y-model.up<=height){
+         const {end,duration}=heads[k];
+         if(Number.isFinite(end)&&Number.isFinite(duration)&&duration>0)
+           craftSigns.push({kind:k,x:x/width,y:(y-model.up)/height,end,duration})
+       }
        const hide=abs(x-px)<a+8&&y>=py-2&&y-h<py-9&&k!=='boat';
        if(k==='station'&&o===station)ctx.globalAlpha=(1-reveal)*(hide?.32:1);
        else if(o.room)ctx.globalAlpha=reveal*(hide?.46:1);
@@ -540,8 +562,8 @@ window.View=(()=>{
              ellipse(ctx,a+sin(f*6+t)*1.5,b-f*15,1+f,1+f,'rgba(255,247,226,'+(.63*(1-f))+')')
            }
          }
-         if(k==='cabin'||k==='factory'||k==='smithy'&&smithyLit){
-           const [sx,sy]=k==='smithy'?screen(o.x+.5,o.z-.38,o.y+2.79):
+         if(k==='cabin'||k==='factory'||k==='blastFurnace'||k==='smithy'&&smithyLit){
+           const [sx,sy]=k==='blastFurnace'?screen(o.x,o.z,o.y+3.44):k==='smithy'?screen(o.x+.5,o.z-.38,o.y+2.79):
              k==='cabin'?screen(o.x-.85,o.z-.86,o.y+3.84):screen(o.x-1.05,o.z-.62,o.y+3.45);
            for(let i=0;i<5;i++){
              let f=(t*.32+i*.2)%1;
@@ -571,6 +593,41 @@ window.View=(()=>{
        return d.t<.58
      });
      flush();ctx=scene;
+     if(sight.outdoors){
+       const day=Vision.daylight(s.minute),weather=World.weather(s,w.theme);
+       ctx.save();
+       // Warm twilight gives way to blue moonlight. Keep combat warnings legible.
+       ctx.globalAlpha=.36*(1-day);
+       fill(0,0,width,height,'#152958');
+       ctx.globalAlpha=.68*day*(1-day);
+       fill(0,0,width,height,s.minute<720?'#ffbf88':'#ff7648');
+       const {fog,rain,snow}=weather;
+       if(fog){
+         ctx.globalAlpha=.19*fog;
+         fill(0,0,width,height,'#c2dde6');
+         ctx.globalAlpha=.055*fog;
+         for(let i=0;i<26;i++){
+           const x=(hash(i,7)*(width+260)+t*(4+hash(i,2)*9))%(width+260)-130;
+           const y=hash(i,6)*height+sin(t*.3+i)*6;
+           ellipse(ctx,x,y,75+hash(i,3)*55,7+hash(i,4)*15,'#e5faff')
+         }
+       }
+       if(rain||snow){
+         const intensity=rain||snow;
+         ctx.globalAlpha=(rain?.12:.08)*intensity;
+         fill(0,0,width,height,rain?'#1d5280':'#cceaff');
+         const count=min(320,Math.ceil(width*height/1350));
+         for(let i=0;i<count;i++){
+           const speed=hash(i,2),x=(hash(i,4)*width+t*(rain?41:12)+sin(t+i)*3)%width;
+           const y=(hash(i,3)*height+t*(rain?185+speed*90:14+speed*20))%height;
+           ctx.globalAlpha=(.28+speed*.45)*intensity;
+           if(rain){
+             fill(x,y,1,3,'#bcdef7');fill(x+1,y+3,1,2,'#dbf6ff')
+           }else fill(x,y,i%6?1:2,i%6?1:2,'#ffffff')
+         }
+       }
+       ctx.restore()
+     }
      if(sight.sun<1&&!under){
        ctx.save();ctx.globalAlpha=1-sight.sun;
        for(const o of ground.objects){
@@ -589,7 +646,7 @@ window.View=(()=>{
      position();
      if(!defer)draw(g,0)
    }
-   return {pointer,look,draw,fx,screen,rotate,get carryShift(){return carryOffset/canvas.height},
+   return {pointer,look,draw,fx,screen,rotate,craftSigns,get carryShift(){return carryOffset/canvas.height},
      zoom:d=>zoom=max(.76,min(1.8,zoom*d)),invalidate:()=>ground=null}
  }
  return {create}

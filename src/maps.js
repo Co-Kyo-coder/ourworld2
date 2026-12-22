@@ -7,9 +7,10 @@
   const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'crate', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console']);
   const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye']);
   for(const kind of ['station',...furniture])objects.add(kind);
-  const items = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog',
-    'ironOre','stoneArrow','wireSeed','longbow','longbowPlan','slimeScroll','hasteScroll','castingCore','magicCrystal','rifle','riflePlan','shell','shellPlan','blastPlan','wildCrossbow','fanbow','rapier','greatsword',
-    'wildCrossbowPlan','fanbowPlan','rapierPlan','greatswordPlan']);
+  const items = window.MapRewards = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog',
+    'ironOre','stoneArrow','wireSeed','longbow','slimeScroll','hasteScroll','castingCore','magicCrystal','rifle','shell','blastPlan','wildCrossbow','fanbow','rapier','greatsword',
+    'dagger','spear','glaive','trident','halberd','maul','mace','greataxe','anchor',
+    'frostScroll','lightningScroll','wispScroll','sentinelScroll','mendScroll','barrierScroll']);
   const ids = new Set();
   const source = window.MAP_DATA;
   if (!Array.isArray(source) || !source.length) throw Error('缺少地图数据，请重新打包。');
@@ -44,6 +45,7 @@
     for (const o of map.objects) {
       const {kind, x, z, loot} = o;
       check(objects.has(kind), `未知物件 ${kind}`);
+      if(kind==='friend'||o.keyNpc!=null)check(kind==='friend'&&o.keyNpc==='herbalist'&&id==='snowpost'&&!underground,'关键 NPC 的角色或地图无效');
       mark([x, z], kind,kind==='station'||furniture.includes(kind));
       if(kind==='station'){
         check(!o.role||['weather','relay','ice','rescue','wind'].includes(o.role),'科考站类型无效');
@@ -88,6 +90,7 @@
     for(const p of map.places||[])check(typeof p.name==='string'&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&
       p.x>=0&&p.z>=0&&p.x<w&&p.z<h,'地名坐标无效');
     const count=kind=>map.objects.filter(o=>o.kind===kind).length;
+    check(count('friend')===(id==='snowpost'?1:0),'雪松哨站需要且只能有一个芽芽救援点');
     check(count('hatch')===(map.basement?1:0),'检修井与地下区域必须配对');
     if(underground)check(!map.basement&&count('console')===2&&count('door')===1,'研究院需要两台仪器和一扇联锁门');
     else{

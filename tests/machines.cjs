@@ -3,20 +3,7 @@
 // screen, independently of the health bar and charge indicator.
 const assert = require('node:assert/strict');
 global.window = global;
-global.document = {
-  createElement(tag) {
-    assert.equal(tag, 'canvas');
-    const canvas = {};
-    const output = {
-      createImageData(width, height) {
-        return { width, height, data: new Uint8ClampedArray(width * height * 4) };
-      },
-      putImageData(image) { canvas.rgba = Buffer.from(image.data); }
-    };
-    canvas.getContext = () => output;
-    return canvas;
-  }
-};
+global.document={createElement:require('./canvas-fixture.cjs').captureCanvas};
 require('../src/raster.js');
 require('../src/skins.js');
 require('../src/machines.js');

@@ -206,25 +206,6 @@
         last = ring;
       }
     }
-    function trunk(height, width, cut=false) {
-      const phase = rand()*TAU;
-      const rows = [[0,1.25],[.23,.72],[.93,.76],[1,.74],[1,0]];
-      lathe(12, rows.length, (i,j) => {
-        const t = i*TAU/12+phase, r = rows[j][1]*width;
-        return project(Math.cos(t)*r, rows[j][0]*height, Math.sin(t)*r);
-      }, (i,j) => {
-        const light = -Math.cos((i+.5)*TAU/12+phase-.32);
-        return bark[j===3 ? 5 : clamp(round(1.8+light*1.65+j*.18+wiggle(.6)),0,5)];
-      });
-      if (cut) {
-        const top = round(height*COS);
-        disk(0,top,4,2,bark[3]);
-        disk(0,top,3,1,bark[6]);
-        put(-1,top,bark[4]); put(0,top,bark[4]);
-        line(2,top,4,top+1,bark[2]);
-        put(-4,top+1,bark[7]);
-      }
-    }
     function puff(x, y, z, r, h, shade, colors=leaf) {
       const n = 12, phase = rand()*TAU;
       const rows = [[-.8,.19],[-.44,.75],[0,1],[.44,.91],[.8,.62],[1,0]];
@@ -415,7 +396,6 @@
     switch (kind) {
       case "bush": bush(); break;
       case "ore": case "rock": rock(kind==="ore"); break;
-      case "stump": trunk(7,5.4,true); break;
       case "flowers": case "reed": case "grass": meadow(kind); break;
       case "frostTwig": case "twig": case "sedge": case "caps":
       case "cones": case "shingle": case "shells": groundCover(kind); break;

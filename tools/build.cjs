@@ -23,10 +23,15 @@ const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
 const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
 global.window={MAP_DATA:maps};require('../src/maps.js');
 const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
-const files='raster buildings nature icons skins portrait-store maps world inventory item-models vision carry ground impact reefs render machines combat minimap audio network game coop pack-ui ui main'.split(' ');
+const files='raster buildings nature icons skins portrait-store maps attacks world inventory item-models vision carry ground impact reefs render machines combat minimap audio network game coop pack-ui ui main'.split(' ');
 const scripts=files.map(n=>'<script>\n'+text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')+'\n</script>').join('\n');
-let html=text('src/shell.html').replace('/*STYLE*/',()=>text('src/style.css')+'\n'+text('src/pack.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
+const style=text('src/style.css').replace(/url\("(pier|planks)\.svg"\)/g,(_,name)=>
+  'url("data:image/svg+xml;base64,'+fs.readFileSync('src/'+name+'.svg').toString('base64')+'")');
+let html=text('src/shell.html').replace('/*STYLE*/',()=>style+'\n'+text('src/pack.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
 fs.writeFileSync('index.html',html);fs.writeFileSync(dir+'/Tidehaven.html',html);
+const preview=text('tools/attack-preview.html').replace(/<script src="\.\.\/(src\/[\w-]+\.js)"><\/script>/g,
+  (_,file)=>'<script>\n'+text(file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
+fs.writeFileSync(dir+'/武器动作预览.html',preview);
 const portrait=JSON.parse(text('examples/柚巴-动态立绘.json')).portrait;
 fs.writeFileSync(dir+'/柚巴-立绘试演.html',text('tools/portrait-preview.html')
   .replace('/*RENDER*/',()=>text('src/portraits.js'))

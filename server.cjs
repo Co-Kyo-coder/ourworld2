@@ -119,7 +119,6 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
         if (target.requests.includes(s.id)) throw new Rejected('已申请，等待对方同意');
         commit({...target, requests:[...target.requests, s.id]});
         notify(s, '已发送好友申请');
-        notify(other, u.name + ' 想加你为好友');
       } else if (action === 'accept' || action === 'decline') {
         if (!u.requests.includes(id)) throw new Rejected('这条好友申请已处理');
         const updated = {...u, requests:remove(u.requests, id)};
@@ -143,7 +142,6 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
             for (const client of live.values()) client.visits.delete(s.id);
             other.visits.add(s.id);
             notify(s, '已申请加入房间');
-            notify(other, u.name + ' 想加入你的房间');
           } else if (action === 'allow' || action === 'deny') {
             if (!s.visits.delete(id)) throw new Rejected('来访申请已失效');
             if (action === 'allow') {

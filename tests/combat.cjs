@@ -3,13 +3,14 @@
 const assert = require('node:assert/strict');
 global.window = global;
 require('../src/raster.js');
+require('../src/attacks.js');
 require('../src/world.js');
 require('../src/combat.js');
 
 const actor = (x,z) => ({x,z,hp:100,maxHp:100,dx:1,dz:0,inv:0});
 function user(x,z) {
   return {
-    player:actor(x,z), weapon:'sword', bag:{ammo:2}, attack:false,
+    player:actor(x,z), allies:[], weapon:'sword', bag:{ammo:2}, attack:false,
     solid:(x,z)=>x<-.5 || z<-.5 || x>=9.5 || z>=9.5,
     drops:[], sounds:[], notes:[],
     weaponId:7, wear:[],
@@ -31,7 +32,7 @@ function run(c,env,frames=1) {
   for(let i=0;i<frames;i++) {
     for(const a of [env.player,env.partner?.player]) if(a) a.inv=Math.max(0,a.inv-1/60);
     Combat.step(c,1/60,env);
-    for(const a of [...c.enemies,env.friend].filter(Boolean)) {
+    for(const a of [...c.enemies,...env.allies]) {
       assert(Number.isFinite(a.x) && Number.isFinite(a.z));
       assert(!env.solid(a.x,a.z), 'solid cell entered');
     }
@@ -134,10 +135,10 @@ for(const spell of ['wisp','sentinel','slime']){
 {
   const c=arena(),env=user(1,1),mate=env.partner=user(2,1);
   env.weapon='staff';env.spell='mend';env.attack=true;env.player.mana=100;
-  env.player.hp=50;mate.player.hp=70;env.friend=actor(1,2);env.friend.hp=0;
+  env.player.hp=50;mate.player.hp=70;env.allies=[actor(1,2)];env.allies[0].hp=0;
   run(c,env);
   assert.equal(env.player.hp,85);assert.equal(mate.player.hp,100);
-  assert.equal(env.friend.hp,0);assert.equal(env.player.mana,75);
+  assert.equal(env.allies[0].hp,0);assert.equal(env.player.mana,75);
   env.attack=false;run(c,env,75);
   env.spell='barrier';env.attack=true;run(c,env);
   assert.equal(env.player.shield,40);assert.equal(mate.player.shield,40);
@@ -145,13 +146,74 @@ for(const spell of ['wisp','sentinel','slime']){
   const e=Combat.spawn(c,1,2);e.dx=0;e.dz=-1;e.charge={left:.01,total:.01,distance:1};
   run(c,env);assert.equal(env.player.shield,31);assert.equal(env.player.hp,85);
 }
-// Freeze this formation to isolate attack arcs from pursuit and knockback.
+// A weapon may override its type. An unfamiliar type uses the first three tags.
+{
+  const {resolve,unique,types,defaults}=AttackAnimations;
+  assert.equal(resolve('sword',World.weaponTags.sword),unique.sword);
+  assert.equal(resolve('other',World.weaponTags.sword),types.匕首);
+  assert.equal(resolve('other',['近战','冷兵器','单手','陌生武器']),defaults['近战/冷兵器/单手']);
+  assert.equal(World.attacks.bow,World.attacks.longbow);
+  assert.equal(World.attacks.crossbow,World.attacks.wildCrossbow);
+  assert.equal(World.attacks.rifle,defaults['远程/热兵器/双手']);
+  const sizes=new Set();
+  for(const weapon of World.weapons){
+    const profile=World.attacks[weapon],steps=profile.steps;
+    assert.equal(profile,resolve(weapon,World.weaponTags[weapon]));
+    sizes.add(steps.length);
+    if(profile.mode!=='melee'||profile.spinThrow)continue;
+    const c=arena(),env=user(4,4),seen=[];
+    env.weapon=weapon;env.attack=true;
+    for(let i=0;i<360&&seen.length<=steps.length;i++){
+      run(c,env);
+      const {combo,swing}=c.hands[0];
+      if(swing?.at!==c.clock)continue;
+      const pose=Combat.stroke(combo,env.player.attack,weapon,swing);
+      assert.equal(pose.chain,combo>0,weapon);
+      assert.equal(pose.motion,steps[combo].motion);
+      seen.push([combo,pose.kind])
+    }
+    assert.deepEqual(seen,[...steps.map((step,i)=>[i,step.kind]),[0,steps[0].kind]],weapon)
+  }
+  assert.deepEqual([...sizes].sort(),[1,2,3,4,5])
+}
+// Held and queued short sword attacks always repeat the same forward sweep.
+for(const held of [true,false]){
+  const c=arena(),env=user(4,4);
+  const front=Combat.spawn(c,4,5.4,'guard'),back=Combat.spawn(c,4,2.7,'guard');
+  front.frozen=back.frozen=2;
+  env.aim={x:4,z:5.4};
+  const starts=[];
+  for(let i=0;i<66;i++){
+    env.attack=held?i<50:[0,8,30].includes(i);
+    run(c,env);
+    const {combo,swing}=c.hands[0];
+    if(swing?.at===c.clock){
+      starts.push(i);
+      assert.equal(combo,0);
+      assert.deepEqual([swing.damage,swing.range,swing.duration],[24,1.66,.34]);
+      assert(!swing.from)
+    }
+    if(i<21){
+      const preview=Combat.preview(i/60).stroke;
+      assert.equal(preview.kind,'sweep');
+      assert(!preview.chain);
+      assert(Math.abs(preview.cut-swing.cut)<1e-7)
+    }
+  }
+  assert.deepEqual(starts,[0,21,42]);
+  assert.equal(front.hp,front.maxHp-3*24);
+  assert.equal(back.hp,back.maxHp);
+  assert.deepEqual(env.sounds.filter(k=>['slash','cleave','spin'].includes(k)),['slash','slash','slash']);
+  assert.equal(env.wear.length,3)
+}
+// Freeze this formation to isolate the saber's arcs from pursuit and knockback.
 {
   const c=arena(),host=user(4,4);
+  host.weapon='saber';
   host.aim={x:4,z:5.4};
   host.attack=true;
   host.solid=(x,z)=>x>2.9&&x<3.35;
-  const targets=[[4,5.4],[5.35,4.35],[4,2.7],[4,5.93],[2.7,4]].map(([x,z])=>{
+  const targets=[[4,5.4],[5.35,4.35],[4,2.7],[4,6.4],[2.7,4]].map(([x,z])=>{
     const e=Combat.spawn(c,x,z,'guard');
     e.frozen=10;
     return e
@@ -161,15 +223,15 @@ for(const spell of ['wisp','sentinel','slime']){
   assert.deepEqual(hp(),[134,134,134,134,134],'no contact during wind-up');
   assert.deepEqual(host.wear,[]);
   run(c,host,15);
-  assert.deepEqual(hp(),[110,110,134,134,134],'the sweep hits the front and flank');
-  assert.deepEqual(host.wear,[['sword',7]]);
+  assert.deepEqual(hp(),[98,98,134,134,134],'the sweep hits the front and flank');
+  assert.deepEqual(host.wear,[['saber',7]]);
   // Inspect after the cleave, before the new early transition to the spin.
   while(c.clock<.4)run(c,host);
-  assert.deepEqual(hp(),[81,110,134,105,134],'the cleave is narrow and reaches farther');
+  assert.deepEqual(hp(),[55,98,134,91,134],'the cleave is narrow and reaches farther');
   while(c.clock<.9)run(c,host);
   host.attack=false;
   while(c.clock<1.35)run(c,host);
-  assert.deepEqual(hp(),[45,74,98,69,134],'one spin hit per target, never through a wall');
+  assert.deepEqual(hp(),[1,44,80,37,134],'one spin hit per target, never through a wall');
   assert.equal(host.wear.length,3,'one charge per swing regardless of target count');
   assert.deepEqual(host.sounds.filter(k=>['slash','cleave','spin'].includes(k)),['slash','cleave','spin']);
   assert.equal(host.player.attack,0);
@@ -179,6 +241,7 @@ for(const spell of ['wisp','sentinel','slime']){
 }
 {
   const c=arena(),host=user(4,4),guest=user(7,7);
+  host.weapon='saber';
   host.partner=guest;
   function tap(){host.attack=true;run(c,host);host.attack=false}
   tap();run(c,host,7);tap();run(c,host,20);
@@ -197,6 +260,7 @@ for(const spell of ['wisp','sentinel','slime']){
 // earlier cancels continuation, never the stroke that has already started.
 for(const [frames,count] of [[1,1],[12,1],[13,2],[27,2],[28,3]]){
   const c=arena(),env=user(2,4);
+  env.weapon='saber';
   env.attack=true;run(c,env,frames);
   env.attack=false;run(c,env,90);
   assert.deepEqual(env.sounds,['slash','cleave','spin'].slice(0,count));
@@ -207,6 +271,7 @@ for(const [frames,count] of [[1,1],[12,1],[13,2],[27,2],[28,3]]){
 // on its exact frame, or after it. Keep the tapped directions in order.
 for(const taps of [[0,4,8],[0,8,12],[0,16,29]]){
   const c=arena(),env=user(4,4),turns=[];
+  env.weapon='saber';
   for(let i=0;i<90;i++){
     const n=taps.indexOf(i);
     env.tap=env.attack=n>=0;
@@ -222,6 +287,7 @@ for(const taps of [[0,4,8],[0,8,12],[0,16,29]]){
 // Preview uses the same links and recovery as an uninterrupted combo.
 for(const hz of [60,120]){
   const c=arena(),env=user(2,4),starts=[];
+  env.weapon='saber';
   env.attack=true;
   for(let i=0;i<hz*1.32;i++){
     Combat.step(c,1/hz,env);
@@ -229,7 +295,7 @@ for(const hz of [60,120]){
     if(swing.at===c.clock)starts.push(t);
     if(t>=1.27)continue;
     const pose=Combat.stroke(combo,env.player.attack,swing.weapon,swing);
-    const expected=Combat.preview(t).stroke;
+    const expected=Combat.preview(t,env.weapon).stroke;
     assert.equal(pose.chain,combo>0);
     for(const key of ['step','wind','cut','recover','link','fromCut','fromRecover']){
       assert(Math.abs(pose[key]-expected[key])<1e-7,key+' differs at '+t)
@@ -238,45 +304,55 @@ for(const hz of [60,120]){
   assert.deepEqual(starts.slice(0,3),[0,.2,.45]);
   assert(starts[3]>=1.27&&starts[3]<1.27+1/hz,'the finisher preserves total recovery')
 }
+function meleeTarget(kind='guard'){
+  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,kind);
+  return {c,env,e}
+}
+function swingAtFrozenGuard(){
+  const {c,env,e}=meleeTarget();
+  e.frozen=2;
+  env.attack=true;run(c,env);env.attack=false;
+  return {c,env,e}
+}
 // A copy change, weapon switch, knockout or floor change discards both
 // buffered presses, even if the first contact has already landed.
 for(const mode of ['copy','weapon','death','floor']){
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,'guard');
+  const {c,env,e}=meleeTarget();
+  env.weapon='saber';
   e.frozen=2;
   for(let i=0;i<10;i++){env.attack=i%4===0;run(c,env)}
-  assert.equal(e.hp,110);assert(c.hands[0].buffered);
+  assert.equal(e.hp,98);assert.equal(c.hands[0].buffered.length,2);
   if(mode==='copy')env.weaponId++;
   if(mode==='weapon')env.weapon='gun';
   if(mode==='death')env.player.hp=0;
   if(mode==='floor')Combat.resetHands(c);
   run(c,env);
-  env.player.hp=100;env.weapon='sword';
+  env.player.hp=100;env.weapon='saber';
   run(c,env,20);
   assert(!c.hands[0].buffered&&!c.hands[0].swing);
-  assert.deepEqual(env.wear,[['sword',7]]);
+  assert.deepEqual(env.wear,[['saber',7]]);
   env.attack=true;run(c,env);
   assert.equal(c.hands[0].combo,0)
 }
 // A new copy cannot finish a swing started by one that was put away.
 {
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,'guard');
-  e.frozen=2;
-  env.attack=true;run(c,env);env.attack=false;
+  const {c,env,e}=swingAtFrozenGuard();
   env.weaponId=14;run(c,env,22);
   assert.deepEqual(env.wear,[]);assert.equal(e.hp,e.maxHp);
   env.attack=true;run(c,env,16);
   assert.deepEqual(env.wear,[['sword',14]]);
 }
 {
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,'guard');
+  const {c,env,e}=meleeTarget();
   e.inv=2;e.frozen=2;
   env.attack=true;run(c,env,20);
   assert.deepEqual(env.wear,[]);assert.equal(e.hp,e.maxHp);
 }
-// The first sweep reaches a guard before 100 ms at either frame rate.
+// The saber's first sweep reaches a guard before 100 ms at either frame rate.
 // Its cycle, total damage, and ability to land all three hits stay intact.
 for(const hz of [60,120]){
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,'guard');
+  const {c,env,e}=meleeTarget();
+  env.weapon='saber';
   env.attack=true;
   Combat.step(c,1/hz,env);
   const pressed=c.clock;
@@ -293,18 +369,18 @@ for(const hz of [60,120]){
   assert.deepEqual([...impacts.values()].map(i=>i.kind),['sweep','cleave','spin']);
   const times=[...impacts.keys()].map(at=>at-pressed);
   for(const [i,target] of [.08,.32,.56].entries()){
-    assert(Math.abs(times[i]-target)<.018,`sword contact ${i+1} at ${hz} Hz: ${times[i]}`)
+    assert(Math.abs(times[i]-target)<.018,`saber contact ${i+1} at ${hz} Hz: ${times[i]}`)
   }
-  assert([...impacts.values()].every(i=>i.melee&&i.weapon==='sword'));
+  assert([...impacts.values()].every(i=>i.melee&&i.weapon==='saber'));
   assert([...impacts.values()].at(-1).heavy);
   assert.equal(env.sounds.filter(s=>s==='heavyHit').length,1);
-  assert.equal(e.hp,45);
+  assert.equal(e.hp,1);
   assert.equal(env.wear.length,3);
 }
 // Measure genuine displacement separately from pursuit. The charge timer
 // measures local hit-stop without stopping the player or the simulation.
 function knock(weapon,kind='crawler',wall=false,hz=60){
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,kind);
+  const {c,env,e}=meleeTarget(kind);
   e.maxHp=e.hp=999;
   e.charge={left:10,total:10,skill:'barrage'};
   if(wall)env.solid=(x,z)=>x>=3.65;
@@ -359,9 +435,7 @@ function knock(weapon,kind='crawler',wall=false,hz=60){
 }
 // A contact freezes only the rendered blade. A frozen enemy stays in place.
 {
-  const c=arena(),env=user(2,4),e=Combat.spawn(c,3.2,4,'guard');
-  e.frozen=2;
-  env.attack=true;run(c,env);env.attack=false;
+  const {c,env,e}=swingAtFrozenGuard();
   const hand=c.hands[0];
   assert(!hand.impact && !e.hitReact);
   for(let n=0;n<25&&!e.hitReact;n++)run(c,env);
@@ -434,6 +508,32 @@ for(const spare of [false,true]){
   assert(!c.hands[0].swing);
   assert.equal(c.weapon,env.weapon)
 }
+// Strength training doesn't change the saber's three linked hits.
+{
+  const c=arena(),env=user(2,4),e=Combat.spawn(c,4,4,'guard');
+  e.frozen=10;e.hp=500;
+  env.weapon='saber';env.meleeBonus=5;env.attack=true;
+  const moves=[];
+  for(let i=0;i<66;i++){
+    run(c,env);
+    const h=c.hands[0];
+    if(h.swing&&moves.length===h.combo){
+      const pose=Combat.stroke(h.combo,env.player.attack,'saber',h.swing);
+      moves.push([pose.kind,h.swing.damage,pose.chain])
+    }
+  }
+  assert.deepEqual(moves,[['sweep',36,false],['cleave',43,true],['spin',54,true]]);
+  assert.equal(e.hp,367);assert.equal(env.wear.length,3)
+}
+for(const visibility of [1,.65]){
+  const c=arena(),env=user(2,4),e=Combat.spawn(c,2,8,'crawler');
+  env.visibility=()=>visibility;env.weapon='bow';env.bag.stoneArrow=1;env.attack=true;
+  run(c,env);
+  env.attack=false;run(c,env);
+  assert.equal(e.alert>0,visibility===1);
+  assert.equal(c.shots[0].dz,1)
+}
+
 // One trigger, one set of projectiles or one contact per melee target.
 for(const [weapon,a] of Object.entries(World.armory)){
   const c=arena(),env=user(3,4);
@@ -443,13 +543,22 @@ for(const [weapon,a] of Object.entries(World.armory)){
   if(a.branch==='弓弩')env.bag.stoneArrow=a.pellets;
   if(a.ammo==='shell')env.bag.shell=1;
   if(weapon==='knife')env.bag.knife=1;
-  if(a.motion){
+  if(World.attacks[weapon].spinThrow){
+    env.player.energy=100;
+    const e=Combat.spawn(c,6.5,4,'guard');
+    e.frozen=10;
+    run(c,env,60);assert(c.hands[0].swing.rotating);assert.equal(c.shots.length,0);
+    assert(Math.abs(env.player.energy-76)<1e-6);
+    env.attack=false;run(c,env);assert.equal(c.shots[0].kind,'anchor');
+    run(c,env,24);assert.equal(e.maxHp-e.hp,a.damage)
+  }else if(World.attacks[weapon].mode==='melee'){
     const e=Combat.spawn(c,4.14,4,'guard');
     e.charge={left:10,total:10,distance:3};
     run(c,env);env.attack=false;run(c,env,80);
     assert.equal(e.maxHp-e.hp,a.damage,weapon);
   }else{
     run(c,env);
+    if(a.branch==='弓弩'){env.attack=false;run(c,env)}
     assert.equal(c.shots.length,a.pellets);
     assert.equal(new Set(c.shots.map(s=>s.dz)).size,a.pellets);
     assert.equal(c.shots[(a.pellets-1)/2].dz,0);
@@ -545,6 +654,7 @@ for(const [weapon,spec] of Object.entries(World.armory)){
   assert.deepEqual(env.wear,[]);
   assert.equal(env.sounds.length,0);assert.equal(env.notes.length,1);
   env.bag.ironArrow=spec.pellets;
+  run(c,env);env.attack=false;
   run(c,env);assert.equal(c.shots.length,spec.pellets);assert.equal(env.bag.ironArrow,0);
   assert(c.shots.every(shot=>shot.damage===spec.damage+10));
   run(c,env,90);assert.equal(c.shots.length,0);assert.equal(env.sounds.length,1);
@@ -558,7 +668,7 @@ for(const [ironArrow,stoneArrow] of [[0,1],[1,0],[1,1],[2,0],[0,2]]){
   assert.equal(env.player.attack,0);assert.equal(c.shots.length,0);
   assert.equal(env.sounds.length,0);assert.equal(env.notes.length,1);
   env.bag.stoneArrow=3-ironArrow;
-  run(c,env);
+  run(c,env);env.attack=false;run(c,env);
   assert.equal(c.shots.length,3);assert.equal(env.sounds.length,1);
   assert.deepEqual(env.bag,{ironArrow:0,stoneArrow:0});
   const bonuses=c.shots.map(shot=>shot.damage-World.armory.fanbow.damage);
@@ -626,12 +736,13 @@ for(const weapon of ['unarmed','gun']){
 {
   const c=arena(), host=user(2,2), guest=user(7,7);
   host.partner=guest;
-  host.friend=actor(1,1);
+  host.allies=[actor(1,1),actor(1,2)];
   host.player.hp=0; host.weapon='gun'; host.attack=true;
   host.solid=(x,z)=>Math.round(x)===4 && Math.round(z)!==1;
   run(c,host,360);
   assert.equal(host.bag.ammo,2);
-  assert(World.dist(host.friend,guest.player)<1);
+  assert(World.dist(host.allies[0],guest.player)<1);
+  assert(World.dist(host.allies[1],host.allies[0])<1);
   Combat.spawn(c,7,6);
   run(c,host,120);
   assert(guest.player.hp<100);
@@ -660,29 +771,29 @@ for(const weapon of ['sword','unarmed',...Object.keys(World.armory)]) {
 }
 {
   const c=arena(), host=user(0,0);
-  host.friend=actor(7,8); host.friend.hp=4;
+  host.allies=[actor(7,8)]; host.allies[0].hp=4;
   host.solid=(x,z)=>Math.round(x)===3;
   Combat.spawn(c,7,8,'guard');
   run(c,host,120);
-  assert.equal(host.friend.hp,0);
+  assert.equal(host.allies[0].hp,0);
 }
 
 // On both static maps, the friend can travel through the open one-cell door
 // to the locked crate, through the same door again, and on to extraction.
 for(const map of [require('../maps/01-snowpost.json'),require('../maps/02-tideport.json')]) {
-  const world=World.raid(map), friend=world.objects.find(o=>o.kind==='friend');
+  const world=World.raid(map), friend=world.rescueSpot(()=>0);
   const box=world.objects.find(o=>o.kind==='crate' && (o.loot.lens || o.loot.blueprint));
   const c=Combat.create({...map,enemies:[]}), host=user(box.x,box.z);
-  host.solid=world.solid; host.friend=actor(friend.x,friend.z);
+  host.solid=world.solid; host.allies=[actor(friend.x,friend.z)];
   run(c,host,90);
-  assert(World.dist(host.friend,host.player)>1);
+  assert(World.dist(host.allies[0],host.player)>1);
   world.objects.find(o=>o.kind==='door').open=true;
   for(const [x,z] of [[box.x,box.z],map.spawn,map.exit]) {
     Object.assign(host.player,{x,z});
     // Scale the travel budget with the expedition dimensions. Keep the
     // same final distance requirement at all three waypoints.
     run(c,host,Math.max(900,Math.ceil((map.w+map.h)*12)));
-    assert(World.dist(host.friend,host.player)<1, map.id+' escort route failed');
+    assert(World.dist(host.allies[0],host.player)<1, map.id+' escort route failed');
   }
 }
 console.log('Combat, co-op, collisions and both escort routes passed.');

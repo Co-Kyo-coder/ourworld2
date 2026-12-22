@@ -3,23 +3,22 @@
 'use strict';
 // Legacy skin format has no attachments.
 const dimensions = {head:[21,20],body:[12,15],leftHand:[6,6],rightHand:[6,6]};
-function legacyParse(source) {
-  const fail = why => {throw new Error(why);};
-  if(typeof source!=='string') fail('请选择 JSON 皮肤文件。');
-  if(source.length>65536 || new TextEncoder().encode(source).length>65536) fail('皮肤文件不能超过 64 KiB。');
-  let src;
-  try { src=JSON.parse(source.replace(/^\uFEFF/,'')); } catch { fail('皮肤不是有效的 JSON，请检查逗号与引号。'); }
-  if(src?.format!=='tidehaven-skin-1') fail('仅支持 tidehaven-skin-1 格式。');
-  const name = typeof src.name==='string'?src.name.trim():'';
-  if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name)) fail('名称限 1–12 个字，可用文字、数字、空格和 · . _ -。');
-  const object=o=>o && typeof o==='object' && !Array.isArray(o);
-  if(!object(src.palette)) fail('缺少 palette 调色板。');
-  const palette = {};
-  for (const [key,hex] of Object.entries(src.palette)) {
-    if(!/^[a-zA-Z0-9]$/.test(key) || typeof hex!=='string' || !/^#[0-9a-fA-F]{6}$/.test(hex))
-      fail('调色板的键为单个英文字母或数字，色值请用 #RRGGBB。');
-    palette[key]=hex;
+const object=o=>o && typeof o==='object' && !Array.isArray(o);
+function readName(value){
+  const name=typeof value==='string'?value.trim():'';
+  if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name))throw Error('名称限 1–12 个字符，可使用文字、数字、空格和 · . _ -');
+  return name
+}
+const validColor=value=>typeof value==='string'&&/^#[a-fA-F0-9]{6}$/.test(value);
+function readPalette(value){
+  if(!object(value))throw Error('缺少 palette 调色板。');
+  for(const [key,color] of Object.entries(value)){
+    if(!/^[a-zA-Z0-9]$/.test(key)||!validColor(color))throw Error('调色板的键为单个英文字母或数字，色值请用 #RRGGBB。')
   }
+  return value
+}
+function readLegacy(src,name,palette){
+  const fail=why=>{throw Error(why)};
   const readPart=(obj,key,prefix='')=>{
     const [w,h]=dimensions[key], part=obj[key], title=prefix+key;
     if(!Array.isArray(part)||part.length!==h) fail(title+' 须有 '+h+' 行，每行 '+w+' 格。');
@@ -261,7 +260,7 @@ function underPack(body){
   }
   return shirts.get(body)
 }
-const maxPNG=2*1024*1024,maxFile=3*1024*1024;
+const maxModel=64*1024,maxBoxes=640,maxPNG=2*1024*1024,maxFile=3*1024*1024;
 function pngSize(image){
   const prefix='data:image/png;base64,';
   if(typeof image!=='string'||!image.startsWith(prefix))throw Error('立绘只支持内嵌 PNG');
@@ -288,25 +287,23 @@ function parsePortrait(value){
 }
 function modelOnly({format,name,palette,parts}){return {format,name,palette,parts}}
 function parse(source){
-  if(typeof source!=='string'||source.length>maxFile||new TextEncoder().encode(source).length>maxFile)throw Error('含立绘的皮肤文件不能超过 3 MiB');
+  const encoder=new TextEncoder();
+  const bytes=typeof source==='string'&&source.length<=maxFile?encoder.encode(source).length:Infinity;
+  if(bytes>maxFile)throw Error('含立绘的皮肤文件不能超过 3 MiB');
   let data;
   try{data=JSON.parse(source.replace(/^\uFEFF/,''))}catch{throw Error('模型文件不是有效的 JSON')}
-  if(data?.format==='tidehaven-skin-1')data=convertLegacy(legacyParse(source));
-  if(data?.format!==format)throw Error('请使用 tidehaven-model-2 或旧版皮肤文件');
+  const legacy=data?.format==='tidehaven-skin-1';
+  if(!legacy&&data?.format!==format)throw Error('请使用 tidehaven-model-2 或旧版皮肤文件');
   const {portrait,...model}=data;
-  if(new TextEncoder().encode(portrait===undefined?source:JSON.stringify(model)).length>65536)throw Error('三维模型不能超过 64 KiB');
-  const name=typeof data.name==='string'?data.name.trim():'';
-  if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name))throw Error('名称限 1–12 个字符，可使用文字、数字、空格和 · . _ -');
-  const palette={},parts={};
-  for(const [key,color] of Object.entries(data.palette||{})){
-    if(!/^[a-zA-Z0-9]$/.test(key)||typeof color!=='string'||!/^#[a-fA-F0-9]{6}$/.test(color))throw Error('检查调色板中的色号和颜色值');
-    palette[key]=color
-  }
+  const modelBytes=legacy||portrait===undefined?bytes:encoder.encode(JSON.stringify(model)).length;
+  if(modelBytes>maxModel)throw Error('三维模型不能超过 64 KiB');
+  const name=readName(data.name),palette=readPalette(data.palette),parts={};
+  if(legacy)data=convertLegacy(readLegacy(data,name,palette));
   let count=0;
   for(const part of partNames){
     const boxes=data.parts?.[part];
     if(!Array.isArray(boxes)||!boxes.length)throw Error(part+' 需要至少一个方块');
-    if((count+=boxes.length)>640)throw Error('模型不能超过 640 个方块');
+    if((count+=boxes.length)>maxBoxes)throw Error('模型不能超过 '+maxBoxes+' 个方块');
     parts[part]=boxes.map((b,i)=>{
       if(!Array.isArray(b)||b.length!==7||typeof b[6]!=='string'||!Object.hasOwn(palette,b[6])||
          !b.slice(0,6).every((v,k)=>Number.isFinite(v)&&(k<3?Math.abs(v)<=24:v>=.05&&v<=32)))throw Error(part+' 第 '+(i+1)+' 个方块的坐标、尺寸或色号无效');
@@ -314,13 +311,13 @@ function parse(source){
     })
   }
   const skin={format,name,palette,parts};
-  if(portrait!==undefined)skin.portrait=parsePortrait(portrait);
+  if(!legacy&&portrait!==undefined)skin.portrait=parsePortrait(portrait);
   return skin
 }
 
 // Solid cuboid rasterizer. Project the six joint transforms into a small
 // local colour / depth / object buffer, then composite onto the scene canvas.
-const {cos,sin,hypot,max,min,round,ceil,floor,abs}=Math;
+const {cos,sin,max,min,round,ceil,floor,abs}=Math;
 // Equipment is part of the depth pass but independent of the player's palette
 // and selection IDs. The origin is the grip (or the bottom of a carried box).
 const propPalette={...paint,steel:'#7194a8',edge:'#c2e6ed',ice:'#f0ffff',slate:'#40566e',
@@ -355,6 +352,11 @@ function turf(){
   return box
 }
 const props={
+  collector:[[0,-1.2,0,6,4.6,6,'g'],[0,-1.5,-2.8,6.4,5.2,1.2,'slate'],
+    [0,-1.4,3,6.4,5,1.2,'slate'],[0,3.42,0,3,.5,3,'drop'],
+    ...[-1,1].map(s=>[s*3.5,-1.4,0,1.4,3.4,2,'k'])],
+  drillBit:[[0,-1.7,4.8,3.4,3.4,2.6,'steel'],[0,-1.1,7.2,2.2,2.2,2.5,'edge'],
+    [0,-.6,9,1.2,1.2,1.5,'ice'],[1.5,-.5,4.9,.7,1,2,'ice']],
   saber:[[0,-.5,0,1.3,1.3,7,'r'],[0,-.94,3,5,1.6,1.1,'G'],[0,-.6,9.8,2.9,1.2,13.5,'steel'],
     [1.15,.2,10,.7,.6,13.6,'ice'],[.45,-.46,17,1.9,.88,2.3,'edge'],[1,-.45,18.3,.86,.74,1.3,'ice']],
   maul:[[0,-.7,5,1.5,1.5,18,'l'],[0,-1,1,2,2,2,'G'],[0,-2.6,13,9.7,5.2,5.2,'slate'],
@@ -495,6 +497,46 @@ Object.assign(props,{
   anchor:[...shaft(21,'slate'),[0,-1.3,6,9,2.6,2,'G'],[0,-2,18,12,4,4,'slate'],
     ...mirrored(i=>[[i*6,-1.7,16,4,3.4,5,'steel'],[i*7,-1.3,13,2,2.6,5,'edge']])]
 });
+// Rescue props share the skin's depth pass. The hoist supports a waist
+// harness on two side ropes, leaving the head and face clear.
+Object.assign(props,{
+  binding:[
+    ...[1,3.5].flatMap(y=>[
+      [0,y,0,10,1.65,12,'k'],[0,y+.46,0,10.4,1,12.4,'h'],
+      [0,y+.87,6.26,10.4,.54,.36,'G']
+    ]),
+    [0,1,6.6,2.7,4.4,2,'l'],[0,2,6.7,3.4,2,2.5,'G'],
+    ...mirrored(s=>[[s*1.4,.15,7.2,1.12,2.4,1,'h']])
+  ],
+  legTie:[[0,-3.6,.1,8.3,2.5,5,'k'],[0,-3.25,.1,8.6,1.5,5.3,'h'],[0,-2.5,.1,8.7,.72,5.5,'G']],
+  lap:mirrored(s=>[[s*1.95,0,2,3.7,3.8,6,'slate']]),
+  hoist:[
+    [0,47,0,37,3.6,4,'l'],[0,50.4,0,37,1,4.3,'h'],
+    ...mirrored(s=>[
+      [s*15,0,0,4.8,2.5,16,'k'],[s*15,1,0,3.4,47,3.4,'l'],
+      [s*15,2,0,4,5,4,'slate'],[s*15,6,0,4.2,1,4.2,'steel'],
+      [s*15,45,0,4,5,4.5,'slate'],[s*15,47,2.4,1.5,1.5,.5,'edge'],
+      [s*10,45.5,0,3,6.8,5,'k'],[s*10,47,0,3.2,2,5.2,'G'],
+      [s*10,24,0,1.3,23,1.3,'h'],[s*10,24,0,2,2.6,2,'G']
+    ])
+  ],
+  sling:[[0,0,0,1.65,9,1.65,'l'],[0,0,.72,1.4,9,.66,'G'],[0,.5,0,2.2,2,2.2,'h']],
+  cage:[
+    [0,0,0,25,2.4,23,'slate'],[0,2,0,25.4,1,23.4,'steel'],
+    ...mirrored(s=>[
+      ...[-11.5,11.5].flatMap(x=>[
+        [x,1,s*10.5,2,35,2,'slate'],[x,34,s*10.5,2.8,3,2.8,'steel'],
+        [x,6,s*10.5,2.5,1.4,2.5,'edge']
+      ]),
+      ...[-5.5,5.5].map(x=>[x,2,s*10.5,1.14,33,1.14,'steel']),
+      ...[-5,0,5].map(z=>[s*11.5,2,z,1.14,33,1.14,'steel']),
+      [0,34,s*10.5,24,2,2,'slate'],[s*11.5,34,0,2,2,22,'slate'],
+      [0,36,s*10.5,24,.8,2,'edge'],[s*11.5,36,0,2,.8,22,'edge'],
+      [s*5.5,34,0,1.18,1.2,21,'steel'],[0,10,s*10.5,23,1.3,1.5,'slate']
+    ]),
+    [0,9,11,3,4,1.6,'edge'],[0,7,11.8,5,4,1.5,'g'],[0,8,12.6,1.4,2,.5,'k']
+  ]
+});
 const equipmentRig={parts:props,palette:propPalette};
 const helmetTop=max(...props.helmet.map(b=>b[1]+b[4]));
 const buffers=new Map(),compiled=new WeakMap(),crowns=new WeakMap();
@@ -544,11 +586,14 @@ function blade({kind,motion:m,chain},q){
     yaw,pitch:.44-.51*drive+.22*finish,spin:0,twist:-1+2*ease(q,.03,.78),bend:.19-.52*drive+.26*finish}
 }
 function previousStroke(s){
-  return {kind:s.kind==='cleave'?'sweep':'cleave',wind:1,cut:s.fromCut??1,recover:s.fromRecover??0,chain:true,link:1}
+  const prev=s.previous;
+  return {kind:prev?.kind??(s.kind==='cleave'?'sweep':'cleave'),motion:prev?.motion,tip:prev?.motion?.tip??s.tip,
+    wind:1,cut:s.fromCut??1,recover:s.fromRecover??0,chain:true,link:1}
 }
 function slashPose(s){
   const q=s.cut,b=blade(s,q),spin=s.kind==='spin',vertical=s.kind==='cleave';
   b.power=ease(s.wind,0,.78)*(1-ease(s.recover,.05,1));
+  if(!spin)b.spin*=b.power;
   b.drive=ease(q,0,spin ? .15 : vertical ? .62 : .38)-.62*ease(q,.72,1);
   b.shift=(spin ? .6 : 1)*(3.42*b.drive-1.4);
   b.slide=(2*b.drive-1)*(spin ? 1.05 : vertical ? .59 : 1.38);
@@ -576,7 +621,7 @@ function strikePose(s){
   for(const k of ['x','y','z','yaw','pitch','bend','twist','drive','shift','slide','sink']){
     b[k]+=(start[k]-b[k])*w
   }
-  b.spin=(s.fromTurn||0)*(1-t);
+  b.spin=b.spin*t+(start.spin+(s.fromTurn||0))*(1-t);
   b.x+=arc*(lift?1.67:-1.21);
   b.y+=arc*(lift ? .88 : -.57);
   b.z+=arc*(lift?1.58:2.74);
@@ -602,11 +647,9 @@ function contactStroke(s,hit,angle){
 }
 // A shot starts at release. Give the shoulder a short compression, a smaller
 // overshoot and a quiet return, including in previews without a simulation.
-function recoilPose(weapon,attack,kick){
+function recoilPose(profile,attack,kick){
   if(!attack)return 0;
-  const t=1-attack,fast=weapon==='carbine',pistol=weapon==='gun';
-  const settle=fast ? .56 : pistol ? .39 : .23;
-  const strength=weapon==='shotgun' ? 1.1 : weapon==='rifle' ? .91 : pistol ? .8 : fast ? .52 : weapon==='wildCrossbow' ? .59 : .37;
+  const t=1-attack,{settle,strength}=profile;
   const impulse=(.8+.2*ease(t,0,settle*.2))*(1-ease(t,settle*.23,settle));
   const rebound=ease(t,settle*.68,settle*1.08)-ease(t,settle*1.08,settle*1.72);
   return strength*(.91*impulse-.28*rebound)+min(1.5,kick||0)*.18
@@ -656,7 +699,7 @@ function bladeTrail(s,angle,frame,ox,oy,size,unit,tilt,flat){
     const x=sin(a+b.yaw)*cos(b.pitch)*unit,z=cos(a+b.yaw)*cos(b.pitch),y=sin(b.pitch);
     const v=(z*tilt-y*flat)*unit,d=z*flat+y*tilt;
     const energy=1-(head-q)/tail;
-    const rim=(s.motion?.tip??15)+energy*4.3,wide=(s.motion?.type==='thrust'?4:spin?10:vertical?11:9)*energy;
+    const rim=(s.tip??s.motion?.tip??15)+energy*4.3,wide=(s.motion?.type==='thrust'?4:spin?10:vertical?11:9)*energy;
     const point=(r,ink,alpha,offset=0)=>paint(hx+x*r+offset,hy+v*r,hd+d*r,ink,alpha);
     for(let j=-1;j<=wide;j+=.52/unit){
       const f=j/max(.1,wide);
@@ -754,7 +797,39 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     }
   }
   const glow=opt.flash??min(.83,hurt*.91);
-  function color(rgb,light){
+  const charged=opt.charge?.level===1;
+  const glint=charged&&!opt.reduceFlash&&!opt.steady?1-ease(opt.charge.fullAge,0,.2):0;
+  // Draw both limbs of the string and the nocked arrow in weapon space.
+  // They share the rig's depth buffer, including the hand and terrain masks.
+  function drawString(box,axes,px,py,pz){
+    const bow=box[4]>box[3],q=opt.charge.level;
+    const span=(bow?box[4]:box[3])*.5;
+    const nock=bow?-4.5-7*q:box[2]-6*q,height=bow?0:1.8;
+    const tip=nock+(bow?16:14),white=0xffe1faff,gold=0xff6acaff;
+    function line(x,y,z,u,v,w,col){
+      const count=ceil(Math.hypot(u-x,v-y,w-z)*unit*1.7);
+      for(let j=0;j<=count;j++){
+        const t=j/max(count,1),a=x+t*(u-x),b=y+t*(v-y),c=z+t*(w-z);
+        const i=round(px+axes[0][0]*a+axes[1][0]*b+axes[2][0]*c);
+        const k=round(py+axes[0][1]*a+axes[1][1]*b+axes[2][1]*c);
+        if(i<0||k<0||i>=size||k>=size)continue;
+        const d=pz+axes[0][2]*a+axes[1][2]*b+axes[2][2]*c,index=i+k*size;
+        if(d>=depth[index]){pixels[index]=col;depth[index]=d}
+      }
+    }
+    for(const sign of [-1,1]){
+      line(bow?0:sign*span,bow?sign*span:box[1],box[2],0,height,nock,charged?gold:white);
+      line(0,height,tip,sign*1.1,height,tip-2,white);
+      line(0,height,nock+2,sign*.8,height,nock,gold)
+    }
+    line(0,height,nock,0,height,tip,charged?gold:white);
+    if(glint){
+      const r=glint*6;
+      line(-r,height,tip,r,height,tip,white);
+      line(0,height-r,tip,0,height+r,tip,white)
+    }
+  }
+  function color(rgb,light,glow){
     const r=min(255,(rgb>>16)*light*(1-glow)+255*glow);
     const g=min(255,(rgb>>8&255)*light*(1-glow)+(opt.flash?255:245)*glow);
     const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+(opt.flash?255:218)*glow);
@@ -788,6 +863,9 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     const cap=part==='head'&&opt.gear?.head==='helmet';
     for(let index=0;index<boxes.length;index++){
       const b=boxes[index],x=b[0]-b[3]*.5,y=b[1],z=b[2]-b[5]*.5;
+      if(opt.charge&&part===opt.weapon&&b[6]==='e'){
+        drawString(b,axes,px,py,pz);continue
+      }
       if(cap&&y>=7.66)continue;
       const id=pi*1024+index;
       const base=selected?.[0]===part&&selected[1]===index?0xffc632:skin.parts[part]?palette[b[6]]:propColors[b[6]];
@@ -799,7 +877,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
       });
       for(let i=0;i<3;i++){
         const a=sides[i],front=a[2]>0;
-        quad(sx+(front?a[0]:0),sy+(front?a[1]:0),sz+(front?a[2]:0),sides[(i+1)%3],sides[(i+2)%3],color(base,light[i]),id)
+        quad(sx+(front?a[0]:0),sy+(front?a[1]:0),sz+(front?a[2]:0),sides[(i+1)%3],sides[(i+2)%3],color(base,light[i],part===opt.weapon?max(glow,glint):glow),id)
       }
     }
   }
@@ -866,21 +944,46 @@ function drawRoll(ctx,skin,x,y,opt){
     for(const [part,x,y,z,pitch] of parts)joint(part,x,y-lowest,z,angle,pitch)
   })
 }
+function drawRescue(ctx,skin,x,y,opt){
+  const angle=Math.atan2(opt.dx??0,opt.dy??1),time=opt.steady?0:opt.time||0;
+  const seated=opt.restraint==='seated',suspended=opt.restraint==='suspended';
+  const hip=seated?2:suspended?15+.42*sin(time*1.8):8.5;
+  const z=seated?-4:0,legZ=seated?1:z,legs=seated?1.56:suspended?.09*sin(time*1.8):0;
+  return drawRig(ctx,skin,x,y,opt,angle,108,.72,joint=>{
+    if(suspended){
+      joint('hoist',0,0,0,angle,0);
+      for(const s of [-1,1])joint('sling',s*4.5,hip+3,0,angle,0,-s*.66)
+    }else if(seated)joint('lap',0,0,z,angle,0);
+    else joint('cage',0,0,0,angle,0);
+    joint('body',0,hip,z,angle,0);
+    joint('head',0,hip+7.8+.2*sin(time*3),z,angle+.07*sin(time*1.7),.12,.04*sin(time*2));
+    for(const s of [-1,1]){
+      const side=s>0?'left':'right';
+      joint(side+'Leg',s*1.9,hip,legZ,angle,legs);
+      joint(side+'Hand',s*2.2,hip+3.25,z+4.15,angle,.05,-s*.25)
+    }
+    joint('legTie',0,hip,legZ,angle,legs);
+    joint('binding',0,hip,z+.7,angle,0)
+  })
+}
 function draw(ctx,skin,x,y,opt={}){
   skin=skin||builtins[0];
+  if(opt.restraint)return drawRescue(ctx,skin,x,y,opt);
   if(opt.roll!=null)return drawRoll(ctx,skin,x,y,opt);
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
   const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed',water=tool==='water',toss=tool==='block'||tool==='carry';
-  const equip=swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
+  const drilling=tool==='collector';
+  const equip=drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;
-  const bow=['bow','longbow','fanbow'].includes(weapon);
-  const firearm=['gun','carbine','rifle','shotgun'].includes(weapon);
-  const crossbow=weapon==='crossbow'||weapon==='wildCrossbow';
-  const braced=crossbow||firearm&&weapon!=='gun';
-  const melee=weapon&&weapon!=='staff'&&weapon!=='magicBook'&&!bow&&!braced&&!firearm;
+  const profile=window.World?.attacks?.[weapon],mode=profile?.mode;
+  const bow=mode==='bow',crossbow=mode==='crossbow';
+  const firearm=mode==='pistol'||mode==='rifle',braced=crossbow||mode==='rifle';
+  const melee=weapon&&(!mode||mode==='melee');
   const facing=Math.atan2(dx,dy),release=1-attack;
-  const recoil=firearm||crossbow?recoilPose(weapon,attack,opt.kick):0;
+  const recoil=firearm||crossbow?recoilPose(profile,attack,opt.kick):0;
+  const draw=opt.charge?.level??0,holding=!!opt.charge&&(bow||crossbow);
+  const shake=holding&&draw===1&&!opt.steady?sin(time*59)*.49+sin(time*83)*.22:0;
   const impact=opt.impact;
   const hit=impact?.melee&&(!impact.weapon||impact.weapon===opt.weapon)&&
     (unarmed||opt.stroke?.cut>0||opt.stroke?.chain&&opt.stroke.link<1)?impact:null;
@@ -892,12 +995,12 @@ function draw(ctx,skin,x,y,opt={}){
   const longReach=equip&&!toss||weapon;
   const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
-  const pulse=!equip&&attack&&!(weapon==='sword'&&stroke)?sin(release*Math.PI):0;
+  const pulse=!equip&&attack&&!stroke?sin(release*Math.PI):0;
   const snap=attack?1-ease(release,.03,.36):0;
-  const cast=weapon==='staff'||weapon==='magicBook'||weapon==='knife'?snap:0;
+  const cast=mode==='staff'||mode==='book'||mode==='throw'?snap:0;
   const jab=unarmed?ease(release,.07,.44)*(1-ease(release,.52,.93)):0;
   const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
-  const leap=weapon==='anchor'&&cut?power*6*(1-ease(stroke.cut,.1,.62)):0;
+  const leap=cut&&profile?.jump?power*profile.jump*(1-ease(stroke.cut,.1,.62)):0;
   // Plant the lead foot, transfer weight through the hips, then let the
   // shoulders settle. Blocking the blade compresses the stance independently
   // from its swing clock; the feet stay planted during the hit stop.
@@ -906,15 +1009,16 @@ function draw(ctx,skin,x,y,opt={}){
   const hold=hit?.hold??.025;
   const fading=hit?.kind&&hit.kind!==stroke?.kind&&stroke?.chain?1-ease(stroke.link,0,1):1;
   const compression=hit&&hit.age>=0?min(1.36,hit.power||1)*(1-ease(hit.age,hold,hold+.085))*fading:0;
-  const rock=recoil+(bow ? .39*snap : 0);
+  const rock=recoil+(bow ? .39*snap : 0)+(holding?.11*draw:0);
   const shift=(cut?power*cut.shift:0)+jab*1.62+cast*1.32-rock*1.69;
   const slide=cut?power*cut.slide:0;
   const sink=(cut?power*cut.sink:0)+compression*1.08+rock*.51;
   const lift=(moving?abs(walk)*.86:breath)+leap-sink;
   // Shoulder backswing, contact at half-time and a slower return. Use the
   // normalized action clock rather than frame time to match gameplay events.
-  const strike=equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
-  const wind=equip?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
+  const feed=drilling?ease(work,0,.14)*(1-ease(work,.91,1)):0;
+  const strike=drilling?feed*(.82-.18*cos(work*Math.PI*8)):equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
+  const wind=equip&&!drilling?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
   const effort=swingTool?1:toss?.66:.57;
   const bend=(cut?cut.bend*power:(.16*wind-.31*strike)*effort+rock*.29-jab*.31-cast*.22)+compression*.087;
   const dip=cut?bend*4:effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
@@ -934,9 +1038,9 @@ function draw(ctx,skin,x,y,opt={}){
   result.carry=load?.point||null;
   return result;
   function pose(joint){
-    const raise=weapon==='rifle'?3.8:weapon==='shotgun'?-1.4:weapon==='carbine'?2.9:1.5;
-    const barrelPitch=recoil*(weapon==='gun' ? .73 : weapon==='rifle' ? .23 : .36);
-    const bowTilt=weapon==='fanbow' ? .88 : weapon==='longbow' ? -.15 : .27;
+    const raise=profile?.raise??1.5;
+    const barrelPitch=holding?shake*.028:recoil*(mode==='pistol' ? .73 : mode==='rifle' ? .91 : .36);
+    const bowTilt=profile?.tilt??.27;
     // Bind equipment to the same joints as the underlying articulated skin.
     function dress(part,item,...transform){
       joint(part,...transform);
@@ -970,19 +1074,23 @@ function draw(ctx,skin,x,y,opt={}){
         tx=sign*(5.9-(left?.6:4.6)*jab);
         ty=10.5+lift+(left?1.3:.6*jab);
         tz=5.4+(left?-1.4:9.5)*jab+neckZ*.45
+      }else if(holding&&bow){
+        // The string hand draws back to the cheek while the bow arm extends.
+        tx=1.65+shake;
+        ty=10+lift+3.2*draw+shake*.68;
+        tz=8.3+4.1*draw-(left?0:4.5+7*draw)
       }else if(bow){
-        const draw=weapon==='longbow'?1.45:weapon==='fanbow' ? .65 : 1;
-        tx=sign*(5.5-3.6*attack+(left?0:3.7*snap));ty+=draw*(1+2*attack)+snap*(left?1.3:2.1);
-        tz=left?6+4*attack+2.2*snap:2+attack*6-7*snap-pulse*4*draw
+        tx=sign*(5.5-3.6*attack+(left?0:3.7*snap));ty+=profile.lift*(1+2*attack)+snap*(left?1.3:2.1);
+        tz=left?6+4*attack+2.2*snap:2+attack*6-7*snap-pulse*4*profile.lift
       }else if(braced||firearm&&striking){
-        const pump=weapon==='shotgun'?pulse*3:crossbow?pulse*5:0;
-        tx=left ? -1.12 : weapon==='gun' ? -6 : -3;
-        ty+=raise+recoil*(left?3.55:2.23);
-        tz=(left?12.2-pump:weapon==='gun'?8.2:6.6)-recoil*4.58
-      }else if(weapon==='magicBook'){
+        const pump=(profile.pump??(crossbow?5:0))*pulse;
+        tx=(left ? -1.12 : braced ? -3 : -6)+shake;
+        ty+=raise+recoil*(left?3.55:2.23)+(holding?2.5*draw+shake*.72:0);
+        tz=(left?12.2-pump:braced?6.6:8.2)-recoil*4.58+(holding?1.2*draw:0)
+      }else if(mode==='book'){
         tx=sign*(striking?4:6);ty+=striking?2+2*pulse:1+3*pulse;
         tz=6+4*pulse+4*cast+sin(time*3)*.35
-      }else if(striking&&weapon==='knife'){
+      }else if(striking&&mode==='throw'){
         tx=-6+cast*4;ty+=pulse*5;tz=3+cast*10
       }else if(striking&&weapon){
         tx=sign*(7.84-2.1*pulse);
@@ -990,11 +1098,20 @@ function draw(ctx,skin,x,y,opt={}){
         tz=3.3+4.86*pulse+4*cast;
       }
       let pitchHand=step*.28*forwardStep+extension*.24,rollHand=swing?sin(time*14)*.47:sign*(.08+air*.29);
-      if(cut&&!left){
+      if(drilling){
+        // Both grips move with the housing. The cutter rotates about its own shaft.
+        const pitch=(opt.drillPitch??-.28)*feed;
+        tx=sign*3.7;ty=9.3+lift+dip+.11*feed*sin(work*124);
+        tz=6.2+4.2*strike;pitchHand=pitch;
+        if(!left){
+          joint('collector',0,ty,tz,angle,pitch);
+          joint('drillBit',0,ty,tz,angle,pitch,work*52)
+        }
+      }else if(cut&&!left){
         tx+=(cut.x-tx)*power;ty+=(cut.y-ty)*power;tz+=(cut.z-tz)*power;
         pitchHand=cut.pitch*power;
         rollHand=-twist*.35
-      }else if(cut&&stroke.motion?.tip>=20&&weapon!=='rapier'){
+      }else if(cut&&window.World?.weaponTags[weapon]?.[2]==='双手'){
         tx+=(cut.x+4*sin(cut.yaw)-tx)*power;
         ty+=(cut.y+4*sin(cut.pitch)-ty)*power;
         tz+=(cut.z+4*cos(cut.yaw)-tz)*power
@@ -1049,12 +1166,12 @@ function draw(ctx,skin,x,y,opt={}){
       }
       joint(side+'Hand',tx,ty,tz,angle+(cut&&!left?cut.yaw*power:0),pitchHand,rollHand);
       if(cut&&!left)joint(weapon,tx,ty,tz,angle-.51+(cut.yaw+.51)*power,.55+(cut.pitch-.55)*power);
-      else if(striking&&weapon==='magicBook')joint(weapon,tx+1,ty+.5,tz,angle,.3-.5*pulse);
-      else if(striking&&bow)joint(weapon,tx,ty,tz,angle,weapon==='longbow' ? .26*attack : 0,bowTilt*(1+pulse*.44));
+      else if(striking&&mode==='book')joint(weapon,tx+1,ty+.5,tz,angle,.3-.5*pulse);
+      else if(striking&&bow)joint(weapon,tx,ty,tz,angle,shake*.028,bowTilt*(1+pulse*.44));
       else if(striking&&(braced||firearm))joint(weapon,tx,ty,tz,angle,barrelPitch);
-      else if(striking&&weapon)joint(weapon,tx-.25,ty,tz,angle+(melee?-.51+1.34*pulse:0),melee?.55-.53*pulse:weapon==='staff'?-.2-.84*pulse:recoil*.2)
+      else if(striking&&weapon)joint(weapon,tx-.25,ty,tz,angle+(melee?-.51+1.34*pulse:0),melee?.55-.53*pulse:mode==='staff'?-.2-.84*pulse:recoil*.2)
     }
   }
 }
-window.Skins={builtins,parse,parsePortrait,modelOnly,maxFile,maxPNG,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
+window.Skins={builtins,parse,parsePortrait,modelOnly,readName,validColor,maxModel,maxBoxes,maxFile,maxPNG,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
 })();

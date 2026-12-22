@@ -1,15 +1,17 @@
 // Only actions travel upstream. The host resolves movement, encounters and extraction.
 window.Coop=(g)=>{
  const {own}=g,notify=(t,cue={people:null},brief)=>g.notice(t,cue,brief);
- let role='',elapsed=0,lastInput=0,rev=0,waiting=true,party=[],dash=false,jump=false,prev='',sync=null;
- let tap=false,tapAim=null;
+ let role='',elapsed=0,lastInput=0,rev=0,waiting=true,party=[],dash=false,jump=false,pending=new Set(),sync=null;
+ let tap=false,tapAim=null,cancelAttack=false;
  // Keep local skin attachments out of peer model packets.
  const send=(type,payload={})=>Net.send({type,...payload,...(payload.skin?.portrait?{skin:Skins.modelOnly(payload.skin)}:{})});
- const profile=()=>({skin:g.mySkin,weapon:own.weapon,weaponId:own.weaponId,learned:own.learned,scrolls:World.scrolls.filter(k=>own.blueprints.includes(k)),spell:own.spell,bookSpell:own.bookSpell,pack:own.pack});
+ const profile=()=>({skin:g.mySkin,hasHerbalist:World.hasHerbalist(own),weapon:own.weapon,weaponId:own.weaponId,learned:own.learned,diagrams:own.blueprints.filter(id=>Object.hasOwn(World.diagramTargets,id)),spell:own.spell,bookSpell:own.bookSpell,pack:own.pack});
  function parseSkin(s){try{return Skins.parse(JSON.stringify(s))}catch{return Skins.builtins[0]}}
  function island(){
    let {objects,edits,level,plots,day,minute,friends,drops,displays}=own;
-   send('island',{level,objects,edits,plots,day,minute,drops,displays,smithyLit:World.knows(own,'furnace'),friends:friends.map(f=>({skin:f.skin,job:f.job}))});
+   objects=objects.map(o=>o.kind==='warehouse'?{kind:o.kind,x:o.x,z:o.z,y:o.y,built:true}:o);
+   const residentNames=Object.fromEntries([...friends.map(f=>f.skin),World.herbalist,own.queue[0]].filter(id=>own.residentNames[id]).map(id=>[id,own.residentNames[id]]));
+   send('island',{level,objects,edits,plots,day,minute,drops,displays,residentNames,crafting:World.craftHeads(own),smithyLit:World.knows(own,'furnace'),friends:friends.map(f=>({skin:f.skin,job:f.job}))});
    rev=g.rev
  }
  function share(){
@@ -23,10 +25,10 @@ window.Coop=(g)=>{
  function state(n){
    let next=n.room?.role||'';
    if(role!==next){
-     dash=jump=tap=false;tapAim=null;
+     dash=jump=tap=cancelAttack=false;tapAim=null;
      if(!next){
        if(g.guest){
-         if(g.run)g.settle(false,'与岛主断开',g.run.loot,false);
+         if(g.run)g.settle(false,'与岛主断开',g.run.loot);
          g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own));
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
@@ -35,14 +37,23 @@ window.Coop=(g)=>{
      }else{
        if(g.run){Net.act('leave');return}
        g.cancelWork();g.guest=next==='guest';g.peer=g.visitor();g.remote={};g.peerSkin=Skins.builtins[1];g.menu('');
-       if(g.guest){party=[];g.skin=i=>party[i]||Skins.builtins[i]||Skins.builtins[1];g.tool=own.weapon}
+       if(g.guest){party=[];g.locals=[];g.skin=i=>party[i]||Skins.builtins[i]||Skins.builtins[1];g.tool=own.weapon}
        notify(g.guest?'正在拜访 '+n.room.peer.name:'欢迎 '+n.room.peer.name+' 来访');Sound.play('friend')
      }
      role=next;if(role)share()
    }
-   const pending=n.requests.map(x=>x.id).join()+':'+n.visits.map(x=>x.id).join();
-   if(pending!==prev&&pending!==':'){notify(n.visits.length?'有人想来你的岛，按 N 查看':'新的好友申请，按 N 查看');Sound.play('friend')}
-   prev=pending;g.dirty(true)
+   const current=new Set(),added=[];
+   for(const group of ['requests','visits'])for(const person of n[group]){
+     const key=group+':'+person.id;
+     current.add(key);
+     if(!pending.has(key))added.push(person.name+(group==='visits'?' 想加入你的房间':' 想加你为好友'))
+   }
+   pending=current;
+   if(added.length){
+     notify((added.length===1?added[0]:'有 '+added.length+' 条新申请')+'，按 N 查看');
+     Sound.play('friend')
+   }
+   g.dirty(true)
  }
  const cap=(n,b=1)=>Math.max(-b,Math.min(b,Number.isFinite(n)?n:0));
  function supplies(data){
@@ -51,14 +62,19 @@ window.Coop=(g)=>{
      if(spent){own.bag[k]-=spent;Inventory.take(own.pack,k,spent)}
    }
    if(data.gear==='unarmed'||World.weapons.includes(data.gear)){
-     const held=Inventory.equipped(g.pack(),data.gear,data.weaponId);
-     own.weapon=g.tool=held?.k||'unarmed';
-     if(held)own.weaponId=held.id;
-     else delete own.weaponId
+     Inventory.selectWeapon(own,g.pack(),data.gear,data.weaponId);
+     g.tool=own.weapon
    }
    for(const tool of World.casters){
      const slot=World.spellSlot(tool);
      if(World.canCast(own,data[slot]))own[slot]=data[slot]
+   }
+ }
+ function applyLoadout(m,base){
+   g.run.pack=m.pack;g.run.loot=m.loot;
+   if(base){
+     own.pack=base;own.bag=Inventory.totals(base);
+     supplies(m);g.save()
    }
  }
  function receive(m){
@@ -69,26 +85,27 @@ window.Coop=(g)=>{
          g.coop=null;notify('请确认双方使用相同背包版本');return
        }
        g.peerSkin=parseSkin(m.skin);
-       g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned)?m.learned:[],bag:{}};
-       g.coop.blueprints=World.scrolls.filter(k=>Array.isArray(m.scrolls)&&m.scrolls.includes(k));
+       const blueprints=Array.isArray(m.diagrams)?m.diagrams.filter(id=>Object.hasOwn(World.diagramTargets,id)):[];
+       g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned,blueprints)?m.learned:[],blueprints,bag:{}};
        for(const tool of World.casters){
          const slot=World.spellSlot(tool);
          g.coop[slot]=World.canCast(g.coop,m[slot])?m[slot]:'pulse'
        }
+       g.coop.hasHerbalist=m.hasHerbalist===true;
        g.coop.pack=Inventory.copy(m.pack);
        g.coop.bag=Inventory.totals(g.coop.pack);
        for(const i of g.coop.pack.items){delete i.shared;delete i.personal}
-       const selected=Inventory.equipped(g.coop.pack,g.coop.weapon,m.weaponId);
-       if(selected)g.coop.weaponId=selected.id;
-       else g.coop.weapon='unarmed';
+       Inventory.selectWeapon(g.coop,g.coop.pack,g.coop.weapon,m.weaponId);
        if(waiting){share();waiting=false}g.dirty(true);
      }
      if(m.type==='input'&&(!m.scene||m.scene===(g.w.map?.id||'home'))){
        lastInput=g.t;g.remote={x:cap(m.x),z:cap(m.z),look:m.look?{x:cap(m.look.x),z:cap(m.look.z)}:null,
-         tap:!!(m.tap||g.remote?.tap),attack:!!m.attack,dash:!!(m.dash||g.remote?.dash),jump:!!(m.jump||g.remote?.jump),
+         cancelAttack:!!(m.cancelAttack||g.remote?.cancelAttack),
+         tap:!!(m.tap||!m.cancelAttack&&g.remote?.tap),attack:!!m.attack,dash:!!(m.dash||g.remote?.dash),jump:!!(m.jump||g.remote?.jump),
          aim:m.aim?{x:cap(m.aim.x,(g.w.map?.w||0)+64),z:cap(m.aim.z,(g.w.map?.h||0)+64)}:g.remote?.tap?g.remote.aim:null}
      }
      if(m.type==='use'&&g.run&&(!m.scene||m.scene===g.w.map.id))g.interact(null,true);
+     if(m.type==='cancelGather'&&g.run&&m.scene===g.w.map.id)g.peer.gather=null;
      if(m.type==='endTalk'&&g.run&&m.scene===g.w.map.id&&g.coop?.talk&&g.w.objects[m.index]===g.coop.talk)
        g.endTalk(m.done===true,true);
      if(m.type==='use'&&!g.run&&m.scene==='home'){
@@ -99,26 +116,34 @@ window.Coop=(g)=>{
      if(m.type==='takeLoot'&&g.run)g.takeLoot(m.op,true);
      if(m.type==='closeBox'&&g.coop)g.coop.searchKey=null;
      if(m.type==='heal'&&g.run)g.heal(true,m.id);
-     if(m.type==='home'&&!g.run){g.remote={};Object.assign(g.peer,{x:0,z:1,y:0,dash:0,dashBuffer:0,jumpBuffer:0,lift:0,vy:0,leanX:0,leanZ:0})}
+     if(m.type==='home'&&!g.run){g.remote={};g.returnHome(g.peer)}
      return
    }
    if(m.type==='owner')g.peerSkin=parseSkin(m.skin);
    if(m.type==='model'&&Number.isInteger(m.id)&&m.id>=Skins.builtins.length&&
-      m.id<Skins.builtins.length+Game.maxCustom+g.s.friends.length)party[m.id]=parseSkin(m.skin);
+      m.id<Game.residentStart+g.s.friends.length)party[m.id]=parseSkin(m.skin);
    if(m.type==='island'&&!g.run){
       const {level,objects,edits,plots,day,minute,friends}=m;
       if(!Array.isArray(objects)||!Array.isArray(friends)||!edits||!plots)return;
       g.s={level,objects,edits,plots,day,minute,friends,drops:Array.isArray(m.drops)?m.drops:[],displays:Array.isArray(m.displays)?m.displays:[],learned:m.smithyLit===true?['furnace']:[]};
-      g.w=World.home(g.s);g.locals=[];
+      g.s.residentNames=m.residentNames;
+      g.s.crafting=m.crafting;
+      // Keep residents in place while their paths are updated for the new layout.
+      g.w=World.home(g.s);
    }
    if(m.type==='start'&&!g.run){
      const map=Maps.find(t=>t.id===m.map);if(!map)return;
-     sync=null;dash=jump=tap=false;tapAim=null;g.start(map,true);g.run.candidate=m.candidate;
-     for(let o of g.w.objects)if(o.kind==='friend')o.taken=m.candidate==null
+     sync=null;dash=jump=tap=cancelAttack=false;tapAim=null;g.start(map,true,m.rescue,m.includeKey)
    }
    if(m.type==='talk'&&g.run&&m.scene===g.w.map.id){
      const npc=g.w.objects[m.index];
      if(npc?.kind==='npc'&&npc.giftText){g.talk=npc;g.menu('talk')}
+   }
+   if(m.type==='loadout'&&g.run&&Inventory.valid(m.pack)&&Inventory.valid(m.base)){
+     applyLoadout(m,m.base);
+     if(World.diagrams.includes(m.diagram))g.applyDiagram(m.diagram);
+     if(g.container&&g.container.key===m.closed)g.container=null;
+     g.dirty();return
    }
    if((m.type==='browse'||m.type==='contents')&&g.run){
      const box=m.box;
@@ -129,11 +154,8 @@ window.Coop=(g)=>{
      }else if(Inventory.valid(m.pack)){
        // The host may acknowledge a deposit after the guest closed the panel.
        // Apply inventory state in message order without reopening the old box.
-       if(box.key===g.container?.key&&box.rev>g.container.rev)g.container=box;
-       g.run.pack=m.pack;g.run.loot=m.loot;
-       if(m.base&&Inventory.valid(m.base)){
-         own.pack=m.base;own.bag=Inventory.totals(m.base);supplies(m);g.save()
-       }
+       if(box.key===g.container?.key&&box.rev>g.container.rev)g.container=box.nearby&&!box.grid.items.length?null:box;
+       applyLoadout(m,Inventory.valid(m.base)?m.base:null);
        Sound.play('loot');g.dirty()
      }
      return
@@ -147,6 +169,7 @@ window.Coop=(g)=>{
      }else if(item&&Inventory.spec[item.k].maxDurability&&m.left===Inventory.durability(item)-1){
        if(m.left)item.durability=m.left;
        else{Inventory.take(own.pack,item.k,1,item.id);own.bag[item.k]--}
+       if(item.k==='collector')g.save()
      }
      return
    }
@@ -162,11 +185,16 @@ window.Coop=(g)=>{
         if(!!m.run.below!==g.run.below){
           if(m.run.below&&!g.w.map.basement)return;
           g.changeFloor(!!m.run.below);
-          dash=jump=tap=false;tapAim=null
+          dash=jump=tap=cancelAttack=false;tapAim=null
         }
-        g.ally=m.ally;g.weapon=c.weapon2;g.peerWeapon=c.weapon;
-        for(let [i,flags] of m.flags){let o=g.w.objects[i];if(o){o.taken=flags&1;o.used=flags&2;o.open=flags&4;o.searched=flags&8}}
-        if(m.b.attack>g.p.attack+.15)Sound.play(World.armory[g.weapon]?.speed?(World.armory[g.weapon].kick?'shot':'bow'):World.casters.includes(g.weapon)?'cast':Combat.swingSound(c.hands[1].combo,g.weapon));
+        g.weapon=c.weapon2;g.peerWeapon=c.weapon;
+        for(let [i,flags] of m.flags){
+          const o=g.w.objects[i];if(!o)continue;
+          o.taken=flags&1;o.used=flags&2;o.open=flags&4;o.searched=flags&8;
+          if(flags&16&&!o.gone&&World.gatherable(o.kind)){o.gone=true;g.rev++;g.view.invalidate()}
+        }
+        const attack=c.hands[1].attackSound;
+        if(attack&&attack.at!==g.run.c.hands[1].attackSound?.at)Sound.play(attack.sound);
         if(m.b.hurt>g.p.hurt+.2)Sound.play('hurt');
         const contact=c.hands[1].impact;
         if(contact&&contact.at!==g.run.c.hands[1].impact?.at){
@@ -191,13 +219,12 @@ window.Coop=(g)=>{
    }
    if(m.type==='end'&&g.run){
       sync=null;dash=jump=false;
-      let loot={};for(let k of ['wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','med','seed','ammo','weatherLog',...World.forgeLoot,...World.weapons,...World.magicLoot,...Object.keys(World.sell)]){
+      const loot={};for(const k of World.expeditionLoot){
         if(Number.isInteger(m.loot?.[k])&&m.loot[k]>0)loot[k]=Math.min(m.loot[k],48*Inventory.spec[k].max)
       }
       if(Inventory.valid(m.pack))g.run.pack=m.pack;
       supplies(m);
-      g.run.candidate=own.queue[0]??null;
-      g.settle(!!m.success,String(m.reason).slice(0,24),loot,!!m.rescued)
+      g.settle(!!m.success,String(m.reason).slice(0,24),loot,Array.isArray(m.rescued)?m.rescued:[])
    }
  }
  function tick(dt,input){
@@ -226,14 +253,18 @@ window.Coop=(g)=>{
        if(p===g.p&&input.look&&!input.attack&&p.hp>0){p.dx=input.look.x;p.dz=input.look.z}
      }
    }
-   if(!g.guest&&g.t-lastInput>.55)g.remote={};
+   if(!g.guest&&g.t-lastInput>.55)g.remote={cancelAttack:true};
    // Guest packets run slower than frames. Latch each button until that
    // packet, then latch it again on the host until one physics tick consumes it.
    elapsed+=dt;
    if(g.guest){dash ||= !!input.dash;jump ||= !!input.jump;input.jump=input.dash=false}
-   if(g.guest&&g.run&&input.tap){tap=true;tapAim=input.aim}
+   if(g.guest&&g.run){
+     if(input.cancelAttack){cancelAttack=true;tap=false;tapAim=null}
+     if(input.tap)tap=true;
+     if(input.aim)tapAim=input.aim
+   }
    if(elapsed<.055)return;elapsed%=.055;
-   if(g.guest){send('input',{...input,scene:g.w.map?.id||'home',dash,jump,tap,aim:input.aim||tapAim});dash=jump=tap=false;tapAim=null}
+   if(g.guest){send('input',{...input,scene:g.w.map?.id||'home',dash,jump,tap,cancelAttack,aim:input.aim||tapAim});dash=jump=tap=cancelAttack=false;tapAim=null}
    else if(g.coop){
      if(rev!==g.rev&&!g.run)island();
      const r=g.run;
@@ -241,10 +272,10 @@ window.Coop=(g)=>{
      // scene on the host and send nearby contacts plus shared mission flags.
      const near=o=>Math.abs(o.x-g.peer.x)<64&&Math.abs(o.z-g.peer.z)<64;
      const run=r&&{...r,pack:g.coop.cargo,drops:r.drops.filter(near),c:{...r.c,enemies:r.c.enemies.filter(near),shots:r.c.shots.filter(near),fx:r.c.fx.filter(near)}};
-     send('frame',{a:g.p,b:g.peer,hand:g.hand(),worn:g.playerGear(),day:own.day,minute:own.minute,ally:g.ally,run,gear:g.coop.weapon,spell:g.coop.spell,bookSpell:g.coop.bookSpell,...Game.supplies(g.coop),
+     send('frame',{a:g.p,b:g.peer,hand:g.hand(),worn:g.playerGear(),day:own.day,minute:own.minute,run,gear:g.coop.weapon,spell:g.coop.spell,bookSpell:g.coop.bookSpell,...Game.supplies(g.coop),
        plants:!r?Object.values(own.plots).map(p=>p.age):null,
        flags:r?g.w.flags.flatMap(i=>{
-         const o=g.w.objects[i],bits=(o.taken?1:0)|(o.used?2:0)|(o.open?4:0)|(o.searched?8:0);
+         const o=g.w.objects[i],bits=(o.taken?1:0)|(o.used?2:0)|(o.open?4:0)|(o.searched?8:0)|(o.gone?16:0);
          return bits?[[i,bits]]:[]
        }):null})
    }

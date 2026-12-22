@@ -1,19 +1,9 @@
 'use strict';
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-global.window = global;
-global.View = {create:()=>({fx(){},invalidate(){}})};
-global.Sound = {play(){},scene(){}};
-let saved;
-Object.defineProperty(global,'localStorage',{configurable:true,value:{
-  getItem:()=>saved, setItem:(_,value)=>{saved=value}
-}});
-for(const name of ['raster','skins','world','inventory','vision','combat','carry','game'])require('../src/'+name+'.js');
+const {saves,island}=require('./game-fixture.cjs').install({persist:true});
+require('../src/carry.js');
 
-function island(){
-  saved=null;
-  return Game.create();
-}
 function move(g,x,z){Object.assign(g.p,{x,z,y:g.w.floor(x,z)})}
 function cell(g,x,z){return {x,z,y:g.w.get(x,z)?.at(-1)}}
 function reject(g,x,z){
@@ -32,8 +22,24 @@ function commit(g,x,z){
   assert.equal(g.rev,rev+1);
   assert.equal(g.carry,null);
   assert.deepEqual(g.s.bag,bag);
-  assert.deepEqual(JSON.parse(saved),g.s);
+  assert.deepEqual(JSON.parse(saves.get(Game.SAVE)),g.s);
 }
+
+test('moving a loaded warehouse splits and reconnects its island storage group',()=>{
+  const g=island();
+  g.own.learned.push('warehouse');
+  for(const z of [1,2]){
+    g.tool='hammer';g.build='warehouse';assert(g.work({x:1,z}))
+  }
+  const [a,b]=World.warehouses(g.s),contents=structuredClone(a.grid);
+  assert.equal(World.connected(g.s,a).length,2);
+  assert.equal(Carry.take(g,{o:a}),'');commit(g,0,0);
+  assert.deepEqual(World.connected(g.s,a),[a]);
+  assert.deepEqual(a.grid,contents);
+  assert.equal(Carry.take(g,{o:a}),'');commit(g,1,1);
+  assert.deepEqual(World.connected(g.s,b),[b,a]);
+  assert.deepEqual(World.warehouses(Game.create().own)[0].grid,contents)
+});
 
 test('moving natural resources preserves the exact object, attributes and saved state',()=>{
   const g=island(),tree=g.s.objects.find(o=>o.kind==='apple');
@@ -44,7 +50,7 @@ test('moving natural resources preserves the exact object, attributes and saved 
   assert.ok(Carry.take(g,cell(g,1,1)));
   assert.equal(JSON.stringify(g.s),initial);
   g.save();
-  assert.equal(saved,initial);
+  assert.equal(saves.get(Game.SAVE),initial);
   assert.equal(JSON.stringify(Game.create().s),initial);
   Carry.cancel(g);
   Carry.cancel(g);
@@ -238,9 +244,65 @@ test('the animated tool rechecks at impact and never commits a cancelled action'
 function advance(g,seconds){
   for(let i=0;i<Math.ceil(seconds*30);i++)g.tick(1/30,{});
 }
+test('one hammer selection builds until stock runs out, then resumes after a refill',()=>{
+  const g=island(),s=g.own;
+  s.learned.push('chair');
+  assert(Inventory.take(s.pack,'wood',s.bag.wood-1));s.bag.wood=1;
+  const shelf=require('./warehouse-fixture.cjs').seed(s,{wood:1});
+  g.changed(true);
+  g.select('hammer');g.chooseBuild('家具','chair');
+  const place=(x,z=3)=>{g.beginWork(cell(g,x,z));advance(g,.6)};
+  place(1);assert.equal(g.build,'chair');assert.equal(g.tool,'hammer');
+  assert.equal(s.bag.wood,0);assert.equal(World.stored(s,'wood'),1);
+  place(1);place(2,1); // Existing chair, then an occupied crop plot.
+  assert.equal(World.stored(s,'wood'),1);
+  place(2);assert.equal(shelf.grid.items.length,0);
+  place(3);assert.equal(s.objects.filter(o=>o.kind==='chair').length,2);
+  assert.match(g.buildError(cell(g,3,3)),/材料不足/);
+  assert(g.award({wood:1}));place(3);
+  assert.equal(Game.create().own.objects.filter(o=>o.kind==='chair').length,3);
+  g.beginWork(cell(g,3,1),true);
+  assert.equal(g.tool,s.weapon);assert(!g.build)
+});
+
+test('switching or closing the building row cancels a pending placement',()=>{
+  const g=island(),s=g.own,tile=cell(g,-2,1),wood=s.bag.wood;
+  s.learned.push('chair','sofa');
+  g.select('hammer');g.beginWork(tile);assert(!g.task);
+  g.chooseBuild('家具','sofa');g.beginWork(tile);assert(g.task);
+  g.chooseBuild('家具','chair');advance(g,.7);
+  assert(!g.has('sofa')&&!g.has('chair'));assert.equal(s.bag.wood,wood);
+  g.beginWork(tile);g.select('pick');advance(g,.7);
+  assert(!g.has('chair'));assert.equal(s.bag.wood,wood);
+  g.select('hammer');g.chooseBuild('家具','sofa');
+  g.beginWork(tile);advance(g,.6);
+  assert(g.has('sofa'));assert.equal(s.bag.wood,wood-World.recipes.sofa.wood);
+  const o=s.objects.find(o=>o.kind==='sofa');
+  g.select('pick');g.beginWork({...tile,o});advance(g,.6);
+  assert(!g.has('sofa'));assert.equal(s.bag.wood,wood)
+});
+
+test('building previews, starting work and finishing it all check current occupants',()=>{
+  const g=island(),tile={x:3,z:-1,y:0};
+  g.own.learned.push('warehouse','woodDoor');
+  const build=()=>g.beginWork(tile);
+  g.tool='hammer';g.build='warehouse';
+  g.peer=g.actor(tile.x,tile.z);g.remote={};
+  assert.match(g.buildError(tile),/好友/);
+  build();assert(!g.task);
+  g.peer=null;g.build='woodDoor';g.locals=[g.actor(tile.x,tile.z)];
+  assert.match(g.buildError(tile),/岛民/);
+  g.locals=[];g.build='warehouse';
+  assert.equal(g.buildError(tile),'');build();assert(g.task);
+  g.peer=g.actor(tile.x,tile.z);advance(g,.7);
+  assert(!g.has('warehouse'));
+  g.peer=null;build();advance(g,.7);assert(g.has('warehouse'))
+});
+
 test('either pick button demolishes a built facility exactly once at impact',()=>{
   for(const right of [false,true]){
     const g=island(),bag={...g.s.bag},spot=cell(g,1,2);
+    g.own.learned.push('lamp');
     g.tool='hammer';g.build='lamp';
     g.beginWork(spot);advance(g,.6);
     const o=g.w.obstacle(1,2);

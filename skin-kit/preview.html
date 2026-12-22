@@ -227,12 +227,12 @@ function init(){
   }
   function sizeText(){
     const used=bytes();
-    $('count').textContent=count()+' / 640';
-    $('bytes').textContent='3D  ·  '+(used/1024).toFixed(1)+' / 64 KiB';
-    $('bytes').style.color=used>65536?'#ff9d88':'';
+    $('count').textContent=count()+' / '+Skins.maxBoxes;
+    $('bytes').textContent='3D  ·  '+(used/1024).toFixed(1)+' / '+Skins.maxModel/1024+' KiB';
+    $('bytes').style.color=used>Skins.maxModel?'#ff9d88':'';
     $('undo').disabled=!past.length;
     $('redo').disabled=!future.length;
-    $('copy').disabled=$('add').disabled=count()>=640;
+    $('copy').disabled=$('add').disabled=count()>=Skins.maxBoxes;
     $('del').disabled=stack().length<=1;
     $('plusColor').disabled=Object.keys(model.palette).length>=allowed.length;
   }
@@ -343,10 +343,9 @@ function init(){
     n.onkeydown=e=>{if(e.key==='Enter')n.blur()}
   });
   $('name').onchange=e=>{
-    const name=e.target.value.trim();
-    if(!/^[\p{L}\p{M}\p{N}·._ -]{1,12}$/u.test(name)){
-      e.target.value=model.name;note('名称限 1–12 个字，可用文字、数字、空格和 · . _ -。',true);return
-    }
+    let name;
+    try{name=Skins.readName(e.target.value)}
+    catch(err){e.target.value=model.name;note(err.message,true);return}
     mutate(()=>{model.name=name})
   };
   $('palette').onclick=e=>{
@@ -354,7 +353,7 @@ function init(){
   };
   $('tint').onchange=$('hex').onchange=e=>{
     const value=e.target.value.trim();
-    if(!/^#[\da-f]{6}$/i.test(value)){palette();note('颜色格式应为 # 加六位十六进制色值。',true);return}
+    if(!Skins.validColor(value)){palette();note('颜色格式应为 # 加六位十六进制色值。',true);return}
     mutate(()=>{model.palette[code()]=value})
   };
   $('plusColor').onclick=()=>{

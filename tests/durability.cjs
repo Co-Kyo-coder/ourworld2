@@ -1,23 +1,10 @@
 'use strict';
+const wh=require('./warehouse-fixture.cjs');
 // New expeditions, real inventory operations and real host/guest handlers.
 const assert=require('node:assert/strict'),{test}=require('node:test');
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {tab,link}=require('./coop-fixture.cjs');
 const map={...require('../maps/01-snowpost.json'),enemies:[]};
-const scripts=['raster','skins','world','inventory','vision','combat','game','coop'].map(name=>{
-  const filename=path.join(__dirname,'../src/'+name+'.js');
-  return new vm.Script(fs.readFileSync(filename,'utf8'),{filename})
-});
-function fresh(){
-  const data=new Map(),wire=[];
-  const Net={start(state,receive){Object.assign(this,{state,receive})},send(m){wire.push(JSON.stringify(m))}};
-  const ctx=vm.createContext({
-    TextEncoder,Net,Maps:[map],Sound:{play(){},scene(){}},View:{create:()=>({fx(){},invalidate(){}})},
-    localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)}
-  });
-  ctx.window=ctx;
-  for(const s of scripts)s.runInContext(ctx);
-  return {g:ctx.Game.create(),ctx,Net,wire}
-}
+const fresh=()=>tab(new Map(),{maps:[map]});
 const items=(g,k='gun')=>Array.from(g.pack().items).filter(i=>i.k===k);
 const condition=g=>items(g).map(i=>i.durability).sort((a,b)=>a-b);
 function equip(g,i){
@@ -30,8 +17,10 @@ function fire(g){
   for(let n=0;n<26;n++)g.tick(1/60,{})
 }
 function forge(g){
+  g.own.learned.push('smithy');
   g.tool='hammer';g.build='smithy';g.work({x:-2,z:1,y:0});
   assert(g.has('smithy'));
+  g.own.objects.push({kind:'factory',x:4,z:4,y:0,built:true});
   g.own.blueprints.push('sulfur');
   g.own.learned.push('furnace','powder','ammo','gun','knife');
   assert(g.award({iron:12,wood:6}))
@@ -46,6 +35,66 @@ function transfer(g,i,action){
   const target=action==='put'?{x:2*g.container.grid.items.length,y:0,rot:false}:{quick:true};
   assert(g.takeLoot({action,id:i.id,k:i.k,n:1,key,rev,...target}))
 }
+
+function approach(g,kind){
+  const node=g.w.objects.find(o=>{
+    if(o.kind!==kind||o.gone||g.w.floor(o.x,o.z+1)!==o.y)return false;
+    Object.assign(g.p,{x:o.x,z:o.z+1,y:o.y});
+    return g.find()===o
+  });
+  assert(node);return node
+}
+test('gathering waits for the full action, cancels without wear and uses the last charge once',()=>{
+  const {g,ctx}=fresh();
+  assert(g.award({collector:2}));
+  const [first,spare]=items(g,'collector');
+  first.durability=1;spare.durability=8;
+  equip(g,items(g,'sword')[0]);
+  g.start(map);
+  const tick=n=>{for(let i=0;i<n;i++)g.tick(1/60,{})};
+  const rock=approach(g,'rock');
+  for(const interrupt of [()=>g.useNearby(),()=>g.cancelWork(),()=>g.tick(.01,{x:1}),
+    ()=>{g.p.hurt=1;g.tick(.01,{})},()=>g.tick(.01,{attack:true})]){
+    g.useNearby();tick(40);assert(g.p.gather);
+    interrupt();tick(120);
+    assert(!g.p.gather&&!g.container&&!rock.gone);
+    assert.deepEqual(items(g,'collector').map(i=>i.durability),[1,8])
+  }
+  g.useNearby();tick(119);
+  assert(!rock.gone&&g.w.solid(rock.x,rock.z)&&!g.run.drops.length);
+  tick(1);
+  assert(rock.gone&&!g.p.gather&&g.container.goods.stone===4);
+  assert.equal(g.own.weapon,'sword');
+  assert.deepEqual(items(g,'collector').map(i=>i.durability),[8]);
+  g.container=null;
+  approach(g,'ore');g.useNearby();tick(144);
+  assert.equal(items(g,'collector')[0].durability,7);
+  g.finish(false,'test');
+  const saved=ctx.Game.create();
+  assert.equal(saved.own.bag.collector,1);
+  assert.equal(items(saved,'collector')[0].durability,7);
+  assert(wh.move(saved,{id:items(saved,'collector')[0].id}));
+  assert(wh.move(saved,{k:'collector'}));
+  assert.equal(items(saved,'collector')[0].durability,7);
+  delete items(saved,'collector')[0].durability;
+  saved.save();assert.equal(items(ctx.Game.create(),'collector')[0].durability,30)
+});
+
+test('simultaneous co-op gathering charges only the player who completes the node',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  for(const g of [h,v])assert(g.award({collector:1}));
+  const {advance,flush}=connect(a,b);
+  const node=approach(h,'pine');
+  Object.assign(h.peer,{x:h.p.x,z:h.p.z,y:h.p.y});
+  h.useNearby();v.useNearby();flush();
+  assert(h.p.gather&&h.peer.gather);
+  advance();assert(v.p.gather&&v.peer.gather);
+  advance();advance();advance();
+  assert(node.gone&&!h.p.gather&&!h.peer.gather);
+  assert.equal(h.run.drops.length,1);
+  assert.equal(items(h,'collector')[0].durability,29);
+  assert.equal(items(v,'collector')[0].durability,30)
+});
 
 test('the last point of sword durability pays for the entire sweep',()=>{
   const {g,ctx}=fresh();
@@ -77,22 +126,25 @@ test('duplicate recipes remain craftable and only the selected gun wears down',(
   const saved=ctx.Game.create();
   assert.deepEqual(condition(saved),[full-1,full]);
   assert.equal(saved.own.weaponId,second.id);
-  assert(saved.bagOp({action:'store',id:first.id}));
-  assert(saved.bagOp({action:'store',id:second.id}));
+  assert(wh.move(saved,{id:first.id}));
+  assert(wh.move(saved,{id:second.id}));
   saved.action('craft','gun');assert.deepEqual(condition(saved),[full]);
-  assert.equal(saved.own.storage.gun,2)
+  assert.equal(wh.count(saved.own,'gun'),2)
 });
 
 test('storage, taking off a pack and picking up a dropped gun preserve its remaining uses',()=>{
   const {g,ctx}=fresh();
   assert(g.award({gun:2}));
   const [a,b]=items(g);a.durability=17;b.durability=31;
-  assert(g.bagOp({action:'store',id:b.id}));
+  assert(wh.move(g,{id:b.id}));
   assert(g.bagOp({action:'change',type:'none'}));
   const reloaded=ctx.Game.create();
-  assert.equal(reloaded.own.storage.gun,2);
-  assert(reloaded.bagOp({action:'change',type:'canvas'}));
-  for(const quick of [true,false])assert(reloaded.bagOp({action:'withdraw',k:'gun',quick}));
+  assert.equal(wh.count(reloaded.own,'gun'),1);
+  reloaded.useNearby();
+  assert(reloaded.takeLoot({action:'wearPack',key:reloaded.container.key,rev:reloaded.container.rev}));
+  assert.equal(items(reloaded)[0].durability,17);
+  assert(wh.move(reloaded,{id:items(reloaded)[0].id}));
+  for(const quick of [true,false])assert(wh.move(reloaded,{k:'gun',quick}));
   assert.deepEqual(condition(reloaded),[17,31]);
   const i=items(reloaded).find(i=>i.durability===17);
   assert(reloaded.bagOp({action:'leave',k:i.k,id:i.id,n:1}));
@@ -133,7 +185,7 @@ test('the last use still shoots and falls back to another copy, then a sword',()
 
 test('one knife recipe yields six throws and no reusable projectile',()=>{
   const {g,ctx}=fresh();forge(g);
-  assert(g.bagOp({action:'store',id:items(g,'sword')[0].id}));
+  assert(wh.move(g,{id:items(g,'sword')[0].id}));
   g.action('craft','knife');
   const [stack]=items(g,'knife');
   assert.equal(stack.n,6);assert.equal(ctx.Inventory.spec.knife.max,20);
@@ -169,9 +221,9 @@ for(const quick of [false,true])test('an equipped knife stack follows a complete
   const {g}=fresh();
   assert(g.award({knife:41}));
   const [,target,active]=items(g,'knife');
-  assert(g.bagOp({action:'store',id:target.id,one:true}));
+  assert(wh.move(g,{id:target.id,one:true}));
   if(quick){
-    assert(g.bagOp({action:'store',id:items(g,'sword')[0].id}));
+    assert(wh.move(g,{id:items(g,'sword')[0].id}));
     assert(g.bagOp({action:'quickMove',k:'knife',id:target.id}))
   }
   equip(g,active);
@@ -187,7 +239,7 @@ test('a partial knife merge keeps the remaining source stack equipped',()=>{
   const {g}=fresh();
   assert(g.award({knife:42}));
   const [,target,active]=items(g,'knife');
-  assert(g.bagOp({action:'store',id:target.id,one:true}));
+  assert(wh.move(g,{id:target.id,one:true}));
   equip(g,active);
   assert(g.bagOp({action:'move',id:active.id,n:2,x:target.x,y:target.y,rot:false}));
   assert.equal(g.own.weaponId,active.id);
@@ -196,18 +248,8 @@ test('a partial knife merge keeps the remaining source stack equipped',()=>{
 
 function connect(a,b){
   const h=a.g,v=b.g;
-  const host=a.ctx.Coop(h),guest=b.ctx.Coop(v);
-  function flush(){
-    let turns=0;
-    while(a.wire.length||b.wire.length){
-      assert(++turns<20);
-      while(a.wire.length)b.Net.receive(JSON.parse(a.wire.shift()));
-      while(b.wire.length)a.Net.receive(JSON.parse(b.wire.shift()))
-    }
-  }
-  for(const [client,role] of [[a,'host'],[b,'guest']])
-    client.Net.state({room:{role,peer:{name:'partner'}},requests:[],visits:[]});
-  flush();h.start(map);flush();
+  const {host,guest,flush}=link(a,b);
+  h.start(map);flush();
   function advance(shooter){
     for(let n=0;n<25;n++){
       const input={tap:shooter===v&&n===0};
@@ -217,6 +259,148 @@ function connect(a,b){
   }
   return {advance,flush}
 }
+
+test('anchor holds the player still, sweeps nearby targets and must be recovered after impact',()=>{
+  const {g,ctx}=fresh();
+  assert(g.award({anchor:1}));const weapon=items(g,'anchor')[0];weapon.durability=11;equip(g,weapon);
+  g.start(map);
+  const {x,z}=g.p,aim={x:x+9,z};
+  const near=ctx.Combat.spawn(g.run.c,x,z+1,'guard'),far=ctx.Combat.spawn(g.run.c,x+5,z,'guard');
+  near.frozen=far.frozen=20;
+  for(let n=0;n<58;n++)g.tick(1/60,{attack:true,x:1,aim});
+  assert.equal(g.p.x,x);assert.equal(g.p.z,z);
+  assert(g.p.energy<80);assert.equal(near.maxHp-near.hp,44);assert.equal(far.hp,far.maxHp);
+  assert.equal(g.run.c.shots.length,0);g.tick(1/60,{aim});
+  const shot=g.run.c.shots[0];
+  assert.equal(shot.dx,1);assert.equal(shot.dz,0);
+  assert(!g.own.bag.anchor&&!items(g,'anchor').length);assert.equal(g.own.weapon,'unarmed');
+  for(let n=0;n<50;n++)g.tick(1/60,{});
+  assert.equal(far.maxHp-far.hp,110);
+  const pile=g.groundDrops().find(d=>d.thrown);
+  assert(pile&&pile.x<far.x&&pile.x>x+4);
+  assert.equal(pile.grid.items[0].durability,10);
+  assert(!g.bagOp({action:'equip',k:'anchor'}));
+  Object.assign(g.p,{x:pile.x,z:pile.z});
+  g.useNearby();assert.equal(g.own.weapon,'anchor');assert.equal(items(g,'anchor')[0].durability,10);
+  assert(!g.groundDrops().length&&!g.run.loot.anchor);g.finish(true);
+  assert.equal(items(ctx.Game.create(),'anchor').length,1)
+});
+
+test('anchor cannot hit twice as a continuous sweep crosses the start of a turn',()=>{
+  const {g,ctx}=fresh();assert(g.award({anchor:1}));equip(g,items(g,'anchor')[0]);
+  g.start(map);
+  const {x,z}=g.p,aim={x:x+8,z};
+  const hold=n=>{for(let i=0;i<n;i++)g.tick(1/60,{attack:true,aim})};
+  hold(36);
+  const start=ctx.World.attacks.anchor.steps[0].motion.start;
+  const e=ctx.Combat.spawn(g.run.c,x+1.5*Math.cos(start),z-1.5*Math.sin(start),'guard');
+  e.frozen=8;
+  hold(20);assert.equal(e.maxHp-e.hp,44);
+  hold(50);assert.equal(e.maxHp-e.hp,88)
+});
+
+test('anchor stops at exhaustion, cancels safely and lands on the accessible side of a wall',()=>{
+  const {g}=fresh();assert(g.award({anchor:1}));equip(g,items(g,'anchor')[0]);
+  g.start(map);const {x,z}=g.p,aim={x:x+8,z};g.p.energy=2;
+  for(let j=0;j<35;j++)g.tick(1/60,{attack:true,aim});
+  assert.equal(g.p.energy,0);assert(g.run.c.hands[0].swing.spent);assert(!g.run.c.shots.length);
+  g.tick(1/60,{cancelAttack:true});assert(!g.run.c.shots.length&&g.own.bag.anchor);
+  const solid=g.w.solid;g.w.solid=(u,v)=>u>=x+3||solid(u,v);
+  g.p.energy=100;g.tick(1/60,{attack:true,aim});g.tick(1/60,{aim});
+  for(let j=0;j<55;j++)g.tick(1/60,{});
+  const d=g.groundDrops()[0];assert(d.thrown&&d.x<x+3&&d.x>x+2&&!g.w.solid(d.x,d.z));
+  g.finish(true);assert(!g.own.bag.anchor)
+});
+
+test('a guest can use carried and shared diagrams in the field, teaching only the reader',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  assert(v.award({riflePlan:2}));
+  const {advance,flush}=connect(a,b);
+  const use=k=>{v.bagOp({action:'useDiagram',k,id:items(v,k)[0].id});flush()};
+  use('riflePlan');use('riflePlan');
+  assert.equal(v.own.bag.riflePlan,1);assert.equal(h.coop.bag.riflePlan,1);
+  const o=h.w.objects.find(o=>o.kind==='crate');
+  o.loot={anchorPlan:1,tridentPlan:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  h.interact();
+  transfer(h,h.container.grid.items.find(i=>i.k==='tridentPlan'),'consume');
+  assert(a.ctx.World.visibleSkill(h.own,'trident'));
+  transfer(h,h.container.grid.items[0],'take');advance();
+  assert(!b.ctx.World.visibleSkill(v.own,'anchor'));use('anchorPlan');
+  for(const g of [h,v])assert(!g.run.loot.anchorPlan&&!items(g,'anchorPlan').length);
+  assert(!a.ctx.World.visibleSkill(h.own,'anchor'));
+  assert(b.ctx.World.visibleSkill(v.own,'anchor'));
+  h.finish(false);flush();
+  const saved=b.ctx.Game.create().own;
+  assert.equal(saved.bag.riflePlan,1);assert(!saved.bag.anchorPlan);
+  assert.deepEqual(Array.from(saved.learned),['rifle','anchor']);
+  assert.deepEqual(Array.from(a.ctx.Game.create().own.learned),['trident'])
+});
+
+test('guest throws a shared anchor once and recovers the same wear for both players',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  const {flush}=connect(a,b);
+  const o=h.w.objects.find(o=>o.kind==='crate');
+  o.loot={anchor:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  h.interact();transfer(h,h.container.grid.items[0],'take');
+  const [x,z]=map.spawn;
+  Object.assign(h.peer,{x,z});Object.assign(h.p,{x,z:z-1});
+  const id=items({pack:()=>h.coop.cargo},'anchor')[0].id;
+  v.bagOp({action:'equip',k:'anchor',id});flush();
+  assert.equal(h.coop.weapon,'anchor');
+  h.remote={attack:true,aim:{x:x+8,z}};h.tick(1/60,{});
+  h.remote.attack=false;h.tick(1/60,{});flush();
+  assert(!h.run.loot.anchor&&!v.run.loot.anchor);
+  for(let j=0;j<50;j++)h.tick(1/60,{});
+  const d=h.groundDrops()[0];assert(d.thrown&&!d.personal.anchor);
+  Object.assign(h.peer,{x:d.x,z:d.z});h.interact(null,true);flush();
+  assert.equal(v.own.weapon,'anchor');assert.equal(h.run.loot.anchor,1);assert.equal(v.run.loot.anchor,1);
+  for(const g of [h,v])assert.equal(items(g,'anchor')[0].durability,149)
+});
+
+test('guest draws, cancels and releases on the host without double-charging arrows or wear',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  assert(v.award({bow:1,stoneArrow:3}));
+  const bow=items(v,'bow')[0],before=bow.durability;
+  equip(v,bow);
+  const {host,guest,flush}=link(a,b);
+  h.start(map);flush();
+  const step=input=>{
+    guest(1/60,input);flush();h.tick(1/60,{});host(1/60,{});flush()
+  };
+  for(let i=0;i<65;i++)step({attack:true,tap:i===0});
+  assert.equal(v.run.c.hands[1].charge.level,1);
+  assert.equal(h.run.c.shots.length,0);
+  step({cancelAttack:true});
+  for(let i=0;i<8;i++)step({});
+  assert(!h.run.c.hands[1].charge);assert.equal(v.own.bag.stoneArrow,3);
+  for(let i=0;i<65;i++)step({attack:true,tap:i===0,aim:{x:h.peer.x,z:h.peer.z-4}});
+  for(let i=0;i<8;i++)step({});
+  assert.equal(h.run.c.shots.length,1);
+  assert.equal(h.run.c.shots[0].slot,1);assert.equal(h.run.c.shots[0].dz,-1);
+  assert.equal(h.run.c.shots[0].speed,a.ctx.World.armory.bow.speed*1.6);
+  assert.equal(v.own.bag.stoneArrow,2);
+  assert.equal(items(v,'bow')[0].durability,before-1)
+});
+
+test('the guest hears the same spell once even across multiple host frames',()=>{
+  for(const [spell,sound] of [['lightning','zap'],['mend','heal'],['pulse','cast']]){
+    const a=fresh(),b=fresh(),v=b.g;
+    assert(v.award({magicBook:1}));v.own.learned=['book','magicBook'];
+    if(spell!=='pulse'){
+      const k=spell+'Scroll';
+      assert(v.award({[k]:1}));
+      assert(v.bagOp({action:'useDiagram',id:items(v,k)[0].id}))
+    }
+    equip(v,items(v,'magicBook')[0]);
+    const {advance,flush}=connect(a,b);
+    a.g.peer.hp=50;
+    v.bagOp({action:'spell',k:spell,tool:'magicBook'});flush();
+    const host=[],guest=[];
+    a.ctx.Sound.play=k=>host.push(k);b.ctx.Sound.play=k=>guest.push(k);
+    advance(v);
+    assert.deepEqual(host,[sound]);assert.deepEqual(guest,host)
+  }
+});
 
 test('a lethal hit in co-op does not slow the other player or the host',()=>{
   const a=fresh(),b=fresh(),h=a.g;
@@ -270,6 +454,76 @@ test('a shared find wears on both clients without affecting matching personal we
   h.finish(true,'test');flush();
   assert.deepEqual(condition(a.ctx.Game.create()),[7,full-2]);
   assert.deepEqual(condition(b.ctx.Game.create()),[12,full-2])
+});
+
+test('a guest swapping to an empty pack retains shared weapon durability through extraction',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  wh.unload(v);assert(v.award({trailPack:1}));
+  const {flush,advance}=connect(a,b);
+  chest(h);transfer(h,h.container.grid.items[0],'take');advance();
+  const gun=items(v)[0];
+  v.bagOp({action:'wear',slot:'back',id:items(v,'trailPack')[0].id});flush();
+  assert.equal(v.pack().type,'trail');
+  assert.equal(items(v)[0].id,gun.id);assert.equal(items(v)[0].durability,gun.durability);
+  assert.equal(items(h).length,1);assert(!h.groundDrops().length);
+  assert.equal(items(v,'canvasPack').length,1);
+  h.finish(true,'test');flush();
+  assert.deepEqual(condition(b.ctx.Game.create()),[gun.durability]);
+  assert.deepEqual(condition(a.ctx.Game.create()),[gun.durability])
+});
+
+test('nearby panels reject a stale competing pickup and both close on the last use',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  const {flush}=connect(a,b);
+  Object.assign(h.peer,{x:h.p.x,z:h.p.z,y:h.p.y,hp:10});
+  for(const k of ['wood','med']){
+    const i=items(h,k)[0];
+    assert(h.bagOp({action:'leave',k,id:i.id,n:1}))
+  }
+  h.useNearby();v.useNearby();flush();
+  assert(h.container.nearby&&v.container.nearby);
+  const op=(g,k,action)=>({...g.container.grid.items.find(i=>i.k===k),action,quick:true,key:g.container.key,rev:g.container.rev});
+  const stale=op(v,'wood','take'),before=v.own.bag.wood;
+  assert(h.takeLoot(op(h,'wood','take')));
+  v.takeLoot(stale);flush();
+  assert.equal(h.own.bag.wood,14);assert.equal(v.own.bag.wood,before);
+  assert.equal(v.container.grid.items.length,1);assert(!v.container.goods.wood);
+  const use=op(v,'med','consume');
+  v.takeLoot(use);v.takeLoot(use);flush();
+  assert.equal(h.peer.hp,55);assert.equal(h.own.bag.med,2);assert.equal(v.own.bag.med,3);
+  assert(!h.container&&!v.container);assert.equal(h.groundDrops().length,0)
+});
+
+test('a guest can stack and transfer both ways in one request, even with both players viewing the chest',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  const {flush}=connect(a,b);
+  const o=h.w.objects.find(a=>a.kind==='crate');
+  o.loot={wood:10,iron:2,gun:1};
+  for(const p of [h.p,h.peer])Object.assign(p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  h.interact();h.interact(null,true);flush();
+  const bulk=(put,stack)=>{
+    const {key,rev,grid}=v.container;
+    const op={key,rev,action:'bulk',put,stack,ids:grid.items.map(i=>i.id)};
+    v.takeLoot(op);assert.equal(b.wire.length,1);flush();
+    assert.equal(h.container.rev,rev+1);assert.equal(v.container.rev,rev+1);
+    assert.deepEqual({...v.container.goods},{...h.container.goods});
+    for(const {g,ctx} of [a,b]){
+      const counts={...g.own.bag};ctx.World.add(counts,g.run.loot);
+      assert(ctx.Inventory.valid(g.pack(),counts));
+      assert(ctx.Inventory.valid(g.own.pack,g.own.bag))
+    }
+    return op
+  };
+  const stale=bulk(false,true);
+  assert.deepEqual({...h.container.goods},{wood:4,gun:1});
+  v.takeLoot(stale);flush();assert.equal(v.container.rev,1);
+  bulk(true,true);assert.equal(h.container.goods.wood,20);
+  assert.equal(v.own.bag.wood,4);assert.equal(h.own.bag.wood,14);
+  bulk(false,false);assert.equal(v.own.bag.wood,14);
+  assert.equal(items(h)[0].shared,items(v)[0].shared);
+  bulk(true,false);assert.equal(items(h).length,0);assert.deepEqual({...v.run.loot},{});
+  bulk(false,false);assert.deepEqual({...v.run.loot},{wood:10,iron:2,gun:1});
+  assert.deepEqual(condition(h),condition(v));assert.equal(items(v).length,1)
 });
 
 test('two simultaneous attacks cannot fire the same final shared round twice',()=>{

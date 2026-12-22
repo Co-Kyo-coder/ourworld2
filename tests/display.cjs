@@ -1,19 +1,14 @@
 'use strict';
+const wh=require('./warehouse-fixture.cjs');
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 const map=require('../maps/01-snowpost.json');
-global.window=global;
-global.View={create:()=>({fx(){},invalidate(){}})};
-global.Sound={play(){},scene(){}};
-let saved;
-Object.defineProperty(global,'localStorage',{configurable:true,value:{
-  getItem:()=>saved,setItem:(_,value)=>{saved=value}
-}});
-for(const name of ['raster','skins','world','inventory','vision','combat','carry','game','coop'])require('../src/'+name+'.js');
+const {island:fresh}=require('./game-fixture.cjs').install({persist:true});
+require('../src/carry.js');
+const {tab,link}=require('./coop-fixture.cjs');
 const tile={x:1,y:0,z:1};
 function island(){
-  saved=null;
-  const g=Game.create();
+  const g=fresh();
   assert(g.award({vase:1,whale:1,watch:1}));
   return g
 }
@@ -46,10 +41,9 @@ test('a selected collectible can be placed or dropped one at a time without open
   assert(g.selectCollectible('vase',item().id,'1'));
   assert.equal(g.display.key,'1');
   assert(g.beginWork(tile,true));
-  assert(!g.display);assert(!g.dropCollectible());assert.equal(g.own.bag.vase,1);
+  assert.equal(g.display.key,'1');assert.equal(g.display.id,item().id);assert.equal(g.own.bag.vase,1);
   assert.equal(g.groundDrops()[0].loot.vase,1);
   assert.equal(g.own.displays.length,0);
-  assert(g.selectCollectible('vase',item().id,'1'));
   assert(g.beginWork({x:-2,z:1,y:0}));assert.equal(g.own.displays.length,1);
   assert.equal(g.own.bag.vase,0);assert(!g.display);
   assert(!g.selectCollectible('vase',1234,'1'));
@@ -69,7 +63,7 @@ test('on expedition a collectible shortcut drops only and F cancels it safely',(
 test('previews cancel without spending, cannot be replayed after storing, and reject bad targets',()=>{
   const g=island(),before=structuredClone(g.own);
   assert(!select(g,'wood'));
-  for(const cancel of [()=>g.cancelDisplay(),()=>g.cancelWork(),()=>g.useNearby(),()=>g.select('pick')]){
+  for(const cancel of [()=>g.cancelDisplay(),()=>g.cancelWork(),()=>g.select('pick')]){
     assert(select(g,'vase'));
     for(const [x,z] of [[2,1],[2,0],[0,1],[0,6],[.4,1],[9,5],[99,99]]){
       const bad={x,z,y:0};
@@ -79,8 +73,8 @@ test('previews cancel without spending, cannot be replayed after storing, and re
     cancel();assert.equal(g.display,null);assert.deepEqual(g.own,before)
   }
   assert(select(g,'vase'));
-  assert(g.bagOp({action:'store',id:g.display.id}));
-  assert(!g.work(tile));assert(!g.own.displays.length);assert.equal(g.own.storage.vase,1);
+  assert(wh.move(g,{id:g.display.id}));
+  assert(!g.work(tile));assert(!g.own.displays.length);assert.equal(wh.count(g.own,'vase'),1);
   g.cancelDisplay();assert(select(g,'watch'));g.start(map);
   assert(!g.display);assert(!select(g,'watch'));assert(!g.canDisplay(tile))
 });
@@ -92,12 +86,77 @@ test('a display reserves its tile, including construction, digging and both ends
   assert.equal(g.own.bag.vase,1);g.cancelDisplay();
   assert.match(World.buildError(g.own,g.w,g.p,'lamp',1,1),/工艺品/);
   g.select('pick');g.work(tile);assert.equal(g.w.floor(1,1),0);
-  assert.match(Carry.take(g,tile),/工艺品/);
+  assert.equal(Carry.take(g,tile),'');assert.equal(g.carry.o,g.own.displays[0]);Carry.cancel(g);
   assert.equal(Carry.take(g,{x:-1,z:1,y:0}),'');
   assert.match(Carry.check(g,1,1),/工艺品/);Carry.cancel(g);
   assert.equal(Carry.take(g,{o:g.own.objects.find(o=>o.kind==='lamp')}),'');
   assert.match(Carry.check(g,1,1),/工艺品/);Carry.cancel(g);
   assert.equal(g.own.displays.length,1)
+});
+
+test('X moves a display without using the backpack and commits only at the new location',()=>{
+  const g=island(),to={x:-1,z:1,y:0};
+  assert(select(g,'whale'));assert(g.beginWork(tile));
+  const piece=g.own.displays[0],pack=structuredClone(g.pack());
+  const wait=()=>{for(let i=0;i<12;i++)g.tick(.05,{})};
+  g.select('carry');g.beginWork({...tile,o:piece});wait();
+  assert.equal(g.hand().held.k,'whale');assert.equal(g.carry.o,piece);
+  g.interact(piece);assert.equal(g.own.displays.length,1);
+  assert(Carry.check(g,0,1));assert(Carry.check(g,2,1));
+  g.beginWork(to);g.cancelWork();wait();
+  assert.deepEqual(piece,{...tile,kind:'display',k:'whale'});
+  g.beginWork(tile);wait();g.beginWork(to);wait();
+  assert.equal(g.carry,null);assert.deepEqual(g.pack(),pack);
+  assert.deepEqual(g.own.displays,[{...to,kind:'display',k:'whale'}]);
+  assert.deepEqual(Game.create().own.displays,g.own.displays);
+  assert(g.useNearby());assert.equal(g.own.bag.whale,1)
+});
+
+test('grass uses the item preview, cancellation, drop and terrain commit without creating displays',()=>{
+  const g=island(),n=g.own.bag.block;
+  assert(select(g,'block'));assert(g.canDisplay(tile));assert(!g.canDisplay({...tile,x:0}));
+  g.useNearby();assert.equal(g.display.k,'block');g.cancelWork();assert(!g.display);assert.equal(g.own.bag.block,n);
+  assert(select(g,'block'));assert(g.beginWork(tile,true));
+  assert.equal(g.groundDrops().at(-1).loot.block,1);assert.equal(g.own.bag.block,n-1);
+  assert.equal(g.display.k,'block');assert(!g.canDisplay(tile),'a loose drop reserves its cell');
+  assert(g.beginWork({...tile,x:-2}));assert.equal(g.display.k,'block');
+  assert.equal(g.w.floor(-2,1),1);assert.equal(g.own.bag.block,n-2);
+  const hole={x:-1,z:1,y:0};
+  g.select('pick');assert(!g.display);g.work(hole);assert.equal(g.w.floor(-1,1),-1);
+  assert(select(g,'block'));g.display.level=true;
+  assert(!g.canDisplay(tile));assert(g.beginWork(hole));assert.equal(g.w.floor(-1,1),0);
+  const loaded=Game.create();assert.equal(loaded.w.floor(-2,1),1);
+  assert.deepEqual(loaded.own.displays,[]);assert(Inventory.valid(loaded.pack(),loaded.own.bag))
+});
+
+test('every display item continues with another copy, preserving the slot until exhausted',()=>{
+  for(const k of World.collectibles){
+    const g=island();assert(g.award({[k]:1}));
+    const [other,chosen]=g.pack().items.filter(i=>i.k===k);
+    assert(g.selectCollectible(k,chosen.id,'3'));
+    assert(g.beginWork(tile));assert.equal(g.display.key,'3');assert.equal(g.display.id,other.id);
+    assert(!g.canDisplay(tile));g.beginWork(tile);assert.equal(g.own.bag[k],1);
+    assert(g.beginWork({...tile,x:-1}));assert.equal(g.display,null);
+    assert.equal(g.own.bag[k],0);assert.equal(g.own.displays.length,2)
+  }
+});
+
+test('level placement runs through the selected stack, backpack and warehouse without reselecting',()=>{
+  const g=island(),s=g.own;
+  s.pack=Inventory.insert(Inventory.empty(),{block:17}).pack;
+  s.bag=Inventory.totals(s.pack);
+  const full=s.pack.items.find(i=>i.n===16),single=s.pack.items.find(i=>i.n===1);
+  Inventory.take(s.pack,'block',15,full.id);s.bag.block-=15;
+  wh.seed(s,{block:1});
+  const holes=[tile,{...tile,x:-1},{...tile,x:-2}];
+  for(const {x,z} of holes)s.edits[World.key(x,z)]=[-5,-4,-3,-2,-1];
+  g.changed(true);
+  assert(g.selectCollectible('block',single.id,'2'));g.display.level=true;
+  assert(g.beginWork(holes[0]));assert.equal(g.display.id,full.id);assert.equal(g.display.level,true);
+  assert(g.beginWork(holes[1]));assert.equal(s.bag.block,0);assert(g.display.store);
+  assert.equal(g.display.key,'2');assert.equal(g.display.level,true);assert.equal(wh.count(s,'block'),1);
+  assert(g.beginWork(holes[2]));assert.equal(wh.count(s,'block'),0);assert.equal(g.display,null);
+  for(const {x,z} of holes)assert.equal(g.w.floor(x,z),0)
 });
 
 test('a full pack keeps the display intact until the owner makes room',()=>{
@@ -113,31 +172,17 @@ test('a full pack keeps the display intact until the owner makes room',()=>{
 });
 
 test('a visitor sees the island display and cannot place or collect it',()=>{
-  const host=island(),guest=island();
-  function link(g,role){
-    const wire=[];
-    global.Net={send:packet=>wire.push(structuredClone(packet)),start(state,receive){this.state=state;this.receive=receive}};
-    const tick=Coop(g),net=global.Net;
-    net.state({room:{role,peer:{name:'friend'}},requests:[],visits:[]});
-    return {wire,tick,net}
-  }
-  const h=link(host,'host'),v=link(guest,'guest');
-  function flush(){
-    for(let n=0;h.wire.length||v.wire.length;n++){
-      assert(n<10);
-      global.Net=h.net;while(v.wire.length)h.net.receive(v.wire.shift());
-      global.Net=v.net;while(h.wire.length)v.net.receive(h.wire.shift())
-    }
-  }
-  flush();
+  const h=tab(),v=tab(),host=h.g,guest=v.g;
+  for(const g of [host,guest])assert(g.award({vase:1,whale:1,watch:1}));
+  const {flush}=link(h,v,'friend',{guestFirst:true});
   assert(select(host,'whale'));assert(host.work({x:-1,y:0,z:1}));
-  global.Net=h.net;h.tick(.06,{});flush();
-  assert.deepEqual(guest.s.displays,host.own.displays);
+  h.tick(.06,{});flush();
+  assert.deepEqual(structuredClone(guest.s.displays),structuredClone(host.own.displays));
   assert(!select(guest,'watch'));assert(!guest.display);
   guest.interact(guest.s.displays[0]);flush();
   assert.equal(host.own.displays.length,1);assert.equal(guest.own.bag.whale,1);
-  assert(host.useNearby());global.Net=h.net;h.tick(.06,{});flush();
-  assert.deepEqual(guest.s.displays,[])
+  assert(host.useNearby());h.tick(.06,{});flush();
+  assert.equal(guest.s.displays.length,0)
 });
 
 test('feedback preferences are retained and malformed display entries are rejected',()=>{

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 56" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#154059"/>
+      <stop offset=".46" stop-color="#288795"/>
+      <stop offset=".72" stop-color="#ffb16c"/>
+    </linearGradient>
+    <linearGradient id="shade">
+      <stop stop-color="#102e40" stop-opacity=".65"/>
+      <stop offset=".35" stop-color="#102e40" stop-opacity=".93"/>
+      <stop offset=".72" stop-color="#102e40" stop-opacity="0"/>
+    </linearGradient>
+    <path id="fir" d="M0 0l-3 6h2l-4 5h2l-3 4h5v3h2v-3h5l-3-4h2l-4-5h2z"/>
+    <path id="star" d="M0-2h1v2h2v1H1v2H0V1h-2V0h2z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h200v56H0z"/>
+  <g fill="#fff4ba">
+    <use href="#star" x="17" y="11"/><use href="#star" x="107" y="21"/><use href="#star" x="149" y="7"/>
+    <path d="M132 10h1v1h-1zM116 5h1v1h-1zM99 12h1v1h-1zM159 20h1v1h-1zM194 7h1v1h-1zM183 11h1v1h-1z"/>
+    <path d="M134 22h8v1h2v2h2v3h1v7h-1v2h-16v-2h-1v-7h1v-3h2v-2h2z"/>
+  </g>
+  <path fill="#ffe9aa" opacity=".55" d="M104 29h10v-2h6v1h4v1h12v1h-32zM143 26h9v-2h5v2h7v1h-21z"/>
+  <path fill="#346379" d="M0 37l20-13 16 6 18-10 10 7 11-4 12 11 11-4 12 5 10-3 8 5 30-2 18-10 24 5v13H0z"/>
+  <path fill="#23667e" d="M0 38h200v18H0z"/>
+  <path fill="#ffcf80" d="M127 38h22v1h-22zM131 40h13v1h-13zM139 42h7v1h-7zM134 44h7v1h-7zM130 42h6v1h-6zM136 48h5v1h-5zM131 52h4v1h-4z"/>
+  <path fill="#63b5b9" d="M88 40h16v1H88zM106 44h14v1h-14zM115 49h11v1h-11zM144 50h9v1h-9zM148 42h13v1h-13zM183 48h14v1h-14z"/>
+  <g fill="#163649">
+    <use href="#fir" x="164" y="24"/><use href="#fir" x="190" y="19"/><use href="#fir" x="199" y="16"/>
+    <use href="#fir" x="7" y="21"/><use href="#fir" x="48" y="17"/>
+    <path d="M151 43v-2h8v-3h8v-3h8v-2h13v-3h12v13zM0 34h11v3h28v-5h7v-2h21v13H0z"/>
+    <path d="M171 35l2-15h-2v-3h2v-5h-2l6-5V4h1v3l6 5h-2v5h2v3h-2l2 15z"/>
+  </g>
+  <path fill="#f05d45" d="M174 11l3-3 4 3zM174 20h6v4h-6zM173 29h8v4h-8z"/>
+  <path fill="#ffdb9c" d="M174 24h6v5h-7zM173 33h8v2h-8z"/>
+  <path fill="#fff790" d="M174 13h7v4h-7z"/>
+  <path fill="#ffed9e" opacity=".24" d="M174 14l-32-3v8l32-3z"/>
+  <path fill="url(#shade)" d="M0 0h200v56H0z"/>
+</svg>

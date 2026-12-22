@@ -43,7 +43,7 @@ function tab(storage = new Map(), protocol = 'http:') {
   assert.equal(net.state.online, false);
   net.start(s => states.push(s), m => messages.push(m), m => notices.push(m));
   const page = {net, notices, messages, states, storage, get state(){ return net.state; },
-    get requests(){ return requests; }, close(){ events.pagehide?.(); }};
+    get requests(){ return requests; }, close(){ events.pagehide?.(); }, resume(){ events.pageshow(); }};
   tabs.push(page);
   return page;
 }
@@ -58,6 +58,47 @@ async function run() {
     assert.match(home.headers.get('content-type'), /html/);
     await home.arrayBuffer();
   }
+  // Exercise both event types together, including previously pending requests.
+  const applicant=tab(),recipient=tab(),another=tab(),alerts=[],sounds=[];
+  const app={window:{},Net:recipient.net,Sound:{play:s=>sounds.push(s)}};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/coop.js'),'utf8'),app);
+  app.window.Coop({own:{},notice:text=>alerts.push(text),dirty(){}});
+  await until(()=>[applicant,recipient,another].every(p=>p.state.online),'申请测试上线');
+  applicant.net.act('add',recipient.state.id);
+  await until(()=>recipient.state.requests.length===1,'第一条申请');
+  assert.equal(alerts.length,1);assert.match(alerts[0],/好友/);
+  another.net.act('add',recipient.state.id);
+  await until(()=>recipient.state.requests.length===2,'第二条申请');
+  recipient.net.act('accept',applicant.state.id);
+  await until(()=>recipient.state.friends.length&&applicant.state.friends.length,'部分处理');
+  assert.equal(alerts.length,2);
+  applicant.net.act('visit',recipient.state.id);
+  await until(()=>recipient.state.visits.length,'收到拜访');
+  assert.equal(alerts.length,3);assert.match(alerts[2],/来访|房间/);
+  assert.deepEqual(sounds,['friend','friend','friend']);
+  recipient.net.act('deny',applicant.state.id);
+  await until(()=>!recipient.state.visits.length,'拒绝拜访');
+  assert.equal(alerts.length,3);
+  recipient.close();
+  await until(()=>!applicant.state.friends[0].online,'接收方暂时离线');
+  recipient.resume();
+  await until(()=>recipient.state.online&&recipient.state.requests.length===1,'重连保留待处理申请');
+  assert.equal(alerts.length,3);
+  recipient.net.act('decline',another.state.id);
+  await until(()=>!recipient.state.requests.length,'清空好友申请');
+  assert.equal(alerts.length,3);
+  recipient.close();
+  await until(()=>!applicant.state.friends[0].online,'离线后可接收新申请');
+  const sent=()=>another.notices.filter(t=>t==='已发送好友申请').length;
+  another.net.act('add',recipient.state.id);
+  await until(()=>sent()===2,'离线期间再次申请');
+  const returning=tab(recipient.storage);
+  app.Net=returning.net;
+  app.window.Coop({own:{},notice:text=>alerts.push(text),dirty(){}});
+  await until(()=>returning.state.requests.length===1,'首次登录提示未处理申请');
+  assert.equal(alerts.length,4);assert.match(alerts.at(-1),/好友/);
+  assert.equal(sounds.length,4);
+  for(const p of [applicant,returning,another])p.close();
   const a = tab(), b = tab();
   await until(() => a.state.online && b.state.online, '两名玩家首次登录');
   const first = a.state.id, second = b.state.id;

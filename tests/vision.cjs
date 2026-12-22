@@ -1,11 +1,9 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
-global.window=global;
-global.View={create:()=>({fx(){},invalidate(){}})};
-global.Sound={play(){},scene(){}};
-Object.defineProperty(global,'localStorage',{value:{getItem(){},setItem(){}}});
-for(const name of ['raster','skins','world','inventory','vision','ground','combat','minimap','game'])require('../src/'+name+'.js');
+require('./game-fixture.cjs').install();
+require('../src/ground.js');
+require('../src/minimap.js');
 
 function island(objects=[],edits={}){
   const g=Game.create(undefined,{vision:true});
@@ -14,12 +12,12 @@ function island(objects=[],edits={}){
   return g
 }
 
-test('auto sight only darkens enclosed rooms, independently for each player',()=>{
+test('moonlight outside and indoor darkness are independent for each player',()=>{
   const g=Game.create();
   g.s.minute=0;
   g.s.edits['1,1']=[0,1,2];g.changed(true);
-  assert.equal(g.sight().at(3,1),1);
-  assert(g.sight().full);
+  assert(g.sight().at(3,1)>0&&g.sight().at(3,1)<1);
+  assert(g.sight().outdoors);
   g.start(require('../maps/01-snowpost.json'));
   const door=g.w.objects.find(o=>o.kind==='door');
   assert(g.w.solid(door.x,door.z));
@@ -29,12 +27,12 @@ test('auto sight only darkens enclosed rooms, independently for each player',()=
   const visitor=g.actor(hut.x,hut.z+4);
   Object.assign(g.p,{x:hut.x,z:hut.z,y:hut.y});
   assert(!g.sight().full);
-  assert(g.sight(visitor).full);
+  assert(g.sight(visitor).outdoors&&g.sight(visitor).sun<1);
   assert.equal(g.sight().at(hut.x-5,hut.z),0);
   assert(g.sight().at(hut.x,hut.z)>g.sight().at(hut.x+2,hut.z+2));
   assert(g.sight().at(hut.x,hut.z+4)>0,'view through the doorway');
   g.p.z+=4;
-  assert(g.sight().full);
+  assert(g.sight().outdoors);
   g.changeFloor(true);
   assert(!g.sight().full);
   assert.equal(g.sight().at(30,7),0);
@@ -47,7 +45,46 @@ test('auto sight only darkens enclosed rooms, independently for each player',()=
     if(!g.w.solid(x,z))assert(archive.at(x,z)>0,'dark spot in archive '+[x,z]);
   }
   g.changeFloor(false);
+  assert(g.sight().outdoors);
+});
+
+test('daylight, rain, fog and snow follow the saved game clock',()=>{
+  const g=Game.create(),s=g.s;
   assert(g.sight().full);
+  const crop=Object.values(s.plots)[0];
+  Object.assign(crop,{plant:'turnip',age:0,water:false});
+  s.minute=539;g.tick(.1,{});assert(!crop.water);
+  s.minute=540;g.tick(.1,{});assert(!crop.water);
+  s.minute=552;g.tick(.1,{});assert(crop.water&&crop.age>0);
+  s.minute=564;
+  assert.equal(World.weather(s),World.climates.rain);
+  assert.equal(World.weather(s,'snow'),World.climates.snow);
+  assert(g.sight().sun<1);
+  s.minute=744;assert.equal(World.weather(s,'forest'),World.climates.fog);
+  assert.equal(World.weather(s,'lab').visibility,1);
+  s.minute=1439.99;g.tick(.02,{});assert.equal(s.day,2);assert(s.minute<1);
+  assert(g.sight().sun>0&&g.sight().sun<.6);
+  const lamp=s.objects.find(o=>o.kind==='lamp');
+  assert.equal(g.sight().light(lamp),1)
+});
+
+test('weather blends precipitation, fog, daylight and visibility across forecasts and midnight',()=>{
+  for(const theme of ['home','forest','snow']){
+    const at=(minute,day=1)=>World.weather({minute,day},theme);
+    const precipitation=theme==='snow'?'snow':'rain';
+    assert.equal(at(540).light,1);
+    assert.equal(at(552)[precipitation],.5);
+    assert.equal(at(720)[precipitation],1);
+    assert.equal(at(732)[precipitation],.5);assert.equal(at(732).fog,.5);
+    assert.equal(at(732).visibility,(at(719).visibility+at(744).visibility)/2);
+    assert.equal(at(732).light,(at(719).light+at(744).light)/2);
+    assert.equal(at(912).fog,.5);
+    assert.equal(at(0,3).light,at(1439,2).light);
+    assert.equal(at(12,3)[precipitation],.5);
+    assert.equal(at(24,3).visibility,1);
+    assert.equal(at(181),at(179))
+  }
+  assert.equal(World.weather({minute:732,day:1},'lab'),World.climates.lab)
 });
 
 test('closing and reopening a roofless block ring switches sight for each viewer',()=>{
@@ -85,9 +122,9 @@ test('fences and low blocks can share a boundary, including during co-op carry p
   g.changed(true);
   assert.equal(g.sight().at(0,1),0,'touching corners close the ring');
   g.carry={...objects[0]};
-  assert(g.sight().full);
+  assert(g.sight().outdoors);
   g.carry=null;
-  assert(!g.sight().full);
+  assert(!g.sight().outdoors);
   objects.pop();
   g.s.edits['1,1']=[0,1];
   objects.push({kind:'lamp',x:0,z:1});
@@ -96,9 +133,9 @@ test('fences and low blocks can share a boundary, including during co-op carry p
   assert.equal(g.sight().at(0,1),1,'lamp lights the enclosure');
   g.guest=true;
   g.remoteHand={held:{kind:'block',x:1,z:1,y:1}};
-  assert(g.sight().full);
+  assert(g.sight().outdoors);
   g.remoteHand=null;
-  assert(!g.sight().full);
+  assert(!g.sight().outdoors);
   assert(Vision.create(g,false)().full);
 });
 
@@ -106,11 +143,11 @@ test('an open shaft stays outdoors until the player walks under the roof',()=>{
   const g=Game.create();
   Object.assign(g.s,{minute:0,objects:[],edits:{'0,1':[-5,-4,-3],'1,1':[-5,-4,-3,0]}});
   g.changed(true);g.p.y=-3;
-  assert(g.sight().full);
+  assert(g.sight().outdoors);
   g.p.x=1;
   assert.equal(g.sight().at(1,1),0);
   g.p.x=0;
-  assert(g.sight().full)
+  assert(g.sight().outdoors)
 });
 
 test('a one-block step is transparent, a two-block wall hides the far side from each viewer',()=>{
@@ -241,6 +278,7 @@ test('automatic aiming needs light, while a manually directed shot still works i
     const e=Combat.spawn(g.run.c,g.p.x+3,g.p.z);
     Object.assign(g.p,{dx:0,dz:1});
     g.tick(.01,{attack:true,aim:manual?e:null});
+    g.tick(.01,{});
     assert.equal(g.run.c.shots[0].dx,minute||manual?1:0);
   }
 });

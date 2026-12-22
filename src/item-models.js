@@ -20,6 +20,9 @@ window.ItemModels=(()=>{
     [x,y-w*.27,z,w,w*.54,d,c],[x,y-w*.5,z,w*.54,w,d,c],[x,y-w*.43,z,w*.86,w*.86,d,c]
   ];
   const parts={
+    collector:[[0,0,0,6,4,4,'navy'],[-4,4,0,7,6,6,'amber'],[-7,4,-.1,2,6,6.5,'slate'],
+      [-4,6,3,4,1,1,'ice'],[-3,10,0,4,1,3,'teal'],[1,4,0,3,6,6,'navy'],
+      [4,5,0,3,4,4,'steel'],[6,5.5,0,2,3,3,'mist'],[8,6.3,0,2,1.4,1.4,'ice']],
     wood:[[0,1,0,16,4,7,'chestnut'],[0,0,0,16,6,5,'timber'],[0,6,0,16,1,3,'oak'],
       [-2,5,2.4,11,.6,1.2,'sand'],[2,1,3.5,9,.8,.4,'bark'],[3,3,3.5,8,.8,.5,'oak'],
       [-5,2.5,3.5,5,1,.6,'timber'],[3,5,-1.9,2.5,3,2.4,'chestnut'],[3,8,-1.9,2,.5,2,'sand'],
@@ -117,6 +120,8 @@ window.ItemModels=(()=>{
       [0,1.1,1.9,7,10.8,.34,'oak'],[0,1.55,2,6.2,10,.4,c],[2,-1,0,1.6,3,.5,'scarlet']]
   }
   parts.book=[...journal('jade'),[0,6,2.3,4,3,.4,'cream'],[0,7.4,2.6,3,.5,.3,'chestnut'],[0,4,2.3,3,.7,.4,'gold']];
+  parts.blueprint=[...journal('scarlet'),[0,4,2.3,5,1,.4,'gold'],[0,6,2.3,1,4,.4,'cream'],[0,4,2.7,1,1,.4,'white'],[0,10,2.3,5,.6,.4,'cream']];
+  parts.blastPlan=[...journal('slate'),[0,4,2.3,5,4,.4,'mist'],[0,4,2.6,3,2.5,.4,'amber'],[0,4,2.9,1,1.5,.4,'gold'],[-1,8,2.3,2,2,.4,'steel']];
   parts.weatherLog=[...journal('deep'),...disc(7,2.2,5,.8,'honey'),...disc(7,2.6,4,.5,'blue'),
     [0,4,3,1,6,.4,'white'],[0,6.5,3,5,1,.4,'white'],[0,6.5,3.3,1,1,.5,'red'],[4,3,0,3,2,4.3,'oak']];
   function scroll(c){
@@ -128,9 +133,27 @@ window.ItemModels=(()=>{
     ...pair(s=>[[s,5,1.65,.7,1.4,.5,'ink']])];
   parts.hasteScroll=[...scroll('deep'),[0,7,.7,6,1.5,.5,'aqua'],[-.75,5.5,.7,4.5,1.5,.5,'teal'],
     [-1.5,4,.7,3,1.5,.5,'ice'],[-1.4,3,.7,1,2,.6,'sky']];
+  parts.frostScroll=[...scroll('sea'),...disc(5.2,1,7,.6,'blue'),[0,1.7,1.5,1,7,.5,'ice'],[0,4.7,1.5,7,1,.5,'ice'],
+    ...pair(s=>pair(t=>[[s*1.8,4.6+t*1.8,1.5,1.2,1.2,.5,'sky']])),[0,4.3,1.8,1.8,1.8,.4,'white']];
+  parts.lightningScroll=[...scroll('violet'),[1,7,1,3,1.4,.7,'gold'],[0,5.5,1,3,1.5,.7,'gold'],
+    [0,4.5,1,5,1,.7,'cream'],[0,3.1,1,2,1.4,.7,'honey'],[-1,1.8,1,1.5,1.3,.7,'honey']];
+  parts.wispScroll=[...scroll('deep'),...disc(4.6,1,5.5,1,'teal'),[0,6.5,1,1.8,2,.8,'teal'],
+    ...disc(4.2,1.6,4,.6,'aqua'),...pair(s=>[[s,4,2,.6,1,.5,'pine']])];
+  parts.sentinelScroll=[...scroll('slate'),[0,2,1,6,1,.6,'steel'],[0,3,1,3,3,.6,'amber'],
+    ...disc(6.7,1.3,4,.6,'gold'),[0,6.1,1.7,1.3,1.3,.4,'cream']];
+  parts.mendScroll=[...scroll('rose'),...disc(5,1,7,.6,'scarlet'),[0,2,1.5,2,6,.6,'white'],[0,4,1.5,6,2,.6,'white']];
+  parts.barrierScroll=[...scroll('jade'),[0,4,1,6,4,.6,'deep'],[0,3,1,4,1,.6,'deep'],[0,2,1,2,1,.6,'deep'],
+    [0,4,1.5,1,4,.5,'aqua'],[0,5.5,1.5,4,1,.5,'aqua']];
   const plans={
-    blueprint:[[0,6,6,2,'white'],[-2,4,2,2,'cream'],[2,5,1,1,'ice']],
-    blastPlan:[[0,3.5,5.5,4,'mist'],[0,3.5,3,2.5,'amber'],[0,7.5,2.5,1.5,'cream']],
+    daggerPlan:[[0,3,1,6,'honey'],[0,5,4,1,'gold'],[0,6,2,2,'ice'],[0,8,1,1,'white']],
+    spearPlan:[[0,2,1,7,'honey'],[0,6,2,2,'ice'],[0,8,1,1,'white'],[-1.5,5,2,1,'red']],
+    glaivePlan:[[0,2,1,7,'gold'],[1,5,2,3,'ice'],[2,7,1,2,'white']],
+    tridentPlan:[[0,2,1,7,'honey'],[0,5,6,1,'cream'],[-2.5,6,1,3,'ice'],[2.5,6,1,3,'ice']],
+    halberdPlan:[[0,2,1,7,'white'],[1,5,4,1,'gold'],[2,4,1,4,'ice'],[-2,5,1,2,'ice']],
+    macePlan:[[0,2,1,7,'gold'],[0,5,3,3,'mist'],[0,6,5,1,'ice']],
+    maulPlan:[[0,2,1,7,'honey'],[0,5,6,3,'slate'],[0,7,6,1,'white']],
+    greataxePlan:[[0,2,1,7,'honey'],[0,6,5,1,'white'],[-2.5,5,1.5,3,'ice'],[2.5,5,1.5,3,'ice']],
+    anchorPlan:[[0,3,1,6,'white'],[0,7,4,1,'gold'],[0,3,6,1,'white'],[-2.5,4,1,1.5,'ice'],[2.5,4,1,1.5,'ice']],
     wildCrossbowPlan:[[0,3,1,6,'white'],[0,6,6,1,'red'],[-2.5,5,1,1,'ice'],[2.5,5,1,1,'ice']],
     fanbowPlan:[[-2,3,.6,6,'aqua'],[0,3,.6,6,'aqua'],[2,3,.6,6,'aqua'],[0,5,6,1.5,'white']],
     rapierPlan:[[0,3,1,6,'ice'],[0,4.6,4,.7,'gold'],[1.6,3,.9,2,'cream']],
@@ -184,6 +207,18 @@ window.ItemModels=(()=>{
     ...pair(s=>[[-5,4.5,s*3,1.3,1.3,.6,'ink'],[-5.3,5.2,s*3.3,.5,.5,.3,'white'],
       [-.4,2.6,s*3,3,1.9,2,'jade'],[.7,2.2,s*4,2,1,1.5,'teal'],
       [6,5,s*1.5,2.7,1.7,2.5,'teal'],[6.5,6,s*2.8,2.8,1.7,1.9,'aqua']])];
+
+  // Shoulder straps, side pockets, flap and clasp on the ground models.
+  for(const [k,body,flap,trim] of [['canvasPack','timber','oak','bark'],['trailPack','jade','teal','pine'],['surveyPack','sea','blue','navy']]){
+    parts[k]=[
+      [0,0,0,10,11,6,body],[0,0,0,10.4,1,6.3,trim],[0,7,0,11,4.5,7,flap],
+      [0,1.5,3.4,8,4,2,trim],[0,2,3.6,7,3.4,2,body],[0,5,3.9,2.3,4,1,trim],
+      [0,5.6,4.4,1.6,1.7,1,'honey'],[0,12.5,0,5,1,1,trim],
+      ...pair(s=>[[2*s,11,0,1,2,1,trim],[3*s,2,-3.5,1.7,8,2,trim],
+        [5.6*s,1,0,2,5,4,body],[5.6*s,5,0,2.3,1.4,4.3,flap]]),
+      ...(k==='surveyPack'?[[0,10,1,15,3,4,'oak'],...pair(s=>[ [4*s,9.8,1,1,3.5,4.4,'bark'] ])]:[])
+    ]
+  }
 
   // Pose weapons by the grip, then normalise the entire model once. The
   // bounding cylinder keeps a fixed scale and pivot through a full turn.

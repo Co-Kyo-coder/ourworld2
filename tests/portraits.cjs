@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 global.window=global;
-for(const m of ['raster','skins','portraits','portrait-store','world','inventory','game','coop'])require('../src/'+m+'.js');
+for(const m of ['raster','skins','portraits','portrait-store','attacks','world','inventory','game','coop'])require('../src/'+m+'.js');
 const original=require('../examples/柚巴-动态立绘.json');
 const parse=data=>Skins.parse(JSON.stringify(data));
 test('portrait attachment survives model, wardrobe, and portable save round trips',()=>{

@@ -26,48 +26,59 @@
   const eyeInView = (e,p,sight) => e?.alert > 0 && dist(e,p) <= TYPES.frostEye.sight && sight.visible(e);
   // Navigation is host-only. Keep the combat snapshot plain JSON for co-op.
   const navigation = new WeakMap();
-  // The sword can leave the first two recoveries early. Put that exact
-  // time back into the finisher so a full held combo keeps its cadence.
-  const linkWindow=.14;
-  const cuts = [
-    {kind:'sweep', duration:.34, wind:.031, end:.156, reach:0, power:1, sound:'slash'},
-    {kind:'cleave',duration:.39, wind:.055, end:.155, reach:.2, power:1.2, sound:'cleave'},
-    {kind:'spin',  duration:.54, wind:.075, end:.385, reach:.23, power:1.5, sound:'spin'}
-  ];
-  const punch={damage:12,reach:1.08,delay:.3,motion:{type:'thrust',width:.22,wind:.16}};
-  const attackSpec=k=>k==='unarmed'?punch:World.armory[k];
-  const swingSound=(combo,weapon)=>weapon==='unarmed'?'punch':cuts[combo].sound;
+  const starter={damage:24,reach:1.66,delay:.34},punch={damage:12,reach:1.08,delay:.3};
+  const attackSpec=k=>k==='sword'?starter:k==='unarmed'?punch:World.armory[k];
+  const swingSound=(kind,weapon)=>weapon==='unarmed'?'punch':kind==='sweep'?'slash':kind;
   const attackState = () => ({ cooldown: 0, combo: 0, saved:0, lastSwing: -10, warned: false,
     down:false, buffered:null, swing:null,kick:0,drift:0 });
   function resetHands(c){c.hands=[attackState(),attackState()]}
   // Animation and collision share one clock. Sweep the interval between
   // physics ticks so a fast tip doesn't skip a target on a slow frame.
-  function stroke(combo,attack,weapon,swing){
+  function stroke(combo,attack,weapon='sword',swing){
     if(!attack)return null;
-    const motion=weapon&&attackSpec(weapon)?.motion;
-    const move=cuts[combo],duration=swing?.duration??move.duration;
-    const kind=motion?(motion.type==='arc'?abs(motion.turn)>5?'spin':'sweep':'cleave'):move.kind;
-    const t=1-attack,start=motion?motion.wind*.63:move.wind/duration;
-    const end=motion?start+(1-motion.wind)*.41:move.end/duration;
+    const profile=World.attacks[weapon],move=profile.steps[combo];
+    if(swing?.rotating)return {kind:'spin',motion:move.motion,wind:1,cut:swing.cut,recover:swing.spent?1:0,step:0};
+    const {motion,kind}=move,base=move.duration??attackSpec(weapon).delay,duration=swing?.duration??base;
+    // Linked recovery extends the tail only. Contact stays on the same frame.
+    const t=1-attack,start=motion?motion.wind*.63*base/duration:move.wind/duration;
+    const end=motion?start+(1-motion.wind)*.41*base/duration:move.end/duration;
     const wind=min(1,t/start),cut=max(0,min(1,(t-start)/(end-start))),recover=max(0,(t-end)/(1-end));
     const from=swing?.from;
-    return {kind,wind,cut,recover,motion,step:combo,chain:!!from,link:from?wind:0,
-      fromCut:from?.cut??0,fromRecover:from?.recover??0,fromTurn:from?.turn??0}
+    return {kind,wind,cut,recover,motion,tip:motion?.tip??profile.tip,step:combo,chain:!!from,link:from?wind:0,
+      previous:from&&profile.steps[combo-1],fromCut:from?.cut??0,fromRecover:from?.recover??0,fromTurn:from?.turn??0}
   }
-  function preview(t){
-    t%=1.8;
+  function drawPose(charge,elapsed){
+    return {level:elapsed+1e-8>=charge.seconds?1:elapsed/charge.seconds,fullAge:max(0,elapsed-charge.seconds)}
+  }
+  function preview(t,weapon='sword'){
+    const profile=World.attacks[weapon],spec=attackSpec(weapon);
+    const {steps,link=0,charge}=profile,delay=spec?.delay??.48;
+    if(profile.spinThrow){
+      const {period}=profile.spinThrow;
+      t%=2*period+1;
+      return t<2*period?{attack:1,stroke:stroke(0,1,weapon,{rotating:true,cut:t/period})}:
+        {attack:0,weapon:null,flight:t-2*period}
+    }
+    if(profile.mode!=='melee'){
+      const duration=min(.64,delay),hold=charge?charge.seconds+.32:0;
+      t%=hold+duration+.56;
+      if(t<hold)return {charge:drawPose(charge,t),attack:0};
+      t-=hold;
+      return {attack:max(0,1-t/duration),kick:(spec?.kick||0)*Math.exp(-12*t)}
+    }
+    t%=steps.reduce((sum,step)=>sum+(step.duration??delay),0)+.53;
     let from;
-    for(let i=0;i<cuts.length;i++){
-      const duration=cuts[i].duration+(i===2?2*linkWindow:0);
-      const d=duration-(i<2?linkWindow:0);
+    for(const [i,step] of steps.entries()){
+      const last=i===steps.length-1,duration=(step.duration??delay)+(last?i*link:0);
+      const d=duration-(last?0:link);
       if(t+1e-8<d){
         const attack=1-t/duration;
-        return {attack,stroke:stroke(i,attack,'sword',{duration,from})}
+        return {attack,stroke:stroke(i,attack,weapon,{duration,from})}
       }
-      if(i<2)from=stroke(i,linkWindow/duration,'sword');
+      if(link&&!last)from=stroke(i,link/duration,weapon);
       t=max(0,t-d)
     }
-    return {}
+    return {attack:0,stroke:null}
   }
   function unit(x, z) {
     const n = hypot(x, z);
@@ -346,22 +357,23 @@
       const hostile = s.kind === 'zap', travel = min(s.range - s.travel, s.speed * dt);
       const count = Math.ceil(travel / .1);
       for (let i = 0; i < count; i++) {
-        s.x += s.dx * travel / count;
-        s.z += s.dz * travel / count;
-        s.travel += travel / count;
-        if (env.solid(s.x, s.z)) {
+        const x=s.x+s.dx*travel/count,z=s.z+s.dz*travel/count;
+        const anchor=s.kind==='anchor';
+        if (env.solid(x,z)||anchor&&!free(env.solid,x,z,.18)) {
           s.done = true;
           effect(c, 'spark', s, .16, { hostile,dx:-s.dx,dz:-s.dz,kind:s.kind });
           break;
         }
+        s.x=x;s.z=z;s.travel+=travel/count;
         const victim = (hostile ? party : c.enemies).find(a => a.hp > 0 &&
-          dist(s, a) <= (hostile ? .34 : TYPES[a.kind].radius + .07) && clear(s, a, env.solid));
+          dist(s, a) <= (hostile ? .34 : TYPES[a.kind].radius + (anchor?.32:.07)) && clear(s, a, env.solid));
         if (victim) {
           impact(c,s.slot===1&&env.partner?env.partner:env,s,victim);
           s.done = true;
           break;
         }
       }
+      if(s.kind==='anchor'&&(s.done||s.travel>=s.range-.00001))env.landAnchor?.(s)
     }
     // Choose a single hit sound from the combined damage of this frame's
     // pellets. Later hits in the same burst may still score a kill.
@@ -379,11 +391,12 @@
   function facing(c, env, melee, reach) {
     const { player: p, aim, solid } = env;
     const manual = aim && dist(p, aim) > .15;
+    const range=(reach||(melee?2.35:8))*(melee?1:env.visibility?.(p)??1);
     let [dx, dz] = manual ? unit(aim.x - p.x, aim.z - p.z) : unit(p.dx, p.dz);
     let best = Infinity, target;
     for (const e of c.enemies) {
       const d = dist(p, e);
-      if (d > (reach||(melee ? 2.35 : 8)) || e.hp <= 0 || (env.visible && !env.visible(e))) continue;
+      if (d > range || e.hp <= 0 || (env.visible && !env.visible(e))) continue;
       const dot = ((e.x - p.x) * dx + (e.z - p.z) * dz) / max(d, .001);
       if (manual && dot < (melee ? .22 : .94) && dist(e, aim) > .76) continue;
       const score = manual ? (1 - dot) * 4 + dist(e, aim) : d;
@@ -393,21 +406,25 @@
     return [dx, dz];
   }
   function advanceSwing(c,env,hand,slot){
-    const s=hand.swing,p=env.player,move=cuts[hand.combo];
+    const s=hand.swing,p=env.player,move=World.attacks[s.weapon].steps[hand.combo];
     p.attack=max(0,hand.cooldown/s.duration);
     const pose=stroke(hand.combo,p.attack,s.weapon,s);
-    if(!pose)hand.swing=null;
     if(pose&&pose.wind<1)return;
     const prev=s.cut,q=pose?pose.cut:1;
-    if(q<=prev)return;
+    if(q>prev)sweepHit(c,env,hand,slot,move,prev,q);
+    if(!pose)hand.swing=null
+  }
+  function sweepHit(c,env,hand,slot,move,prev,q){
+    const s=hand.swing,p=env.player;
     s.cut=q;
-    const m=attackSpec(s.weapon)?.motion,vertical=move.kind==='cleave',spin=move.kind==='spin';
+    const m=move.motion,vertical=move.kind==='cleave',spin=move.kind==='spin';
     const contact=m?.type==='thrust' ? .68 : .62;
     if(vertical&&(prev>=contact||q<contact))return;
     const arc=m?.turn??(spin?TAU:2.8),mid=(m?.start??(spin?-.94:-1.4))+arc*(prev+q)*.5;
     for(const e of c.enemies){
       const d=dist(p,e),radius=TYPES[e.kind].radius;
-      if(e.hp<=0||d>s.range+radius*.5||s.hit.includes(e.id))continue;
+      if(e.hp<=0||d>s.range+radius*.5)continue;
+      if(s.rotating?q+1e-8<(s.nextHit[e.id]??0):s.hit.includes(e.id))continue;
       const x=e.x-p.x,z=e.z-p.z;
       const front=x*s.dx+z*s.dz,side=x*s.dz-z*s.dx;
       if(vertical){
@@ -420,10 +437,59 @@
       if(!clear(p,e,env.solid,.035))continue;
       const kind=s.weapon==='unarmed'?'punch':m?.type==='thrust'?'thrust':move.kind;
       if(!strike(c,env,e,s.damage,false,{kind,slot,melee:true,weapon:s.weapon,volley:s.at,dx:d?x:s.dx,dz:d?z:s.dz}))continue;
+      // Count a full turn from contact, even when the arc straddles the starting angle.
+      if(s.rotating){s.nextHit[e.id]=q+1;continue}
       s.hit.push(e.id);
       // One swing wears the blade only once, even when it catches a crowd.
       if(s.hit.length===1&&s.weapon!=='unarmed'&&env.wearWeapon?.(s.weapon,s.weaponId)===true)s.broken=true
     }
+  }
+  function spinThrow(c,env,slot,hand,dt,profile,spec,press){
+    const p=env.player,{period,drain,power,range,speed}=profile.spinThrow;
+    let s=hand.swing;
+    if(env.cancelAttack){hand.swing=null;p.attack=0;return}
+    if(!s){
+      if(!press||hand.cooldown>1e-8)return;
+      if(p.energy<1){env.notify('体力不足',{bolt:0});return}
+      const [dx,dz]=facing(c,env,false,range);
+      s=hand.swing={weapon:env.weapon,weaponId:env.weaponId,at:c.clock,rotating:true,
+        dx,dz,cut:0,nextHit:{},range:spec.reach,damage:round(spec.damage*power)};
+      hand.combo=0;
+      attackSound(c,hand,env,'spin')
+    }
+    if(env.aim)s.aim={x:env.aim.x,z:env.aim.z};
+    if(env.attack){
+      p.attack=1;
+      if(s.spent)return;
+      const elapsed=min(dt,p.energy/drain);
+      p.energy=max(0,p.energy-elapsed*drain);
+      const end=s.cut+elapsed/period;
+      while(s.cut<end){
+        const next=Math.floor(s.cut)+1;
+        sweepHit(c,env,hand,slot,profile.steps[0],s.cut,min(next,end));
+        if(s.cut===next){
+          s.at=c.clock;delete s.stop;
+          attackSound(c,hand,env,'spin')
+        }
+      }
+      if(p.energy<1e-8){p.energy=0;s.spent=true}
+      return
+    }
+    // Use the release aim, independent of which way the rotating model faces.
+    const aim=s.aim;
+    const [dx,dz]=aim&&dist(p,aim)>.15?unit(aim.x-p.x,aim.z-p.z):facing(c,env,false,range);
+    hand.swing=null;hand.cooldown=.35;p.attack=0;p.dx=dx;p.dz=dz;
+    const broken=env.wearWeapon?.(s.weapon,s.weaponId)===true;
+    const cargo=!broken&&env.throwAnchor?.(s.weaponId);
+    if(!broken&&env.throwAnchor&&!cargo)return;
+    c.shots.push({kind:'anchor',weapon:s.weapon,slot,x:p.x,z:p.z,dx,dz,range,speed,travel:0,
+      damage:spec.damage,volley:c.clock,cargo});
+    c[slot?'weapon2':'weapon']=env.weapon;
+    attackSound(c,hand,env,'slash')
+  }
+  function attackSound(c,hand,env,sound){
+    hand.attackSound={at:c.clock,sound};
+    env.sound(sound)
   }
   function cast(c,env,slot,hand,party,dx,dz,press){
     const {player:p,spell:k}=env,spell=magic[k];
@@ -461,7 +527,7 @@
     }else shoot(c,p,k,dx,dz,spell.speed,8.5,spell.damage,slot,env.weapon);
     hand.exhausted=false;p.attack=1;p.mana-=spell.cost;hand.cooldown=spell.delay;
     env.wearWeapon?.(env.weapon,env.weaponId);
-    env.sound(k==='lightning'?'zap':k==='mend'?'heal':'cast')
+    attackSound(c,hand,env,k==='lightning'?'zap':k==='mend'?'heal':'cast')
   }
   function summons(c,env,dt){
     c.summons=c.summons.filter(a=>{
@@ -493,6 +559,7 @@
     const { player: p, bag } = env;
     const hand = c.hands[slot];
     if(hand.impact&&c.clock-hand.impact.at>.22)hand.impact=null;
+    if(hand.attackSound&&c.clock-hand.attackSound.at>.22)delete hand.attackSound;
     hand.cooldown -= dt;
     p.hurt = max(0, (p.hurt || 0) - dt * 4.2);
     hand.kick*=Math.exp(-dt*12);
@@ -508,41 +575,45 @@
     const finishing=hand.swing?.broken&&hand.cooldown>1e-8;
     const weapon = finishing ? hand.swing.weapon : empty ? (stock('sword')?'sword':'unarmed') : (env.weapon || 'unarmed');
     const weaponId=empty?undefined:env.weaponId??undefined;
-    const spec=attackSpec(weapon);
+    const spec=attackSpec(weapon),profile=World.attacks[weapon];
     // Switching copies during wind-up cancels that swing. Once it has landed,
     // changing to a spare of the same kind must not charge it for the follow-through.
     if(previous!==weapon||hand.equippedId!==(weaponId??null)){
-      if(previous!==weapon||!hand.swing?.hit.length){hand.swing=null;p.attack=0}
+      if(previous!==weapon||hand.swing?.rotating||!hand.swing?.hit.length){hand.swing=null;p.attack=0}
       hand.equippedId=weaponId??null;
-      hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false
+      hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false;
+      hand.charge=null
     }
     c[slot ? 'weapon2' : 'weapon'] = weapon;
     if (!env.attack||previous!==weapon||(!empty&&spec?.branch!=='弓弩')) hand.warned=false;
     if(p.hp<=0){
-      if(hand.swing||hand.buffered||hand.down||hand.lastSwing>=0)c.hands[slot]=attackState();
+      if(hand.swing||hand.buffered||hand.down||hand.charge||hand.lastSwing>=0)c.hands[slot]=attackState();
       p.attack=0;
       return
     }
     // Rolling cancels the active hit arc without resetting the weapon cooldown.
     if(p.dash>0){
-      hand.swing=null;hand.lastSwing=-10;hand.down=false;p.attack=0;
+      hand.swing=null;hand.charge=null;hand.lastSwing=-10;hand.down=false;p.attack=0;
       if(p.dash>.09)hand.buffered=null;
       else if(env.tap)hand.buffered=[{aim:env.aim&&{...env.aim}}];
       return
     }
-    const melee=weapon==='sword'||!!spec?.motion;
-    // Buffer distinct presses, never the held state. During the first
-    // sweep two rapid taps can request both remaining strokes.
+    const melee=profile?.mode==='melee',charge=profile?.charge;
+    if(env.cancelAttack){
+      hand.charge=null;hand.buffered=null;hand.down=false
+    }
+    // Buffer separate presses only, up to the remaining steps in a chain.
     const press=env.tap||env.attack&&!hand.down;
     hand.down=!!env.attack;
+    if(profile?.spinThrow)return spinThrow(c,env,slot,hand,dt,profile,spec,press);
     if(!melee){hand.swing=null;hand.lastSwing=-10}
     if(hand.swing)advanceSwing(c,env,hand,slot);
     else p.attack=max(0,(p.attack||0)-dt/(spec?.speed?min(.64,hand.cycle||spec.delay):.28));
-    const sword=weapon==='sword'&&hand.swing&&!hand.swing.broken&&hand.lastSwing>=0;
-    const link=sword&&hand.combo<2&&hand.cooldown<=linkWindow+1e-8;
+    const remaining=melee&&hand.swing&&!hand.swing.broken&&hand.lastSwing>=0?profile.steps.length-1-hand.combo:0;
+    const link=remaining>0&&profile.link&&hand.cooldown<=profile.link+1e-8;
     if(hand.cooldown>1e-8){
       if(press&&(melee||hand.cooldown<=.09)){
-        const limit=sword&&hand.combo===0?2:1;
+        const limit=max(1,remaining);
         hand.buffered??=[];
         if(hand.buffered.length<limit)hand.buffered.push({aim:env.aim?{x:env.aim.x,z:env.aim.z}:null})
       }
@@ -550,7 +621,7 @@
     }
     const queued=hand.buffered?.shift();
     if(!hand.buffered?.length)hand.buffered=null;
-    if (!env.attack && !press && !queued) return;
+    if (!env.attack && !press && !queued && !hand.charge) return;
     if (empty && !hand.warned) {
       hand.warned=true;
       env.notify(World.db[ammo]+'耗尽，改用'+World.db[weapon],{[ammo]:0,[weapon]:null})
@@ -559,10 +630,28 @@
     const arrows=spec?.branch==='弓弩'?spec.pellets:0;
     const iron=arrows?min(arrows,stock('ironArrow')):0;
     if(arrows&&stock('stoneArrow')<arrows-iron){
+      hand.charge=null;
       const warning=arrows>1?World.db[weapon]+'需要 '+arrows+' 支箭':'没有箭矢，请携带石箭或铁箭';
       if(!hand.warned)env.notify(warning,{stoneArrow:0,ironArrow:0});
       hand.warned=true;
       return
+    }
+    let aim=queued&&(!env.attack||hand.buffered)?queued.aim:env.aim;
+    let velocity=1;
+    if(charge){
+      const draw=hand.charge;
+      aim=aim||draw?.aim;
+      const start=draw?.start??c.clock;
+      const pose=drawPose(charge,c.clock-start);
+      // A new press can arrive in the same network packet as the release.
+      if(env.attack&&!(draw&&env.tap)){
+        hand.charge={start,...pose,aim:aim?{x:aim.x,z:aim.z}:null};
+        [p.dx,p.dz]=facing(c,{...env,aim},false,spec.reach);
+        p.attack=0;
+        return
+      }
+      hand.charge=null;
+      velocity+=pose.level*(charge.maxSpeed-1)
     }
     if(arrows||!empty&&ammo){
       for(let i=0;i<(arrows||1);i++){
@@ -573,7 +662,7 @@
       }
       hand.warned=false
     }
-    const [dx,dz]=facing(c,queued&&(!env.attack||hand.buffered)?{...env,...queued}:env,melee,spec?.reach);
+    const [dx,dz]=facing(c,aim===env.aim?env:{...env,aim},melee,weapon==='sword'?undefined:spec?.reach);
     p.dx = dx;
     p.dz = dz;
     if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued);
@@ -586,27 +675,25 @@
         const {cut,recover}=stroke(hand.combo,pose,s.weapon,s);
         from={cut,recover,turn:atan2(s.dx*dz-s.dz*dx,s.dx*dx+s.dz*dz)||0}
       }
-      hand.combo = spec ? (spec.motion.type==='arc'?abs(spec.motion.turn)>5?2:0:1)
-        : c.clock-hand.lastSwing<.85?(hand.combo+1)%3:0;
-      hand.lastSwing = c.clock;
-      const move=cuts[hand.combo];
-      const range=spec?.reach??(1.66+move.reach);
-      const damage=spec?.damage??round((24+(env.meleeBonus||0))*move.power);
-      if(!spec){
-        if(hand.combo===0)hand.saved=0;
-        if(link)hand.saved+=hand.cooldown
-      }
-      hand.cooldown=spec?.delay??(move.duration+(hand.combo===2?hand.saved:0));
+      const {steps}=profile,reset=profile.reset??(spec.delay+.4);
+      hand.combo=c.clock-hand.lastSwing<reset?(hand.combo+1)%steps.length:0;
+      if(!hand.combo)hand.saved=0;
+      if(link)hand.saved+=hand.cooldown;
+      hand.lastSwing=c.clock;
+      const move=steps[hand.combo];
+      const range=spec.reach+(move.reach??0);
+      const damage=round((spec.damage+(weapon==='sword'?env.meleeBonus||0:0))*(move.power??1));
+      hand.cooldown=(move.duration??spec.delay)+(hand.combo===steps.length-1?hand.saved:0);
       hand.swing={weapon,at:c.clock,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
       if(from)hand.swing.from=from;
       if(weaponId!=null)hand.swing.weaponId=weaponId;
       p.attack=1;
-      env.sound(swingSound(hand.combo,weapon));
+      attackSound(c,hand,env,swingSound(move.kind,weapon));
     } else if(spec?.speed){
       p.attack=1;
       const {kick,damage,pellets,spread,speed,reach}=spec;
       hand.cycle=hand.cooldown=spec.delay;
-      env.sound(kick?'shot':'bow');
+      attackSound(c,hand,env,kick?'shot':'bow');
       // Use the previous shot's residual drift after aim assist. A rested first shot is exact.
       const aim=kick?hand.drift:0;
       // Center the stronger arrows when a volley mixes both types.
@@ -614,7 +701,7 @@
       for(let i=0;i<pellets;i++){
         const a=aim+(i-(pellets-1)/2)*spread;
         const bonus=arrows?(i>=firstIron&&i<firstIron+iron?10:4):0;
-        shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed,reach,damage+bonus,slot,weapon)
+        shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage+bonus,slot,weapon)
       }
       if(weapon!=='knife')env.wearWeapon?.(weapon,weaponId);
       if(kick){
@@ -690,7 +777,7 @@
       return;
     }
     // Track living explorers. An escort can take damage but is never targeted.
-    const targets = party.filter(a => a.hp > 0 && a !== env.friend &&
+    const targets = party.filter(a => a.hp > 0 && !env.allies?.includes(a) &&
       dist(e,a) <= stats.sight && clear(e,a,env.solid,.035));
     if (!targets.length) { e.alert = max(0,e.alert-dt); return; }
     const goal = targets.reduce((a,b) => dist(e,a) <= dist(e,b) ? a : b);
@@ -761,10 +848,11 @@
     }
     e.alert = max(0, e.alert - dt);
     let goal, best = Infinity;
+    const detection=stats.sight*(env.visibility?.(e)??1);
     for (const a of party) {
       if (a.hp <= 0) continue;
-      const d = dist(e, a), bias = a === env.friend ? .72 : 0;
-      if (d > stats.sight || d + bias >= best || !clear(e, a, solid, .05)) continue;
+      const d = dist(e, a), bias = env.allies?.includes(a) ? .72 : 0;
+      if (d > detection || d + bias >= best || !clear(e, a, solid, .05)) continue;
       goal = a;
       best = d + bias;
     }
@@ -782,7 +870,7 @@
     }
   }
   function step(c, dt, env) {
-    const { player: p, friend: f, partner } = env;
+    const { player: p, allies=[], partner } = env;
     c.clock += dt;
     c.fx = c.fx.filter(fx => {
       // In co-op the clock keeps running behind both search panels.
@@ -790,9 +878,12 @@
       return (fx.age += dt) < fx.life;
     });
     const party = [p, partner?.player].filter(a => a && a.hp > 0);
-    if (f && f.hp > 0 && party.length) {
-      follow(c, f, party[0], env.solid, dt);
+    // Walk in single file through narrow doors and bridges.
+    let leader=party[0];
+    for (const f of allies) if (f.hp > 0 && leader) {
+      follow(c, f, leader, env.solid, dt);
       party.push(f);
+      leader=f;
     }
     attack(c, env, 0, dt,party);
     if (partner) attack(c, partner, 1, dt,party);
@@ -932,20 +1023,42 @@
   // at the bow. Impact sparks and damage numbers remain above the target.
   const arrowFlash=f=>f.type==='flash'&&f.kind==='bow';
   function eachArrow(c,stamp){
-    for(const s of c.shots)if(s.kind==='bow')stamp(s);
+    for(const s of c.shots)if(s.kind==='bow'||s.kind==='anchor')stamp(s);
     for(const f of c.fx)if(arrowFlash(f))stamp(f)
+  }
+  function trajectory(s,project){
+    const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64);
+    const [x,y]=pos(0),from=pos(min(s.travel,.58)),tail=pos(min(s.travel,1.35));
+    const [dx,dy]=unit(x-from[0],y-from[1]);
+    return {x,y,from,tail,dx,dy}
   }
   function drawArrow(ctx,s,project,reduceFlash=false){
     ctx.save();
     const {dot,line,burst}=fxBrush(ctx,reduceFlash);
-    if(arrowFlash(s)){
+    if(s.kind==='anchor'){
+      const {x,y,tail,dx,dy}=trajectory(s,project);
+      const scale=s.scale??1,a=s.travel*3.8,cs=cos(a)*scale,sn=sin(a)*scale;
+      const point=(u,v)=>[x+cs*u-sn*v,y+sn*u+cs*v];
+      const bar=(a,b,c,d,color,width)=>line(point(a,b),point(c,d),color,round(width*scale));
+      line(tail,[x-dx*7,y-dy*7],'#fac5758a',3);
+      for(const border of [true,false]){
+        const metal=border?OUT:'#80a7c3',rim=border?OUT:'#effcff',edge=border?2:0;
+        bar(0,-12,0,11,metal,4+edge);
+        bar(-7,-5,7,-5,border?OUT:'#f1bc57',3+edge);
+        for(const side of [-1,1]){
+          bar(0,11,side*9,7,metal,4+edge);
+          bar(side*9,7,side*10,2,rim,3+edge)
+        }
+        dot(...point(0,-12),metal,round((7+edge)*scale))
+      }
+      dot(...point(0,-12),OUT,round(3*scale));
+      bar(-1,-2,-1,8,'#d5efff',1)
+    }else if(arrowFlash(s)){
       const q=s.age/s.life;
       ctx.globalAlpha=min(1,(1-q)*3.4);
       burst(s,...project(s.x,s.z,s.y||.6),q,1-(1-q)**2)
     }else{
-      const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64);
-      const [x,y]=pos(0),from=pos(min(s.travel,.58)),tail=pos(min(s.travel,1.35));
-      const [dx,dy]=unit(x-from[0],y-from[1]);
+      const {x,y,from,tail,dx,dy}=trajectory(s,project);
       line(tail,from,'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
       for(const side of [-1,1]){
         line(from,[from[0]-dx*3-dy*side*2,from[1]-dy*3+dx*side*2],'#1abbaa',2);
@@ -1073,15 +1186,12 @@
       for(const side of [-1,1])dot(x+side*8,y+sin(time*8)*3,color,3)
     }
     for (const s of c.shots) {
-      if(s.kind==='bow'){
+      if(s.kind==='bow'||s.kind==='anchor'){
         if(!sortedArrows&&illuminate(s))drawArrow(ctx,s,project,reduceFlash);
         continue
       }
       if (!illuminate(s)) continue;
-      const pos = n => project(s.x-s.dx*n,s.z-s.dz*n,.64);
-      const [x,y] = pos(0), from = pos(min(s.travel,.58));
-      const [dx,dy]=unit(x-from[0],y-from[1]);
-      const tail=pos(min(s.travel,1.35));
+      const {x,y,from,tail,dx,dy}=trajectory(s,project);
       if(magic[s.kind]){
         const color=magic[s.kind].color;
         line(tail,from,color+'77',3);line(from,[x,y],color,4);
@@ -1170,5 +1280,5 @@
     }
     ctx.restore();
   }
-  window.Combat = { magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, swingSound, frostEye, eyeInView };
+  window.Combat = { magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, frostEye, eyeInView };
 })();

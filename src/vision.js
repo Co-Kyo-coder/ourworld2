@@ -8,7 +8,7 @@ window.Vision=(()=>{
     return t*t*(3-2*t)
   }
   const daylight=minute=>smooth(min((minute-240)/130,(1260-minute)/200));
-  const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:0;
+  const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:kind==='blastFurnace'?4:0;
 
   // Traverse cells crossed by the segment, excluding both endpoints. The
   // near wall itself is visible. Two touching corners leave no diagonal slit.
@@ -53,9 +53,7 @@ window.Vision=(()=>{
   }
 
   function layer(w,feet,under,held){
-    const xs=w.home?w.tiles.map(t=>t.x):[0,w.map.w-1],zs=w.home?w.tiles.map(t=>t.z):[0,w.map.h-1];
-    const left=min(...xs),top=min(...zs);
-    const width=max(...xs)-left+1,height=max(...zs)-top+1;
+    const {left,top,width,height}=World.bounds(w);
     const walls=w.walls?.slice()||new Uint8Array(width*height),lights=[],doors=[];
     const boundary=w.home&&!under?new Uint8Array(width*height):null;
     const index=(x,z)=>(z-top)*width+x-left;
@@ -144,8 +142,8 @@ window.Vision=(()=>{
       if(under)return o.y<=feet;
       return !w.roof(o.x,o.z,o.y)
     }
-    function field(px,pz,sun,carrier){
-      const ambient=under?0:sun,shaft=sun*.8**max(0,-feet);
+    function field(px,pz,sun,carrier,outdoors){
+      const ambient=under&&!outdoors?0:sun,shaft=sun*.8**max(0,-feet);
       const portable=carrier&&{x:carrier.x,z:carrier.z,radius:range(held.kind)};
       function brightArea(radius){
         if(ambient<1||levels)return false;
@@ -159,7 +157,7 @@ window.Vision=(()=>{
       function at(x,z){
         if(!Number.isFinite(x+z+px+pz))return 0;
         const wall=opaque&&blocked(round(x),round(z),Infinity);
-        if(opaque&&!reaches(px,pz,x,z,wall))return 0;
+        if(!outdoors&&opaque&&!reaches(px,pz,x,z,wall))return 0;
         if(ambient===1)return 1;
         let value=ambient;
         const sources=bins.get(bin(z)*65536+bin(x))||empty;
@@ -178,7 +176,7 @@ window.Vision=(()=>{
         const dx=px-o.x,dz=pz-o.z,d=max(1,abs(dx),abs(dz));
         return at(o.x+dx/d,o.z+dz/d)
       }
-      return {px,pz,sun,at,light,inLayer,brightArea,lx:carrier?.x,lz:carrier?.z,full:!opaque&&ambient===1,visible:o=>light(o)>0}
+      return {px,pz,sun,at,light,inLayer,brightArea,outdoors,lx:carrier?.x,lz:carrier?.z,full:!opaque&&ambient===1,visible:o=>light(o)>0}
     }
     return {w,feet,under,held,doors,field,inLayer,opaque,enclosed}
   }
@@ -187,16 +185,15 @@ window.Vision=(()=>{
     // Auto mode follows each viewer, independently of roof animation.
     // Explicit true/false still lets tests force the feature on or off.
     const open={full:true,sun:1,at:()=>1,light:()=>1,visible:()=>true,brightArea:()=>true};
-    const outside={...open,inLayer:o=>!g.w.home||o.y==null||!g.w.roof(o.x,o.z,o.y)};
+    const outside={...open,outdoors:true,inLayer:o=>!g.w.home||o.y==null||!g.w.roof(o.x,o.z,o.y)};
     // Co-op players share a world, but can be on opposite sides of a wall
     // or on different floors. Never include the caches in network snapshots.
     const cache=new WeakMap();
     return function sight(p=g.p){
       const {w}=g,roof=w.home&&w.roof(p.x,p.z,p.y),under=w.home&&(p.y<0||roof);
       const room=w.roomAt?.(p.x,p.z),lab=w.theme==='lab';
-      const surface=w.home&&!under;
-      if(!(enabled??(room||lab||roof||surface))){
-        if(!under)return outside;
+      if(enabled===false){
+        if(!under)return {...outside,outdoors:false};
         return {...open,inLayer:o=>o.y==null||o.y<=p.y}
       }
       const held=g.guest?g.remoteHand?.held:g.carry;
@@ -208,12 +205,17 @@ window.Vision=(()=>{
         cache.set(p,data)
       }
       const inside=room||data.enclosed(round(p.x),round(p.z));
-      if(surface&&!enabled&&!inside)return outside;
+      // Moonlight keeps open terrain navigable. Indoor line-of-sight and
+      // darkness remain separate, including when entering a roofed tunnel.
+      const outdoors=!enabled&&!inside&&!lab&&!roof;
+      const day=daylight(g.s.minute);
+      const sun=lab?0:round(outdoors?(138+117*day)*World.weather(g.s,w.theme).light:day*(inside?85:255))/255;
+      if(outdoors&&sun===1)return outside;
       const owner=g.guest?g.peer:g.p;
       const carrier=range(held?.kind)&&owner&&data.inLayer(owner)?owner:null;
-      const sun=lab?0:round(daylight(g.s.minute)*(inside?85:255))/255,prev=data.current;
-      if(!prev||data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||prev.sun!==sun||prev.lx!==carrier?.x||prev.lz!==carrier?.z){
-        data.current=data.field(p.x,p.z,sun,carrier)
+      const prev=data.current;
+      if(!prev||prev.outdoors!==outdoors||!outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||prev.sun!==sun||prev.lx!==carrier?.x||prev.lz!==carrier?.z){
+        data.current=data.field(p.x,p.z,sun,carrier,outdoors)
       }
       return data.current
     }

@@ -1,40 +1,12 @@
 'use strict';
+const wh=require('./warehouse-fixture.cjs');
 // node tests/journey.cjs
 // Use the real maps, simulation and co-op message handlers. Only the renderer,
 // sound, storage and wire are substituted. Each browser has its own globals.
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-const scripts = ['raster','skins','world','inventory','vision','maps','combat','game','coop'].map(name => {
-  const filename = 'src/' + name + '.js';
-  return new vm.Script(read(filename), {filename});
-});
-function tab(storage = new Map()) {
-  const wire = [], notices = [], menus = [];
-  const net = {
-    start(state, receive) { this.state = state; this.receive = receive; },
-    send(message) { wire.push(JSON.stringify(message)); }
-  };
-  const ctx = vm.createContext({
-    TextEncoder, console, Net: net,
-    MAP_DATA: ['01-snowpost','02-tideport'].map(n => JSON.parse(read('maps/'+n+'.json'))),
-    Sound: { play(){}, scene(){} },
-    View: { create: () => ({ fx(){}, invalidate(){} }) },
-    localStorage: { getItem:k=>storage.get(k), setItem:(k,v)=>storage.set(k,v) }
-  });
-  ctx.window = ctx;
-  // Route assertions depend on the space left after optional weapon drops.
-  // Keep the rolls reproducible within each simulated browser.
-  vm.runInContext('let seed=20891; Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)',ctx);
-  for (const s of scripts) s.runInContext(ctx);
-  const g = ctx.Game.create();
-  g.placeContents=flush=>require('./loot-actions.cjs')(g,ctx.Inventory,flush);
-  g.notice = text => notices.push(text);
-  g.menu = id => menus.push(id);
-  return {ctx,g,net,wire,storage,notices,menus};
-}
+const {tab:browser,link}=require('./coop-fixture.cjs');
+// Route assertions depend on the space left after optional weapon drops.
+const tab=storage=>browser(storage,{seed:20891,rescueRandom:()=>0});
 function frames(g,n,input={}) {
   for(let i=0;i<n;i++) g.tick(1/60,{...input});
 }
@@ -49,20 +21,11 @@ function object(g,kind,item) {
   assert(o,'missing '+kind+' '+(item||''));
   return o;
 }
+const {collectTarget}=require('./loot-actions.cjs');
 function use(g,kind,item) {
   const o=object(g,kind,item);
   at(g,o.x,o.z+Number(kind==='door'));
-  assert.equal(g.find(),o,'unexpected target '+kind);
-  g.interact();
-  if(o.giftText){
-    assert.equal(g.talk,o);
-    g.endTalk(true);
-    for(const d of [...g.run.drops].filter(d=>d.gift)){
-      at(g,d.x,d.z);assert(g.useNearby())
-    }
-  }
-  if(o.sourceId&&g.container?.key===o.sourceId)g.placeContents();
-  return o;
+  return collectTarget(g,o,d=>at(g,d.x,d.z),g.placeContents);
 }
 function collect(g,x,z) {
   const o=g.w.objects.find(o=>o.resource&&o.x===x&&o.z===z);
@@ -108,8 +71,11 @@ for(const raid of [false,true]){
     assert(d.manual&&d.loot[k]===1&&d.y===g.p.y);
     assert.equal(g.find().drop,d,k);
     g.useNearby();
-    if(raid){
-      assert(g.container.manual);g.placeContents();g.container=null;
+    if(I.spec[k].packType){
+      assert.equal(g.container.packKey,k);
+      assert(g.takeLoot({action:'pickupPack',key:g.container.key,rev:g.container.rev}))
+    }else if(raid){
+      assert(!g.container);
       assert(!g.run.loot[k])
     }
     assert.equal(g.groundDrops().length,0,k);
@@ -129,7 +95,8 @@ for(const raid of [false,true]){
     assert(Math.hypot(d.x-h.p.x,d.z-h.p.z)>.5);
     for(const other of drops)if(other!==d)assert(Math.hypot(d.x-other.x,d.z-other.z)>.4)
   }
-  for(let i=0;i<4;i++)h.useNearby();
+  h.useNearby();assert(h.container.nearby);assert.equal(h.container.grid.items.length,4);
+  h.placeContents();assert(!h.container);
   assert.equal(drops.length,0);
   assert.equal(h.own.bag.sword,1)
 }
@@ -252,7 +219,8 @@ for(const route of [0,1]){
   g.action('candidate',0); // The first skin is a valid model even though its ID is falsy.
   g.action('equip','sword');
   g.start(snow);
-  assert.equal(g.run.candidate,0);
+  const ordinary=g.w.objects.find(o=>o.restraint);
+  assert.equal(ordinary.skin,0);
   const r=g.run;
   const first=use(g,'crate','ammo');
   assert(first.used);
@@ -285,7 +253,7 @@ for(const route of [0,1]){
   assert.equal(e.hp,0);
   assert.equal(r.drops.length,1);
   const before=r.loot.iron, d=r.drops[0];
-  assert(Object.keys(d.loot).some(k=>ctx.World.sell[k]),'corpse has an extra trade item');
+  assert(Object.keys(d.loot).some(k=>ctx.World.tradeLoot.includes(k)),'corpse has an extra trade item');
   assert.deepEqual({...d.corpse},{kind:e.kind,dx:e.dx,dz:e.dz});
   const droppedIron=d.loot.iron||0;
   assert.equal(droppedIron,e.id%3===0?0:1,'base crawler loot');
@@ -314,12 +282,13 @@ for(const route of [0,1]){
   assert.equal(dismantling().length,0);
   assert.equal(r.loot.iron,before+droppedIron);
   assert.equal(s.bag.iron,originalIron);
-  use(g,'friend');
-  assert.equal(g.ally.skin,0);
+  at(g,ordinary.x,ordinary.z);g.interact();
+  assert.equal(r.allies[0].skin,0);
+  at(g,snow.exit[0]-8,snow.exit[1]-3,r.allies[0]); // Last stretch of the escort route.
   use(g,'exit');
   assert(!r.exiting,'cannot leave the escort behind');
   frames(g,145);
-  assert(ctx.World.dist(g.p,g.ally)<1.1);
+  assert(ctx.World.dist(g.p,r.allies[0])<1.1);
   g.interact();
   frames(g,60);
   assert(r.exiting && !s.returned);
@@ -334,19 +303,28 @@ for(const route of [0,1]){
   assert.equal(s.returned,1);
   assert.equal(s.friends[0].skin,0);
   assert(!s.queue.includes(0));
-  assert(s.blueprints.includes('blueprint'));
+  assert(!s.blueprints.includes('blueprint'));
+  assert(!g.bagOp({action:'useDiagram',id:s.pack.items.find(i=>i.k==='blueprint').id}));
+  assert(ctx.World.buildLock(s,'factory'));
+  assert(g.award(g.expandCost()));g.action('expand');
+  g.action('learn','factory');assert.equal(s.bag.blueprint,0);
+  assert(!ctx.World.buildLock(s,'factory'));
   assert.equal(s.bag.pass,1);
   // Store the trade goods before crafting. A run can yield several two-cell artifacts.
-  for(const i of [...s.pack.items])if(ctx.World.sell[i.k])assert(g.bagOp({action:'store',id:i.id}));
+  for(const i of [...s.pack.items])if(ctx.World.tradeLoot.includes(i.k))assert(wh.move(g,{id:i.id}));
 
   // Only the designated resident supplies the new seeds.
   at(g,0,1);
+  for(const k of ['market','smithy']){
+    assert(g.award(ctx.World.skills[k].cost));g.action('learn',k)
+  }
   assert(g.award(ctx.World.recipes.market));build(g,'market',-2,1);
+  g.action('worker',0,'trade');
   assert(g.award({scrap:3}));g.action('sellAll','scrap');
   g.action('buy','sulfurSeed');assert(!s.bag.sulfurSeed);
   g.start({...snow,enemies:[]});
-  assert.equal(g.run.candidate,ctx.World.herbalist);
-  use(g,'friend');Object.assign(g.ally,{x:snow.exit[0],z:snow.exit[1]});
+  assert.equal(use(g,'friend').skin,ctx.World.herbalist);
+  Object.assign(g.run.allies[0],{x:snow.exit[0],z:snow.exit[1]});
   use(g,'exit');frames(g,151);
   assert(ctx.World.hasHerbalist(s));
   g.action('buy','sulfurSeed');assert.equal(s.bag.sulfurSeed,3);
@@ -368,10 +346,11 @@ for(const route of [0,1]){
   g.select('sulfurSeed');g.work(plot);
   assert.equal(plot.plant,'sulfur');
   g.select('water');g.work(plot);
-  const wood=s.bag.wood;
+  const wood=ctx.World.available(s,'wood');
   g.action('sleep');
-  assert.equal(s.bag.wood,wood+4);
-  assert(plot.water && plot.age>=36);
+  assert.equal(ctx.World.available(s,'wood'),wood,'neither the trader nor an idle resident produces wood');
+  assert(plot.water && plot.age===0,'sleep does not skip the growth cycle');
+  g.tick(ctx.World.cropTime,{});
   g.work(plot);
   assert.equal(s.bag.sulfur,2);assert.equal(s.bag.sulfurSeed,2);
   g.action('learn','powder');g.action('craft','powder');
@@ -381,12 +360,12 @@ for(const route of [0,1]){
   assert(ctx.World.knows(s,'ammo'));
   assert(g.award(ctx.World.skills.gun.cost));g.action('learn','gun');g.action('craft','gun');
   assert.equal(s.weapon,'gun');
-  g.select('sulfurSeed');g.work(plot);g.select('water');g.work(plot);g.action('sleep');g.work(plot);
+  g.select('sulfurSeed');g.work(plot);g.select('water');g.work(plot);g.tick(ctx.World.cropTime,{});g.work(plot);
   g.action('craft','powder');
   const ammo=s.bag.ammo;
   g.action('craft','ammo');
   assert.equal(s.bag.ammo,ammo+ctx.World.count.ammo);
-  g.action('worker',0);g.action('worker',0);
+  g.action('worker',0,'farm');
   assert.equal(s.friends[0].job,'farm');
   g.select('seed');g.work(plot);
   frames(g,1);
@@ -397,8 +376,8 @@ for(const route of [0,1]){
   const b=tab(storage), h=b.g;
   assert(h.has('factory'));
   assert.equal(h.own.friends[0].skin,0);
-  assert(h.bagOp({action:'unload'}),'store crops and crafting materials before the next voyage');
-  assert(h.bagOp({action:'change',type:'survey'}),'make room for the second weapon and port loot');
+  assert(wh.unload(h),'store crops and crafting materials before the next voyage');
+  h.own.pack=b.ctx.Inventory.change(h.pack(),'survey').pack;assert(h.own.pack,'make room for the second weapon and port loot');
   h.start(b.ctx.Maps.find(m=>m.id===port.id));
   assert(!h.run.loot.pass);
   assert(use(h,'door').open);
@@ -406,13 +385,16 @@ for(const route of [0,1]){
   use(h,'npc');
   use(h,'exit');
   frames(h,151,{attack:true});
-  assert(h.w.home && h.own.blueprints.includes('lens'));
+  assert(h.w.home && h.own.bag.lens);
+  assert(ctx.World.buildLock(h.own,'greenhouse'));
+  assert(h.award(h.expandCost()));h.action('expand');
+  h.action('learn','greenhouse');assert.equal(h.own.bag.lens,0);
   assert.equal(h.own.cleared.length,2);
   at(h,0,-1);
   collect(h,.1,-3.2); collect(h,1,-3);
   at(h,1,1);
   build(h,'greenhouse',1,-2);
-  assert(h.bagOp({action:'unload'}),'clear contiguous space for the bow after random finds');
+  assert(wh.unload(h),'clear contiguous space for the bow after random finds');
   h.action('craft','bow');assert(!h.own.bag.bow);
   assert(h.award(ctx.World.skills.stoneArrow.cost));h.action('learn','stoneArrow');
   assert(h.award(ctx.World.skills.bow.cost));h.action('learn','bow');h.action('craft','bow');
@@ -455,6 +437,12 @@ for(const route of [0,1]){
   assert(!box.searched && !box.used && !r.loot.weatherLog);
   assert.match(notices.at(-1),/霜眼/);
   at(g,eye.x,eye.z+1.4);
+  // Force one successful boss roll through the actual death, loot and extraction path.
+  const monsterDrop=ctx.World.monsterDrop;
+  ctx.World.monsterDrop=kind=>{
+    const rolls=[.9,.01,0,.9];
+    return kind==='frostEye'?monsterDrop(kind,()=>rolls.shift()):monsterDrop(kind)
+  };
   const seen=new Set();
   for(let i=0;eye.hp>0 && i<1200;i++){
     if(eye.charge)seen.add(eye.charge.skill);
@@ -470,6 +458,10 @@ for(const route of [0,1]){
   assert(wreck.loot.magicCrystal && wreck.loot.castingCore && wreck.loot.core);
   at(g,wreck.x,wreck.z);g.interact();
   assert.equal(g.container.name,'霜眼残骸');
+  const diagram=g.container.grid.items.find(i=>i.k==='wildCrossbowPlan');
+  assert(diagram);
+  assert(g.takeLoot({key:g.container.key,rev:g.container.rev,id:diagram.id,k:diagram.k,n:1,quick:true}));
+  assert(!ctx.World.visibleSkill(g.own,'wildCrossbow'));
   use(g,'crate','weatherLog');
   assert.equal(r.loot.weatherLog,1);
   assert(!g.own.bag.weatherLog);
@@ -483,6 +475,10 @@ for(const route of [0,1]){
   use(g,'lift');
   use(g,'exit');frames(g,151);
   assert.equal(g.own.bag.weatherLog,1);
+  assert.equal(g.own.bag.wildCrossbowPlan,1);
+  assert(!ctx.World.visibleSkill(g.own,'wildCrossbow'));
+  assert(g.bagOp({action:'useDiagram',id:g.pack().items.find(i=>i.k==='wildCrossbowPlan').id}));
+  assert(ctx.World.visibleSkill(g.own,'wildCrossbow'));
   g.start(snow);
   use(g,'radio');assert(g.run.found);
   use(g,'hatch');
@@ -512,9 +508,9 @@ for(const route of [0,1]){
   use(g,'npc');use(g,'door');use(g,'crate','pass');
   assert.equal(g.run.loot.pass,1);
   use(g,'radio');use(g,'friend');
-  g.ally.hp=0;
+  g.run.allies[0].hp=0;
   frames(g,1);
-  assert.equal(g.ally,null);
+  assert.equal(g.run.allies.length,0);
   use(g,'exit');
   frames(g,151);
   assert.equal(g.own.returned,1);
@@ -525,24 +521,42 @@ for(const route of [0,1]){
   assert(use(g,'door').open,'a recovered pass opens the port even when the escort did not survive');
 }
 
+// Only the island owner runs the farm. Visitors see replanted crops without
+// spending their own seeds or receiving a second harvest.
+{
+  const a=tab(),b=tab(),h=a.g,v=b.g;
+  const store=wh.building(h.own);
+  store.grid=a.ctx.Inventory.insert(store.grid,{wireSeed:1}).pack;
+  h.own.friends.push({skin:h.own.queue.shift(),job:'farm'});
+  const {host,guest,flush}=link(a,b,'farmer');
+  const personal=JSON.stringify(v.own);
+  for(let i=0;i<3;i++){
+    h.tick(.1,{});host(.1,{});flush();
+    v.tick(.1,{});guest(.1,{});flush()
+  }
+  assert.equal(v.s.plots['4,1'].plant,'softWire');assert(v.s.plots['4,1'].water);
+  assert.equal(v.s.plots['2,1'].age,h.s.plots['2,1'].age);
+  assert.equal(h.own.crops,2);assert.equal(wh.count(h.own,'turnip'),4);
+  assert.equal(wh.count(h.own,'wireSeed'),0);
+  const walker=v.locals[0],before={x:walker.x,z:walker.z};
+  h.share();flush();v.tick(.05,{});
+  assert.equal(v.locals[0],walker,'an island update keeps the visiting client’s resident in place');
+  assert(b.ctx.World.dist(walker,before)<=.0561);
+  assert.equal(JSON.stringify(v.own),personal);
+}
+
 // The forge reflects the island owner's research, both on arrival and when
 // the owner upgrades it during a visit. No skill transfers to the visitor.
 {
-  const a=tab(),h=a.g,host=a.ctx.Coop(h);
+  const a=tab(),h=a.g;
+  h.action('learn','smithy');
   build(h,'smithy',-2,1);
   const cost=a.ctx.World.skills.furnace.cost;
   assert(h.award(cost));
   for(const upgraded of [false,true]){
     const b=tab(),v=b.g;
     v.own.learned=['stoneArrow'];
-    b.ctx.Coop(v);
-    function flush(){
-      while(b.wire.length)a.net.receive(JSON.parse(b.wire.shift()));
-      while(a.wire.length)b.net.receive(JSON.parse(a.wire.shift()));
-    }
-    for(const [side,role] of [[a,'host'],[b,'guest']])
-      side.net.state({room:{role,peer:{name:'smith'}},visits:[],requests:[]});
-    flush();
+    const {host,flush}=link(a,b,'smith',{guestFirst:true,singleRound:true});
     assert(v.guest && v.s!==v.own && object(v,'smithy'));
     assert.equal(b.ctx.World.knows(v.s,'furnace'),upgraded);
     assert.deepEqual(v.own.learned,['stoneArrow']);
@@ -554,11 +568,69 @@ for(const route of [0,1]){
       host(.06,{});flush();
       assert(b.ctx.World.knows(v.s,'furnace'),'upgrade reaches the current visitor');
       assert.deepEqual(v.own.learned,['stoneArrow']);
+      assert(h.planCraft('charcoal',2));flush();
+      assert.equal(v.s.crafting.smithy.end,h.own.orders[0].end);
+      assert.equal(v.s.crafting.smithy.duration,2700);
+      assert(!v.s.orders&&!v.own.orders.length,'visitors see the marker without receiving the queue');
+      assert(h.resolveOrder(h.own.orders[0],true));flush();
+      assert(!v.s.crafting.smithy)
     }
     for(const side of [b,a])side.net.state({room:null,visits:[],requests:[]});
     assert.equal(v.s,v.own);
     assert.deepEqual(v.own.learned,['stoneArrow']);
   }
+}
+
+// Collection is personal equipment, while the resource and its yield are shared.
+{
+  const a=tab(),b=tab(),h=a.g,v=b.g;
+  assert(v.award({collector:1}));
+  assert(v.award({hasteScroll:1}));
+  assert(v.bagOp({action:'useDiagram',id:v.pack().items.find(i=>i.k==='hasteScroll').id}));
+  const {host,flush}=link(a,b,'miner');
+  h.start(a.ctx.Maps[1]);flush();
+  assert(h.coop.learned.includes('haste')&&!h.coop.learned.includes('magicBook'));
+  h.s.minute=720;
+  const wood=h.own.bag.wood;
+  for(const [kind,key,count] of [['apple','wood',4],['pine','wood',5],['rock','stone',4],['ore','ironOre',4]]){
+    const node=h.w.objects.find(o=>{
+      if(o.kind!==kind||h.w.floor(o.x,o.z+1)!==o.y)return false;
+      at(h,o.x,o.z+1,h.peer);
+      return h.find(h.peer)===o
+    });
+    assert(node,kind);
+    at(h,node.x,node.z+1);
+    assert.notEqual(h.find(),node);
+    const index=h.w.objects.indexOf(node);
+    assert(h.w.solid(node.x,node.z));
+    const before=h.coop.cargo.items.find(i=>i.k==='collector').durability;
+    v.useNearby();flush();
+    const ticks=Math.round(h.peer.gather.duration*30);
+    frames(h,ticks);host(.1,{});flush();
+    assert(!node.gone&&!v.container&&h.peer.gather.progress>.49);
+    assert.equal(h.coop.cargo.items.find(i=>i.k==='collector').durability,before);
+    frames(h,ticks);host(.1,{});flush();
+    assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,before-1);
+    assert(node.gone&&v.w.objects[index].gone);
+    assert(!h.w.solid(node.x,node.z)&&!v.w.solid(node.x,node.z));
+    assert.equal(v.container.goods[key],count);
+    const weather=a.ctx.World.weather(h.s,h.w.theme);
+    assert(weather.rain>0&&weather.fog>0);
+    assert.equal(weather.visibility,b.ctx.World.weather(v.s,v.w.theme).visibility);
+    v.placeContents(flush);
+    v.container=null;v.send('closeBox');flush();
+    assert.equal(h.run.drops.length,0);
+    assert(!h.w.map.objects[index].gone)
+  }
+  h.finish(true,'test');flush();
+  for(const player of [h,v]){
+    assert.equal(player.own.bag.wood,wood+9);
+    assert.equal(player.own.bag.turnip,1);
+    assert.equal(player.own.bag.ironOre,5);
+  }
+  assert.equal(v.own.bag.collector,1);
+  assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,26);
+  assert(!h.own.bag.collector)
 }
 
 // Host and guest exchange serialized actions and snapshots through the
@@ -574,15 +646,7 @@ for(const route of [0,1]){
   v.own.learned=['vitality','elixir','book','magicBook','fireball','frost'];
   assert(v.award({gun:1}));
   v.action('equip','gun');
-  const ah=a.ctx.Coop(h), bv=b.ctx.Coop(v);
-  function flush() {
-    let rounds=0;
-    while (a.wire.length||b.wire.length) {
-      assert(++rounds<=20,'message loop');
-      while(a.wire.length) b.net.receive(JSON.parse(a.wire.shift()));
-      while(b.wire.length) a.net.receive(JSON.parse(b.wire.shift()));
-    }
-  }
+  const {host:ah,guest:bv,flush}=link(a,b,'mate');
   function both(n,remote={}) {
     for(let i=0;i<n;i++){
       const input={...remote};
@@ -590,9 +654,6 @@ for(const route of [0,1]){
       h.tick(1/60,{});ah(1/60,{});flush();
     }
   }
-  for(const [player,role] of [[a,'host'],[b,'guest']])
-    player.net.state({room:{role,peer:{name:'mate'}},visits:[],requests:[]});
-  flush();
   assert(v.guest && h.coop.weapon==='gun');
   h.action('equip','sword');
   assert(h.award({helmet:1}));
@@ -609,9 +670,9 @@ for(const route of [0,1]){
   h.useNearby();both(5);assert.equal(v.groundDrops().length,0);
   h.select('pick');both(4);assert.equal(v.heldWeapon(true),null);
   h.bagOp({action:'wear',slot:'head'});
-  h.bagOp({action:'store',id:h.pack().items.find(i=>i.k==='helmet').id});
+  wh.move(h,{id:h.pack().items.find(i=>i.k==='helmet').id});
   h.action('equip','unarmed');
-    build(h,'fenceGate',1,2);
+    h.own.learned.push('fenceGate');build(h,'fenceGate',1,2);
     both(16);
     const gate=object(h,'fenceGate');
     assert.equal(v.find()?.kind,'fenceGate');
@@ -632,13 +693,31 @@ for(const route of [0,1]){
   h.start(a.ctx.Maps[0]);flush();
   assert.equal(v.w.map.id,h.w.map.id);
   assert.equal(h.peer.maxHp,120);
+  // Both players can see the same physical bag. The first pickup closes it
+  // on both ends, and a repeat sent before the next frame cannot duplicate it.
+  const startPosition={...h.p};
+  v.bagOp({action:'wear',slot:'back'});flush();
+  assert.equal(v.pack().type,'none');assert(!v.own.bag.gun);
+  const down=h.groundDrops()[0];
+  assert.equal(down.packKey,'canvasPack');
+  at(h,down.x,down.z);h.useNearby();v.useNearby();flush();
+  assert.equal(v.container.key,h.container.key);assert.equal(v.container.goods.gun,1);
+  const pickup={action:'wearPack',key:v.container.key,rev:v.container.rev};
+  v.takeLoot(pickup);v.takeLoot(pickup);flush();
+  assert(!h.container&&!v.container);
+  assert(!h.takeLoot(pickup));assert.equal(h.groundDrops().length,0);
+  assert.equal(v.pack().type,'canvas');assert.equal(v.own.bag.gun,1);
+  assert(!h.own.bag.gun&&!h.run.loot.gun);
+  assert(a.ctx.Inventory.valid(h.coop.cargo,h.coop.bag));
+  Object.assign(h.p,startPosition);
+  v.bagOp({action:'equip',k:'gun'});flush();
   // A guest's own weapon can be dropped, retrieved and re-equipped with
   // one copy total. Both the active cargo and persistent bag must agree.
   const guestGun=v.pack().items.find(i=>i.k==='gun');
   v.bagOp({action:'leave',k:'gun',id:guestGun.id,n:1});flush();both(5);
   assert.equal(v.own.weapon,'unarmed');assert(!v.own.bag.gun);
   assert.equal(v.groundDrops()[0].loot.gun,1);
-  v.useNearby();flush();assert(v.container.manual);v.placeContents(flush);
+  v.useNearby();flush();assert(!v.container);
   v.container=null;v.send('closeBox');flush();both(5);
   assert.equal(v.own.bag.gun,1);assert(!h.run.loot.gun&&!h.own.bag.gun);
   v.bagOp({action:'equip',k:'gun'});flush();both(5);
@@ -739,7 +818,7 @@ for(const route of [0,1]){
   assert.equal(v.run.loot.med,supply.loot.med);
   v.interact();flush();both(7);
   assert.equal(h.run.loot.med,supply.loot.med);
-  const tradeKey=Object.keys(supply.loot).find(k=>a.ctx.World.sell[k]);
+  const tradeKey=Object.keys(supply.loot).find(k=>a.ctx.World.tradeLoot.includes(k));
   assert(tradeKey);
   const npc=object(h,'npc');
   at(h,npc.x,npc.z,h.peer);
@@ -750,7 +829,9 @@ for(const route of [0,1]){
   const gifts=h.run.drops.filter(d=>d.gift);
   assert.equal(gifts.length,2);
   for(const d of gifts){
-    at(h,d.x,d.z,h.peer);v.interact();flush()
+    if(!h.run.drops.includes(d))continue;
+    at(h,d.x,d.z,h.peer);v.interact();flush();
+    if(v.container?.nearby)v.placeContents(flush)
   }
   assert.equal(v.run.loot.brassKey,1);
   assert.equal(h.run.loot.brassKey,1);
@@ -799,7 +880,10 @@ for(const route of [0,1]){
   v.heal();flush();both(6);
   assert.equal(h.peer.hp,90);
   assert.equal(v.own.bag.med,meds-1);
+  assert.equal(object(h,'friend').x,object(v,'friend').x);
+  assert.equal(object(h,'friend').z,object(v,'friend').z);
   use(h,'friend');
+  at(h,h.w.map.exit[0]-8,h.w.map.exit[1]-3,h.run.allies[0]);
   use(h,'exit');
   assert(!h.run.exiting);
   both(140);
@@ -816,14 +900,15 @@ for(const route of [0,1]){
     assert.equal(s.friends.length,1);
     assert.equal(s.bag.blueprint,1);
     assert(s.bag[tradeKey]>=supply.loot[tradeKey]);
-    assert(s.blueprints.includes('blueprint'));
-    assert(s.bag.rapierPlan>=1&&side.ctx.World.visibleSkill(s,'rapier'));
-    assert(s.bag.shellPlan>=1&&side.ctx.World.visibleSkill(s,'shell'));
-    assert(s.bag.riflePlan>=1&&side.ctx.World.visibleSkill(s,'rifle'));
+    assert(!s.blueprints.includes('blueprint'));
+    for(const k of ['rapier','shell','rifle']){
+      assert(s.bag[k+'Plan']>=1&&!s.blueprints.includes(k+'Plan'));
+      assert(!side.ctx.World.visibleSkill(s,k),'diagram waits for use')
+    }
     assert(!side.ctx.World.knows(s,'rifle'));
     assert(!side.ctx.World.visibleSkill(s,'shotgun'));
   }
-  h.bagOp({action:'store',id:h.own.pack.items.find(i=>i.k==='pass').id}); // Only the guest carries a pass on the next visit.
+  wh.move(h,{id:h.own.pack.items.find(i=>i.k==='pass').id}); // Only the guest carries a pass on the next visit.
   h.start(a.ctx.Maps[1]);flush();
   assert(use(h,'door').open,'the party can use a guest key');
   sharedCrate('ammo');
@@ -836,14 +921,14 @@ for(const route of [0,1]){
 
   const first=a.ctx.Skins.builtins.length;
   h.own.custom.push({...a.ctx.Skins.builtins[0],name:'海星'},{...a.ctx.Skins.builtins[2],name:'小潮'});
-  h.own.friends.push({skin:first+1,job:'stone'});
+  h.own.friends.push({skin:first+1,job:'craft'});
   h.action('skin',first);flush();
   h.action('deleteSkin',first);flush();both(2);
   assert.equal(v.peerSkin.name,a.ctx.Skins.builtins[0].name);
   assert.equal(v.skin(v.locals[1].skin).name,'小潮');
   h.action('deleteSkin',first);flush();both(2);
   assert.equal(v.skin(v.locals[1].skin).name,'小潮');
-  assert.equal(v.s.friends[1].job,'stone');
+  assert.equal(v.s.friends[1].job,'craft');
 
   // A disconnected guest gets no expedition loot and returns to their own
   // island. The remaining owner can still use the single-player exit.
@@ -861,20 +946,16 @@ for(const route of [0,1]){
 // The host owns spell costs and potion consumption even when a guest changes spells mid-run.
 {
   const a=tab(),b=tab(),h=a.g,v=b.g;
-  v.own.learned=['book','magicBook','castingUnit','staff','fireball','frost'];v.own.spell='fireball';
-  assert(v.bagOp({action:'store',id:v.pack().items.find(i=>i.k==='sword').id}));
+  v.own.learned=['book','magicBook','castingUnit','staff','fireball'];v.own.spell='fireball';
+  assert(v.award({frostScroll:1}));
+  assert(v.bagOp({action:'useDiagram',id:v.pack().items.find(i=>i.k==='frostScroll').id}));
+  assert(v.award({riflePlan:1}));
+  assert(v.bagOp({action:'useDiagram',id:v.pack().items.find(i=>i.k==='riflePlan').id}));
+  assert(wh.move(v,{id:v.pack().items.find(i=>i.k==='sword').id}));
   assert(v.award({magicBook:1,staff:1,elixir:1,manaPotion:1}));
   v.action('equip','staff');
-  const host=a.ctx.Coop(h),guest=b.ctx.Coop(v);
-  for(const [player,role] of [[a,'host'],[b,'guest']])
-    player.net.state({room:{role,peer:{name:'mage'}},visits:[],requests:[]});
-  function flush(){
-    while(a.wire.length||b.wire.length){
-      while(a.wire.length)b.net.receive(JSON.parse(a.wire.shift()));
-      while(b.wire.length)a.net.receive(JSON.parse(b.wire.shift()));
-    }
-  }
-  flush();h.start(a.ctx.Maps[0]);flush();
+  const {host,guest,flush}=link(a,b,'mage');
+  h.start(a.ctx.Maps[0]);flush();
   v.bagOp({action:'spell',k:'lightning'});flush();
   assert.equal(h.coop.spell,'fireball');
   v.bagOp({action:'spell',k:'fireball',tool:'magicBook'});
@@ -904,8 +985,11 @@ for(const route of [0,1]){
   h.finish(true,'test');flush();
   for(const side of [a,b]){
     assert.equal(side.g.own.bag.castingCore,1);
-    assert(side.ctx.World.visibleSkill(side.g.own,'slime'));
-    assert(side.ctx.World.visibleSkill(side.g.own,'longbow'));
+    assert(!side.g.own.blueprints.includes('slimeScroll')&&!side.g.own.blueprints.includes('longbowPlan'));
+    assert(side.g.own.bag.slimeScroll>=1);
+    assert(side.g.own.bag.longbowPlan>=1);
+    assert(!side.ctx.World.visibleSkill(side.g.own,'slime'));
+    assert(!side.ctx.World.visibleSkill(side.g.own,'longbow'));
     assert(!side.ctx.World.visibleSkill(side.g.own,'haste'))
   }
   h.start(a.ctx.Maps[0]);flush();
@@ -915,7 +999,30 @@ for(const route of [0,1]){
   assert.equal(h.run.c.hands[1].swing.weapon,'unarmed');
   assert.equal(v.weapon,'unarmed');assert.equal(v.own.weapon,'unarmed');
   h.finish(true,'test');flush();
-  assert.equal(v.own.weapon,'unarmed');assert.equal(v.own.storage.sword,1);
+  assert.equal(v.own.weapon,'unarmed');assert.equal(wh.count(v.own,'sword'),1);
   assert(!v.own.bag.sword);
+}
+// A guest can still rescue 芽芽 when the host already has her. Random
+// rescues remain in sync but advance each island's own priority list.
+{
+  const a=tab(),b=tab(),h=a.g,v=b.g,snow=a.ctx.Maps[0];
+  h.own.friends.push({skin:1,job:'trade'});v.action('priority',3);
+  const {host,flush}=link(a,b);
+  h.start(snow);flush();
+  const random=g=>g.w.objects.find(o=>o.restraint);
+  assert.equal(object(h,'friend').skin,1);assert.equal(object(v,'friend').skin,1);
+  assert.deepEqual({...random(h)},{...random(v)});
+  const target=random(h);at(h,target.x,target.z,h.peer);
+  v.interact();flush();use(h,'friend');host(.06,{});flush();
+  assert(random(v).taken&&object(v,'friend').taken);
+  assert.deepEqual(Array.from(v.run.allies,a=>a.skin),[2,1]);
+  h.finish(true,'test');flush();
+  assert.deepEqual(Array.from(h.own.friends,f=>f.skin),[1,2]);
+  assert.equal(h.own.friends[0].job,'trade');assert(!h.own.log[0].herbalist);
+  assert.deepEqual(Array.from(v.own.friends,f=>f.skin),[1,3]);assert(v.own.log[0].herbalist);
+  h.start(snow);flush();
+  for(const g of [h,v])assert(!g.w.objects.some(o=>o.keyNpc));
+  assert.deepEqual({...random(h)},{...random(v)});
+  h.finish(false,'test');flush()
 }
 console.log('Solo and co-op expedition, rescue, production, extraction and failure passed.');

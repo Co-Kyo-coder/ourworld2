@@ -346,6 +346,26 @@
       cone(.45,.9,.04,.2,.36,.35,iron);drum(.45,1.24,.04,.38,.08,slate);
       drum(.45,1.32,.04,.31,.02,'#8aec65');beam([.48,1.24,.04],[.76,1.8,.08],.09,pine)
     }
+    function blastFurnace(){
+      B(0,0,0,1.94,.19,1.94,ink);
+      B(0,.19,0,1.82,.18,1.82,slate);
+      drum(0,.37,0,.89,1.15,oak,12);
+      cone(0,1.52,0,.88,.47,1.07,cedar,12);
+      for(const [y,r] of [[.37,.94],[1.25,.95],[1.53,.91],[2.02,.73],[2.52,.54]]){
+        drum(0,y,0,r,.14,iron,12);drum(0,y+.12,0,r+.01,.045,slate,12)
+      }
+      drum(0,2.68,0,.46,.62,iron,12);drum(0,3.24,0,.55,.18,ink,12);
+      drum(0,3.42,0,.39,.02,coral,12);
+      for(const side of [-1,1]){
+        B(side*.76,.59,0,.26,1.56,.32,ink);
+        B(side*.68,2.1,0,.42,.22,.32,honey);
+        for(const y of [.73,1.86])B(side*.76,y,0,.34,.13,.4,gold);
+        B(0,.5,side*.84,1,.72,.18,ink);
+        B(0,.56,side*.94,.75,.49,.04,coral);
+        B(0,.56,side*.97,.64,.29,.03,gold);
+        for(const x of [-.26,0,.26])B(x,.53,side*.99,.06,.6,.05,iron)
+      }
+    }
     function smithy() {
       B(0,.01,0,2.4,.2,1.8,iron);
       B(.42,.21,-.27,1.29,1.43,1.07,'#944338');
@@ -715,6 +735,36 @@
       const latch=low?.51:.9;
       leaf(.255,latch,0,.116,.18,.147,ink);
       leaf(.255,latch+.045,0,.09,.087,.235,gold)
+    }
+    // Coral upholstery, cream piping and a pair of sea-green cushions.
+    function sofa(){
+      for(const side of [-1,1]){
+        for(const z of [-.32,.32])B(side*.79,0,z,.14,.18,.14,bark);
+        B(side*.84,.28,.02,.22,.42,.86,cherry);
+        B(side*.84,.66,.02,.24,.09,.87,'#ff9865');
+        B(side*.36,.34,.105,.705,.18,.69,'#ffab78');
+        B(side*.36,.465,.448,.685,.034,.023,butter);
+        B(side*.36,.52,-.255,.70,.44,.24,coral);
+        B(side*.36,.729,-.124,.055,.053,.027,gold);
+        B(side*.528,.51,-.052,.284,.31,.145,teal);
+        B(side*.528,.55,.027,.284,.065,.015,mint)
+      }
+      B(0,.132,0,1.84,.192,.89,oak);
+      B(0,.276,.433,1.81,.053,.045,honey);
+      B(0,.29,-.365,1.85,.675,.21,cherry);
+      B(0,.93,-.316,1.856,.066,.293,'#ff9568')
+    }
+    function chair(){
+      for(const side of [-1,1]){
+        B(.279*side,0,.276,.095,.43,.095,oak);
+        B(.279*side,0,-.28,.095,1.06,.095,cedar);
+        B(.119*side,.56,-.28,.078,.44,.067,honey)
+      }
+      B(0,.37,0,.74,.115,.71,cedar);
+      B(0,.469,.045,.665,.074,.581,teal);
+      B(0,.523,.045,.638,.048,.56,mint);
+      B(0,.932,-.28,.731,.145,.102,honey);
+      B(0,1.06,-.28,.755,.061,.119,pine)
     }
     function bench() {
       for (const s of [-1,1]) {
@@ -1433,6 +1483,7 @@
       case 'gym': return gym();
       case 'alchemy': return alchemy();
       case 'smithy': return smithy();
+      case 'blastFurnace': return blastFurnace();
       case 'enchant': return enchant();
       case 'market': return market();
       case 'factory': return factory();
@@ -1442,6 +1493,8 @@
       case 'dock': return dock();
       case 'fence': return fence();
       case 'woodDoor':case 'fenceGate':return homeDoor(kind==='fenceGate',role==='open');
+      case 'sofa': return sofa();
+      case 'chair': return chair();
       case 'bench': return bench();
       case 'lamp': return lamp();
       case 'sign': return sign();
@@ -1449,6 +1502,21 @@
       case 'radio': return radio(false);
       case 'radioUsed': return radio(true);
       case 'cargoBlock': return cargoBlock();
+      case 'warehouse':
+        B(0,0,0,.94,.12,.92,bark);
+        B(0,.12,0,.86,.7,.82,oak);
+        for(const y of [.16,.36,.56])B(0,y,0,.89,.175,.85,cedar);
+        for(const x of [-.34,.34]){
+          B(x,.03,0,.095,.81,.91,iron);
+          for(const y of [.2,.62])B(x,y,.46,.056,.056,.035,butter)
+        }
+        B(0,.78,0,.96,.1,.94,bark);
+        B(0,.88,0,.94,.075,.9,teal);
+        for(const z of [-.33,0,.33])B(0,.955,z,.96,.045,.07,mint);
+        B(0,.48,.46,.25,.33,.066,bark);
+        B(0,.54,.5,.18,.2,.055,gold);
+        B(0,.6,.53,.06,.08,.02,ink);
+        return;
       case 'crate': return chest(false);
       case 'opencrate': return chest(true);
     }

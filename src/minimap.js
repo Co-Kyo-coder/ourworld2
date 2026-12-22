@@ -28,6 +28,9 @@ window.Mini = (()=>{
         c==='#'?(lab?0x253549:0x455975):c==='='?0xdb9959:c===':'?(lab?paint.guide:snow?0x809fb9:0xe8be74):
         lab?paint.steel:edge?(snow?0xecfdff:0xffdf94):snow?(light<.3?0xc5d8e9:0xd6e7f1):(light<.25?0x75ac6c:0x85b972);
       if(map.elevation&&(c==='.'||c==='^'))col=Iso.shade(col,c==='^'?1+slope*.12:.92+height*.009+slope*.026,0);
+      // The HUD paints solid sea underneath. On an open chart let deep
+      // water fall away so the island silhouette is the edge of the map.
+      if(col===0x185774)continue;
       for(let j=0;j<unit;j++){
         const i=(z*unit+j)*canvas.width+x*unit;
         pixels.fill(Iso.pix(col),i,i+unit)
@@ -87,7 +90,7 @@ window.Mini = (()=>{
         const b=(y+.5-y0)/unit-dock.z;
         if(a<.9&&Math.abs(b)<2)c=a>.75||Math.abs(b)>1.9?0x774634:Math.floor((b+2)*unit)%4===0?0xb6774d:0xe0ae6f;
       }
-      pixels[y*cw+x]=0xff000000 | ((c&255)<<16) | (c&0xff00) | (c>>>16);
+      if(c!==0x185774)pixels[y*cw+x]=0xff000000 | ((c&255)<<16) | (c&0xff00) | (c>>>16);
     }
     ctx.putImageData(img,0,0);
     return {canvas,x0,y0,cx,cz,reach,unit};
@@ -117,7 +120,7 @@ window.Mini = (()=>{
     exit:['..kkkkk..','.kaaaaak.','kafawafak','kafwwwfak','kawwwwwak','kaffwffak','kaffwffak','.kaaaaak.','..kkkkk..'],
     north:['k...k','kk..k','kk..k','k.k.k','k..kk','k..kk','k...k']
   };
-  const buildings={cabin:'木屋',workshop:'工坊',tower:'灯塔',greenhouse:'温室',factory:'枪械厂',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',boat:'出航'};
+  const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','market','boat']);
   function draw(canvas,g,large=false,zoomIn=false){
     const {w,p,run}=g,W=canvas.width,H=canvas.height;
     // The sailing menu is a static route preview. Live maps keep the chart
@@ -132,7 +135,8 @@ window.Mini = (()=>{
     const pos=o=>[R(W/2+(C*(o.x-cx)-S*(o.z-cz))*k),R(H/2+(S*(o.x-cx)+C*(o.z-cz))*k)];
     const box=(x,y,a,b,c)=>{ctx.fillStyle=c;ctx.fillRect(R(x),R(y),a,b)};
     ctx.save();ctx.imageSmoothingEnabled=false;
-    box(0,0,W,H,w.theme==='lab'?'#0f1f30':sea);
+    if(large&&w.theme!=='lab')ctx.clearRect?.(0,0,W,H);
+    else box(0,0,W,H,w.theme==='lab'?'#0f1f30':sea);
     ctx.save();
     ctx.transform(C*k/unit,S*k/unit,-S*k/unit,C*k/unit,W/2+.5,H/2+.5);
     ctx.drawImage(data.canvas,-data.x0-cx*unit,-data.y0-cz*unit);
@@ -160,7 +164,7 @@ window.Mini = (()=>{
     const room=w.roomAt?.(p.x,p.z);
     const contacts=visible.filter(o=>!o.gone&&o!==w.exit&&o.kind!=='hatch'&&(!o.room||o.room===room)&&
       (!w.near||Math.abs(o.x-p.x)<(large?29:16)&&Math.abs(o.z-p.z)<(large?23:16))&&
-      (o.kind!=='friend'||(!o.taken&&run?.candidate!=null))&&(o.kind==='boat'||seen(o)));
+      (o.kind!=='friend'||!o.taken)&&(o.kind==='boat'||seen(o)));
     if(w.exit)contacts.push(w.exit);
     if(w.hatch&&run?.found)contacts.push(w.hatch);
     const reserve=[],labels=[], annotated=new Set();
@@ -200,10 +204,10 @@ window.Mini = (()=>{
         if(overview)continue;
         label(x,y,({station:o.name||'科考站',dome:'观测站',boathouse:'吊装棚',watchpost:'岗楼'})[id],2);
         id='hut'
-      }else if(buildings[id]){
-        label(x,y,buildings[id],id==='boat'?0:2); if(!['tower','boat'].includes(id))id='hut';
+      }else if(buildings.has(id)){
+        label(x,y,id==='boat'?'出航':World.db[id],id==='boat'?0:2); if(!['tower','boat'].includes(id))id='hut';
       }else if(id==='npc'){label(x,y,o.name.split(' · ')[0],1)}
-      else if(id==='friend'){label(x,y,'待救援',1)}
+      else if(id==='friend'){label(x,y,o.keyNpc?g.residentName(o.skin):'待救援',1)}
       else if(id==='radio'){label(x,y,o.name,3);if(used)id='empty'}
       else if(id==='crate'){if(used)id='empty'}
       else if(id==='door'){label(x,y,o.name,1);if(used)id='open'}
@@ -241,7 +245,7 @@ window.Mini = (()=>{
     }
     for(const e of g.locals||[])if(seen(e))sprite('friend',...pos(e));
     if(g.peer&&g.peer.hp!==0&&seen(g.peer))dot(...pos(g.peer),colors.u,large?4:2);
-    if(g.ally?.hp>0&&seen(g.ally))sprite('friend',...pos(g.ally),zoom);
+    for(const ally of run?.allies||[])if(ally.hp>0&&seen(ally))sprite('friend',...pos(ally),zoom);
     const [px,py]=pos(p);
     if(large){
       reserve.push([px-10,py-10,21,21]);

@@ -4,14 +4,17 @@ global.window=global;
 require('../src/raster.js');
 require('../src/skins.js');
 const near=(v,w)=>v.forEach((n,i)=>assert(Math.abs(n-w[i])<1e-8,`${n} != ${w[i]}`));
-const directions=new Set();
-for(let step=0;step<4;step++){
-  assert.equal(Iso.turn,step);
+function checkProjection(){
   for(const [x,z,h] of [[0,0,0],[.5,-3.9,-5],[-7,10,6],[31,22,1]]){
     near(Iso.inverse(...Iso.project(x,z,h),h),[x,z]);
     near(Iso.world(...Iso.local(x,z)),[x,z]);
     near(Iso.movement(...Iso.heading(x,z)),[x,z]);
   }
+}
+const directions=new Set();
+for(let step=0;step<4;step++){
+  assert.equal(Iso.turn,step);
+  checkProjection();
   const up=Iso.movement(0,-1);
   near(Iso.heading(...up),[0,-1]);
   directions.add(up.join(','));
@@ -23,11 +26,7 @@ Iso.rotate(-1);assert.equal(Iso.turn,3);Iso.rotate(1);
 for(const turn of [.003,.175,.897,1.25,2.537,3.985,-.215]){
   Iso.rotate(turn);
   near([Iso.turn],[(turn+4)%4]);
-  for(const [x,z,h] of [[.5,-3.9,-5],[-7,10,6],[31,22,1]]){
-    near(Iso.inverse(...Iso.project(x,z,h),h),[x,z]);
-    near(Iso.world(...Iso.local(x,z)),[x,z]);
-    near(Iso.movement(...Iso.heading(x,z)),[x,z]);
-  }
+  checkProjection();
   Iso.rotate(-turn);
   assert.equal(Iso.turn,0);
 }
@@ -37,6 +36,13 @@ const hand=Array(6).fill('AAAAAA');
 const old={format:'tidehaven-skin-1',name:'旧衣',palette:{A:'#fedcba'},head:Array(20).fill('A'.repeat(21)),
   body:Array(15).fill('A'.repeat(12)),leftHand:hand,rightHand:hand};
 const converted=read(old);
+for(const model of [old,converted]){
+  assert.equal(read({...model,name:' 旧衣 '}).name,'旧衣');
+  assert.throws(()=>read({...model,name:'!'}),/名称/);
+  assert.throws(()=>read({...model,palette:{...model.palette,S:'#fff'}}),/调色板/);
+  assert.throws(()=>read({...model,extra:'岛'.repeat(22000)}),/64 KiB/);
+}
+assert.throws(()=>Skins.parse(' '.repeat(Skins.maxFile+1)),/3 MiB/);
 assert.equal(converted.format,'tidehaven-model-2');
 assert(converted.parts.head.some(b=>b[5]>8));
 for(const model of [converted,...Skins.builtins]){
@@ -52,10 +58,8 @@ for(const [i,file] of [[0,'template'],[2,'example']]){
 }
 
 let last;
-global.document={createElement:()=>({getContext:()=>({
-  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
-  putImageData(img){last=Buffer.from(img.data)}
-})})};
+const {captureCanvas}=require('./canvas-fixture.cjs');
+global.document={createElement:tag=>captureCanvas(tag,frame=>last=frame)};
 function frame(opts){
   const picked=Skins.draw({drawImage(){}},Skins.builtins[0],36,54,{time:.36,...opts});
   const visible=new Set();
@@ -79,20 +83,27 @@ for(const skin of Skins.builtins){
   const gap=-y/1.425-13.28-crown;
   assert(gap>=0&&gap<2,'load rests just above the crown');
 }
+for(const dx of [-1,0,1]){
+  const drilling=work=>frame({tool:'collector',work,dx,dy:1});
+  assert(!drilling(0).equals(drilling(.38)));
+  assert(!drilling(.38).equals(drilling(.5)))
+}
 for(const weapon of ['unarmed','sword','gun','bow','saber','maul','crossbow','staff','magicBook']){
   assert(!frame({weapon}).equals(frame({weapon,attack:.5})));
 }
+require('../src/attacks.js');
+require('../src/world.js');
 require('../src/combat.js');
 for(const turn of [0,.58,1.7,3.1]){
   const dx=Math.sin(turn),dy=Math.cos(turn),seen=new Set();
   for(const [stage,kind] of ['sweep','cleave','spin'].entries()){
-    const attack=.34,stroke=Combat.stroke(stage,attack);
+    const attack=.34,stroke=Combat.stroke(stage,attack,'saber');
     assert.equal(stroke.kind,kind);
-    const image=frame({dx,dy,weapon:'sword',attack,stroke});
+    const image=frame({dx,dy,weapon:'saber',attack,stroke});
     assert(image.some((n,i)=>i%4===3&&n>0&&n<255),'fading trail behind the blade');
     seen.add(image.toString('base64'))
   }
-  assert.equal(seen.size,3,'different poses for each sword stroke')
+  assert.equal(seen.size,3,'different poses for each saber stroke')
 }
 console.log('camera / six-part 3D models / legacy import passed');
 
@@ -138,11 +149,10 @@ assert(rollPose(.5,true)<0,'reduced motion avoids inversion');
 
 // Project real block faces. A back object must disappear only up to the
 // parapet. A foreground object at the exact same screen pixel stays visible.
-require('../src/world.js');
 const silhouettes=new Set();
 for(const [weapon,spec] of Object.entries(World.armory)){
   const attack=.47,opts={weapon,dx:.91,dy:.48,attack,kick:spec.kick*.48,
-    stroke:spec.motion?Combat.stroke(0,attack,weapon):null};
+    stroke:World.attacks[weapon].mode==='melee'?Combat.stroke(0,attack,weapon):null};
   const image=frame(opts);
   silhouettes.add(image.toString('base64'));
   if(spec.kick)assert(!image.equals(frame({...opts,kick:0})),weapon);

@@ -1,11 +1,9 @@
 // Picking something up only creates a preview. Commit both ends in one save.
 window.Carry=(()=>{
   'use strict';
-  const {key,overlaps,size,dist}=World;
-  const canTake=o=>!!o&&Object.hasOwn(size,o.kind)&&o.kind!=='dock'&&o.kind!=='boat';
-  const outside=(x,z)=>Math.abs(x)>16||Math.abs(z)>12;
-  const protectedCell=(x,z)=>x===0&&(z===1||z>=5&&z<=9);
-  const occupied=(g,x,z,kind)=>[g.p,g.peer,g.ally,...(g.locals||[])].some(a=>a&&overlaps(x,z,kind,a));
+  const {key,overlaps,size,dist,outside,protectedCell}=World;
+  const canTake=o=>!!o&&(o.kind==='display'?World.collectibles.includes(o.k):Object.hasOwn(size,o.kind)&&o.kind!=='dock'&&o.kind!=='boat');
+  const occupied=(g,x,z,kind)=>[g.p,g.peer,...(g.run?.allies||[]),...(g.locals||[])].some(a=>a&&overlaps(x,z,kind,a));
 
   function access(g){
     if(g.run||g.guest||!g.w.home||g.own&&g.s!==g.own)return '只能在自己的岛上搬运';
@@ -31,7 +29,8 @@ window.Carry=(()=>{
       if(y===World.bottom)return '不能搬运基岩';
     }else{
       if(!canTake(o))return '码头、船只和居民不能搬运';
-      if(!g.s.objects.includes(o)||o.kind!==kind||o.x!==x||o.z!==z||o.y!==y)return '原物件已改变，请重新选择';
+      const source=kind==='display'?g.s.displays:g.s.objects;
+      if(!source?.includes(o)||o.kind!==kind||o.x!==x||o.z!==z||o.y!==y)return '原物件已改变，请重新选择';
     }
     return '';
   }
@@ -40,7 +39,7 @@ window.Carry=(()=>{
     if(err)return err;
     if(g.carry)return '请先放下手中的物件';
     if(!tile)return '请选中物件或地表方块';
-    const {o}=tile;
+    const o=tile.o||g.s.displays?.find(d=>d.x===tile.x&&d.z===tile.z&&(tile.y==null||tile.y===d.y));
     const c=o?{kind:o.kind,x:o.x,z:o.z,y:o.y,o}:{kind:'block',x:tile.x,z:tile.z,y:tile.y};
     const invalid=sourceError(g,c);
     if(invalid)return invalid;
@@ -75,19 +74,17 @@ window.Carry=(()=>{
       if(col?.at(-1)>=6)return '这里已到堆叠上限';
       return '';
     }
-    const {kind,o}=c,[a,b]=size[kind],y=g.w.floor(x,z);
+    if(c.kind==='display')return g.placementError({x,z},c.o);
+    const {kind,o}=c,y=g.w.floor(x,z);
     if(y==null||y<0)return '请选择陆地';
     if(occupied(g,x,z,kind))return '请避开自己和同伴';
     if(g.s.displays?.some(q=>overlaps(x,z,kind,q)))return '请先收回工艺品';
     if(g.s.objects.some(q=>q!==o&&overlaps(x,z,kind,q)))return '这里已有其他物件';
-    for(let i=Math.floor(x-a/2+.5);i<=Math.ceil(x+a/2-.5);i++){
-      for(let j=Math.floor(z-b/2+.5);j<=Math.ceil(z+b/2-.5);j++){
-        if(outside(i,j)||protectedCell(i,j))return '请避开岛心、码头通道和地图边界';
-        if(g.s.plots[key(i,j)])return '请避开农田';
-        if(g.w.get(i,j)?.at(-1)!==y||g.w.floor(i,j,g.p.y)!==y)return '需要同一高度的平整陆地';
-      }
-    }
-    return '';
+    return World.footprintError(kind,x,z,(i,j)=>{
+      if(outside(i,j)||protectedCell(i,j))return '请避开岛心、码头通道和地图边界';
+      if(g.s.plots[key(i,j)])return '请避开农田';
+      if(g.w.get(i,j)?.at(-1)!==y||g.w.floor(i,j,g.p.y)!==y)return '需要同一高度的平整陆地'
+    })
   }
   function place(g,x,z){
     const err=check(g,x,z);

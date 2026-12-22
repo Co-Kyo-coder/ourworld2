@@ -1,27 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict');
-global.window=global;
-global.innerWidth=1280;global.innerHeight=780;
-const pixels=(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)});
-global.ImageData=class{constructor(w,h){Object.assign(this,pixels(w,h))}};
 let ink;
-global.document={createElement(){
-  const c={width:100,height:100};
-  const gradient=()=>({addColorStop(){}});
-  const ctx=new Proxy({canvas:c,globalAlpha:1,measureText:t=>({width:t.length*8}),
-    createImageData:pixels,getImageData:(x,y,w,h)=>pixels(w,h),
-    createLinearGradient:gradient,createRadialGradient:gradient,
-    fillRect(x,y,w,h){
-      if(!ink)return;
-      for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++)ink.push([i,j])
-    }},{get:(o,k)=>k in o?o[k]:()=>{}});
-  c.getContext=()=>ctx;
-  c.getBoundingClientRect=()=>({left:0,top:0,width:c.width,height:c.height});
-  return c
-}};
-Object.defineProperty(global,'localStorage',{value:{getItem(){return null},setItem(){}}});
-global.Sound={play(){},scene(){}};
-for(const file of 'raster buildings nature icons skins world inventory item-models vision carry ground impact reefs render machines combat game'.split(' '))require('../src/'+file+'.js');
+require('./canvas-fixture.cjs')({
+  fillRect(x,y,w,h){
+    if(!ink)return;
+    for(let i=x;i<x+w;i++)for(let j=y;j<y+h;j++)ink.push([i,j])
+  }
+});
 
 const dt=1/60;
 function shooter(weapon,ammo,z=6){
@@ -31,12 +16,58 @@ function shooter(weapon,ammo,z=6){
 function shoot(weapon,ammo,target=false){
   const c=Combat.create({w:12,h:12}),env=shooter(weapon,ammo);
   if(target)Combat.spawn(c,7,6,'guard').frozen=1;
+  env.attack=false;env.tap=true;
   Combat.step(c,dt,env);
-  env.attack=false;
+  env.tap=false;
   if(target)for(let j=0;j<30&&c.shots.length;j++)Combat.step(c,dt,env);
   return c
 }
 const ctx=document.createElement('canvas').getContext('2d');
+// Simulation time drives the charge. Holding never spends or auto-fires.
+for(const weapon of ['bow','longbow','fanbow','crossbow','wildCrossbow']){
+  const {charge}=World.attacks[weapon],spec=World.armory[weapon];
+  for(const hz of [30,60,120]){
+    const speeds=[];
+    for(const ratio of [.25,.5,1,2]){
+      const env=shooter(weapon,'ironArrow'),c=Combat.create({w:12,h:12});
+      let wear=0;env.wearWeapon=()=>{wear++};
+      const frames=Math.round(charge.seconds*ratio*hz);
+      for(let n=0;n<frames;n++)Combat.step(c,1/hz,env);
+      assert.equal(c.shots.length,0);assert.equal(env.bag.ironArrow,3);assert.equal(wear,0);
+      if(ratio>1)assert.equal(c.hands[0].charge.level,1);
+      assert.deepEqual(JSON.parse(JSON.stringify(c)),c);
+      env.aim={x:3,z:9};env.attack=false;Combat.step(c,1/hz,env);
+      assert.equal(c.shots.length,spec.pellets);assert.equal(wear,1);
+      assert.equal(env.bag.ironArrow,3-spec.pellets);
+      assert(!c.hands[0].charge);
+      for(const s of c.shots){
+        assert(s.dz>.9&&s.damage===spec.damage+10&&s.range===spec.reach);
+        const fraction=Math.min(1,frames/hz/charge.seconds);
+        assert(Math.abs(s.speed-spec.speed*(1+.6*fraction))<1e-7,weapon+' at '+hz+' Hz')
+      }
+      speeds.push(c.shots[0].speed);
+      for(let n=0;n<2*hz;n++)Combat.step(c,1/hz,env);
+      assert.equal(wear,1)
+    }
+    assert(speeds[0]<speeds[1]&&speeds[1]<speeds[2]&&speeds[2]===speeds[3])
+  }
+}
+for(const reason of ['cancel','switch','copy','roll','death','floor']){
+  const c=Combat.create({w:12,h:12}),env=shooter('bow','stoneArrow');
+  env.weaponId=7;
+  for(let i=0;i<60;i++)Combat.step(c,dt,env);
+  assert.equal(c.hands[0].charge.level,1);
+  env.attack=false;
+  if(reason==='cancel')env.cancelAttack=true;
+  if(reason==='switch')env.weapon='crossbow';
+  if(reason==='copy')env.weaponId=8;
+  if(reason==='roll')env.player.dash=.2;
+  if(reason==='death')env.player.hp=0;
+  if(reason==='floor')Combat.resetHands(c);
+  Combat.step(c,dt,env);
+  assert.equal(env.bag.stoneArrow,3,reason);
+  assert(!c.hands[0].charge&&!c.shots.length,reason)
+}
 for(const [weapon,speed] of Object.entries({bow:12.075,fanbow:13.8,longbow:23,crossbow:17,wildCrossbow:19})){
   for(const ammo of ['stoneArrow','ironArrow']){
     const c=shoot(weapon,ammo),n=weapon==='fanbow'?3:1;
@@ -59,6 +90,7 @@ for(const [weapon,speed] of Object.entries({bow:12.075,fanbow:13.8,longbow:23,cr
 {
   const c=Combat.create({w:12,h:12}),env=shooter('gun','ammo'),parts=[],overlay=[];
   env.partner=shooter('bow','ironArrow',7);
+  env.partner.attack=false;env.partner.tap=true;
   Combat.step(c,dt,env);
   Combat.eachArrow(c,o=>parts.push(o));
   assert.deepEqual(parts.map(o=>o.type||o.slot),[1,'flash']);

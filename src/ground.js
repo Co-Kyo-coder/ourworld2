@@ -114,9 +114,9 @@ window.Ground=(()=>{
    if(w.theme==='lab')return {x0:0,z0:0,W:0,L:0,SEA:1,deep:pix(0x080d17),effects:[]};
    if(w.map&&seas.has(w.map))return seas.get(w.map);
    const SEA=w.home?10:5;
-   const xs=w.home?w.tiles.map(t=>t.x):[0,w.map.w-1],zs=w.home?w.tiles.map(t=>t.z):[0,w.map.h-1];
-   const x0=min(...xs)-7.5,z0=min(...zs)-7.5;
-   const W=round((max(...xs)-x0+7.5)*SEA),L=round((max(...zs)-z0+7.5)*SEA);
+   const {left,top,width,height}=World.bounds(w);
+   const margin=7.5,x0=left-margin,z0=top-margin;
+   const W=round((width-1+2*margin)*SEA),L=round((height-1+2*margin)*SEA);
    const water=(snow?[0xf4feff,0x9bdbef,0x68afcf,0x4696bf,0x297aa8,0x236895,0x185582]:
      [0xfffce0,0x9ef3da,0x69e3cf,0x3accc5,0x1cb8bf,0x11a4b6,0x138fad]).map(pix);
    const dist=new Uint16Array(W*L).fill(600),color=new Uint32Array(W*L),effects=[];
@@ -185,8 +185,16 @@ window.Ground=(()=>{
    const k=round(t*t*(3-2*t)*6)/6,q=1-k;
    return ((a>>16)*q+(b>>16)*k)<<16|((a>>8&255)*q+(b>>8&255)*k)<<8|((a&255)*q+(b&255)*k)|0
  }
+ // Sample in world coordinates so adjacent tiles and rotated views agree.
+ // Reuse a scratch object across pixels instead of allocating for each sample.
+ function surfaceNoise(out,x,z,y){
+   const u=round(575+x*22-z*10),v=round(450+x*6+z*13-y*Y);
+   out.r=H(u,v);out.rn=H(u>>1,v>>1);out.fine=H(floor(u/3),floor(v/3));
+   out.band=sin(u*.07+v*.17)+sin(u*.21-v*.11)+cos(u*.13+v*.04);
+   return out
+ }
  function fieldTexture(w,cell){
-   const {x,z,y,kind}=cell,tex=new Uint32Array(T*T);
+   const {x,z,y,kind}=cell,tex=new Uint32Array(T*T),noise={};
    const rock=kind==='glacier'||kind==='crag',snow=w.theme==='snow';
    const base=snow?ice:grass,path=snow?packed:earth;
    const road=rock?null:roadSamples(w,x,z,y);
@@ -199,11 +207,7 @@ window.Ground=(()=>{
      const right=road&&a*road[2]+b*road[5]+c*road[8];
      for(let k=0;k<T;k++,i++){
        const dx=(k+.5)/T-.5;
-       // World coordinates keep veins, snow drifts and grass flecks in
-       // phase across tiles, including after a camera turn or chunk reload.
-       const u=round(575+(x+dx)*22-(z+dz)*10),v=round(450+(x+dx)*6+(z+dz)*13-y*Y);
-       const r=H(u,v),rn=H(u>>1,v>>1),fine=H(floor(u/3),floor(v/3));
-       const band=sin(u*.07+v*.17)+sin(u*.21-v*.11)+cos(u*.13+v*.04);
+       const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,y);
        if(rock){
          const vein=band*.65+rn+fine*.45;
          tex[i]=pix(snow?(vein<-.7?0x7289a8:vein<-.36?0x96b4d0:vein<.2?0xc2def0:vein<.78?0xe2f5ff:0xf7fdff):
@@ -231,7 +235,7 @@ window.Ground=(()=>{
  }
  function textures(w,cut,s,tiles=w.tiles,atlas=null,objects=w.objects){
    const cave=cut<10,feet=cut-2,cells=[null],deco=[],walls=[],snow=w.theme==='snow';
-   const grove=new Set(),clear=new Set();
+   const grove=new Set(),clear=new Set(),noise={};
    for(const o of objects){
      const tree=o.kind==='pine'||o.kind==='apple',x=round(o.x),z=round(o.z);
      const range=tree?2:w.home?1:o.loot||o.kind==='exit'?1:0;
@@ -275,8 +279,7 @@ window.Ground=(()=>{
      }
      cells.push({x,z,y:actual,plane:y,kind,tex,id});
      function sample(dx,dz){
-       const u=round(575+(x+dx)*22-(z+dz)*10),v=round(450+(x+dx)*6+(z+dz)*13-y*Y);
-       const r=H(u,v),rn=H(u>>1,v>>1),fine=H(floor(u/3),floor(v/3)),band=sin(u*.07+v*.17)+sin(u*.21-v*.11)+cos(u*.13+v*.04);
+       const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,y);
        const edgeDir=abs(dx)>abs(dz)?(dx>0?0:1):(dz>0?2:3);
        const t=.5-max(abs(dx),abs(dz)),n=edge[edgeDir];
        const k=kind;
@@ -581,7 +584,7 @@ window.Ground=(()=>{
        if(u<-95||u>W+65||v<-45||v>L+45)continue;
        const k=o.kind,dims=World.size[k];
        if(!dims&&k!=='crate')continue;
-       const tree=k==='pine'||k==='apple',tall=tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','enchant','market'].includes(k);
+       const tree=k==='pine'||k==='apple',tall=tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market'].includes(k);
        const [a,b]=o.site?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
        mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?89:width+5,tall?38:height+2,tall?42:height+3,()=>{

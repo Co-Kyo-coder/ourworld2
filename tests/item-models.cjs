@@ -1,22 +1,14 @@
 'use strict';
 const assert=require('node:assert/strict');
 global.window=global;
-global.document={createElement(tag){
-  assert.equal(tag,'canvas');
-  const canvas={};
-  canvas.getContext=()=>({
-    createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
-    putImageData(img){canvas.rgba=img.data}
-  });
-  return canvas
-}};
-for(const file of ['raster','skins','world','inventory','item-models'])require('../src/'+file+'.js');
+global.document={createElement:require('./canvas-fixture.cjs').captureCanvas};
+for(const file of ['raster','skins','attacks','world','inventory','item-models'])require('../src/'+file+'.js');
 
 function draw(k,yaw,scale=1,hide=false){
   let image,count=0,near=-Infinity,far=Infinity;
   const ctx={drawImage(canvas,x,y){
     assert(Number.isFinite(x)&&Number.isFinite(y));
-    image=Buffer.from(canvas.rgba)
+    image=canvas.rgba
   }};
   ItemModels.draw(ctx,k,0,0,{yaw,scale,occlude(pixels,depth,w,ox,oy,unit){
     for(let n=0;n<pixels.length;n++){

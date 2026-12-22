@@ -3,14 +3,14 @@ const assert=require('node:assert/strict'),{test}=require('node:test');
 global.window=global;
 global.addEventListener=()=>{};
 global.document={hidden:false};
-for(const file of ['raster','world','inventory','pack-ui'])require('../src/'+file+'.js');
+for(const file of ['raster','attacks','world','inventory','pack-ui'])require('../src/'+file+'.js');
 const I=Inventory;
-function fixture(goods,manual=false){
+function fixture(goods,manual=false,render=()=>{}){
   const events={},sounds=[],seen=[],ops=[];
   global.Sound={play:k=>sounds.push(k)};
   const grid=I.insert(I.empty('box'),goods).pack;
   const pack=I.insert(I.empty(),{wood:3,sword:1}).pack;
-  const own={bag:I.totals(pack),weapon:'unarmed',storage:{},belt:I.home,raidBelt:[null,null,null,null],raidExtra:[]};
+  const own={day:1,trade:World.newTrade(1),bag:I.totals(pack),weapon:'unarmed',storage:{},belt:I.home,raidBelt:[null,null,null,null],raidExtra:[]};
   const g={pack:()=>pack,own,p:{hp:100},mySkin:{name:'Tester'},run:{loot:{}},
     takeLoot:op=>ops.push(op),bagOp:op=>ops.push(op),container:{key:1,rev:0,name:'开箱',grid,goods,manual}};
   const panel={classList:{contains:()=>true},addEventListener:(n,f)=>events[n]=f,
@@ -18,7 +18,7 @@ function fixture(goods,manual=false){
       if(q==='[data-model]')return null;
       return {style:{},classList:{add(){}},set outerHTML(html){seen.push(html)}}
     }};
-  const ui=PackUI(g,panel,{render(){},notice(){},ico:k=>'['+k+']',btn:(t,cmd)=>t+' '+cmd,esc:t=>t});
+  const ui=PackUI(g,panel,{render,notice(){},ico:k=>'['+k+']',btn:(t,cmd)=>t+' '+cmd,esc:t=>t});
   const click=(i,shiftKey=false,zone='box')=>{
     const dataset={source:zone,object:String(i.id),zone};
     events.click({shiftKey,preventDefault(){},stopPropagation(){},target:{closest:()=>({dataset,closest:()=>({dataset})})}})
@@ -37,6 +37,27 @@ test('all items have a display quality and basic resources stay white or green',
   assert.equal(ranks.size,5);
   for(const k of ['wood','stone','ironOre','iron','charcoal','block','seed','spore','herb','turnip','sulfur','wire','scrap','powder'])
     assert(I.spec[k].quality<=1,k)
+});
+
+test('every weapon has four tags in its item details, including knives and casters',()=>{
+  assert.deepEqual(Object.keys(World.weaponTags).sort(),[...World.weapons].sort());
+  assert.deepEqual(World.weaponTags.sword,['近战','冷兵器','单手','匕首']);
+  for(const k of World.weapons){
+    const tags=I.spec[k].tags;
+    assert.deepEqual(tags,World.weaponTags[k]);
+    assert.equal(tags.length,4,k);
+    assert.equal(tags[0],World.attacks[k].mode==='melee'?'近战':'远程',k);
+    assert.equal(tags[1],World.casters.includes(k)?'法器':World.armory[k]?.ammo?'热兵器':'冷兵器',k);
+    assert(['单手','双手'].includes(tags[2])&&tags[3].trim(),k);
+    const {grid,ui,click}=fixture({[k]:1},true);
+    ui.search();click(grid.items[0]);
+    const group=ui.search().match(/class="weapon-tags"[^>]*>(.*?)<\/div>/);
+    assert(group,k);
+    assert.deepEqual([...group[1].matchAll(/<span>(.*?)<\/span>/g)].map(m=>m[1]),tags,k)
+  }
+  const {grid,ui,click}=fixture({wood:1},true);
+  ui.search();click(grid.items[0]);
+  assert.doesNotMatch(ui.search(),/weapon-tags/)
 });
 
 test('each stack is revealed once, in grid order, with its own effect and sound',()=>{
@@ -71,6 +92,41 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   ui.update(1);assert.equal(sounds.length,5)
 });
 
+test('warehouse refresh checks identity and revision without serializing the shelves',()=>{
+  let renders=0;
+  const {g,ui}=fixture({},true,()=>renders++);
+  const grid=I.insert(I.storeGrid(),{wood:1}).pack;
+  grid.toJSON=()=>assert.fail('should not serialize a warehouse grid');
+  g.run=null;
+  Object.assign(g.container,{warehouse:true,grid,shelves:[{x:1,z:1,grid}],used:1});
+  ui.search();ui.refresh();assert.equal(renders,0);
+  g.container.rev++;ui.refresh();assert.equal(renders,1);
+  ui.search();g.container.key++;ui.refresh();assert.equal(renders,2);
+  ui.search();g.p.hp--;ui.refresh();assert.equal(renders,3)
+});
+
+test('both bulk directions work without selection and search only sends revealed IDs',()=>{
+  const {ui,grid,ops,g}=fixture({wood:4,watch:1});
+  const html=ui.search();
+  assert.match(html,/取到背包.*一键转移 pack:takeAll.*一键堆叠 pack:stackTake/s);
+  assert.match(html,/存入容器.*一键转移 pack:putAll.*一键堆叠 pack:stackPut/s);
+  const commands=['takeAll','stackTake','putAll','stackPut'];
+  for(const key of commands)ui.command(key);
+  assert.equal(ops.length,0);
+  ui.update(.2);
+  for(const key of commands)ui.command(key);
+  const request={action:'bulk',key:1,rev:0,put:false,ids:[grid.items[0].id]};
+  assert.deepEqual(ops.splice(0),[{...request,stack:false},{...request,stack:true}]);
+  ui.update(.4);
+  for(const key of commands.slice(2))ui.command(key);
+  assert.deepEqual(ops.splice(0),[false,true].map(stack=>({action:'bulk',key:1,rev:0,put:true,stack})));
+  g.container.rev++;
+  ui.command('takeAll');assert(!ops.length);
+  g.container.nearby=true;
+  assert.doesNotMatch(ui.search(),/pack:putAll|pack:stackPut/);
+  ui.command('putAll');ui.command('stackPut');assert(!ops.length)
+});
+
 test('peer changes cannot reveal a removed item or create a second discovery',()=>{
   const {g,grid,ui,sounds}=fixture({med:2,watch:1,iron:1});
   ui.search();ui.update(.2);
@@ -95,6 +151,40 @@ test('a manually dropped pile is visible immediately and dropping honors the sel
   assert.match(view,/木材 · 普通/);assert.match(view,/丢下 ×2/);
   ui.command('leave');
   assert.deepEqual(ops,[{action:'leave',id:wood.id,k:'wood',n:2}]);
+});
+
+test('one container page shares item actions, routes drops by source and reserves bag controls for bags',()=>{
+  const {g,grid,ui,click,ops}=fixture({wood:8},true);
+  const mine=g.pack().items[0],theirs=grid.items[0];
+  assert.equal(mine.id,theirs.id);
+  assert.doesNotMatch(ui.search(),/pack-buttons|pack:wearPack|pack:pickupPack/);
+  click(mine,false,'main');ui.command('less');
+  assert.match(ui.search(),/存入 pack:transfer.*丢下 ×2 pack:leave/s);
+  ui.command('leave');
+  assert.deepEqual(ops.pop(),{action:'leave',id:mine.id,k:'wood',n:2});
+  click(theirs);ui.command('less');
+  assert.match(ui.search(),/取出 pack:transfer.*丢下 ×7 pack:leave/s);
+  ui.command('leave');
+  assert.deepEqual(ops.pop(),{key:1,rev:0,id:theirs.id,k:'wood',n:7,action:'leave'});
+  grid.packType='canvas';g.container.packKey='canvasPack';
+  assert.match(ui.search(),/pack-buttons.*pack:pickupPack.*pack:wearPack/s);
+  click(g.pack().items[1],false,'main');
+  assert.match(ui.search(),/手持 pack:equip.*丢下 ×1 pack:leave/s);
+  ui.reset();g.container=null;g.run=null;
+  const pack=g.pack();Object.assign(pack,I.insert(pack,{trailPack:1}).pack);
+  click(pack.items.find(i=>i.k==='trailPack'),false,'main');
+  assert.match(ui.view(),/丢下 ×1 pack:leave/);
+  assert.doesNotMatch(ui.view(),/放到地上|pack-buttons/)
+});
+
+test('container equipment and medicines target the selected external stack even with matching local IDs',()=>{
+  const {g,grid,ui,click,ops}=fixture({helmet:1,med:3,vigor:2,gun:1,trailPack:1},true);
+  g.p.hp=10;ui.search();
+  for(const [k,key,action] of [['helmet','wear','wear'],['med','heal','consume'],['vigor','drink','consume'],['gun','equip','equip'],['trailPack','wearStore','wearStore']]){
+    const i=grid.items.find(i=>i.k===k);
+    click(i);assert(ui.search().includes('pack:'+key));ui.command(key);
+    assert.deepEqual(ops.pop(),{key:1,rev:0,id:i.id,k,n:i.n,action})
+  }
 });
 
 test('the marked copy, item details, combat meter and shortcut follow the selected weapon ID',()=>{
@@ -129,9 +219,12 @@ test('the marked copy, item details, combat meter and shortcut follow the select
   click(b,false,'main');
   assert.doesNotMatch(ui.view(),/丢下的自带物品须在撤离前取回/);
   assert.doesNotMatch(ui.weaponStatus(),/weapon-wear low/);
-  g.run=null;g.own.storage={sword:2};g.own.storageDurability={sword:[17,10]};
-  ui.command('stock-sword');
-  assert.match(ui.view(),new RegExp('下一把耐久 17/'+I.spec.sword.maxDurability))
+  g.run=null;ui.reset();
+  const store=I.insert(I.storeGrid(),{sword:2}).pack;
+  store.items[0].durability=17;store.items[1].durability=10;
+  g.container={warehouse:true,grid:store,shelves:[{x:1,z:1,grid:store}],used:6};
+  const html=ui.search();
+  assert.match(html,/17\//);assert.match(html,/10\//)
 });
 
 test('throwing knives display a remaining count in combat and never a durability bar',()=>{
@@ -144,8 +237,8 @@ test('throwing knives display a remaining count in combat and never a durability
   assert.doesNotMatch(ui.weaponStatus(),/耐久|weapon-wear/)
 });
 
-test('home collectibles have a separate placement action that closes the bag on success',()=>{
-  for(const k of ['vase','whale','watch','scrap']){
+test('grass and collectibles share a placement action that closes the bag on success',()=>{
+  for(const k of [...World.placeables,'scrap']){
     const {g,ui,click,ops}=fixture({});
     g.container=null;
     const p=g.pack();
@@ -158,7 +251,7 @@ test('home collectibles have a separate placement action that closes the bag on 
     g.guest=false;
     const home=ui.view();
     assert.match(home,/丢下 ×1 pack:leave/);
-    assert.match(home,/入库 ×1 pack:store/);
+    assert.doesNotMatch(home,/pack:store/);
     if(k==='scrap'){
       assert.doesNotMatch(home,/pack:display/);
       continue
@@ -176,7 +269,7 @@ test('home collectibles have a separate placement action that closes the bag on 
 });
 
 test('collectible shortcuts choose the carried instance and release it before switching items',()=>{
-  for(const k of World.collectibles){
+  for(const k of World.placeables){
     const {g,ui,ops}=fixture({});
     g.container=g.run=null;
     const p=g.pack();
@@ -186,7 +279,7 @@ test('collectible shortcuts choose the carried instance and release it before sw
     g.own.raidBelt=[k,'wood','vigor','scrap'];
     g.selectCollectible=(k,id,key)=>{g.display={k,id,key,dropOnly:!!g.run};return true};
     g.cancelDisplay=()=>g.display=null;
-    for(const key of ['2','3','8']){
+    for(const key of ['2','3','4']){
       assert(ui.slot('1'));
       assert.deepEqual(g.display,{k,id,key:'1',dropOnly:false});
       ui.slot(key);
@@ -196,11 +289,11 @@ test('collectible shortcuts choose the carried instance and release it before sw
     g.run={loot:{[k]:1}};
     delete g.own.bag[k];
     g.own.raidExtra=[k,null,null,null,null,null,null,null];
-    assert(ui.slot('4'));
-    assert.deepEqual(g.display,{k,id,key:'4',dropOnly:true});
-    assert.match(ui.beltHTML(true),/class="active[^>]*data-go="slot:4"/);
+    assert(ui.slot('5'));
+    assert.deepEqual(g.display,{k,id,key:'5',dropOnly:true});
+    assert.match(ui.beltHTML(true),/class="active[^>]*data-go="slot:5"/);
     delete g.run.loot[k];
-    ui.slot('4');
+    ui.slot('5');
     assert.equal(g.display,null)
   }
 });

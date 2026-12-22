@@ -3,13 +3,10 @@ const assert=require('node:assert/strict');
 global.window=global;
 require('../src/skins.js'); // The standalone modelling kit has no World or Inventory.
 
-global.document={createElement:()=>({getContext(){return {
-  createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
-  putImageData:img=>this.pixels=Buffer.from(img.data)
-}}})};
+global.document={createElement:require('./canvas-fixture.cjs').captureCanvas};
 function frame(skin,options){
   let image;
-  Skins.draw({drawImage(canvas){image=canvas.pixels}},skin,0,0,{time:.36,...options});
+  Skins.draw({drawImage(canvas){image=canvas.rgba}},skin,0,0,{time:.36,...options});
   return image
 }
 const helmet={head:'helmet'},armor={body:'armor'},suit={...helmet,...armor};
@@ -52,6 +49,7 @@ const carrying={tool:'carry',gear:helmet,pitch:0};
 assert.deepEqual(Skins.carryPoint(base,carrying),Skins.carryPoint(custom,carrying));
 
 require('../src/raster.js');
+require('../src/attacks.js');
 require('../src/world.js');
 const rig=Skins.weaponRig();
 assert.equal(rig,Skins.weaponRig());
@@ -99,30 +97,40 @@ assert.deepEqual(swing('sweep',.38,{...contact,age:.18}),miss,'impact expires');
 // A follow-up must start at the exact pose where the previous recovery was
 // interrupted. Compare full rasters so an idle hand, foot or trail pop fails.
 require('../src/combat.js');
-const sword=t=>({weapon:'sword',...Combat.preview(t)});
+// Verify the actual nocked arrow, weapon flash and tremor in the preview raster.
+for(const weapon of ['bow','fanbow','longbow','crossbow','wildCrossbow']){
+  const full=World.attacks[weapon].charge.seconds;
+  const pose=(t,options={})=>frame(base,{weapon,dx:1,dy:.25,scale:2,...Combat.preview(t,weapon),...options});
+  assert(!pose(.05).equals(pose(full*.84)),weapon+' draws back');
+  assert(!pose(full).equals(pose(full,{reduceFlash:true})),weapon+' flashes at full draw');
+  assert(pose(full+.25).equals(pose(full+.25,{reduceFlash:true})),weapon+' flashes once');
+  assert(!pose(full+.25).equals(pose(full+.25,{steady:true})),weapon+' trembles while held');
+  assert(!Combat.preview(full+.35,weapon).charge)
+}
+const saber=t=>({weapon:'saber',...Combat.preview(t,'saber')});
 for(const [time,kind] of [[.2,'cleave'],[.45,'spin']]){
-  const prev=sword(time-1e-7),next=sword(time+1e-7);
+  const prev=saber(time-1e-7),next=saber(time+1e-7);
   assert.equal(next.stroke.kind,kind);
   assert(next.stroke.chain&&next.stroke.link<.001);
   for(const yaw of [0,.77,1.57,2.67]){
     const facing={dx:Math.sin(yaw),dy:Math.cos(yaw),gear:suit};
     const outgoing=frame(base,{...facing,...prev});
     assert(outgoing.equals(frame(base,{...facing,...next})),kind+' follows the outgoing pose');
-    assert(!outgoing.equals(frame(base,{...facing,weapon:'sword',attack:1,stroke:Combat.stroke(0,1,'sword')})));
+    assert(!outgoing.equals(frame(base,{...facing,...saber(0)})));
   }
   const turn=1.1;
   const redirect={...next,stroke:{...next.stroke,fromTurn:turn}};
   assert(frame(base,{...prev,dx:Math.sin(turn),dy:Math.cos(turn)}).equals(frame(base,redirect)),
     'a new target does not snap the previous swing to a new heading');
 }
-const wrist=time=>sideView(sword(time)).rightHand;
+const wrist=time=>sideView(saber(time)).rightHand;
 const rise=[.2,.217,.233,.25].map(t=>wrist(t).y);
 assert(rise.every((y,i)=>!i||y>rise[i-1])&&rise.at(-1)-rise[0]>15,'raise the swept blade directly into the overhead cut');
 const low=[.45,.467,.483,.5,.517,.525].map(wrist);
 assert(low.every(p=>p.y<12)&&low[0].x-low.at(-1).x>6,'wind into the spin from the low strike');
-const stopped={...contact,kind:'sweep'};
-const held=frame(base,{weapon:'sword',attack:.6,impact:stopped,stroke:{kind:'sweep',wind:1,cut:.28,recover:0}});
-const linked=frame(base,{weapon:'sword',attack:1,impact:stopped,stroke:{kind:'cleave',chain:true,link:0,wind:0,cut:0,recover:0,fromCut:.28,fromRecover:0}});
+const stopped={...contact,weapon:'saber',kind:'sweep'};
+const held=frame(base,{weapon:'saber',attack:.6,impact:stopped,stroke:{kind:'sweep',wind:1,cut:.28,recover:0}});
+const linked=frame(base,{weapon:'saber',attack:1,impact:stopped,stroke:{kind:'cleave',chain:true,link:0,wind:0,cut:0,recover:0,fromCut:.28,fromRecover:0}});
 assert(held.equals(linked),'even a late contact hold transfers to the next swing');
 for(const [weapon,settle] of [['gun',.44],['shotgun',.27],['rifle',.27],['carbine',.62]]){
   const rest=sideView({weapon}),kick=sideView({weapon,attack:.95,kick:World.armory[weapon].kick});
