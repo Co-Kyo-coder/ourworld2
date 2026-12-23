@@ -14,6 +14,7 @@ window.World = (()=>{
     book:'书',magicBook:'魔法书',castingUnit:'施术单元',castingCore:'施术核心',magicCrystal:'具魔结晶',
     slime:'史莱姆召唤',haste:'神行术',
     staff:'简易法杖',unarmed:'空手',ironOre:'铁矿',ingot:'铁锭',charcoal:'木炭',steel:'精钢',
+    snakeSeed:'蛇舌草种子',snakeGrass:'蛇舌草',poisonPotion:'剧毒药水',poisonStoneArrow:'淬毒石箭',poisonIronArrow:'淬毒铁箭',
     stoneArrow:'石箭',ironArrow:'铁箭',wireSeed:'钢丝棉种子',softWire:'细软钢丝',fiber:'硬化纤维',
     furnace:'冶铁升级',blastFurnace:'高炉',blastPlan:'钢铁是怎样炼成的',collector:'简易采集装置',
     elixir:'生命药水',vigor:'活力药水',stoneSkin:'石肤药水',
@@ -52,7 +53,7 @@ window.World = (()=>{
     {cost:{},nodes:{
       warehouse:[{wood:1},'存放 120 格物品。相邻仓库相连，可自动补足建造和制作材料。'],
       smithy:[{wood:1,stone:1},'研究冶铁、近战武器和弓弩，制作铁片与木炭。'],
-      alchemy:[{herb:1},'研究并调配恢复生命、体力和魔力的药水。'],
+      alchemy:[{herb:1},'研究并调配恢复药水、石肤药水和剧毒药水。'],
       fence:[{wood:1},'围出庭院或房间，留一格空位可以装门。'],
       chair:[{wood:1},'放在屋内或户外，靠近按 F 可以休息。']
     }},
@@ -93,7 +94,7 @@ window.World = (()=>{
   const greenhouseRate=1.7,cropTime=30*60*greenhouseRate;
   const saplings={pineSeed:'pine',appleSeed:'apple',bushSeed:'bush'};
   const isSapling=k=>Object.values(saplings).includes(k);
-  const crops={seed:'turnip',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur',...saplings};
+  const crops={seed:'turnip',snakeSeed:'snakeGrass',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur',...saplings};
   const seedChoices=s=>Object.keys(crops).filter(k=>k==='seed'||k==='spore'||available(s,k)>0);
   const rescueChance=.15;
   const restraints={suspended:'放下并解绳',caged:'开笼并解绳',seated:'解开绳索'};
@@ -102,7 +103,13 @@ window.World = (()=>{
   const hasHerbalist=s=>s.friends.some(f=>f.id===herbalist);
   const cartridges=['ammo','shell'];
   const seedFor=Object.fromEntries(Object.entries(crops).map(([k,v])=>[v,k]));
-  const count={knife:6,stoneArrow:12,ironArrow:12,ammo:24,shell:8};
+  const isKnife=k=>k==='knife'||k==='poisonKnife';
+  const poison={damage:5,seconds:5};
+  const poisonText='每秒损失 '+poison.damage+' 点生命，持续 '+poison.seconds+' 秒。重复中毒刷新时间，不叠加。';
+  // Order also controls the next arrow shown in the HUD.
+  const arrows={blastArrow:10,poisonIronArrow:10,poisonStoneArrow:4,ironArrow:10,stoneArrow:4};
+  const arrowOrder=Object.keys(arrows);
+  const count={knife:6,poisonKnife:6,poisonStoneArrow:12,poisonIronArrow:12,stoneArrow:12,ironArrow:12,ammo:24,shell:8};
   const hidden=['wildCrossbow','fanbow','rapier','greatsword','shell','rifle','longbow',
     'dagger','spear','glaive','trident','halberd','maul','mace','greataxe','anchor'];
   const diagrams=hidden.map(k=>k+'Plan');
@@ -123,6 +130,8 @@ window.World = (()=>{
   }
   const shot=(speed,kick=0,pellets=1,spread=0)=>({speed,kick,pellets,spread});
   weapon('投掷','knife','飞刀',{iron:1},{iron:2,wood:1},[2,1,70],19,.31,5.8,shot(14));
+  db.poisonKnife='淬毒飞刀';
+  armory.poisonKnife={...armory.knife,requires:'knife',study:{poisonPotion:1},make:{...armory.knife.make,poisonPotion:1}};
   weapon('弓弩','bow','猎弓',{wood:2},{wood:4,herb:1},[3,2,1300],27,.57,8.2,shot(12.075));
   weapon('弓弩','crossbow','弩',{iron:3,wood:3},{iron:3,wood:4,core:1},[3,2,1950],56,.83,10,shot(17));
   weapon('弓弩','wildCrossbow','野人弩',{wood:3,softWire:1},{wood:5,iron:2,fiber:1},[3,2,2160],82,.94,11,shot(19));
@@ -167,6 +176,7 @@ window.World = (()=>{
     mace:        ['近战','冷兵器','单手','战棍'],
     greataxe:    ['近战','冷兵器','双手','战斧'],
     anchor:      ['近战','冷兵器','双手','船锚'],
+    poisonKnife: ['远程','冷兵器','单手','飞刀'],
     knife:       ['远程','冷兵器','单手','飞刀'],
     bow:         ['远程','冷兵器','双手','弓'],
     longbow:     ['远程','冷兵器','双手','弓'],
@@ -183,7 +193,7 @@ window.World = (()=>{
   const attacks=Object.fromEntries([...weapons,'unarmed'].map(k=>[k,AttackAnimations.resolve(k,weaponTags[k])]));
   const isCombatTool=k=>k==='unarmed'||weapons.includes(k);
   const mana={max:100,regen:4,potion:60};
-  const potions=['elixir','vigor','stoneSkin','manaPotion'];
+  const potions=['elixir','poisonPotion','vigor','stoneSkin','manaPotion'];
   const fieldGoods={
     traumaKit:{name:'军用急救包',price:25,rank:2,g:350,description:'远征时立即恢复 100 点生命。'},
     stimulant:{name:'兴奋剂',price:30,rank:2,g:100,description:'30 秒内移速提高 25%，体力恢复速度提高 50%。'},
@@ -196,18 +206,19 @@ window.World = (()=>{
     balloon:{name:'物资回收气球',price:120,rank:3,g:300,description:'在室外选中背包里的战利品，点击「气球回收」。最多送回 3 件，阵亡也可取回。'}
   };
   for(const [k,v] of Object.entries(fieldGoods))db[k]=v.name;
-  const supplies=['med','knife',...cartridges,'stoneArrow','ironArrow',...potions,...Object.keys(fieldGoods)];
+  const supplies=['med','knife','poisonKnife','poisonStoneArrow','poisonIronArrow',...cartridges,'stoneArrow','ironArrow',...potions,...Object.keys(fieldGoods)];
   const spells=['pulse','fireball',...scrollSpells];
   const spellSlot=tool=>tool==='magicBook'?'bookSpell':'spell';
   const spellFor=(s,tool=s.weapon)=>s[spellSlot(tool)];
   const canCast=(s,k)=>spells.includes(k)&&knows(s,'magicBook')&&(k==='pulse'||knows(s,k)&&discoveredSkill(s,k));
   const magicLoot=['castingCore','magicCrystal',...scrolls];
   const plans={
-    elixir:{turnip:2,herb:1},vigor:{turnip:1,spore:2},stoneSkin:{herb:2,stone:3},manaPotion:{herb:2,spore:1},
+    elixir:{turnip:2,herb:1},poisonPotion:{snakeGrass:2},vigor:{turnip:1,spore:2},stoneSkin:{herb:2,stone:3},manaPotion:{herb:2,spore:1},
     book:{wood:2,herb:1},magicBook:{book:1,herb:2},castingUnit:{castingCore:1,iron:1},staff:{wood:4,herb:2},
     powder:{sulfur:1},ammo:{powder:1,iron:1},shell:{powder:1,iron:2},
     charcoal:{wood:1},iron:{ironOre:1},steel:{ironOre:2,charcoal:1},collector:{steel:2,wood:2,iron:1},
-    stoneArrow:{wood:1,stone:1},ironArrow:{wood:1,iron:1},fiber:{softWire:2},sword:{iron:2,wood:2}
+    stoneArrow:{wood:1,stone:1},poisonStoneArrow:{stoneArrow:12,poisonPotion:1},
+    ironArrow:{wood:1,iron:1},poisonIronArrow:{ironArrow:12,poisonPotion:1},fiber:{softWire:2},sword:{iron:2,wood:2}
   };
   // Scroll spells are entries in the spellbook, never material research.
   const scrollSpell=(k,branch,effect)=>({name:db[k],icon:k,branch,effect,scroll:hiddenSpells[k],requires:null,cost:{}});
@@ -222,15 +233,18 @@ window.World = (()=>{
     }},
     alchemy:{name:'炼药',icon:'flask',nodes:{
       elixir:{name:'炼药 1 级 · 生命药水配方',icon:'elixir',effect:'立即恢复 80 点生命',cost:{turnip:1,herb:1}},
+      poisonPotion:{name:'剧毒药水配方',icon:'poisonPotion',effect:'可用于淬毒。饮用后'+poisonText,cost:{snakeGrass:1}},
       vigor:{name:'活力药水配方',icon:'vigor',effect:'立即恢复全部体力',cost:{turnip:2,spore:2}},
       stoneSkin:{name:'石肤药水配方',icon:'stoneSkin',effect:'远征中获得 25 秒的 30% 减伤',cost:{herb:2,iron:2}}
     }},
     smithy:{name:'锻造',icon:'furnace',nodes:{
       furnace:{name:db.furnace,icon:'furnace',effect:'点燃铁匠铺的炉火，解锁木炭和铁片配方。',cost:{stone:4,iron:1}},
       stoneArrow:{name:db.stoneArrow,icon:'stoneArrow',requires:null,effect:'解锁基础弓弩。石箭每支伤害 +4。',cost:{stone:1,wood:1}},
+      poisonStoneArrow:{name:db.poisonStoneArrow,icon:'poisonStoneArrow',requires:'stoneArrow',effect:'伤害 +4，命中后目标'+poisonText,cost:{poisonPotion:1}},
       sword:{name:db.sword,icon:'sword',requires:'furnace',branch:'刀剑',effect:'解锁短剑配方。可重复制作，每次获得一把短剑。',cost:{iron:1,wood:1}},
       collector:{name:db.collector,icon:'collector',requires:null,effect:'远征时靠近树木、石块或矿石按 F 开始采集。每次完成消耗 1 点耐久，移动或攻击可中断。',cost:{steel:1}},
       ironArrow:{name:db.ironArrow,icon:'ironArrow',requires:['stoneArrow','furnace'],effect:'铁箭每支伤害 +10，优先于石箭使用。',cost:{iron:1,wood:1}},
+      poisonIronArrow:{name:db.poisonIronArrow,icon:'poisonIronArrow',requires:'ironArrow',effect:'伤害 +10，命中后目标'+poisonText,cost:{poisonPotion:1}},
       fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，用播种工具切换种子，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
     }},
     factory:{name:'火器',icon:'gun',nodes:{
@@ -265,7 +279,7 @@ window.World = (()=>{
     const spin=attacks[k].spinThrow;
     return spin?'按住原地旋转，每秒消耗 '+spin.drain+' 体力，每圈伤害 '+Math.round(base*spin.power)+
       '。松手掷出 '+spin.range+' 格，命中伤害 '+base+'。靠近落点按 F 捡回。':
-      a.action+' · '+hits+(charge?' · 按住蓄力 '+charge.seconds+' 秒，松开发射':'');
+      a.action+' · '+hits+(k==='poisonKnife'?' · 命中后目标'+poisonText:'')+(charge?' · 按住蓄力 '+charge.seconds+' 秒，松开发射':'');
   }
   // An armory entry without a recipe is reserved for unique, red-only weapons.
   const exclusiveWeapon=k=>Object.hasOwn(armory,k)&&!armory[k].make;
@@ -292,7 +306,8 @@ window.World = (()=>{
   };
   const originalPlans={...plans},bulkPlans={...plans};
   for(const k of weapons)if(plans[k]){
-    bulkPlans[k]=materialCost(plans[k]);
+    // Coat fresh blades so forging never consumes a player's higher-quality knives.
+    bulkPlans[k]=k==='poisonKnife'?{...bulkPlans.knife,poisonPotion:1}:materialCost(plans[k]);
     plans[k]={...bulkPlans[k],...components[k]};
     if(armory[k])armory[k].make=plans[k]
   }
@@ -364,6 +379,7 @@ window.World = (()=>{
     helmet:22,armor:40,canvasPack:9,trailPack:18,surveyPack:28,sword:12
   });
   for(const k of [...diagrams,...scrolls])sell[k]=scrolls.includes(k)?44:52;
+  sell.poisonPotion=6;
   for(const [k,a] of Object.entries(armory)){
     if(exclusiveWeapon(k)){sell[k]=a.value??sell.sword;continue}
     // Preserve ordinary prices independently from the new crafting requirements.
@@ -374,14 +390,15 @@ window.World = (()=>{
     canvasPack:{n:1,price:15},trailPack:{n:1,price:30},surveyPack:{n:1,price:45},
     wood:{n:4,price:6},stone:{n:4,price:6},iron:{n:2,price:10},med:{n:2,price:12},
     pineSeed:{n:3,price:6},appleSeed:{n:3,price:6},bushSeed:{n:3,price:5},
-    seed:{n:4,price:5},spore:{n:3,price:6},sulfurSeed:{n:3,price:9},ammo:{n:12,price:18},core:{n:1,price:75}
+    snakeSeed:{n:4,price:5},seed:{n:4,price:5},spore:{n:3,price:6},sulfurSeed:{n:3,price:9},ammo:{n:12,price:18},core:{n:1,price:75}
   };
   Object.assign(sell,{pineSeed:1,appleSeed:1,bushSeed:1});
   for(const [k,v] of Object.entries(fieldGoods))sell[k]=v.price*.4/(v.n||1);
   const cents=value=>Math.round(value*100);
   // Append so existing daily prices retain their item index.
-  Object.assign(sell,specialties);
-  const productIds=Object.keys(sell);
+  Object.assign(sell,specialties,{snakeSeed:1,snakeGrass:2,poisonStoneArrow:.7,poisonIronArrow:1});
+  const newProducts=['poisonKnife','poisonPotion','snakeSeed','snakeGrass','poisonStoneArrow','poisonIronArrow'];
+  const productIds=[...Object.keys(sell).filter(k=>!newProducts.includes(k)),...newProducts];
   const shelfPool=['wood','iron','surveyPack','med','seed','ammo','stone','core','spore','canvasPack','trailPack',...Object.keys(saplings)];
   const stockMultiplier=10;
   function stationStock(trade,o,k){
@@ -424,6 +441,7 @@ window.World = (()=>{
     if(station&&(station.kind!=='market'||!shops.includes(station)))return [];
     const size=4+s.day%3;
     const ids=Array.from({length:size},(_,i)=>shelfPool[((s.day-1)*5+i)%shelfPool.length]);
+    if(ids.includes('seed'))ids.splice(ids.indexOf('seed')+1,0,'snakeSeed');
     // Roll once per island, effect and day. Moving the clerk cannot reroll or refill stock.
     for(const effect of activeEffects(s,trader(s,station),station)){
       if(effect.type==='stock'&&hash(s.day,s.marketSeed,effect.salt)<effect.chance&&!ids.includes(effect.item))
@@ -476,7 +494,7 @@ window.World = (()=>{
     }
     return picks.map((k,i)=>{
       const quality=Inventory.spec[k].stage?Inventory.rollQuality(()=>random(i,893)):undefined;
-      const n=k==='knife'?count.knife:1;
+      const n=isKnife(k)?count[k]:1;
       const base=shop[k]?.price??Math.round(Math.ceil(sell[k]*n*1.75)*weaponPrices[quality??0]);
       const bid=quote(s,k),price=Math.round(base*(100+bid.change))/100;
       return {...bid,k,n,quality,base,price,...stationStock(trade,o,k)}
@@ -502,6 +520,7 @@ window.World = (()=>{
   // Milliseconds per batch, including recipes that make multiple items.
   const batchTime={
     charcoal:1350,iron:2500,steel:7500,collector:9500,stoneArrow:1800,ironArrow:2800,fiber:3500,
+    poisonPotion:2800,poisonStoneArrow:1800,poisonIronArrow:1800,poisonKnife:4200,
     elixir:2400,vigor:2100,stoneSkin:4200,manaPotion:3600,
     book:3200,magicBook:9800,castingUnit:6500,staff:11500,
     powder:1600,ammo:2200,shell:3000,gun:9000,carbine:14000,shotgun:12500,rifle:18500,
@@ -1154,7 +1173,7 @@ window.World = (()=>{
     return ''
   }
   return {home,raid,flight,voyage,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
-    stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,marketOffers,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,
+    isKnife,poison,poisonText,arrows,arrowOrder,stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,marketOffers,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,
     jobs,jobCount,residentEffects,activeEffects,hasTrader,trader,markets,isMarket,armsShelf,currentStage,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,partSources,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
     productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,swordDamage,scaledDamage,weaponEffect,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,collectibles,placeables,valuables};
 })();

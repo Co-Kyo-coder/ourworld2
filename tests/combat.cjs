@@ -176,6 +176,16 @@ for(const spell of ['wisp','sentinel','slime']){
   }
   assert.deepEqual([...sizes].sort(),[1,2,3,4,5])
 }
+// Every normal melee stroke uses the same normalized anticipation / contact / recovery.
+for(const [weapon,profile] of Object.entries(World.attacks)){
+  if(profile.mode!=='melee'||profile.spinThrow)continue;
+  for(const [combo] of profile.steps.entries()){
+    for(const [phase,expect] of [[4,[.5,0,0]],[8,[1,0,0]],[9.5,[1,.5,0]],[11,[1,1,0]],[16,[1,1,.5]]]){
+      const {wind,cut,recover}=Combat.stroke(combo,1-phase/21,weapon);
+      assert([wind,cut,recover].every((v,i)=>Math.abs(v-expect[i])<1e-7),weapon+' phase '+phase)
+    }
+  }
+}
 // Held and queued short sword attacks always repeat the same forward sweep.
 for(const held of [true,false]){
   const c=arena(),env=user(4,4);
@@ -183,24 +193,24 @@ for(const held of [true,false]){
   front.frozen=back.frozen=2;
   env.aim={x:4,z:5.4};
   const starts=[];
-  for(let i=0;i<66;i++){
-    env.attack=held?i<50:[0,8,30].includes(i);
+  for(let i=0;i<86;i++){
+    env.attack=held?i<65:[0,8,30].includes(i);
     run(c,env);
     const {combo,swing}=c.hands[0];
     if(swing?.at===c.clock){
       starts.push(i);
       assert.equal(combo,0);
-      assert.deepEqual([swing.damage,swing.range,swing.duration],[24,1.66,.34]);
+      assert.deepEqual([swing.damage,swing.range,swing.duration],[24,1.66,.48]);
       assert(!swing.from)
     }
-    if(i<21){
+    if(i<29){
       const preview=Combat.preview(i/60).stroke;
       assert.equal(preview.kind,'sweep');
       assert(!preview.chain);
       assert(Math.abs(preview.cut-swing.cut)<1e-7)
     }
   }
-  assert.deepEqual(starts,[0,21,42]);
+  assert.deepEqual(starts,[0,29,58]);
   assert.equal(front.hp,front.maxHp-3*24);
   assert.equal(back.hp,back.maxHp);
   assert.deepEqual(env.sounds.filter(k=>['slash','cleave','spin'].includes(k)),['slash','slash','slash']);
@@ -337,7 +347,7 @@ for(const mode of ['copy','weapon','death','floor']){
 // A new copy cannot finish a swing started by one that was put away.
 {
   const {c,env,e}=swingAtFrozenGuard();
-  env.weaponId=14;run(c,env,22);
+  env.weaponId=14;run(c,env,30);
   assert.deepEqual(env.wear,[]);assert.equal(e.hp,e.maxHp);
   env.attack=true;run(c,env,16);
   assert.deepEqual(env.wear,[['sword',14]]);
@@ -348,8 +358,8 @@ for(const mode of ['copy','weapon','death','floor']){
   env.attack=true;run(c,env,20);
   assert.deepEqual(env.wear,[]);assert.equal(e.hp,e.maxHp);
 }
-// The saber's first sweep reaches a guard before 100 ms at either frame rate.
-// Its cycle, total damage, and ability to land all three hits stay intact.
+// A sweep stays harmless and silent during wind-up, then hits within its
+// 3/21 contact window. The linked combo has the same total duration and damage.
 for(const hz of [60,120]){
   const {c,env,e}=meleeTarget();
   env.weapon='saber';
@@ -357,8 +367,10 @@ for(const hz of [60,120]){
   Combat.step(c,1/hz,env);
   const pressed=c.clock;
   assert.equal(c.hands[0].swing.duration,.34);
-  for(let i=0;i<hz/10&&!e.hitReact;i++)Combat.step(c,1/hz,env);
-  assert(e.hitReact&&c.clock-pressed<.1);
+  while(c.clock-pressed+1/hz<.34*8/21)Combat.step(c,1/hz,env);
+  assert(!e.hitReact&&!env.sounds.includes('slash'));
+  while(c.clock-pressed<.34*11/21&&!e.hitReact)Combat.step(c,1/hz,env);
+  assert(e.hitReact&&env.sounds.includes('slash'));
   const impacts=new Map();
   while(c.clock<1.35){
     const hit=c.hands[0].impact;
@@ -368,7 +380,7 @@ for(const hz of [60,120]){
   }
   assert.deepEqual([...impacts.values()].map(i=>i.kind),['sweep','cleave','spin']);
   const times=[...impacts.keys()].map(at=>at-pressed);
-  for(const [i,target] of [.08,.32,.56].entries()){
+  for(const [i,target] of [.15,.38,.775].entries()){
     assert(Math.abs(times[i]-target)<.018,`saber contact ${i+1} at ${hz} Hz: ${times[i]}`)
   }
   assert([...impacts.values()].every(i=>i.melee&&i.weapon==='saber'));
@@ -496,7 +508,7 @@ for(const spare of [false,true]){
     return true
   };
   env.attack=true;run(c,env);env.attack=false;
-  for(let i=0;i<19;i++){
+  for(let i=0;i<27;i++){
     run(c,env);
     assert.equal(c.weapon,'sword');
     assert.equal(c.hands[0].swing.weapon,'sword')
@@ -542,7 +554,7 @@ for(const [weapon,a] of Object.entries(World.armory)){
   env.recoil=x=>push+=x;
   if(a.branch==='弓弩')env.bag.stoneArrow=a.pellets;
   if(a.ammo==='shell')env.bag.shell=1;
-  if(weapon==='knife')env.bag.knife=1;
+  if(World.isKnife(weapon))env.bag[weapon]=1;
   if(World.attacks[weapon].spinThrow){
     env.player.energy=100;
     const e=Combat.spawn(c,6.5,4,'guard');
@@ -564,11 +576,11 @@ for(const [weapon,a] of Object.entries(World.armory)){
     assert.equal(c.shots[(a.pellets-1)/2].dz,0);
     assert.equal(env.bag.ammo,a.ammo==='ammo'?1:2);
     if(a.ammo==='shell')assert.equal(env.bag.shell,0);
-    if(weapon==='knife')assert.equal(env.bag.knife,0);
+    if(World.isKnife(weapon))assert.equal(env.bag[weapon],0);
     if(a.branch==='弓弩')assert.equal(env.bag.stoneArrow,0);
     assert.equal(push+a.kick,0);
   }
-  assert.deepEqual(env.wear,weapon==='knife'?[]:[[weapon,7]],weapon);
+  assert.deepEqual(env.wear,World.isKnife(weapon)?[]:[[weapon,7]],weapon);
 }
 // Each throw consumes the knife on release, including throws that miss.
 {
@@ -659,6 +671,38 @@ for(const [weapon,spec] of Object.entries(World.armory)){
   assert(c.shots.every(shot=>shot.damage===spec.damage+10));
   run(c,env,90);assert.equal(c.shots.length,0);assert.equal(env.sounds.length,1);
 }
+// A coating affects only the matching projectile and does not replace its direct damage.
+for(const [weapon,ammo,damage] of [['bow','poisonStoneArrow',31],['crossbow','poisonIronArrow',66],['poisonKnife','poisonKnife',19]]){
+  const {c,env,e}=meleeTarget();
+  e.frozen=10;
+  Object.assign(env,{weapon,bag:{[ammo]:1},attack:true,aim:{x:e.x,z:e.z}});
+  run(c,env);env.attack=false;
+  for(let i=0;i<20&&!e.poisonTicks;i++)run(c,env);
+  assert.equal(env.bag[ammo],0);assert.equal(e.poisonTicks,5);
+  assert.equal(e.maxHp-e.hp,damage);
+  for(let t=1;t<=5;t++){
+    run(c,env,59);assert.equal(e.maxHp-e.hp,damage+5*(t-1));
+    run(c,env);assert.equal(e.maxHp-e.hp,damage+5*t)
+  }
+  run(c,env,60);assert.equal(e.maxHp-e.hp,damage+25);assert(!e.poisonTicks)
+}
+{
+  const c=arena(),env=user(3,4);
+  Object.assign(env,{weapon:'fanbow',attack:true,bag:{poisonIronArrow:1,poisonStoneArrow:1}});
+  run(c,env);assert.equal(c.shots.length,0);
+  assert.deepEqual(env.bag,{poisonIronArrow:1,poisonStoneArrow:1});
+  Object.assign(env.bag,{blastArrow:1,ironArrow:1,stoneArrow:1});
+  run(c,env);env.attack=false;run(c,env);
+  assert.deepEqual(env.bag,{poisonIronArrow:0,poisonStoneArrow:0,blastArrow:0,ironArrow:1,stoneArrow:1});
+  assert.deepEqual(c.shots.map(s=>[s.damage,!!s.poison,!!s.explosive]),[[32,true,false],[32,false,true],[26,true,false]])
+}
+{
+  const {c,env,e}=meleeTarget();
+  e.frozen=10;e.hp=10;
+  Combat.poison(e);run(c,env,45);Combat.poison(e);run(c,env,15);
+  assert.equal(e.hp,5);assert.equal(e.poisonTicks,4);
+  run(c,env,90);assert.equal(e.hp,0);assert.equal(env.drops.length,1);assert(!c.enemies.includes(e))
+}
 // A short volley neither spends a partial load nor starts the cooldown.
 for(const [ironArrow,stoneArrow] of [[0,1],[1,0],[1,1],[2,0],[0,2]]){
   const c=arena(),env=user(1,4);
@@ -702,6 +746,8 @@ for(const weapon of ['unarmed','gun']){
   assert(env.sounds.includes('punch'));
   assert.equal(c.shots.length,0);
   run(c,env,9);
+  assert.equal(env.sounds.filter(k=>k==='punch').length,1);
+  run(c,env,6);
   assert.equal(env.sounds.filter(k=>k==='punch').length,2)
 }
 

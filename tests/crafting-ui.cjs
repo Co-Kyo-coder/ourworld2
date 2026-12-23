@@ -124,11 +124,13 @@ test('the journal, tutorial toggle and phone have separate controls, history and
   click('questSelect:rescue');click('pinQuest:rescue');
   assert.equal(s.quests.track,'rescue');
   ui.open('phone');assert.equal(ui.page,'quests');
-  Phone.give(s);
+  ui.open('gift');assert.doesNotMatch(panel.innerHTML,/小满|挚友|data-cast/);
+  click('keepPhone');assert(Phone.ready(s));
   const journal=structuredClone(s.quests);
   ui.open('phone');assert(!button('quests')&&!button('pinQuest:rescue'));
   click('quiet');assert(s.phone.quiet);
-  click('dial:4');click('say:help');assert.match(panel.innerHTML,/按 B/);
+  click('dial:4');assert(!button('say:help'));assert(button('say:chat'));
+  click('say:island');assert.match(panel.innerHTML,/位居民/);
   click('phone');click('phoneTab:recent');assert(button('redial:0'));
   assert.deepEqual(s.quests,journal);
   const phone=structuredClone(s.phone);
@@ -298,12 +300,29 @@ test('one warehouse scan updates both costs and remaining construction counts',(
   assert(buildBar.innerHTML.includes('椅子，可建 '+Math.floor((s.bag.wood+3)/3)+' 件'))
 });
 
+test('resident bubbles offer private jobs, chat and a disabled gift, with live movement',()=>{
+  const {g,s,ui,click,button,elements:{panel}}=station('cabin');
+  Characters.start(g,0,4,'杏仁','小满');
+  Object.assign(g.p,{x:0,z:1});g.tick(.05,{});
+  g.useNearby();assert.equal(ui.page,'meet');assert(!g.paused);
+  assert.match(button('later'),/disabled/);assert(!button('browse'));
+  const f=g.locals[0],start=f.x;
+  g.tick(.05,{x:1,z:0});assert.equal(f.x,start);assert(g.p.x>0);
+  click('chatHere');assert.equal(ui.page,'talk');assert.match(panel.innerHTML,/data-speaker.*小满/s);
+  ui.advanceTalk();ui.advanceTalk();assert.equal(ui.page,'meet');
+  click('pickJob');click('worker:0:farm');assert.equal(s.friends[0].job,'farm');assert(!g.counter);
+  g.useNearby();assert(g.counter);g.p.x+=5;ui.update(.05);assert(!g.counter&&!ui.page)
+});
+
 test('Xiaoyu at the clinic gives directions and drops medicine only after the last line',()=>{
   const {g,ui,click,elements:{panel}}=station('smithy');
   g.start(require('../maps/02-tideport.json'));
   const npc=g.w.objects.find(o=>o.kind==='npc');
   Object.assign(g.p,{x:npc.x,z:npc.z+1,y:npc.y});
   assert.equal(Skins.speaker(npc).name,'小榆');
+  g.useNearby();assert.equal(ui.page,'talk');assert(!g.paused&&!panel.innerHTML.includes('pickJob'));
+  g.p.z+=3;ui.update(.05);assert(!ui.page&&!g.counter&&!g.talk&&!npc.used&&!g.run.drops.length);
+  g.p.z=npc.z+1;
   g.useNearby();assert.equal(ui.page,'talk');
   assert.match(panel.innerHTML,/小榆.*心心草/s);
   click('advance');assert.match(panel.innerHTML,/护士站/);
@@ -475,14 +494,14 @@ test('resident effect status distinguishes an inactive job, a shipment, selling 
   assert.match(panel.innerHTML,/草药商 · 未生效/);
   assert.match(panel.innerHTML,/50% 概率额外上架硝磺草种子/);
   click('worker:0:trade');assert.match(panel.innerHTML,/草药商 · 已生效/);
-  ui.open('');g.useNearby();
+  ui.open('');g.useNearby();click('browse');
   assert.match(panel.innerHTML,/硝磺草种子已上架/);
   const limit=World.shelf(s).find(i=>i.k==='sulfurSeed').limit;
   click('offer:sulfurSeed');
   for(let i=0;i<limit;i++)click('buy:sulfurSeed');
   assert.match(panel.innerHTML,/硝磺草种子已售罄/);
   assert.match(button('buy:sulfurSeed'),/disabled/);
-  s.day++;ui.open('');g.useNearby();
+  s.day++;ui.open('');g.useNearby();click('browse');
   assert.match(panel.innerHTML,/硝磺草种子今日未到货/);
   assert(!button('offer:sulfurSeed'))
 });
@@ -495,6 +514,9 @@ test('unattended markets lead to work assignments, then show the manager and liv
   g.useNearby();assert.equal(ui.page,'house');assert.match(panel.innerHTML,/贸易站无人管理/);
   click('worker:0:trade');assert.match(panel.innerHTML,/贸易站营业中/);ui.open('');
   g.useNearby();
+  assert.equal(ui.page,'meet');assert(button('chatHere'));click('chatHere');
+  assert.match(panel.innerHTML,/data-speaker.*芽芽/s);
+  ui.advanceTalk();ui.advanceTalk();click('browse');
   assert.equal(ui.page,'market');assert.match(panel.innerHTML,/值守　芽芽/);
   click('trade:quotes');assert(button('offer:weatherLog'));
   click('offer:wood');assert.match(panel.innerHTML,/单件收购价/);
@@ -503,7 +525,8 @@ test('unattended markets lead to work assignments, then show the manager and liv
   click('sell:wood');assert.equal(s.coins,World.quote(s,'wood').unit);
   click('trade:shelf');click('offer:iron');
   assert.match(button('buy:iron'),/disabled/);
-  assert(!button('sell:iron'))
+  assert(!button('sell:iron'));
+  g.p.x+=6;ui.update(.05);assert(!ui.page&&!g.counter)
 });
 
 
@@ -516,7 +539,8 @@ test('there is no global crafting page, HUD button or shortcut',()=>{
   assert.equal(ui.page,'');assert(!g.paused);
   const read=file=>require('node:fs').readFileSync(require.resolve('../src/'+file),'utf8');
   assert.doesNotMatch(read('shell.html'),/data-go="craft"/);
-  assert.doesNotMatch(read('main.js'),/KeyG\b/)
+  assert.doesNotMatch(read('main.js'),/Key\w+:\s*['"]craft['"]/);
+  assert.match(read('main.js'),/KeyG\b.*toggleGestures/)
 });
 
 test('collector is a smithy root requiring only one steel even without either furnace',()=>{
@@ -552,7 +576,7 @@ test('the smithy exposes only roots and connected nodes, counts and links, even 
   fire('pattern:rapier');fire('route:其他武器');fire('learn:rapier');
   nodes(roots);assert.deepEqual(s.learned,['smithy']);
   click('pattern:stoneArrow');click('learn:stoneArrow');
-  nodes([...roots,'猎弓','弩']);
+  nodes([...roots,'淬毒石箭','猎弓','弩']);
   click('pattern:crossbow');click('learn:crossbow');
   assert(button('pattern:fiber'));assert(!button('pattern:longbow'));
   click('pattern:fiber');click('learn:fiber');
@@ -659,8 +683,8 @@ test('a scroll opens its own isolated support node before the magic book',()=>{
   }
 });
 
-for(const [kind,root,children] of [['gym','vitality',['strength','stamina']],['alchemy','elixir',['vigor','stoneSkin']]]){
-  test(kind+' hides both successors until its root is learned',()=>{
+for(const [kind,root,children] of [['gym','vitality',['strength','stamina']],['alchemy','elixir',['poisonPotion','vigor','stoneSkin']]]){
+  test(kind+' hides successors until its root is learned',()=>{
     const {g,s,click,actions,elements}=station(kind);
     wh.seed(s,World.skills[root].cost);
     g.useNearby();if(kind==='alchemy')click('research:alchemy');
@@ -865,7 +889,7 @@ test('trade station sells only the selected weapon quality',()=>{
   s.friends.push({id:World.herbalist,job:'trade'});
   assert(g.award({gun:2}));
   assert(g.award({gun:1},{},false,4));
-  g.useNearby();click('trade:sell');click('offer:gun');
+  g.useNearby();click('browse');click('trade:sell');click('offer:gun');
   assert.match(panel.innerHTML,/传说 ×1/);
   click('saleRank:gun:4');
   assert(button('sell:gun:4'));assert(!button('sellAll:gun:4'));
@@ -971,15 +995,16 @@ test('display mode gives mouse and touch instructions, then names the item to co
   t.after(()=>{delete global.matchMedia;delete global.Mini;delete global.Net});
   t.mock.method(Skins,'draw',()=>{});
   const {g,s,ui,fire,elements}=station('smithy');
-  const bindings={},actions={},level={};
+  const bindings={},actions={},build={};
   let mounts=0;
   elements.hotbar={
     set innerHTML(html){
       mounts++;
+      assert.doesNotMatch(html,/levelBlock|补平/);
       assert.match(html,/data-go="dropCollectible"[^>]*>丢下 ×1/);
       assert.match(html,/data-go="cancelDisplay"[^>]*>取消/)
     },
-    querySelector:selector=>selector==='.bar-bindings'?bindings:selector==='.display-actions'?actions:level
+    querySelector:selector=>selector==='.bar-bindings'?bindings:selector==='.display-actions'?actions:build
   };
   for(const id of ['boss','hp','en','mana','clock','mini','portrait','sail','tools','prompt','target'])
     elements[id]={hidden:true,style:{},nextElementSibling:{},classList:{toggle(){}},setAttribute(){},removeAttribute(){},
@@ -992,7 +1017,7 @@ test('display mode gives mouse and touch instructions, then names the item to co
   g.menu('');
   const prompt=()=>{ui.update(.1);return elements.prompt.innerHTML};
   assert.match(prompt(),/左键放置鎏金怀表 · 剩余 1.*右键丢下.*Esc 退出/);
-  assert(!actions.hidden&&level.hidden);
+  assert(!actions.hidden);
   touch.matches=true;
   assert.match(prompt(),/点空地放置鎏金怀表.*点取消退出/);
   assert(g.beginWork({x:1,y:0,z:1}));
@@ -1021,11 +1046,9 @@ test('display mode gives mouse and touch instructions, then names the item to co
   assert(wh.move(g,{id:g.display.id}));
   prompt();assert(!g.display&&actions.hidden,'stale slot selection exits without dropping another copy');
   s.raidBelt[2]='block';ui.slot(3);
-  assert.match(prompt(),/堆高或填海/);assert(!level.hidden&&!actions.hidden);
-  assert.equal(level.textContent,'改为补平');
-  fire('levelBlock');assert.match(prompt(),/左键补平/);assert.equal(level.textContent,'改为堆高');
-  ui.open('bag');ui.open('');assert(g.display.level);
-  fire('cancelDisplay');prompt();assert(level.hidden&&actions.hidden);
+  assert.match(prompt(),/左键贴面放置/);assert(!actions.hidden);
+  ui.open('bag');ui.open('');assert.equal(g.display.k,'block');
+  fire('cancelDisplay');prompt();assert(actions.hidden);
 
   assert(g.award({watch:1}));
   g.start(require('../maps/01-snowpost.json'));
@@ -1051,7 +1074,7 @@ test('armoury counter follows its own resident and transfers the previewed quali
   g.useNearby();assert.equal(ui.page,'house');
   assert.match(button('worker:0:trade:'+general.stall),/disabled/);
   click('worker:0:trade:'+shop.stall);ui.open('');
-  g.useNearby();assert.equal(ui.page,'market');
+  g.useNearby();click('browse');assert.equal(ui.page,'market');
   assert.equal(g.counter.clerk,s.friends[0]);assert.equal(g.counter.station,shop);
   assert(!button('trade:sell'));assert.match(panel.innerHTML,/今日军备/);
   const lot=World.armsShelf(s,shop).find(i=>i.quality>0);assert(lot);

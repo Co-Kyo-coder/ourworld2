@@ -14,7 +14,7 @@ window.Inventory=(()=>{
  const limit=30000;
  const spec={},item=(k,w,h,max,g,group)=>spec[k]={w,h,max,g,group};
  item('sword',3,1,1,1150,'weapon');
- for(const [k,{size:[w,h,g]}] of Object.entries(World.armory))item(k,w,h,k==='knife'?20:1,g,'weapon');
+ for(const [k,{size:[w,h,g]}] of Object.entries(World.armory))item(k,w,h,World.isKnife(k)?20:1,g,'weapon');
  item('book',1,1,8,180,'material');
  item('magicBook',2,2,1,560,'weapon');
  item('staff',3,1,1,950,'weapon');
@@ -23,8 +23,10 @@ window.Inventory=(()=>{
  item('magicCrystal',1,1,12,100,'rare');
  for(const k of World.scrolls)item(k,1,1,5,40,'rare');
  for(const k of World.potions)item(k,1,1,5,180,'aid');
- for(const k of ['stoneArrow','ironArrow'])item(k,1,1,36,k==='stoneArrow'?25:35,'supply');
+ for(const k of World.arrowOrder)if(k!=='blastArrow')item(k,1,1,36,World.arrows[k]===4?25:35,'supply');
  for(const k of World.diagrams)item(k,1,1,5,40,'rare');
+ item('snakeSeed',1,1,20,10,'nature');
+ item('snakeGrass',1,1,15,40,'nature');
  item('wireSeed',1,1,20,10,'nature');
  item('softWire',1,1,15,50,'nature');
  item('fiber',1,1,15,100,'material');
@@ -96,6 +98,12 @@ window.Inventory=(()=>{
    weatherLog:'研究院封存的最后一张等压线图，标出了穿过风暴的安全航道。',
    seed:'埋进翻好的菜地，浇过水就能长出白萝卜。',
    spore:'细小的心心草种子。播种浇水后，能收获炼药用的心心草。',
+   snakeSeed:'普通贸易站随萝卜种子一同上架。每株收获 2 份蛇舌草，返还 1 颗种子。',
+   snakeGrass:'细长的叶尖像分叉的蛇信。可在炼药桌研究和调配剧毒药水。',
+   poisonPotion:'可在铁匠铺研究和制作淬毒飞刀、淬毒铁箭和淬毒石箭。饮用后自己'+World.poisonText,
+   poisonKnife:'每次投出消耗 1 把。命中后目标'+World.poisonText,
+   poisonStoneArrow:'弓弩通用，伤害 +4。命中后目标'+World.poisonText,
+   poisonIronArrow:'弓弩通用，伤害 +10。命中后目标'+World.poisonText,
    turnip:'清甜多汁的白萝卜，可用于强身，也能调配生命和活力药水。',
    herb:'叶片像一颗心，能用来炼药或制作魔法书。',
    wireSeed:'长出的棉絮带有金属光泽。收获细软钢丝时还会返还种子。',
@@ -114,7 +122,7 @@ window.Inventory=(()=>{
    castingUnit:'封装在铁片里的施术核心，用来研究简易法杖。',
    magicCrystal:'偶尔在铁矿中发现的晶体。贸易站愿意出价收购。',
    stoneArrow:'用碎石磨出的箭头，弓弩通用。每支增加 4 点伤害。',
-   ironArrow:'铁制箭头能增加 10 点伤害。弓弩优先使用高爆箭，其次是铁箭和石箭。',
+   ironArrow:'铁制箭头能增加 10 点伤害。优先于普通石箭使用，排在高爆箭和淬毒箭之后。',
    ammo:'左轮、卡宾枪和鹰眼步枪通用的弹药，每次射击消耗 1 发。',
    shell:'短管霰弹枪专用弹药，每发能同时打出 5 颗弹丸。',
    sword:'短小轻便，适合贴身作战。每次出手向前挥砍一次。',
@@ -182,9 +190,9 @@ window.Inventory=(()=>{
    {name:'专属',color:'#ff555c',wait:.7,chance:0,damage:0,life:0}
  ];
  const tiers=[
-   'wood stone ironOre charcoal block seed spore herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
-   'fang carapace bearing sealRing hawser iron ingot wire wireSeed softWire fiber sulfurSeed sulfur powder med ironArrow shell book helmet elixir trailPack',
-   'optic steel collector core brassKey pass lens castingCore magicCrystal castingUnit vigor manaPotion stoneSkin armor vase blastPlan surveyPack',
+   'wood stone ironOre charcoal block seed spore snakeSeed snakeGrass herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
+   'poisonPotion poisonStoneArrow fang carapace bearing sealRing hawser iron ingot wire wireSeed softWire fiber sulfurSeed sulfur powder med ironArrow shell book helmet elixir trailPack',
+   'poisonIronArrow optic steel collector core brassKey pass lens castingCore magicCrystal castingUnit vigor manaPotion stoneSkin armor vase blastPlan surveyPack',
    'wolfBell conch blueprint '+World.scrolls.join(' ')+' whale wildCrossbowPlan longbowPlan fanbowPlan shellPlan rapierPlan daggerPlan spearPlan glaivePlan tridentPlan halberdPlan maulPlan macePlan greataxePlan anchorPlan',
    'barometer portLamp riflePlan greatswordPlan weatherLog portLog quarantineLog watch'
  ];
@@ -212,7 +220,7 @@ window.Inventory=(()=>{
    return stage?'第 '+stage+' 阶段 · '+(i||World.exclusiveWeapon(k)?name:'随机品质'):name||''
  }
  const sameStack=(a,b)=>a.k===b.k&&rank(a.k,a)===rank(b.k,b);
- const stackKey=i=>i.k==='knife'?'knife:'+rank(i.k,i):i.k;
+ const stackKey=i=>World.isKnife(i.k)?i.k+':'+rank(i.k,i):i.k;
  const maxLife=i=>{
    const max=spec[i?.k]?.maxDurability;
    return max&&Math.round(max*(100+(spec[i.k].stage?quality(i.k,i).life:0))/100)
@@ -225,7 +233,7 @@ window.Inventory=(()=>{
  for(const k of World.weapons){
    spec[k].stage=1;
    spec[k].tags=World.weaponTags[k];
-   if(k==='knife')continue;
+   if(World.isKnife(k))continue;
    spec[k].maxDurability=weaponLife[k]??80
  }
  const durability=i=>spec[i?.k]?.maxDurability ? i.durability??maxLife(i) : undefined;

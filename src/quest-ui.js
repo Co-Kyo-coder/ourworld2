@@ -48,7 +48,7 @@ window.QuestUI=(g,tools)=>{
     const next=items.find(t=>t.locked);
     const empty={active:'所有任务均已达成。',history:'领取奖励后，任务会收录在这里。',reward:'暂时没有可领取的奖励。'};
     return '<div class="quest-bar"><div class="tabs">'+tabs+'</div>'+
-      btn(ico('heart')+'教学提示 · '+(s.tutorial.enabled?'开':'关'),'toggleTips','muted')+'</div>'+
+      btn(ico('book')+'教学提示 · '+(s.tutorial.enabled?'开':'关'),'toggleTips','muted')+'</div>'+
       (current?'<div class="journal-layout"><nav>'+entries+(tab==='active'&&next?'<div class="quest-lock">'+ico('lock')+
         '<span>'+next.kind+' · '+next.name+'<small>完成「'+next.needs+'」解锁</small></span></div>':'')+
         '</nav>'+detail(current)+'</div>':'<div class="journal-empty">'+ico('book')+'<p>'+empty[tab]+'</p></div>')

@@ -318,7 +318,7 @@ window.Game=(()=>{
      if(previous!==id&&owner.weapon===k)return;
      if(owner.weapon==='unarmed')selectWeapon(owner,'sword');
      if(owner===own)g.tool=owner.weapon;
-     const text=(k==='knife'?'飞刀已用尽':db[k]+'已损坏')+'，'+
+     const text=(World.isKnife(k)?db[k]+'已用尽':db[k]+'已损坏')+'，'+
        (owner.weapon===k?'换上备用'+db[k]:'切换为'+db[owner.weapon]);
      if(owner===own)msg(text,{[k]:0},text);
      else g.send('notice',{text,brief:text,cue:{[k]:0},sound:'click'})
@@ -390,7 +390,7 @@ window.Game=(()=>{
    }
    function useSupply(who,k,id){
      const carried=who===own?g.run?.pack:who.cargo;
-     const knife=k==='knife'?Inventory.equipped(carried||who.pack,k,who.weaponId):null;
+     const knife=World.isKnife(k)?Inventory.equipped(carried||who.pack,k,who.weaponId):null;
      if(knife)id=knife.id;
      const q=knife?Inventory.rank(k,knife):undefined;
      if(id!=null&&!(carried||own.pack).items.some(i=>i.id===id&&i.k===k))return false;
@@ -399,15 +399,15 @@ window.Game=(()=>{
      if(base){
        who.bag[k]--;
        Inventory.take(who.pack,k,1,base?.id);
-       if(who!==own&&k==='knife'&&base)g.send('wear',{k,id:base.id,left:base.n});
+       if(who!==own&&World.isKnife(k)&&base)g.send('wear',{k,id:base.id,left:base.n});
        if(carried)Inventory.take(carried,k,1,id)
-     }else if(g.run?.loot[k]&&(!knife||g.run.knifeLoot[q])){
+     }else if(g.run?.loot[k]&&(!knife||g.run.knifeLoot[Inventory.stackKey(knife)])){
        g.run.loot[k]--;
-       if(knife)g.run.knifeLoot[q]--;
+       if(knife)g.run.knifeLoot[Inventory.stackKey(knife)]--;
        Inventory.take(g.run.pack,k,1,who===own?id:undefined,q);
        if(partnerPack())Inventory.take(partnerPack(),k,1,who===own?undefined:id,q)
      }else return false;
-     if(k==='knife'){
+     if(World.isKnife(k)){
        for(const owner of [own,g.coop]){
          if(owner?.weapon!==k)continue;
          if(stock(owner,k))checkWeapon(owner);
@@ -487,6 +487,10 @@ window.Game=(()=>{
    // Per-floor containers keep their layout and revision while closed. Ground
    // piles may briefly be empty while their search panel is still open.
    let sourceId=0,sharedId=0;
+   function identifySource(o){
+     o.sourceId??=++sourceId;
+     return o
+   }
    const opened=[null,null];
    function groundPile(actor,k,n,bag){
      const pile={...dropPoint(actor),manual:true,loot:{[k]:n},personal:{},sourceId:++sourceId};
@@ -539,7 +543,7 @@ window.Game=(()=>{
        ...(o.nearby?{nearby:true}:{}),grid:Inventory.copy(o.grid),goods:Inventory.totals(o.grid)}
    }
    function prepareLoot(o){
-     o.sourceId??=++sourceId;
+     identifySource(o);
      if(!o.grid){
        // Only the host creates a fresh loot grid. Manual drops carry their original rank.
        const contents=Inventory.insert(Inventory.empty('box'),o.loot,o.manual?o.quality:Inventory.rollQuality);
@@ -657,6 +661,10 @@ window.Game=(()=>{
      if(k==='stoneSkin'&&!g.run)return error('石肤药水仅限远征使用');
      if(k==='stoneSkin'&&actor.stoneSkin>0)return error('石肤仍在生效');
      if(!spend())return;
+     if(k==='poisonPotion'){
+       Combat.poison(actor);
+       view.fx(actor,'#a4ef61');snd('hurt');return true
+     }
      if(k==='med'||k==='elixir')actor.hp=min(actor.maxHp,actor.hp+(k==='med'?45:80));
      if(k==='vigor')actor.energy=100;
      if(k==='manaPotion')actor.mana=min(World.mana.max,actor.mana+World.mana.potion);
@@ -770,7 +778,7 @@ window.Game=(()=>{
    // Stacks use counts, but a worn weapon belongs to one specific pair.
    const personalUnits=(i,n,personal)=>Inventory.spec[i.k].maxDurability?Number(!!i.personal):min(n,personal[Inventory.stackKey(i)]||0);
    const sharedUnits=(i,n,cargo)=>Inventory.spec[i.k].maxDurability?Number(!!i.shared):
-     min(n,(i.k==='knife'?cargo.knifeLoot[Inventory.rank(i.k,i)]:cargo.loot[i.k])||0);
+     min(n,(World.isKnife(i.k)?cargo.knifeLoot[Inventory.stackKey(i)]:cargo.loot[i.k])||0);
    // Work on copies until both players can accept the entire operation.
    function cargoPlan(remote){
      const r=g.run,owner=remote?g.coop:own,loot={...r?.loot};
@@ -784,7 +792,10 @@ window.Game=(()=>{
        if(!accepted||accepted<n&&!partial)return {accepted:0,error:'队友'+(twin.error||'空间或负重不足')};
        if(peer)peer=twin.pack;
        loot[k]=(loot[k]||0)+accepted;
-       if(k==='knife')knifeLoot[quality??0]=(knifeLoot[quality??0]||0)+accepted;
+       if(World.isKnife(k)){
+         const key=Inventory.stackKey(src);
+         knifeLoot[key]=(knifeLoot[key]||0)+accepted
+       }
        if(dest){
          dest.shared=++serial;
          if(peer)Object.assign(peer.items.find(a=>a.id===twin.id),{shared:serial,durability:Inventory.durability(dest)})
@@ -794,9 +805,9 @@ window.Game=(()=>{
      function release(i,n){
        if(peer){
          if(peer===other)peer=Inventory.copy(peer);
-         if(!removeCargo(peer,i.k,n,i.shared,i.k==='knife'?i.quality??0:undefined))return false
+         if(!removeCargo(peer,i.k,n,i.shared,World.isKnife(i.k)?i.quality??0:undefined))return false
        }
-       if(i.k==='knife')knifeLoot[i.quality??0]-=n;
+       if(World.isKnife(i.k))knifeLoot[Inventory.stackKey(i)]-=n;
        loot[i.k]-=n;
        if(!loot[i.k])delete loot[i.k];
        return true
@@ -805,8 +816,11 @@ window.Game=(()=>{
        if(updateBase){
          const base=r?Inventory.copy(next):next;
          for(const [k,n] of Object.entries(loot)){
-           if(k==='knife'){
-             for(const [q,count] of Object.entries(knifeLoot))if(!Inventory.take(base,k,count,undefined,+q))return false
+           if(World.isKnife(k)){
+             for(const [key,count] of Object.entries(knifeLoot)){
+               const [kind,q]=key.split(':');
+               if(kind===k&&!Inventory.take(base,k,count,undefined,+q))return false
+             }
            }else if(!removeCargo(base,k,n))return false
          }
          owner.pack=base;
@@ -1226,7 +1240,7 @@ window.Game=(()=>{
        if(remote)g.coop.cargo=result.pack;
        else if(g.run)g.run.pack=result.pack;
        else own.pack=result.pack;
-       if((op.action==='move'||op.action==='quickMove')&&k==='knife'&&
+       if((op.action==='move'||op.action==='quickMove')&&World.isKnife(k)&&
           owner.weaponId===item.id&&result.n===item.n)owner.weaponId=result.id;
        checkWeapon(owner)
      }
@@ -1522,11 +1536,7 @@ window.Game=(()=>{
          delete f.stall;
          Object.assign(f,{x:0,y:0,z:1,goal:null})
        }
-       if(id===s.story?.friend&&job==='idle'&&s.tutorial?.enabled&&!s.raids){
-         const x=[1,-1].find(v=>g.w.floor(v,1)===0&&!g.w.obstacle(v,1,.14))??0;
-         Object.assign(f,{x,y:0,z:1,dx:-1,dz:.5,goal:null});
-         continue
-       }
+       if(g.counter?.station===f)continue;
        const visit=floor(g.t/5+i*2.63),newJob=!f.goal||job!==f.job;
        if(newJob||(!f.path.length&&visit!==f.visit)){
          const a=Iso.hash(visit,i)*6.28;
@@ -1581,7 +1591,7 @@ window.Game=(()=>{
      if(a.progress>=1)g.task=null
    }
    function onSurface(p=g.p){
-     return p.y>=0&&!g.w.roof(p.x,p.z,p.y)
+     return p.y>=-1&&!g.w.roof(p.x,p.z,p.y)
    }
    // When planting or placing something, test the ground, even if the
    // pointer also overlaps a tall prop standing on a different cell.
@@ -1599,6 +1609,8 @@ window.Game=(()=>{
      const {w,p,tool}=g,{x,z}=tile;
      if(g.display)return right?dropCollectible():placeDisplay(tile);
      if(right&&tool==='carry')return cancelWork();
+     // A horizontal swing must never collect or dismantle a prop above it.
+     if(right&&tool==='pick'&&tile.o?.y>p.y)return;
      if(g.task&&!g.task.hit)return;
      if(p.lift||p.vy)return msg('落地后再操作地形和设施');
      if(!sight().visible(workTarget(tile)))return msg('看不清目标，请换个位置或补充照明');
@@ -1608,11 +1620,11 @@ window.Game=(()=>{
          view.invalidate();g.dirty();snd('lift');
          stage('take','carry',g.carry,g.carry.kind,null,.32,.5)
        }else{
-         const why=Carry.check(g,x,z);if(why)return msg(why);
          const kind=g.carry.kind;
-         const y=kind==='block'?(w.get(x,z)?.at(-1)??-1)+1:w.floor(x,z);
-         stage('put','carry',{x,z,y},kind,()=>{
-           const err=Carry.place(g,x,z);if(err)return msg(err);
+         const dest=kind==='block'?blockTarget(tile):{x,z,y:w.floor(x,z)};
+         const why=Carry.check(g,dest.x,dest.z,dest.y);if(why)return msg(why);
+         stage('put','carry',dest,kind,()=>{
+           const err=Carry.place(g,dest.x,dest.z,dest.y);if(err)return msg(err);
            snd('build');return true
          },.48,.68)
        }
@@ -1725,9 +1737,11 @@ window.Game=(()=>{
      if(!g.display)return;
      g.display=null;g.dirty();return true
    }
-   function blockHeight({x,z,y}){
+   // Heights name the top of a voxel. Side faces keep their own layer.
+   function blockTarget({x,z,y,face}){
+     if(face)return {x:x+face.dx,z:z+face.dz,y:face.y};
      const col=g.w.get(x,z);
-     return !col?.length?0:g.display?.level?g.p.y:(y??col.at(-1))+1
+     return {x,z,y:col?.length?(y??col.at(-1))+1:0}
    }
    function placementError(tile,carried=null){
      const {p,w}=g,display=carried||g.display;
@@ -1736,15 +1750,17 @@ window.Game=(()=>{
      const block=display.k==='block';
      if(p.lift||p.vy||!block&&!onSurface())return '请站在地面上摆放';
      if(!tile||!Number.isInteger(tile.x)||!Number.isInteger(tile.z))return '请选择地面方格';
-     const {x,z}=tile,y=block?tile.y??0:w.floor(x,z);
+     const target=block?blockTarget(tile):tile;
+     const {x,z}=target,y=block?target.y:w.floor(x,z);
      if(!block&&(y==null||y<0||tile.y!=null&&tile.y!==y||w.floor(x,z,p.y)!==y))return '请选择地表空地';
-     if(dist(p,tile)>3.3||!sight().visible({x,z,y}))return '请靠近摆放位置';
+     if(dist(p,target)>3.3||!sight().visible({x,z,y}))return '请靠近摆放位置';
      if(block){
-       const col=w.get(x,z)||[],h=blockHeight(tile);
+       const col=w.get(x,z)||[];
        if(World.outside(x,z))return '已到海域边界';
-       if(!Number.isInteger(h)||h>6||h<World.bottom||col.includes(h))return '此处无法再堆叠';
+       if(!Number.isInteger(y)||y>6||y<World.bottom||col.includes(y))return '此处无法再堆叠';
        if(!col.length&&![[-1,0],[0,1],[0,-1],[1,0]].some(([dx,dz])=>w.get(x+dx,z+dz)?.length))return '请从岸边开始填海';
-       if(col.length&&!col.includes(h-1)&&!col.includes(h+1))return '请依附相邻方块铺设'
+       const supported=tile.face?w.get(tile.x,tile.z)?.includes(y):!col.length||col.includes(y-1);
+       if(!supported)return '请依附相邻方块铺设'
      }
      if(World.protectedCell(x,z)||own.plots[key(x,z)])return '请避开岛心、码头和农田';
      const overlaps=o=>o&&o!==carried&&World.overlaps(x,z,'display',o);
@@ -1756,8 +1772,8 @@ window.Game=(()=>{
    function placeDisplay(tile){
      const issue=placementError(tile);
      if(issue)return msg(issue);
-     const {x,z}=tile,{id,k,store}=g.display;
-     const y=k==='block'?blockHeight(tile):g.w.floor(x,z);
+     const {id,k,store}=g.display;
+     const {x,z,y}=k==='block'?blockTarget(tile):{x:tile.x,z:tile.z,y:g.w.floor(tile.x,tile.z)};
      if(!Inventory.take(displaySource(),k,1,id))return;
      if(store)refreshStores();else own.bag[k]--;
      continuePlacement();
@@ -1793,6 +1809,7 @@ window.Game=(()=>{
      if(p.lift||p.vy)return msg('落地后再操作地形和设施');
      if(!sight().visible(workTarget(tile)))return;
      let {x,z,o}=tile;
+     if(right&&tool==='pick'&&o?.y>p.y)return;
      const tunnel=tool==='pick'&&right&&p.y<=-3;
      const below=colTop=>p.y<=-3&&(!right?tile.y<colTop:tunnel&&p.y+2<colTop);
      const resource=o?.resource?o:null;
@@ -1828,7 +1845,7 @@ window.Game=(()=>{
        changed(true);msg('已拆除'+db[o.kind]+(o.built||!decor(o)?'，材料已回收':''),{pick:null,check:null});return true
      }
      if(hypot(p.x-x,p.z-z)>3.3)return msg('距离太远，靠近一些');
-     if(!right&&p.y>=0&&plot?.plant&&plot.age>=World.cropTime)return harvest(plot);
+     if(!right&&onSurface()&&plot?.plant&&plot.age>=World.cropTime)return harvest(plot);
      if(s.displays.some(d=>d.x===x&&d.z===z&&!(tool==='pick'&&below(d.y))))return msg('请先按 F 收回工艺品');
      if(s.objects.some(item=>World.overlaps(x,z,'tile',item)&&!(tool==='pick'&&below(item.y)))||World.protectedCell(x,z))return msg('这里有设施或属于岛心保护区');
      if(tool==='pick'){
@@ -1938,10 +1955,24 @@ window.Game=(()=>{
      }
      const a=vx&&ok(p.x+vx,p.z),b=vz&&ok(p.x,p.z+vz);p.moving=p.moving||!!(a||b)
    }
+   function playGesture(name,remote=false){
+     const p=remote?g.peer:g.p,skin=remote?g.peerSkin:g.mySkin;
+     const hand=(g.run?.c||g.practice)?.hands[+remote];
+     if(!p||p.hp<=0||p.hurt||p.dash||p.lift||p.vy||p.attack||p.gather||hand?.charge||hand?.swing||
+        !remote&&(g.task||g.carry||g.display))return false;
+     const clip=Skins.actionList(skin).find(a=>a.name===name);
+     if(!clip)return false;
+     if(g.guest)g.send('gesture',{name});
+     else p.gesture={name,time:0,duration:clip.duration};
+     return true
+   }
    function walk(p,input,dt,profile){
+     if(p.gesture&&((p.gesture.time+=dt)>=p.gesture.duration||p.hp<=0||p.hurt||p.gather||
+       input.attack||input.tap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01||
+       p===g.p&&(g.task||g.carry||g.display)))delete p.gesture;
      if(p.gather&&(input.attack||input.tap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01))p.gather=null;
      if(p.hp>0)p.mana=min(World.mana.max,p.mana+dt*World.mana.regen);
-     const hand=g.run?.c.hands[+(p!==g.p)];
+     const hand=(g.run?.c||g.practice)?.hands[+(p!==g.p)];
      const spinning=hand&&profile?.weapon==='anchor'&&!input.cancelAttack&&
        (hand.swing?.rotating||input.attack&&!hand.down&&hand.cooldown<=dt&&p.energy>=1);
      p.inv=max(0,p.inv-dt);
@@ -1953,13 +1984,13 @@ window.Game=(()=>{
      input.jump=input.dash=false;
      p.moving=false;
      if(p.hp<=0){p.leanX=p.leanZ=p.lift=p.vy=p.dash=p.dashBuffer=p.jumpBuffer=0;return}
-     if(!g.run){p.hurt=max(0,p.hurt-dt*5);p.attack=max(0,p.attack-dt*5)}
+     if(!g.run&&!g.practice){p.hurt=max(0,p.hurt-dt*5);p.attack=max(0,p.attack-dt*5)}
      const dx=input.x||0,dz=input.z||0,len=hypot(dx,dz),walking=!spinning&&len>.01;
      if(spinning)p.jumpBuffer=0;
      const lx=input.look?.x||0,lz=input.look?.z||0,look=hypot(lx,lz);
      const fromX=p.x,fromZ=p.z;
      // The gaze can track the cursor while the roll follows its initial heading.
-     if(!(g.run&&p.attack>.38&&input.attack&&!input.aim)){
+     if(!(hand&&p.attack>.38&&input.attack&&!input.aim)){
        if(look>.01){p.dx=lx/look;p.dz=lz/look}
        else if(walking){p.dx=dx/len;p.dz=dz/len}
      }
@@ -2020,31 +2051,40 @@ window.Game=(()=>{
      const dx=Math.abs(o.x-p.x),dz=Math.abs(o.z-p.z);
      return p.y===o.y&&max(dx,dz)<=1.5&&min(dx,dz)<=.5
    }
-   function find(p=g.p){
+   // Keep the automatic F priority, but retain every reachable option for cycling.
+   function nearbyTargets(p=g.p){
      const other=p===g.p?g.peer:g.p,visible=sight(p).visible;
      const room=g.w.roomAt?.(p.x,p.z);
-     if(g.run&&other&&other.hp<=0&&Math.abs(other.y-p.y)<.7&&dist(p,other)<1.9&&visible(other)&&room===g.w.roomAt(other.x,other.z))return {kind:'revive',name:'扶起好友',target:other};
-     const near=reachableDrops(p,visible),dropped=near[0];
-     const thrown=near.find(d=>d.thrown);
-     if(thrown)return dropTarget(thrown,near);
-     if(dropped&&g.w.home)return dropTarget(dropped,near);
-     let closest=null,score=Infinity;
-     const items=g.w.near?g.w.near(p.x,p.z,2):g.w.objects.slice();
+     const first=[];
+     if(g.run&&other&&other.hp<=0&&Math.abs(other.y-p.y)<.7&&dist(p,other)<1.9&&visible(other)&&room===g.w.roomAt(other.x,other.z))first.push({kind:'revive',name:'扶起好友',target:other});
+     const near=reachableDrops(p,visible),drops=[];
+     let combined=false;
+     for(const d of near){
+       if(combined&&loose(d)&&!d.thrown)continue;
+       const target=dropTarget(d,near);
+       if(target.nearby)combined=true;
+       if(d.thrown)first.push(target);
+       else drops.push(target)
+     }
+     if(g.w.home){
+       first.push(...drops);
+       if(!onSurface(p))return first
+     }
+     const scored=[],items=g.w.near?g.w.near(p.x,p.z,2):g.w.objects.slice();
      const canGather=g.run&&!room&&(p===g.p?g.run.pack:partnerPack())?.items.some(i=>i.k==='collector');
-     if(g.w.home&&!onSurface(p))return;
-     if(g.w.home)items.push(...Object.values(g.s.plots),...g.locals.filter(f=>!f.stall));
-     if(g.w.home&&!g.guest&&p===g.p)items.unshift(...own.displays);
+     const visitor=g.w.home&&(g.guest||p!==g.p);
+     if(g.w.home&&!visitor){
+       items.push(...Object.values(g.s.plots),...g.locals.filter(f=>!f.stall));
+       items.unshift(...own.displays)
+     }
      for(const o of items){
        const k=o.kind;
-       if(k==='warehouse'&&g.guest)continue;
-       if(k==='display'&&dist(p,o)<.55&&p.y===o.y&&visible(o))return o;
        if(isHomeDoor(k)){
-         if(withinReach(p,o)&&!o.gone){
-           const n=dist(o,p)-2;
-           if(n<score){score=n;closest=o}
-         }
+         if(withinReach(p,o)&&!o.gone)scored.push({o,score:dist(o,p)-2});
          continue
        }
+       if(visitor)continue;
+       if(k==='display'&&dist(p,o)<.55&&p.y===o.y&&visible(o)){first.push(o);continue}
        if(o.worker==null&&o.age==null&&g.w.home&&['fence','lamp'].includes(k)&&!o.built)continue;
        const gather=canGather&&World.gatherable(k);
        if(!g.w.home){
@@ -2061,12 +2101,67 @@ window.Game=(()=>{
          const x=p.x+(o.x-p.x)*t,z=p.z+(o.z-p.z)*t;
          return !((o.room||gather||k==='container')&&R(x)===o.x&&R(z)===o.z)&&g.w.deckSolid(x,z,o.y)
        }))continue;
-       const n=d+(gather?2:o.used?.6:o.resource?.28:0);
-       if(n<score){score=n;closest=o}
+       scored.push({o,score:d+(gather?2:o.used?.6:o.resource?.28:0)})
      }
-     if(g.run?.beacon&&!g.run.below&&!room&&dist(p,g.run.beacon)<=2.4&&visible(g.run.beacon)&&!dropped)return g.run.beacon;
-     if(dropped&&(!closest||closest.used||score>dist(p,dropped)))return dropTarget(dropped,near);
-     return closest
+     scored.sort((a,b)=>a.score-b.score);
+     const objects=scored.map(entry=>entry.o);
+     if(g.run){
+       const beacon=g.run.beacon;
+       if(beacon&&!g.run.below&&!room&&dist(p,beacon)<=2.4&&visible(beacon)){
+         if(!drops.length)first.push(beacon);
+         else objects.push(beacon)
+       }
+       if(drops.length){
+         const best=scored[0];
+         if(!best||best.o.used||best.score>dist(p,drops[0].drop))first.push(...drops);
+         else objects.push(...drops)
+       }
+     }
+     return first.concat(objects)
+   }
+   // Guest snapshots replace drop objects. Use host IDs, never a screen-list index.
+   function raidTargetId(o){
+     if(o.kind==='revive')return 'revive';
+     if(o===g.run.beacon)return 'beacon';
+     if(o.nearby)return 'nearby';
+     if(o.drop)return 'drop:'+o.drop.sourceId;
+     return 'object:'+g.w.objects.indexOf(o)
+   }
+   let selection=null;
+   function choiceAt(options,index){
+     const count=options.length;
+     return {o:options[index],index,count,
+       previous:count>1?options[(index+count-1)%count]:null,
+       next:count>1?options[(index+1)%count]:null}
+   }
+   function interactionChoice(step=0){
+     const options=nearbyTargets(),count=options.length;
+     const world=g.run?g.w:g.guest?g.peer:own;
+     if(count<2||selection?.world!==world)selection=null;
+     if(count<2||!step&&!selection)return choiceAt(options,0);
+     const keys=options.map(o=>{
+       if(g.guest)return g.run?raidTargetId(o):key(o.x,o.z);
+       if(o.kind==='revive')return o.target;
+       return o.nearby?'nearby':o.drop||o
+     });
+     // Moving residents can swap distances. Keep the wheel order until the
+     // selected object leaves reach, appending newly available targets.
+     let order=keys,index=0;
+     if(selection&&keys.includes(selection.key)){
+       order=selection.order.filter(k=>keys.includes(k));
+       for(const k of keys)if(!order.includes(k))order.push(k);
+       index=order.indexOf(selection.key)
+     }else if(!step){
+       selection=null;return choiceAt(options,0)
+     }
+     index=(index+step+count)%count;
+     const selected=order[index];
+     selection={world,order,key:selected};
+     const byKey=new Map(keys.map((key,i)=>[key,options[i]]));
+     return choiceAt(order.map(k=>byKey.get(k)),index)
+   }
+   function find(p=g.p){
+     return p===g.p?interactionChoice().o:nearbyTargets(p)[0]
    }
    function canReopen(o){return ['container','vehicle','locker','firstaid'].includes(o.kind)}
    // Compute the visible cue and its full accessible description together.
@@ -2097,8 +2192,7 @@ window.Game=(()=>{
        const action=o.used?'打开':o.searched?'继续搜查':'搜查';
        return cue('search',action+o.name.split(' · ').at(-1),action+' · '+o.name)
      }
-     if(o.worker!=null)return !g.guest&&o.characterId===own.story?.friend?
-       cue('heart','交谈 · 挚友'+residentName(o.characterId)):cue('people','安排工作');
+     if(o.worker!=null)return cue('people','交谈 · '+residentName(o.characterId));
      if(o.age!=null){
        if(!o.plant)return cue('seed','播种');
        if(World.isSapling(o.plant)&&o.age>=World.cropTime)return cue(World.seedFor[o.plant],'请给幼苗留出空间');
@@ -2125,17 +2219,27 @@ window.Game=(()=>{
      return cue(icon,text,o.name)
    }
    const label=o=>o?interaction(o).label:'';
-   function interact(o,remote=false){
+   function interact(o,remote=false,requested){
      const p=remote?g.peer:g.p;
      if(!p||p.hp<=0)return;
      if(g.guest){
-       if(g.run)return g.send('use',{scene:g.w.map.id});
+       if(g.run){
+         const target=find();
+         return g.send('use',{scene:g.w.map.id,...(selection&&target?{target:raidTargetId(target)}:{})})
+       }
        const door=find();
        if(isHomeDoor(door?.kind))return g.send('use',{scene:'home',x:door.x,z:door.z,open:!door.open});
        return msg('正在做客，靠近门可按 F 开关，其他设施由岛主操作')
      }
      if(g.run&&p.gather){p.gather=null;return}
-     if(g.run)return encounter(p,find(p));
+     if(g.run){
+       if(remote&&requested!==undefined){
+         const target=nearbyTargets(p).find(item=>raidTargetId(item)===requested);
+         if(target)return encounter(p,target);
+         return
+       }
+       return encounter(p,find(p))
+     }
      if(!o||!g.w.objects.includes(o)&&!own.displays.includes(o))o=find(p);
      if(remote&&!isHomeDoor(o?.kind))return;
      if(!o)return msg('靠近物品或设施后按 F');
@@ -2163,9 +2267,9 @@ window.Game=(()=>{
      if(!sight(p).visible(o))return msg('看不清目标，请换个位置或补充照明');
      if(dist(o,p)>3.4)return msg('请靠近一些');
      if(o.kind==='warehouse')return openStores(o);
-     if(World.isMarket(o.kind))return g.menu(World.hasTrader(own,o)?'market':'house',o);
+     if(World.isMarket(o.kind))return g.menu(World.hasTrader(own,o)?'meet':'house',o);
      if(o.resource)return collect(o);
-     if(o.worker!=null)return g.menu(o.characterId===own.story?.friend?'guide':'house');
+     if(o.worker!=null)return g.menu('meet',o);
      if(o.age!=null){
        if(o.age>=World.cropTime)return harvest(o);
        if(o.water&&o.plant){
@@ -2284,7 +2388,7 @@ window.Game=(()=>{
      if(!g.run)return;
      if(g.guest)return g.send('endTalk',{scene:g.w.map.id,index:g.w.objects.indexOf(o),done});
      if(!done||!p||p.hp<=0||!g.w.objects.includes(o))return;
-     if(!o.used&&find(p)===o){
+     if(!o.used&&dist(p,o)<=3.2&&Math.abs(p.y-o.y)<=.75&&sight(p).visible(o)){
        o.used=true;
        for(const [k,n] of Object.entries(o.loot)){
          const d={...dropPoint(p,o),manual:true,gift:true,loot:{[k]:n}};
@@ -2293,7 +2397,7 @@ window.Game=(()=>{
        tell(o.name+' 放下了'+World.names(o.loot),'friend',{bag:null},'靠近物品拾取');
        g.dirty()
      }
-     tell(o.name+'　'+o.text,'click',null)
+     snd('click')
    }
    function startGather(p,o){
      const hand=g.run.c.hands[+(p===g.peer)];
@@ -2326,7 +2430,7 @@ window.Game=(()=>{
      }
      p.gather=null;
      // Recheck reach and line of sight after movement, damage and the other player's turn.
-     if(find(p)!==o)return;
+     if(!nearbyTargets(p).includes(o))return;
      const broken=wearItem(who,'collector',a.id);
      if(broken===undefined)return;
      o.gone=true;g.w.flags.push(a.index);
@@ -2439,12 +2543,12 @@ window.Game=(()=>{
      if(own.story&&!Phone.ready(own)){
        if(!guest)return g.menu('gift');
        Phone.give(own);
-       msg('出发前，挚友把电话塞进了你的行囊。按 P 联系岛上。',{phone:null},'挚友赠送了电话')
+       msg('海岛电话已启用，按 P 联系岛民。',{phone:null},'海岛电话已启用')
      }
      const includeKey=guest?hostKey:g.needsHerbalist();
        const seed=guest?hostSeed:Math.floor(Math.random()*4294967296);
        map=World.voyage(map,seed);
-     cancelWork();g.w=World.raid(map,!guest,includeKey);g.locals=[];g.build=null;g.weapon=g.tool=own.weapon;
+     cancelWork();g.practice=null;g.w=World.raid(map,!guest,includeKey);g.locals=[];g.build=null;g.weapon=g.tool=own.weapon;
      g.p=actor(...map.spawn,World.health(own));
      if(g.peer){g.peer=actor(map.spawn[0]+.65,map.spawn[1],World.health(g.coop));g.remote={}}
      for(const a of [g.p,g.peer])if(a)a.y=g.w.heightAt(a.x,a.z);
@@ -2453,7 +2557,7 @@ window.Game=(()=>{
      g.run={seed,c:Combat.create(map,!!g.peer),pack:Inventory.copy(own.pack),loot:{},knifeLoot:{},drops:[],allies:[],exiting:false,timer:0,seconds:0,below:false,found:false,signals:0};
      const spot=!guest&&own.queue.length&&g.w.rescueSpot(rescueRandom);
      const rescue=g.w.placeRescue(guest?hostRescue:spot&&{...spot,characterId:own.queue[0]});
-     own.raids++;Phone.landed(own,own.tutorial?.enabled);
+     own.raids++;
      g.menu('');Sound.scene(map.theme);snd('depart');msg(map.report||map.hint,null);changed();
      if(g.peer&&!guest)g.send('start',{map:map.id,includeKey,rescue,seed})
    }
@@ -2506,7 +2610,7 @@ window.Game=(()=>{
        deliver({[k]:n},durability,quality)
      }
      const friend=arrivals.map(i=>own.characters[i].name).join('、');
-     Phone.returned(own,success,arrivals,own.tutorial?.enabled);
+     Phone.returned(own,success,arrivals);
      own.log.unshift({success,reason,loot,friend,map:route.name,herbalist:arrivals.includes(World.herbalist)});own.log.length=min(8,own.log.length);
      cancelDisplay();g.run=null;g.p=actor(0,1,World.health(own));
      checkWeapon(own);
@@ -2516,6 +2620,37 @@ window.Game=(()=>{
      Sound.scene('home');snd(success?'success':'fail');changed();g.menu('result');g.share()
    }
    let stopClock,stopFor=0;
+   // Practice uses the expedition attack clock and poses, but has no enemies,
+   // loot or inventory mutations. It never becomes part of an island save.
+   function practice(dt,input){
+     const remote=g.remote||{};
+     const ready=World.isCombatTool(g.tool)&&!g.task&&!g.carry&&!g.display&&!g.counter;
+     const paired=g.peer&&g.coop;
+     if(!g.practice&&!(ready&&(input.tap||input.attack)||paired&&(remote.tap||remote.attack)))return;
+     const c=g.practice??=Combat.create({});
+     const solid=(x,z)=>{
+       const floor=g.w.floor(x,z,g.p.y);
+       if(floor==null||floor>g.p.y)return true;
+       const o=g.w.obstacle(x,z,0);
+       return !!o&&o.y<=g.p.y+1
+     };
+     function controls(player,profile,control,enabled){
+       const {weapon,weaponId,bag}=profile,spell=World.spellFor(profile);
+       const cancelAttack=!enabled||!!control.cancelAttack;
+       const env={player,weapon:enabled?weapon:'unarmed',weaponId,solid,bag,
+         attack:!cancelAttack&&!!control.attack,tap:!cancelAttack&&control.tap,cancelAttack,aim:control.aim,
+         spell:World.casters.includes(weapon)&&World.knows(profile,weapon)&&World.canCast(profile,spell)?spell:null,
+         stock:k=>['ammo','shell','stoneArrow'].includes(k)?Infinity:bag[k]||0,spendAmmo:()=>true,
+         sound:snd,notify:profile===own?msg:(text,cue)=>g.send('notice',{text,cue,sound:'click'})};
+       control.tap=control.cancelAttack=false;
+       return env
+     }
+     const env=controls(g.p,own,input,ready);
+     if(paired)env.partner=controls(g.peer,g.coop,remote,true);
+     Combat.step(c,dt,env);
+     if(!c.shots.length&&!c.fx.length&&!c.summons.length&&!c.hands.some(h=>
+       h.down||h.charge||h.swing||h.buffered||h.cooldown>0||c.clock-h.lastSwing<1.5))g.practice=null
+   }
    function tick(dt,input){
      if(g.reconnect)return;
      g.t+=dt;g.dt=dt;
@@ -2531,7 +2666,10 @@ window.Game=(()=>{
      walk(g.p,input,dt,own);
      stepWork(dt);
      if(g.peer)walk(g.peer,g.remote||{},dt,g.coop);
-     if(!g.run){workers(own);return}
+     // Only the host advances status effects. Home has no death or rescue flow.
+     Combat.tickPoison(g.p,dt,g.run?.c);
+     if(g.peer)Combat.tickPoison(g.peer,dt,g.run?.c);
+     if(!g.run){practice(dt,input);workers(own);return}
      const r=g.run;r.seconds+=dt;stepField(r,dt);
      if(g.w.hatch&&!r.found&&[g.p,g.peer].some(p=>p&&dist(p,g.w.hatch)<4&&sight(p).visible(g.w.hatch))){
        r.found=true;tell(g.w.map.id==='tideport'?'发现隔离中心，请先在医院或港务大楼授权。':'雪下传来电机声。靠近黄黑条纹井盖，按 F 检查。','open',{pin:null,lift:null},g.w.map.id==='tideport'?'发现隔离中心':'发现检修井')
@@ -2620,7 +2758,7 @@ window.Game=(()=>{
    if(resume&&checkpoint){
      try{restoreRaid(checkpoint)}catch{msg('无法恢复上次远征，请检查地图版本')}
    }
-   return Object.assign(g,{raidInfo,closeSearch,action,planCraft,resolveOrder,saleItems,save,has,returnHome,buildError,award,pack,groundDrops,playerGear,heldWeapon,bagOp,takeLoot,endTalk,changed,expandCost,select,chooseBuild,work,workTarget,beginWork,useNearby,cancelWork,selectCollectible,dropCollectible,cancelDisplay,canDisplay,placementError,displaySource,blockHeight,hand,interact,find,interaction,label,heal,start,changeFloor,finish,settle,tick,actor,visitor})
+   return Object.assign(g,{playGesture,raidInfo,closeSearch,action,planCraft,resolveOrder,saleItems,save,has,returnHome,buildError,award,pack,groundDrops,playerGear,heldWeapon,bagOp,takeLoot,endTalk,changed,expandCost,select,chooseBuild,work,workTarget,beginWork,useNearby,nearbyTargets,interactionChoice,identifySource,cancelWork,selectCollectible,dropCollectible,cancelDisplay,canDisplay,placementError,displaySource,blockTarget,hand,interact,find,interaction,label,heal,start,changeFloor,finish,settle,tick,actor,visitor})
  }
  return {create,SAVE,reconnectMs,decode,persist,rollTime}
 })();

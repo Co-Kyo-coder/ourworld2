@@ -109,7 +109,11 @@ for(const weapon of ['bow','fanbow','longbow','crossbow','wildCrossbow']){
 }
 const saber=t=>({weapon:'saber',...Combat.preview(t,'saber')});
 for(const [time,kind] of [[.2,'cleave'],[.45,'spin']]){
-  const prev=saber(time-1e-7),next=saber(time+1e-7);
+  // Compare both sides at the exact transition so a rounding boundary in
+  // the translucent trail cannot be mistaken for a discontinuity.
+  const next=saber(time),stage=next.stroke.step-1,profile=World.attacks.saber;
+  const attack=profile.link/profile.steps[stage].duration;
+  const prev={weapon:'saber',attack,stroke:Combat.stroke(stage,attack,'saber',stage?{from:{cut:1}}:{})};
   assert.equal(next.stroke.kind,kind);
   assert(next.stroke.chain&&next.stroke.link<.001);
   for(const yaw of [0,.77,1.57,2.67]){
@@ -124,9 +128,9 @@ for(const [time,kind] of [[.2,'cleave'],[.45,'spin']]){
     'a new target does not snap the previous swing to a new heading');
 }
 const wrist=time=>sideView(saber(time)).rightHand;
-const rise=[.2,.217,.233,.25].map(t=>wrist(t).y);
+const rise=[.2,.233,.28,.31,.34].map(t=>wrist(t).y);
 assert(rise.every((y,i)=>!i||y>rise[i-1])&&rise.at(-1)-rise[0]>15,'raise the swept blade directly into the overhead cut');
-const low=[.45,.467,.483,.5,.517,.525].map(wrist);
+const low=[.45,.51,.57,.63,.69,.75].map(wrist);
 assert(low.every(p=>p.y<12)&&low[0].x-low.at(-1).x>6,'wind into the spin from the low strike');
 const stopped={...contact,weapon:'saber',kind:'sweep'};
 const held=frame(base,{weapon:'saber',attack:.6,impact:stopped,stroke:{kind:'sweep',wind:1,cut:.28,recover:0}});

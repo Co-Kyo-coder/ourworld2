@@ -89,6 +89,22 @@ function frame(opts){
   return last
 }
 const front=frame({pitch:.27});
+const clips=Skins.actionList(converted);
+assert.equal(clips.length,7);
+for(const c of clips){
+  const gesture=c.name,gestureTime=c.frames[1].t*c.duration;
+  const start=frame({pitch:.27,gesture,gestureTime:0});
+  assert(!start.equals(frame({pitch:.27,gesture,gestureTime})),gesture);
+  assert(start.equals(frame({pitch:.27,gesture,gestureTime:c.duration})),gesture);
+}
+const custom={name:'点头',duration:1,frames:[{t:0},{t:.5,head:[0,1,0,0,10,0]},{t:1}]};
+const withClips=actions=>read({...converted,actions});
+assert.deepEqual(Skins.actionList(withClips([custom]))[0],custom);
+assert.equal(Skins.actionList(withClips([custom])).length,7);
+near(Skins.actionPose(custom,.25).head,[0,.5,0,0,5,0]);
+for(const actions of [[custom,custom],[{...custom,duration:7}],Array(9).fill(custom),
+   ...[{t:.5,root:[0,0,0,0,0,0]},{t:0},{t:1},{t:.1,head:[0,0,0,181,0,0]}]
+      .map(f=>[{...custom,frames:[{t:0},f,{t:1}]}])])assert.throws(()=>withClips(actions));
 assert(!front.equals(frame({pitch:.27,dy:-1})));
 assert(!front.equals(frame({pitch:.27,dx:1,dy:0})));
 assert(!front.equals(frame({pitch:.27,moving:true})));
@@ -220,6 +236,27 @@ for(const kind of ['snowpine','pine','apple']){
   assert.equal(silhouettes.size,kind==='apple'?8:16);
 }
 console.log('3D trees, variants and world-space shadow cache passed');
+// Two overlapping joints can swap depth within one sprite. A cached patch of
+// ground must not retain the previous frame's people or counter.
+{
+  const mask=Ground.surface(Iso.buffer(64,64),32,32,0);
+  const draw=(a,b)=>{
+    const pixels=new Uint32Array(16),depth=new Float32Array(16);
+    pixels[5]=pixels[6]=1;depth[5]=a;depth[6]=b;
+    mask.actor(0,0,0,false,Infinity,true)(pixels,depth,4,2,2,1,.125,Math.sqrt(1-.125**2));
+    return [pixels[5],pixels[6]]
+  };
+  mask.beginCloseUp();
+  assert.deepEqual(draw(1,-1),[1,1]);
+  assert.deepEqual(draw(-1,1),[0,1]);
+  mask.beginCloseUp();
+  assert.deepEqual(draw(-1,-1),[1,1]);
+  mask.beginCloseUp();
+  const counter={canvas:{width:2},ox:1,oy:1,elevation:[2,-128]};
+  mask.paint({},0,0,0,0,0,1,1,0,()=>{},counter,false,true);
+  assert.deepEqual(draw(0,0),[0,1]);
+  assert.equal(mask.actor(0,0,0,false),null)
+}
 for(let turn=0;turn<4;turn++){
   const buf=Iso.buffer(128,128),h=1.35;
   const point=(x,y,z)=>Iso.coords(x,y,z,64,64);
@@ -241,6 +278,10 @@ for(let turn=0;turn<4;turn++){
   mask.actor(0,-14,0,false)(pixels,depth,64,32,48,1,.6,.8);
   assert.equal(pixels[41*64+32],0);
   assert.equal(pixels[24*64+32],0xffffffff);
+  const hero=sprite();
+  mask.actor(0,-14,0,true,Infinity,false,true)(hero,depth,64,32,48,1,.6,.8);
+  assert.equal(hero[41*64+32],0x39ffebb0,'outdoor cover shows even a partially hidden player');
+  assert.equal(hero[24*64+32],0xffffffff,'visible pixels keep their normal colours');
   for(const kind of ['woodDoor','fenceGate'])for(const facing of [0,1]){
     const closed=Iso.model(kind+':closed:'+facing),open=Iso.model(kind+':open:'+facing);
     assert(closed.up>0&&open.up>0);

@@ -21,14 +21,14 @@ window.Quests=(()=>{
     const q=s.quests;
     if(!q)return [];
     const result=[];
-    function add(id,kind,name,icon,reward,description,steps,requires){
+    function add(id,kind,name,icon,reward,description,steps,requires,guide=s.story?.friend){
       const completed=steps.filter(t=>t.done).length,locked=!!requires&&!requires.done;
       const claimed=q.claimed.includes(id),done=claimed||!locked&&completed===steps.length;
-      const item={id,kind,name,icon,reward,description,steps,completed,locked,claimed,done,
+      const item={id,kind,name,icon,reward,description,steps,guide,completed,locked,claimed,done,
         needs:requires?.name,next:steps.find(t=>!t.done)};
       result.push(item);return item
     }
-    const first=add('first','第一章','余温','ship',30,'船靠岸了。和挚友一起在岛上备好物资，去对岸探路，再把船开回家。',[
+    const first=add('first','第一章','余温','ship',30,'船靠岸了。在岛上备好物资，去对岸探路，再把船开回家。',[
       step('gather','在岛上采集一次','靠近树木、灌木或岩石，按 F 采集。背包装满时先腾出空位。',s.harvests),
       step('sail','乘船出航','按 B 检查装备，按 M 选择航线。两条航线都可以，联机时由岛主开船。',s.raids),
       step('return','安全撤离','按 Tab 查看地图。跟随绿色箭头，进入绿圈后按 F，留在圈内 2.5 秒。',s.returned)

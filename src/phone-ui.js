@@ -3,20 +3,20 @@ window.PhoneUI=(g,tools)=>{
   const {btn,ico,esc,open,render,page,notice}=tools;
   const s=g.own,$=id=>document.getElementById(id);
   const name=id=>esc(s.characters[id].name);
-  const role=id=>id===s.story.friend?'挚友':World.jobs[Characters.resident(s,id)?.job]||'岛民';
+  const role=id=>World.jobs[Characters.resident(s,id)?.job]||'岛民';
   const portrait=id=>'<canvas width="56" height="54" data-cast="'+s.characters[id].look+'"></canvas>';
   const tabs={contacts:'通讯录',recent:'通话记录'};
   let tab='contacts',call,subject,ring,clock=g.t;
   function screen(){
     const p=s.phone,c=Phone.ringing(s);
     const badge=Phone.unread(s);
-    const contacts=s.friends.map(f=>f.id).sort((a,b)=>Number(b===s.story.friend)-Number(a===s.story.friend));
+    const contacts=s.friends.map(f=>f.id);
     const buttons=Object.keys(tabs).map(k=>'<button class="tab" data-go="phoneTab:'+k+'" aria-pressed="'+(tab===k)+'">'+tabs[k]+
       (k==='recent'&&badge?' · '+badge:'')+'</button>').join('');
     const banner=c?'<div class="inbound"><strong>'+name(c.who)+' 来电</strong>'+btn('接听','answer','primary')+btn('稍后','miss')+'</div>':'';
     const labels={in:'已接',out:'拨出',missed:'未接',ring:'来电'};
     const rows=tab==='contacts'?contacts.map(id=>'<button class="call-row" data-go="dial:'+id+'">'+portrait(id)+
-      '<span><b>'+name(id)+'</b><small>'+role(id)+(id===s.story.friend?' · 常用联系人':'')+'</small></span>'+
+      '<span><b>'+name(id)+'</b><small>'+role(id)+'</small></span>'+
       '<em>拨号</em>'+ico('phone')+'</button>').join(''):
       p.calls.map((v,i)=>'<button class="call-row '+v.status+'" data-go="redial:'+i+'">'+portrait(v.who)+
         '<span><b>'+name(v.who)+'</b><small>第 '+v.day+' 天 · '+Phone.topics[v.topic]+'</small></span><em>'+
@@ -29,7 +29,6 @@ window.PhoneUI=(g,tools)=>{
   function conversation(){
     const id=call.who;
     const choices=[['chat','聊聊天'],['island','岛上怎么样？']];
-    if(id===s.story.friend)choices.push(['help','问问怎么做']);
     return '<div class="on-call"><small>●　通话中　·　'+role(id)+'</small>'+portrait(id)+'<h2>'+name(id)+'</h2>'+
       '<p aria-live="polite">'+esc(Phone.message(g,call,subject))+'</p><div class="row">'+
       choices.map(([k,label])=>btn(label,'say:'+k,k===subject?'chosen':'muted')).join('')+
@@ -46,7 +45,7 @@ window.PhoneUI=(g,tools)=>{
     if(!Phone.ready(s))return false;
     if(a==='phoneTab'&&page()==='phone'&&Object.hasOwn(tabs,k)){tab=k;render()}
     else if(a==='quiet'&&page()==='phone'){Phone.silence(s);g.save();render()}
-    else if(a==='say'&&page()==='calling'&&['chat','island','help'].includes(k)){subject=k;render()}
+    else if(a==='say'&&page()==='calling'&&['chat','island'].includes(k)){subject=k;render()}
     else if(a==='miss'&&Phone.miss(s)){
       g.save();notice('已记入未接来电',{phone:null});if(page()==='phone')render()
     }else if(a==='answer'||page()==='phone'&&(a==='dial'||a==='redial')){
@@ -62,7 +61,7 @@ window.PhoneUI=(g,tools)=>{
     const key=$('telephone'),banner=$('incoming');
     key.hidden=!Phone.ready(s);
     if(key.hidden){banner.hidden=true;return}
-    if(!page()&&Phone.tick(s,dt,g.run,s.tutorial.enabled,g.guest))g.save();
+    if(!page()&&Phone.tick(s,dt,g.run,g.guest))g.save();
     const next=Phone.ringing(s),n=Phone.unread(s);
     key.classList.toggle('missed',n>0);
     key.setAttribute('aria-label','海岛电话 P'+(n?'，未接来电 '+n+' 条':''));

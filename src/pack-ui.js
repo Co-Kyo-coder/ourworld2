@@ -12,7 +12,7 @@ window.PackUI=(g,ui,helpers)=>{
  const tool=k=>k==='seed'?g.seed:k;
  const count=k=>(s.bag[k]||0)+(g.run?.loot[k]||0);
  const slotCount=(k,stock)=>k==='block'&&home()?World.available(s,k,stock):count(k);
- const sharedCount=i=>spec[i.k].maxDurability?(i.shared?1:0):(i.k==='knife'?g.run?.knifeLoot?.[I.rank(i.k,i)]||0:g.run?.loot[i.k]||0);
+ const sharedCount=i=>spec[i.k].maxDurability?(i.shared?1:0):(World.isKnife(i.k)?g.run?.knifeLoot?.[I.stackKey(i)]||0:g.run?.loot[i.k]||0);
  const selected=k=>I.equipped(g.pack(),k,k===s.weapon?s.weaponId:undefined);
  const bound=k=>I.equipped(g.pack(),k,s.raidCopies?.[k]??(k===s.weapon?s.weaponId:undefined));
  const inHand=i=>i.k===s.weapon&&selected(i.k)?.id===i.id;
@@ -33,7 +33,7 @@ window.PackUI=(g,ui,helpers)=>{
  function weaponStatus(){
    // The combat hand may have switched to a sword after the last round.
    const k=g.weapon;
-   if(k==='knife')return '<span class="cue held-weapon">'+ico(k)+'飞刀<b>×'+count(k)+'</b></span>';
+   if(World.isKnife(k))return '<span class="cue held-weapon">'+ico(k)+db[k]+'<b>×'+count(k)+'</b></span>';
    if(!spec[k]?.maxDurability)return '';
    const i=selected(k);
    return i?'<span class="cue held-weapon" aria-label="'+db[k]+condition(i)+'">'+ico(k)+wearMeter(i)+'</span>':''
@@ -150,10 +150,10 @@ window.PackUI=(g,ui,helpers)=>{
      const bare=hud&&!k&&!island&&j===s[group].findIndex(item=>!item);
      if(!atHome&&hud&&!k&&!bare)return '';
      const n=!k?null:World.armory[k]?.ammo&&count(k)?count(World.armory[k].ammo)+(World.armory[k].ammo==='ammo'?count('armorRound'):0):
-       World.armory[k]?.branch==='弓弩'&&count(k)?count('stoneArrow')+count('ironArrow')+count('blastArrow'):
+       World.armory[k]?.branch==='弓弩'&&count(k)?World.arrowOrder.reduce((n,k)=>n+count(k),0):
        spec[k]?.max>1?(island?World.available(s,k,stock):slotCount(k,stock)):null;
      const label=!k?(hud?'切换空手':'空位 · 可绑定物品'):db[k]+(
-       island&&v==='seed'?' · 再按换种':World.casters.includes(k)&&g.run&&s.weapon===k?' · 再按切换法术':'');
+       island&&v==='seed'?' · 再按换种':World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k?' · 再按切换法术':'');
      const copy=spec[k]?.stage?bound(k):null;
      const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||World.weapons.includes(k)&&copy?.id===s.weaponId);
      const cls=[active?'active':'',!hud&&swap===key?'swap':'',off?'missing':'',!k?'empty':''].join(' ');
@@ -177,9 +177,10 @@ window.PackUI=(g,ui,helpers)=>{
  }
  function slot(key){
    const group=groups().find(a=>I.keys[a].includes(key));
-   if(!group&&!(g.run&&key==='T'))return;
+   if(!group&&key!=='T')return;
    if(g.display)g.cancelDisplay();
-   if(g.run&&key==='T'){
+   if(key==='T'){
+     if(!g.run&&g.tool!==s.weapon)return;
      if(!World.casters.includes(s.weapon))return;
      if(!World.knows(s,s.weapon))return tell('法器尚未学习，无法施法');
      const known=World.spells.filter(id=>World.canCast(s,id));
@@ -196,7 +197,7 @@ window.PackUI=(g,ui,helpers)=>{
    }
    if(k&&!slotCount(k))return tell('未携带'+db[k]);
    if(k==='med')return g.heal();
-   if(World.casters.includes(k)&&g.run&&s.weapon===k&&bound(k)?.id===s.weaponId)return slot('T');
+   if(World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k&&bound(k)?.id===s.weaponId)return slot('T');
    if(!k||World.weapons.includes(k))return g.bagOp({action:'equip',k:k||'unarmed',id:k?bound(k)?.id:undefined});
    const id=g.pack().items.find(i=>i.k===k)?.id;
    if(World.placeables.includes(k))return g.selectCollectible(k,id,key);
@@ -308,7 +309,7 @@ window.PackUI=(g,ui,helpers)=>{
        ${stat(bag.icon,'减重',bag.relief+'%')}
      </div>
    </div>
-   <div class="hand-info">${ico(s.weapon)}<small>手持</small><b ${weapon?'style="color:'+I.quality(s.weapon,weapon).color+'"':''}>${db[s.weapon]}${s.weapon==='knife'?' ×'+count(s.weapon):''}</b>
+   <div class="hand-info">${ico(s.weapon)}<small>手持</small><b ${weapon?'style="color:'+I.quality(s.weapon,weapon).color+'"':''}>${db[s.weapon]}${World.isKnife(s.weapon)?' ×'+count(s.weapon):''}</b>
      ${weapon&&spec[s.weapon].maxDurability?wearMeter(weapon):''}</div>
    <div class="trinkets" role="group" aria-label="饰品 · 暂未开放">
      ${Array.from({length:6},(_,n)=>`<span data-accessory="${n+1}" title="饰品 ${n+1} · 暂未开放" aria-disabled="true">${ico('lock')}</span>`).join('')}
@@ -414,7 +415,7 @@ window.PackUI=(g,ui,helpers)=>{
          def.group==='weapon'?(carried&&inHand(i)&&(g.run||g.tool===k)?action('空手','unarmed'):action('手持','equip',false,true)):'',
          def.group==='gear'?action('穿戴','wear',false,true):'',
          k==='med'?action('使用 +45','heal',g.p.hp>=g.p.maxHp,true):'',
-         World.potions.includes(k)?action('饮用','drink',k==='stoneSkin'&&!g.run,true):'',
+         World.potions.includes(k)?action(k==='poisonPotion'?'饮用（中毒）':'饮用','drink',k==='stoneSkin'&&!g.run,true):'',
          carried&&World.casters.includes(k)&&World.knows(s,k)?World.spells.filter(id=>World.canCast(s,id)).map(id=>btn(db[id],'spell:'+id+':'+k,id===World.spellFor(s,k)?'chosen':'')).join(''):'',
          carried&&World.fieldGoods[k]&&!World.fieldGoods[k].auto&&k!=='balloon'?action(g.run?'使用':'远征时使用','field',!g.run,true):'',
          carried&&g.run&&k!=='balloon'&&!def.packType&&sharedCount(i)&&count('balloon')?action('气球回收 ×'+Math.min(3,quantity,sharedCount(i)),'recover',false,true):'',

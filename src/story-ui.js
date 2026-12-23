@@ -4,10 +4,10 @@ window.StoryUI=(g,tools)=>{
   const s=g.own,$=id=>document.getElementById(id);
   const face=look=>'<canvas width="56" height="54" data-cast="'+look+'"></canvas>';
   const model=k=>Characters.model(s,k);
-  const person=id=>esc(s.characters[id].name);
   const lookOf=id=>s.characters[id]?.look??id;
   const name=id=>s.characters[id]?.name??model(lookOf(id)).name;
-  let choice,visit,context,since=0;
+  let choice,visit,context,anchor,lastFace,lastLayout;
+  let visited={};
   function arrival(){
     const draft=s.setup??={step:1};
     const step=draft.step,second=step===2;
@@ -37,28 +37,11 @@ window.StoryUI=(g,tools)=>{
       '<div class="row cast-controls">'+(second?btn('重选自己','recast','muted'):'')+btn(ico('shirt')+'导入角色 JSON','import')+
       btn(second?'下一步 · 确认故事':'下一步 · 选择挚友','confirmCast','primary')+'</div>'+foot
   }
-  function panel(who,sub,body,actions){
-    return '<div class="islander"><div class="islander-face">'+face(s.characters[who].look)+'</div><section><small>'+
-      sub+'</small><h2>'+person(who)+'</h2><p>'+body+'</p><div class="row">'+actions+'</div></section></div>'
-  }
-  function guide(){
-    const tip=Tutorial.current(g),enabled=s.tutorial.enabled;
-    const greeting=!s.raids&&!s.harvests?'漂了五年，总算可以放下行李了！我来整理屋子，你去找点材料吧。':'';
-    const text=tip?greeting+tip.body:'今晚一起去海边走走吧。我在码头捡到了两枚漂亮的贝壳。';
-    const action=tip?.id==='gather'?btn('去采集','close','primary')+btn('看地图','map'):
-      tip?.id==='settle'?btn('安排工作','house','primary'):btn('整理行囊','bag')+btn('选择航线','sail','primary');
-    return panel(s.story.friend,'挚友　/　'+(tip?.title||'岛上的日子'),text,action+btn('任务册','quests')+
-      btn(enabled?'关闭教学提示':'开启教学提示','toggleTips','muted'))
-  }
-  function gift(){
-    return panel(s.story.friend,'挚友　/　临行礼物','等等，带上这部电话！我把岛上的号码都存好了。按 P 就能拨给我们。忙的时候就先不用接，之后可以回拨。'+
-      '<span class="gift-item">'+ico('phone')+'海岛电话　·　永久保留，不占背包</span>',
-      btn(visit?'收下并申请拜访':'收下并出航','takePhone','primary')+btn('收下，稍后再走','keepPhone'))
-  }
   function content(id){
     if(id==='arrival')return arrival();
-    if(id==='guide')return guide();
-    if(id==='gift')return gift()
+    if(id==='gift')return '<p>启用后，按 P 打开通讯录。新入住的岛民会自动加入，你可以随时拨号或回拨未接来电。</p>'+
+      '<div class="gift-item">'+ico('phone')+'海岛电话　·　永久保留，不占背包</div><div class="row">'+
+      btn(visit?'启用并申请拜访':'启用并出航','takePhone','primary')+btn('启用，稍后再走','keepPhone')+'</div>'
   }
   function draw(ui){
     for(const c of ui.querySelectorAll('[data-cast]')){
@@ -72,10 +55,16 @@ window.StoryUI=(g,tools)=>{
     $('panel').querySelector('[data-go="cast:'+id+'"]')?.scrollIntoView({block:'nearest'})
   }
   function onOpen(id){
-    if(id!=='gift')visit=null
+    if(id!=='gift')visit=null;
+    if(id==='bag'){visited.bag=true;visited.belt=false}
+    if(id==='map'&&g.run)visited.map=true;
+    if(id==='sail')visited.route=false;
+    hide()
   }
   function action(a,k){
     const q=s.story,p=page();
+    if(a==='destination'&&p==='sail')visited.route=true;
+    if(a==='pack'&&k==='toggleRaid')visited.belt=!visited.belt;
     if(p==='arrival'&&['cast','confirmCast','recast','beginStory'].includes(a)){
       const draft=s.setup;
       const second=draft.step===2;
@@ -95,19 +84,19 @@ window.StoryUI=(g,tools)=>{
           draft.step--;choice=null;g.save()
         }else if(a==='beginStory'&&draft.step===3){
           Characters.start(g,draft.self,draft.friend,draft.selfName,draft.friendName);
-          open('guide');return true
+          open('');return true
         }else return false;
         const y=$('panel').querySelector('.cast')?.scrollTop;
         render();$('panel').scrollTop=0;
         if(y&&a==='cast')$('panel').querySelector('.cast').scrollTop=y
       }catch(e){tools.notice(e.message)}
     }else if(a==='toggleTips'&&q){
-      s.tutorial.enabled=!s.tutorial.enabled;context=null;
+      s.tutorial.enabled=!s.tutorial.enabled;visited={};hide();
       if(s.tutorial.enabled)s.tutorial.seen=[];
-      g.save();render();tools.notice(s.tutorial.enabled?'已开启挚友提示':'已关闭教学提示，任务照常记录')
+      g.save();render();tools.notice(s.tutorial.enabled?'已开启教学提示':'已关闭教学提示，任务照常记录')
     }else if(a==='dismissTip'&&context){
       if(!s.tutorial.seen.includes(context))s.tutorial.seen.push(context);
-      $('mentorTip').hidden=true;g.save()
+      hide();g.save()
     }else if(a==='net-visit'&&q&&!Phone.ready(s)){
       visit=k;open('gift')
     }else if((a==='takePhone'||a==='keepPhone')&&p==='gift'&&!Phone.ready(s)){
@@ -120,24 +109,73 @@ window.StoryUI=(g,tools)=>{
     }else return false;
     return true
   }
-  function update(){
-    const box=$('mentorTip');
-    if(!s.story||!s.tutorial.enabled||page()||g.counter||g.reconnect){
-      box.hidden=true;return
-    }
-    const tip=Tutorial.current(g);
-    if(!tip||s.tutorial.seen.includes(tip.id)){box.hidden=true;return}
-    if(context!==tip.id){
-      context=tip.id;since=g.t;
-      box.querySelector('span').textContent=tip.short
-    }
-    const title=s.characters[s.story.friend].name+' · '+tip.title;
-    if(box.querySelector('strong').textContent!==title)box.querySelector('strong').textContent=title;
-    const delay=context==='gather'?4:context==='heal'?1:context==='search'?18:6;
-    box.hidden=g.t-since<delay;
-    if(g.t-since>delay+14){
-      s.tutorial.seen.push(context);box.hidden=true;g.save()
-    }
+  function hide(){
+    if(!context)return;
+    $('mentorTip').hidden=true;
+    if(anchor===$('prompt'))anchor.classList.remove('guided');
+    context=anchor=lastLayout=null
   }
-  return {content,draw,imported,onOpen,action,update};
+  function position(){
+    if(!context)return;
+    const box=$('mentorTip'),card=box.querySelector('aside');
+    let rect=typeof anchor==='string'?g.view.guideBounds(anchor,g.p):anchor.getBoundingClientRect();
+    if(!rect||!rect.width||!rect.height){box.hidden=true;return}
+    box.hidden=false;
+    const place=Tutorial.layout(rect,card.offsetWidth,card.offsetHeight,innerWidth,innerHeight);
+    if(!place){box.hidden=true;return}
+    const {l,t,w,h,left,top,side,arrow}=place;
+    const key=[l,t,w,h,left,top,side,arrow].join();
+    if(key===lastLayout)return;
+    lastLayout=key;
+    const frame=box.querySelector('.guide-frame');
+    frame.style.transform='translate('+l+'px,'+t+'px)';
+    frame.style.width=w+'px';frame.style.height=h+'px';
+    card.style.transform='translate('+left+'px,'+top+'px)';
+    card.dataset.side=side;
+    card.style.setProperty('--arrow',arrow+'px')
+  }
+  function update(near){
+    const p=page();
+    if(g.reconnect||g.view.counterLayout&&p!=='meet'||!$('incoming').hidden||!$('boss').hidden)return hide();
+    const panel=$('panel');
+    const detail=p==='bag'&&panel.querySelector('.dismiss-item');
+    const equip=detail&&panel.querySelector('[data-go="pack:equip"]');
+    const equipped=detail&&panel.querySelector('[data-go="pack:unarmed"]');
+    const tip=Tutorial.current(g,p,near,{...visited,visit,detail,equip,equipped});
+    if(!tip||s.tutorial.seen.includes(tip.id))return hide();
+    const box=$('mentorTip');
+    if(p&&panel.inert)return hide();
+    let target=tip.target;
+    if(target==='interact')target=$('use').offsetWidth?$('use'):$('prompt');
+    else if(target==='heal'){
+      target=document.querySelector('#hotbar [data-name^="药膏"]')||$('portrait');
+      if(target===$('portrait'))tip.body='先找个安全的地方，按 H 或从背包使用药膏。'
+    }
+    else if(target==='resource'||target==='container'){
+      if(!g.view.guideBounds(target,g.p)){
+        tip.body=target==='resource'?'用 WASD 或摇杆移动，按 L 查看采集任务。':'按 Tab 看看周围，找找金色菱形。';
+        target=$(target==='resource'?'tracker':'mini')
+      }
+    }else target=(p?panel:document).querySelector(target);
+    if(!target)return hide();
+    if(target!==anchor){
+      hide();
+      if(p&&p!=='meet')target.scrollIntoView({block:'nearest',inline:'nearest'});
+      if(target===$('prompt'))target.classList.add('guided')
+    }
+    context=tip.id;anchor=target;
+    const task=Quests.list(s).find(item=>item.id===tip.quest);
+    const person=Tutorial.speaker(s,task,Quests.objective(g,task));
+    const skin=Characters.face(s,person.id);
+    if(lastFace!==skin){
+      const ctx=box.querySelector('canvas').getContext('2d');
+      ctx.clearRect(0,0,64,64);ctx.drawImage(Skins.avatar(skin),0,0);
+      lastFace=skin
+    }
+    const name=box.querySelector('strong'),body=box.querySelector('span');
+    if(name.textContent!==person.name)name.textContent=person.name;
+    if(body.textContent!==tip.body)body.textContent=tip.body;
+    position()
+  }
+  return {content,draw,imported,onOpen,action,update,position};
 };

@@ -295,7 +295,44 @@ function parsePortrait(value){
     throw Error('请检查立绘绑定类型、尺寸和嘴部位置');
   return {image,rig,mouth}
 }
-function modelOnly({format,name,palette,parts}){return {format,name,palette,parts}}
+// Social gestures can only move the six visible joints. They carry no
+// executable callbacks, hitboxes, root motion, sounds or references to assets.
+function readActions(actions){
+  if(!Array.isArray(actions)||actions.length>8)throw Error('actions 最多包含 8 个动作');
+  const names=new Set();
+  return actions.map((clip,i)=>{
+    if(!object(clip))throw Error('动作 '+(i+1)+' 格式错误');
+    const name=readName(clip.name),{duration,frames}=clip;
+    if(names.has(name))throw Error('动作名称重复：'+name);
+    names.add(name);
+    if(!Number.isFinite(duration)||duration<.4||duration>6)throw Error(name+' 时长应为 0.4～6 秒');
+    if(!Array.isArray(frames)||frames.length<2||frames.length>32)throw Error(name+' 需要 2～32 个关键帧');
+    return {name,duration,frames:frames.map((frame,n)=>{
+      const t=frame?.t;
+      if(!object(frame)||!Number.isFinite(t)||t<0||t>1||(!n?t!==0:t<=frames[n-1].t)||n===frames.length-1&&t!==1)
+        throw Error(name+' 关键帧时间须从 0 递增到 1');
+      const out={t};
+      for(const [part,v] of Object.entries(frame)){
+        if(part==='t')continue;
+        if(!partNames.includes(part)||!Array.isArray(v)||v.length!==6||
+           !v.every((x,k)=>Number.isFinite(x)&&Math.abs(x)<=(k<3?12:180)))
+          throw Error(name+' 第 '+(n+1)+' 帧 '+part+' 需要三项位移（±12）和三项角度（±180°）');
+        out[part]=v
+      }
+      return out
+    })}
+  })
+}
+function presetActions(table){
+  if(!object(table))throw Error('内置动作格式错误');
+  return Object.fromEntries(Object.entries(table).map(([key,actions])=>{
+    if(!Object.hasOwn(presets,key))throw Error('未知内置外观');
+    return [key,parse(JSON.stringify({...presets[key],actions})).actions]
+  }))
+}
+function modelOnly({format,name,palette,parts,actions}){
+  return {format,name,palette,parts,...(actions?{actions}:{})}
+}
 function parse(source){
   const encoder=new TextEncoder();
   const bytes=typeof source==='string'&&source.length<=maxFile?encoder.encode(source).length:Infinity;
@@ -321,6 +358,7 @@ function parse(source){
     })
   }
   const skin={format,name,palette,parts};
+  if(data.actions!==undefined)skin.actions=readActions(data.actions);
   if(!legacy&&portrait!==undefined)skin.portrait=parsePortrait(portrait);
   return skin
 }
@@ -332,7 +370,7 @@ function signature(m){
 }
 const [almond,bud,bell,raven]=builtins;
 const presets={almond,bud,bell,raven,guide,...alternates};
-return {presets,signature,builtins,guide,alternates,speaker,parse,parsePortrait,modelOnly,readName,
+return {presets,signature,builtins,guide,alternates,speaker,parse,parsePortrait,modelOnly,readName,readActions,presetActions,
   validColor,maxModel,maxBoxes,maxFile,maxPNG,paint,partNames,underPack}
 }
 if(typeof module!=='undefined')module.exports=createModels;
@@ -423,6 +461,7 @@ const props={
   pineSeed:[...sack(true),[0,-4,3,1,5,1,'n'],[0,-3,3,5,1,1,'m'],[0,-2,3,3,2,1,'o']],
   appleSeed:[...sack(false),[0,-4,3,4,3.5,1,'r'],[1,-.5,3,2,1,1,'o']],
   bushSeed:[...sack(true),[0,-4,3,5,2,1,'m'],[-1,-2,3,3,1,1,'o'],[1,-3,3.6,1,1,1,'r']],
+  snakeSeed:[...sack(true),[0,-3,3,1,4,1,'p'],...[-1,1].map(d=>[d,-4,3,1,2,1,'o'])],
   seed:sack(false),spore:[...sack(true),[0,-3,3,3,3,1,'r']],sulfurSeed:[...sack(false),[0,-3,3,3,3,1,'G']],wireSeed:[...sack(true),[0,-3,3,3,3,1,'ice']],block:turf(),
   drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
   grain:[[0,0,0,1,.83,1.14,'G']]
@@ -505,6 +544,7 @@ Object.assign(props,{
       [s*4.47,3.59,-3.73,1.05,2.68,.65,'G']
     ])
   ],
+  poisonKnife:[...shaft(1,'n'),[0,-1,1,4,1.5,1,'G'],[0,-.7,4,2.4,1,5,'o'],[0,-.6,7,1.2,.9,2,'p']],
   knife:[...shaft(1,'r'),[0,-1,1,4,1.5,1,'G'],[0,-.7,4,2.4,1,5,'steel'],[0,-.6,7,1.2,.9,2,'ice']],
   wildCrossbow:[...props.crossbow,...mirrored(i=>[[i*7,-1,7,3,2,3,'r'],[i*8,-.5,9,1.5,1.5,4,'ice']])],
   longbow:limbs(12,'k'),
@@ -620,7 +660,7 @@ function previousStroke(s){
 }
 function slashPose(s){
   const q=s.cut,b=blade(s,q),spin=s.kind==='spin',vertical=s.kind==='cleave';
-  b.power=ease(s.wind,0,.78)*(1-ease(s.recover,.05,1));
+  b.power=ease(s.wind,0,1)*(1-ease(s.recover,.05,1));
   if(!spin)b.spin*=b.power;
   b.drive=ease(q,0,spin ? .15 : vertical ? .62 : .38)-.62*ease(q,.72,1);
   b.shift=(spin ? .6 : 1)*(3.42*b.drive-1.4);
@@ -918,15 +958,17 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     }
   }
   if(opt.stroke)bladeTrail(opt.stroke,Math.atan2(opt.dx??0,opt.dy??1),{pixels,depth},ox,oy,size,unit,tilt,flat);
+  // A speech bubble stays above the speaker even as someone crosses in front.
+  function heightOfPose(){
+    let n=0;while(n<pixels.length&&!pixels[n])n++;
+    return n<pixels.length?oy-floor(n/size):0
+  }
+  const full=opt.measure==='full',uncut=full?heightOfPose():0;
   opt.occlude?.(pixels,depth,size,ox,oy,unit,tilt,flat);
   output.putImageData(img,0,0);
   const left=round(x)-ox,top=round(y)-oy;
   ctx.drawImage(canvas,left,top);
-  let height=0;
-  if(opt.measure){
-    let n=0;while(n<pixels.length&&!pixels[n])n++;
-    if(n<pixels.length)height=oy-floor(n/size)
-  }
+  const height=full?uncut:opt.measure?heightOfPose():0;
   return {height,pick(px,py){
     const u=floor(px-left),v=floor(py-top);
     if(u<0||u>=size||v<0||v>=size)return null;
@@ -994,13 +1036,50 @@ function drawRescue(ctx,skin,x,y,opt){
     joint('binding',0,hip,z+.7,angle,0)
   })
 }
+// Displacements are relative to the resting pose, in model units and degrees.
+const pair=(x,y,z,pitch=0,roll=0)=>({leftHand:[x,y,z,0,pitch,roll],rightHand:[-x,y,z,0,pitch,-roll]});
+const wave=(t,x,tilt)=>({t,leftHand:[x,7,2,0,10,tilt],head:[0,0,0,0,0,-5]});
+const bow={body:[0,-.3,0,0,-30,0],head:[0,-1.36,3.9,0,-38,0],...pair(-1,-1,2,-15)};
+const clap=(t,x)=>({t,...pair(x,2,5,14,0),head:[0,0,0,0,x,0]});
+const hop=t=>({t,...pair(2,9,1,0,-30),head:[0,3,0,0,8,0],body:[0,3,0,0,0,0],
+  leftLeg:[0,3,0,0,22,0],rightLeg:[0,3,0,0,-16,0]});
+const gestures=models.readActions([
+  {name:'挥手',duration:1.55,frames:[{t:0},wave(.21,1,22),wave(.35,4,-28),wave(.49,1,22),wave(.63,4,-28),wave(.77,1,22),{t:1}]},
+  {name:'点头',duration:1.12,frames:[{t:0},{t:.25,head:[0,-.6,.6,0,-22,0]},{t:.48},{t:.7,head:[0,-.4,.4,0,-16,0]},{t:1}]},
+  {name:'摇头',duration:1.15,frames:[{t:0},{t:.22,head:[0,0,0,32,0,0]},{t:.48,head:[0,0,0,-32,0,0]},{t:.74,head:[0,0,0,22,0,0]},{t:1}]},
+  {name:'鞠躬',duration:1.65,frames:[{t:0},{t:.36,...bow},{t:.61,...bow},{t:1}]},
+  {name:'欢呼',duration:1.5,frames:[{t:0},{t:.13,body:[0,-1,0,0,0,0],head:[0,-1,0,0,-8,0]},hop(.31),{t:.51,...pair(2,4,0)},hop(.7),{t:1}]},
+  {name:'鼓掌',duration:1.54,frames:[{t:0},clap(.16,-2),clap(.27,-6),clap(.39,-2),clap(.5,-6),clap(.62,-2),clap(.73,-6),{t:1}]},
+  {name:'歪头',duration:1.8,frames:[{t:0},{t:.32,head:[.6,0,0,9,-3,-19],rightHand:[2,4,5,0,20,-16]},
+    {t:.65,head:[.6,0,0,5,-3,-17],rightHand:[2,4,5,0,20,-16]},{t:1}]}
+]);
+function actionList(skin){
+  if(!skin?.actions?.length)return gestures;
+  return [...skin.actions,...gestures.filter(g=>!skin.actions.some(a=>a.name===g.name))]
+}
+function actionPose(clip,t){
+  const frames=clip.frames;
+  let i=1;
+  while(i<frames.length-1&&frames[i].t<t)i++;
+  const a=frames[i-1],b=frames[i],q=ease(t,a.t,b.t),pose={};
+  for(const part of partNames){
+    if(!a[part]&&!b[part])continue;
+    pose[part]=Array.from({length:6},(_,j)=>(a[part]?.[j]||0)*(1-q)+(b[part]?.[j]||0)*q)
+  }
+  return pose
+}
 function draw(ctx,skin,x,y,opt={}){
   skin=skin||builtins[0];
   if(opt.restraint)return drawRescue(ctx,skin,x,y,opt);
   if(opt.roll!=null)return drawRoll(ctx,skin,x,y,opt);
+  const gesture=opt.gesture&&!opt.moving&&!opt.air&&!opt.attack&&!opt.work&&!opt.charge&&!opt.hurt&&
+    actionList(skin).find(a=>a.name===opt.gesture);
+  const poseTime=opt.gestureTime||0;
+  const offsets=gesture&&poseTime<=gesture.duration&&actionPose(gesture,poseTime/gesture.duration);
+  if(offsets)opt={...opt,weapon:null,tool:null,wave:false};
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed'||['pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
+  const sow=tool==='snakeSeed'||tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed'||['pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
   const drilling=tool==='collector';
   const equip=drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;
@@ -1021,12 +1100,15 @@ function draw(ctx,skin,x,y,opt={}){
   const angle=facing+(cut?cut.spin:0),unit=1.425*scale;
   const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
   const longReach=equip&&!toss||weapon;
-  const span=toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
+  const span=offsets?106:toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
   const pulse=!equip&&attack&&!stroke?sin(release*Math.PI):0;
   const snap=attack?1-ease(release,.03,.36):0;
   const cast=mode==='staff'||mode==='book'||mode==='throw'?snap:0;
-  const jab=unarmed?ease(release,.07,.44)*(1-ease(release,.52,.93)):0;
+  // Draw the fist back before the thrust, reaching full extension on contact.
+  const punch=unarmed&&opt.stroke;
+  const jab=punch?(-.24*ease(punch.wind,0,1)+1.24*ease(punch.cut,0,.68))*(1-ease(punch.recover,0,1)):
+    unarmed?ease(release,.07,.44)*(1-ease(release,.52,.93)):0;
   const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
   const leap=cut&&profile?.jump?power*profile.jump*(1-ease(stroke.cut,.1,.62)):0;
   // Plant the lead foot, transfer weight through the hips, then let the
@@ -1065,7 +1147,13 @@ function draw(ctx,skin,x,y,opt={}){
   const result=drawRig(ctx,skin,x,y,parts,angle,span,longReach?.63:.75,pose);
   result.carry=load?.point||null;
   return result;
-  function pose(joint){
+  function pose(place){
+    const joint=offsets?(part,x,y,z,yaw,lean,roll=0)=>{
+      const parent=part==='helmet'?'head':['armor','canvas','trail','survey'].includes(part)?'body':part;
+      const v=offsets[parent],rad=Math.PI/180;
+      if(!v)return place(part,x,y,z,yaw,lean,roll);
+      place(part,x+v[0],y+v[1],z+v[2],yaw+rad*v[3],lean+rad*v[4],roll+rad*v[5])
+    }:place;
     const raise=profile?.raise??1.5;
     const barrelPitch=holding?shake*.028:recoil*(mode==='pistol' ? .73 : mode==='rifle' ? .91 : .36);
     const bowTilt=profile?.tilt??.27;
@@ -1201,5 +1289,37 @@ function draw(ctx,skin,x,y,opt={}){
     }
   }
 }
-window.Skins={...models,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
+// Portraits are derived from the current outfit, never embedded into the save.
+// Match the actual eye geometry before changing expressions on imported models.
+const avatars=new WeakMap();
+function avatar(skin,smile=false){
+  let pair=avatars.get(skin);
+  if(!pair){
+    pair=[];avatars.set(skin,pair);
+    const head=skin.parts.head,eyes=builtins[0].parts.head.filter(b=>b[2]>=5.72&&b[1]<5&&['Q','I','J','W'].includes(b[6]));
+    const eyeBoxes=eyes.map(b=>head.find(v=>b.every((n,i)=>n===v[i])));
+    let top=0,width=1;
+    for(const [x,y,z,w,h] of head){top=max(top,y+h);width=max(width,2*abs(x)+w)}
+    const scale=min(2.23,40/max(top+2,width)),base=round(6+top*scale*1.425);
+    function paintFace(model,tilt){
+      const canvas=Iso.canv(64,64);
+      drawRig(canvas.getContext('2d'),model,32,base,{scale,pitch:.065},.12,86,.54,joint=>{
+        joint('body',0,-7.78,0,.12,0);
+        joint('head',0,0,0,.12,0,tilt)
+      });
+      return canvas
+    }
+    pair[0]=paintFace(skin,0);
+    if(eyes.length===8&&eyeBoxes.every(Boolean)){
+      const happy=head.filter(b=>!eyeBoxes.includes(b));
+      for(const x of [-3.15,3.15]){
+        happy.push([x,3.9,6.06,1.75,.67,.4,'Q']);
+        for(const side of [-1,1])happy.push([x+side,3.32,6.06,.58,.8,.4,'Q'])
+      }
+      pair[1]=paintFace({...skin,parts:{...skin.parts,head:happy}},-.055)
+    }
+  }
+  return smile&&pair[1]||pair[0]
+}
+window.Skins={...models,avatar,actionList,actionPose,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
 })();

@@ -271,7 +271,7 @@ test('all current weapons are stage one while condition limits remain compatible
     const spec=I.spec[k];
     assert.equal(spec.stage,1,k);
     assert.equal(I.rank(k,{k}),0,k);
-    if(k==='knife')continue;
+    if(World.isKnife(k)){assert.equal(spec.maxDurability,undefined);assert.equal(spec.max,20);continue}
     const max=k==='sword'?80:k==='carbine'?240:['bow','dagger','mace','spear'].includes(k)?100:
       ['gun','crossbow','saber','glaive','maul','greataxe'].includes(k)?120:['rifle','greatsword'].includes(k)?180:150;
     assert.equal(spec.maxDurability,max,k);

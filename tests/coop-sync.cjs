@@ -15,6 +15,108 @@ function only(client,type){
   return packet
 }
 
+test('F selection wraps, follows the selected object, and resets outside its reach',()=>{
+  const {g,menus}=tab();
+  const left={kind:'sign',x:-1,z:1,y:0,built:true},right={kind:'bench',x:1,z:1,y:0,built:true};
+  g.own.objects.push(left,right);g.changed(true);
+  assert.equal(g.interactionChoice().count,2);
+  const first=g.find(),second=first===left?right:left;
+  assert.equal(g.interactionChoice().previous,second);
+  assert.equal(g.interactionChoice().next,second);
+  assert.equal(g.interactionChoice(-1).o,second);
+  assert.equal(g.interactionChoice(1).o,first);
+  assert.equal(g.interactionChoice(1).o,second);
+  g.p.x=first.x*.18;
+  assert.equal(g.find(),second);
+  g.useNearby();assert.equal(menus.at(-1),second===left?'help':'house');
+  g.p.x=.45;
+  assert.equal(g.interactionChoice().count,1);
+  assert.equal(g.interactionChoice().previous,null);
+  assert.equal(g.interactionChoice().next,null);
+  assert.equal(g.find(),first);
+  g.p.x=0;assert.equal(g.find(),first);
+  g.own.drops.push(...['wood','stone'].map(k=>({x:0,z:1,y:0,manual:true,loot:{[k]:1}})));
+  assert(g.find().nearby);
+  assert.equal(g.interactionChoice().count,3,'one shared cue for multiple loose stacks');
+  const list=g.interactionChoice();
+  assert.equal(list.previous,second);assert.equal(list.next,first);
+  const selected=g.interactionChoice(1);
+  assert.equal(selected.o,first);
+  assert(selected.previous.nearby);assert.equal(selected.next,second);
+  assert.equal(g.interactionChoice(1).o,selected.next);
+  assert.equal(g.interactionChoice(-1).o,first);
+  g.useNearby();assert.equal(menus.at(-1),first===left?'help':'house')
+});
+
+test('the first F prompt after gathering still has both wheel previews',()=>{
+  const {g}=tab();
+  const tree={kind:'apple',resource:true,x:0,z:0,y:0};
+  g.own.objects.push({kind:'sign',x:-1,z:1,y:0,built:true},
+    {kind:'bench',x:1,z:1,y:0,built:true},tree);
+  g.changed(true);
+  const before=g.own.bag.wood||0;
+  assert.equal(g.interactionChoice(-1).o,tree);
+  g.useNearby();
+  for(let i=0;i<16;i++)g.tick(1/60,{});
+  assert.equal(g.own.bag.wood,before+4);
+  const choice=g.interactionChoice();
+  assert.equal(choice.count,2);
+  for(const target of [choice.o,choice.previous,choice.next])assert(g.interaction(target).text);
+  assert.notEqual(choice.o,choice.next);
+  assert.equal(g.interactionChoice(1).o,choice.next);
+  assert.equal(g.interactionChoice(-1).o,choice.o)
+});
+
+test('visitors can choose either gate but cannot interact with other home objects',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g;
+  const gates=[0,2].map(z=>({kind:'fenceGate',x:1,z,y:0,built:true}));
+  h.own.objects.push(...gates,{kind:'sign',x:2,z:1,y:0,built:true});h.changed(true);
+  const {flush,host,guest}=link(a,b);
+  Object.assign(h.peer,{x:1,z:1});Object.assign(v.p,{x:1,z:1});
+  assert.equal(v.interactionChoice().count,2);
+  const chosen=v.interactionChoice(1).o;
+  v.useNearby();flush();
+  assert.equal(gates.find(o=>o.open).z,chosen.z);
+  host(.06,{});flush();guest(.06,{});
+  assert.equal(v.find().z,chosen.z);
+  assert(v.find().open)
+});
+
+test('raid guest selection survives a fresh snapshot and the host rejects stale targets',()=>{
+  const {a,b,host,guest,flush,start}=team();
+  start();const h=a.g,v=b.g,{x,z,y}=h.peer;
+  const piles=[.2,.5].map((dx,i)=>({x:x+dx,z,y,corpse:{kind:'crawler'},name:'corpse '+i,loot:{stone:1}}));
+  h.run.drops.push(...piles);
+  Object.assign(v.p,{x,z,y});
+  const sync=()=>{host(.06,{});flush();guest(.06,{});flush()};
+  sync();
+  assert.equal(v.interactionChoice().count,2);
+  assert.equal(v.interactionChoice(1).o.drop.name,piles[1].name);
+  piles[0].x=x+.1;sync();
+  assert.equal(v.find().drop.name,piles[1].name);
+  v.useNearby();flush();
+  assert.equal(v.container.name,piles[1].name);
+  v.closeSearch();flush();
+  v.useNearby();h.run.drops.pop();flush();
+  assert(!v.container,'the host must not open the remaining pile instead')
+});
+
+test('peers can play skin gestures and clear them on interruption',()=>{
+  const a=tab(),b=tab();
+  const actions=[{name:'行礼',duration:1,frames:[{t:0},{t:.5,head:[0,0,0,0,-20,0]},{t:1}]}];
+  b.ctx.Characters.importLook(b.g,{...b.g.mySkin,actions},false);
+  const {flush,host,guest}=link(a,b);
+  assert.equal(a.g.peerSkin.actions[0].name,'行礼');
+  assert(b.g.playGesture('行礼'));flush();
+  assert.equal(a.g.peer.gesture.name,'行礼');
+  assert(a.g.playGesture('鼓掌'));
+  a.g.tick(.03,{});host(.06,{});flush();guest(.06,{});
+  assert.equal(b.g.p.gesture.name,'行礼');
+  assert.equal(b.g.peer.gesture.name,'鼓掌');
+  a.g.tick(.03,{x:1,z:0});host(.06,{});flush();guest(.06,{});
+  assert(!b.g.peer.gesture)
+});
+
 test('an incompatible peer is stopped at the handshake before starting an expedition',()=>{
   for(const role of ['host','guest']){
     const {ctx,g,net,notices}=tab(),actions=[];
@@ -52,6 +154,17 @@ test('a single handshake sends the island and models once, then only changed sec
   assert.notEqual(v.w,world);
   assert.equal(v.residentName(id),'海星');
   assert.equal(v.w.obstacle(1,2).kind,'fence')
+});
+
+test('home attacks replicate from both players and stay out of the next expedition',()=>{
+  const {a,b,host,guest,flush,start}=team();
+  guest(.06,{attack:true,tap:true,aim:{x:0,z:5}});flush();
+  a.g.tick(.03,{attack:true,tap:true});
+  host(.06,{});flush();
+  assert(a.g.practice.hands.every(h=>h.swing));
+  assert.deepEqual(structuredClone(b.g.practice.hands),structuredClone(a.g.practice.hands));
+  start();assert(!a.g.practice&&!b.g.practice);
+  assert(!a.g.run.c.hands.some(h=>h.swing))
 });
 
 test('ten seconds of idle play throttle clock-only updates on the island and during a raid',()=>{

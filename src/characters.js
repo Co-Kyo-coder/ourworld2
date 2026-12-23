@@ -9,7 +9,16 @@ window.Characters=(()=>{
   const list=s=>Object.values(s.characters);
   const resident=(s,id)=>s.friends.find(f=>f.id===id);
   const owner=(s,look)=>list(s).find(c=>c.look===look);
-  const model=(s,look)=>Object.hasOwn(presets,look)?presets[look]:s.appearances[look];
+  // Identical geometry still belongs to one person. Store only the new clips
+  // for a built-in look, keeping the shared presets immutable.
+  const animated=new WeakMap();
+  function model(s,look){
+    if(!Object.hasOwn(presets,look))return s.appearances[look];
+    const actions=s.presetActions?.[look];
+    if(!actions)return presets[look];
+    if(!animated.has(actions))animated.set(actions,{...presets[look],actions});
+    return animated.get(actions)
+  }
   const face=(s,id)=>model(s,s.characters[id]?.look)||almond;
   const keys=s=>[...Object.keys(presets),...Object.keys(s.appearances)];
   const available=(s,id)=>validId(id)&&!!s.characters[id]&&!key(id)&&id!==s.playerId&&!resident(s,id);
@@ -97,8 +106,11 @@ window.Characters=(()=>{
   function prepare(s,local=false){
     check(s.appearances&&typeof s.appearances==='object'&&!Array.isArray(s.appearances));
     for(const k of Object.keys(s.appearances))s.appearances[k]=readModel(s.appearances[k],local);
+    if(s.presetActions!==undefined)s.presetActions=Skins.presetActions(s.presetActions);
     if(s.story&&!s.quests&&!s.phone&&!s.tutorial)initialize(s,s.story);
-    return validate(s)
+    validate(s);
+    if(s.story)Phone.retireHints(s);
+    return s
   }
 
   function initialize(s,cast){
@@ -122,7 +134,7 @@ window.Characters=(()=>{
   function change(g,apply){
     if(g.run||g.guest||g.restoring)throw Error('请先返回自己的岛屿');
     const s=g.own;
-    const before={characters:s.characters,appearances:s.appearances,nextPerson:s.nextPerson,nextLook:s.nextLook,
+    const before={characters:s.characters,appearances:s.appearances,presetActions:s.presetActions,nextPerson:s.nextPerson,nextLook:s.nextLook,
       friends:s.friends,queue:s.queue,playerId:s.playerId,story:s.story,setup:s.setup,quests:s.quests,tutorial:s.tutorial,phone:s.phone};
     const draft={...s,characters:{...s.characters},appearances:{...s.appearances},friends:[...s.friends],queue:[...s.queue]};
     const result=apply(draft);
@@ -156,6 +168,16 @@ window.Characters=(()=>{
       const existing=findLook(s,m);
       if(!existing&&Object.keys(s.appearances).length>=limit)throw Error('外观库已满，请先移除闲置外观');
       const look=existing||addLook(s,m);
+      if(existing&&m.actions){
+        if(Object.hasOwn(presets,look)){
+          s.presetActions={...s.presetActions,...Skins.presetActions({[look]:m.actions})};
+          if(!m.actions.length)delete s.presetActions[look]
+        }else{
+          const prior=s.appearances[look];
+          const updated=Skins.parse(JSON.stringify({...Skins.modelOnly(prior),actions:m.actions}));
+          s.appearances[look]={...prior,actions:updated.actions}
+        }
+      }
       if(asPerson){
         if(owner(s,look))throw Error('此外观已由'+owner(s,look).name+'使用');
         const id=addPerson(s,look,name);

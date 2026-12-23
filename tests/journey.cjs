@@ -65,7 +65,7 @@ for(const raid of [false,true]){
     assert(!g.bagOp({action:'leave',id,k,n:n+1}));
     assert(g.bagOp({action:'leave',id,k,n:1}),k);
     assert.equal(g.own.bag[k],n-1);
-    assert.equal(g.own.weapon,k==='knife'&&n>1?'knife':'unarmed');
+    assert.equal(g.own.weapon,ctx.World.isKnife(k)&&n>1?k:'unarmed');
     assert.equal(g.groundDrops().length,1);
     const d=g.groundDrops()[0];
     assert(d.manual&&d.loot[k]===1&&d.y===g.p.y);
@@ -249,7 +249,7 @@ for(const route of [0,1]){
   frames(g,16,{attack:true});
   assert(e.hp>0&&e.hp<e.maxHp);
   assert.equal(e.maxHp,55);
-  for(let i=0;i<50&&e.hp>0;i++)frames(g,1,{attack:true});
+  for(let i=0;i<65&&e.hp>0;i++)frames(g,1,{attack:true});
   assert.equal(e.hp,0);
   assert.equal(r.drops.length,1);
   const before=r.loot.iron, d=r.drops[0];

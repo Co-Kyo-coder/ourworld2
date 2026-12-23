@@ -6,7 +6,7 @@ const {motion,sounds}=require('./canvas-fixture.cjs')();
 const map={...require('../maps/01-snowpost.json'),enemies:[]};
 const scene=document.createElement('canvas'),g=Game.create(scene),v=g.view;
 const renders=[],items=[],depict=Skins.draw,show=ItemModels.draw;
-Skins.draw=(ctx,skin,x,y,opt)=>{renders.push(opt);return depict(ctx,skin,x,y,opt)};
+Skins.draw=(ctx,skin,x,y,opt)=>{renders.push({...opt,x,y,skin});return depict(ctx,skin,x,y,opt)};
 ItemModels.draw=(ctx,k,x,y,opt)=>{items.push({k,...opt});return show(ctx,k,x,y,opt)};
 const draw=()=>{renders.length=items.length=0;v.draw(g,1/60)};
 const event=(clientX,clientY)=>({clientX,clientY});
@@ -71,7 +71,7 @@ for(let i=0;i<4;i++){
 }
 const cursor=event(450,171),aiming=()=>[v.pointer(cursor).aim,v.look(cursor,g.p)];
 const aim=aiming(),rest=pos();
-for(let i=0;i<12&&!g.run.c.hands[0].impact;i++)g.tick(1/60,{attack:true});
+for(let i=0;i<17&&!g.run.c.hands[0].impact;i++)g.tick(1/60,{attack:true});
 assert.equal(enemy.hp,0);draw();
 assert(renders.some(opt=>opt.impact?.melee&&opt.impact.dead));
 assert.notDeepEqual(pos(),rest);
@@ -126,6 +126,202 @@ console.log('Placement, camera turns, enemy picking, impact, steady aim, motion 
   home.view.draw(home,1/60)
 }
 
+// Pick the painted face, including the middle of a tall wall after a camera turn.
+{
+  const home=Game.create(document.createElement('canvas')),view=home.view;
+  home.s.objects=[];home.s.plots={};
+  home.s.edits['1,1']=[-5,-4,-3,-2,-1,0,1,2,3];
+  home.changed(true);
+  home.select('block');
+  const hit=(x,z,y)=>view.pointer(event(...view.screen(x,z,y)));
+  const initial=Iso.turn;
+  for(const turn of [0,1,2,3,.15,1.15,2.15,3.15]){
+    view.rotate(home,turn-Iso.turn);
+    assert.deepEqual(home.blockTarget(hit(1,1,3)),{x:1,z:1,y:4});
+    const [vx,vz]=Iso.world(10/22,1);
+    for(const [dx,dz] of [[Math.sign(vx),0],[0,Math.sign(vz)]]){
+      for(const y of [1,2,3]){
+        const tile=hit(1+dx*.5,1+dz*.5,y-.5);
+        assert.deepEqual(tile.face,{dx,dz,y},'turn '+turn+' layer '+y);
+        assert.deepEqual(home.blockTarget(tile),{x:1+dx,z:1+dz,y})
+      }
+    }
+  }
+  view.rotate(home,-Iso.turn);
+  const before=home.s.bag.block;
+  const side=hit(1.5,1,1.5);
+  assert(home.beginWork(side));
+  assert.equal(home.s.bag.block,before-1);
+  assert.deepEqual(home.w.get(2,1).slice(-2),[0,2]);
+  assert.equal(home.w.get(1,1).at(-1),3);
+  assert(!home.canDisplay(side));
+  view.draw(home,1/60);
+  assert.deepEqual(home.blockTarget(hit(2.5,1,1.5)),{x:3,z:1,y:2});
+  assert.equal(hit(2.5,1,.5).face,undefined,'empty space below the extension has no wall');
+  view.rotate(home,initial-Iso.turn)
+}
+
+// Digging keeps the normal camera and the actual floor under the pointer.
+{
+  const canvas=document.createElement('canvas'),home=Game.create(canvas),view=home.view;
+  home.s.objects=[];home.s.plots={};home.changed(true);
+  Object.assign(home.p,{x:1,z:2,y:0});home.select('pick');
+  view.draw(home,1/60);
+  const size=[canvas.width,canvas.height],initial=Iso.turn;
+  for(let depth=0;depth<=5;depth++){
+    const y=home.p.y;
+    assert.equal(y,depth?-depth:0);
+    assert.equal(home.sight().outdoors,depth<2);
+    let tile;
+    for(const angle of [0,.32,1,2,3]){
+      view.rotate(home,angle-Iso.turn);
+      assert.deepEqual([canvas.width,canvas.height],size);
+      tile=view.pointer(event(...view.screen(1,2,y)),y);
+      assert.deepEqual([tile.x,tile.z,tile.y,tile.face],[1,2,y,undefined]);
+      if(depth>=3&&angle===0){
+        const wall=view.pointer(event(...view.screen(.5,2,y+1.5)),y,true);
+        assert.deepEqual([wall.x,wall.z,wall.face?.y],[0,2,y+2])
+      }
+    }
+    if(depth<5)assert(home.work(tile))
+  }
+  home.action('home');view.rotate(home,initial-Iso.turn);
+  assert(home.sight().outdoors);
+  assert.deepEqual([canvas.width,canvas.height],size)
+}
+
+// A shallow pit does not open the near wall when the player steps in.
+{
+  const home=Game.create(document.createElement('canvas')),initial=Iso.turn;
+  home.s.objects=[];home.s.plots={};
+  home.s.edits['1,2']=[-5,-4,-3,-2,-1];home.changed(true);
+  const outside=home.actor(0,1),ground=Ground.bake(home.w,home.s,10);
+  Object.assign(home.p,{x:1,z:2,y:-1});
+  try{
+    for(const angle of [0,.23,1,2,3]){
+      Iso.rotate(angle-Iso.turn);
+      const [u,v]=Iso.project(1,2,-1);
+      ground.update(160,100,320,240,null,outside,home.sight(outside));
+      const rim=ground.at(u,v);
+      assert.equal(rim.y,0);
+      ground.update(160,100,320,240,null,home.p,home.sight());
+      assert.equal(ground.at(u,v),rim,'outside terrain is independent of player height');
+      home.select('pick');home.view.draw(home,1);
+      const mouse=event(...home.view.screen(1,2,-1));
+      assert.equal(home.view.pointer(mouse,-1).y,-1,'the pick can still dig underfoot');
+      home.select('block');
+      assert.equal(home.view.pointer(mouse,-1).y,0,'building uses the visible face')
+    }
+  }finally{Iso.rotate(initial-Iso.turn)}
+}
+
+// A 2x2 pit with one extra dig used to split into two diamonds. Check the
+// floor beneath the player from every side, plus the landing behind them.
+{
+  const home=Game.create(document.createElement('canvas')),initial=Iso.turn;
+  home.s.objects=[];home.s.plots={};home.changed(true);home.select('pick');
+  const cells=[[1,1],[1,2],[2,1],[2,2]];
+  for(const [x,z] of cells)assert(home.work({x,z,y:0}));
+  Object.assign(home.p,{x:2,z:2,y:-1});
+  assert(home.work({x:2,z:2,y:-1}));
+  assert.equal(home.p.y,-2);
+  const ground=Ground.bake(home.w,home.s,10);
+  try{
+    for(const angle of [0,.23,1,1.23,2,2.23,3,3.23]){
+      Iso.rotate(angle-Iso.turn);
+      ground.update(160,100,320,240,null,home.p,home.sight());
+      const [u,v]=Iso.project(2,2,-2);
+      const feet=ground.at(u,v);
+      assert.deepEqual([feet?.x,feet?.z,feet?.y,feet?.face],[2,2,-2,undefined]);
+      if(angle===.23){
+        for(const [x,z] of cells.slice(0,3)){
+          const step=ground.at(...Iso.project(x,z,-1));
+          assert.deepEqual([step?.x,step?.z,step?.y,step?.face],[x,z,-1,undefined])
+        }
+        for(let j=1;j<=40;j++)assert(ground.at(u,v-j),'gap above player at '+j);
+      }
+    }
+  }finally{Iso.rotate(initial-Iso.turn)}
+}
+
+// Home attacks share the expedition poses and projectiles but never alter inventory.
+for(const k of ['sword','fanbow','gun','knife','anchor']){
+  const home=Game.create(document.createElement('canvas'));
+  Characters.start(home,0,4,'杏仁','小满');
+  if(!home.own.bag[k])assert(home.award({[k]:1}));
+  home.bagOp({action:'equip',k});
+  const inventory=structuredClone(home.own.pack),aim={x:0,z:5};
+  home.tick(.02,{tap:true,attack:true,aim});
+  renders.length=0;home.view.draw(home,.02);
+  const hero=renders.find(o=>o.weapon===k);
+  assert(hero);
+  assert(home.view.guideBounds('resource',home.p));
+  if(k==='sword')assert(hero.stroke);
+  if(k==='fanbow')assert(hero.charge);
+  if(k==='gun')assert(hero.kick>0);
+  home.tick(.02,{aim});home.view.draw(home,.02);
+  const shots=home.practice.shots;
+  if(k==='fanbow')assert.equal(shots.filter(o=>o.kind==='bow').length,3);
+  else if(k!=='sword')assert.equal(shots[0].kind,k==='gun'?'shot':k);
+  assert.deepEqual(home.own.pack,inventory);
+  assert.equal(home.own.drops.length,0);
+  assert(!home.run);
+  home.select('pick');home.tick(.02,{tap:true,attack:true,aim});
+  assert(!home.practice?.hands[0].charge&&!home.practice?.hands[0].swing);
+  Phone.give(home.s);home.start(map);assert(!home.practice);assert(!home.run.c.shots.length)
+}
+
+// Exercise close-up terrain, both body sprites, and outfit-derived face variants.
+{
+  const skin=Skins.parse(JSON.stringify(Skins.guide)),original=JSON.stringify(skin);
+  assert.equal(Skins.avatar(skin).width,64);
+  assert.equal(Skins.avatar(skin),Skins.avatar(skin));
+  assert.notEqual(Skins.avatar(skin),Skins.avatar(skin,true));
+  assert.equal(JSON.stringify(skin),original);
+  const unusual=structuredClone(skin);unusual.parts.head=unusual.parts.head.slice(0,3);
+  assert.equal(Skins.avatar(unusual),Skins.avatar(unusual,true))
+}
+for(const route of [null,map,require('../maps/02-tideport.json')]){
+  const canvas=document.createElement('canvas'),game=Game.create(canvas);
+  Characters.start(game,0,4,'杏仁','小满');game.tick(.05,{});
+  let person=game.locals[0];person.x=1;
+  if(route){
+    Phone.give(game.s);game.start(route);
+    person=game.w.objects.find(o=>o.kind==='npc');
+    Object.assign(game.p,{x:person.x,z:person.z+1,y:person.y})
+  }
+  game.counter={station:person,world:game.w};
+  for(const [w,h] of [[1280,780],[390,844]]){
+    global.innerWidth=w;global.innerHeight=h;
+    renders.length=0;game.view.draw(game,.8);
+    const {x,head,hero}=game.view.counterLayout;
+    assert(x>0&&x<1&&head>0&&head<.65);
+    assert.deepEqual(hero,game.view.screen(game.p.x,game.p.z,game.p.y));
+    assert(hero[0]>0&&hero[0]<x*canvas.width-Math.min(canvas.height,canvas.width)*.12);
+    const player=renders.find(o=>o.x===hero[0]&&o.y===hero[1]&&o.skin===game.mySkin);
+    const speaker=renders.find(o=>o.measure==='full');
+    assert(player.pitch<.15&&player.dy<0&&speaker.dy>0);
+    assert.equal(player.scale,speaker.scale);
+    assert.equal(typeof player.occlude,'function');
+    assert.equal(typeof speaker.occlude,'function')
+  }
+  global.innerWidth=1280;global.innerHeight=780;
+  // Walk through the same screen column on both sides of the speaker.
+  for(const depth of [-1,1]){
+    const [dx,dz]=game.view.movement(0,depth);
+    Object.assign(game.p,{x:person.x+dx,z:person.z+dz,y:person.y});
+    renders.length=0;game.view.draw(game,.1);
+    const {hero,head}=game.view.counterLayout;
+    const player=renders.findIndex(o=>o.x===hero[0]&&o.y===hero[1]&&o.skin===game.mySkin);
+    const speaker=renders.findIndex(o=>o.measure==='full');
+    assert(player>=0&&speaker>=0);
+    assert.equal(Math.sign(player-speaker),depth);
+    assert(Math.abs(hero[0]-renders[speaker].x)<=1);
+    assert(head>0&&head<.65)
+  }
+  game.counter=null;game.view.draw(game,.55);assert.equal(game.view.counterLayout,null)
+}
+
 // The live counter uses the island camera, including when the player reverses mid-pan.
 {
   const canvas=document.createElement('canvas'),home=Game.create(canvas),view=home.view;
@@ -145,14 +341,21 @@ console.log('Placement, camera turns, enemy picking, impact, steady aim, motion 
   const partial=view.counterLayout.amount;
   assert(partial>0&&partial<1);
   assert.notDeepEqual(framing(),start);
-  items.length=0;
+  renders.length=items.length=0;
   view.draw(home,.7);
+  const clerk=renders.find(o=>o.measure==='full');
+  const player=renders.find(o=>o.skin===home.mySkin&&!o.measure);
+  assert.equal(player.scale,clerk.scale);
+  assert.deepEqual([player.x,player.y],view.screen(home.p.x,home.p.z,home.p.y));
   assert.equal(view.counterLayout.amount,1);
   assert.equal(Iso.turn,start.at(-1));
   const [x,y]=view.screen(post.x,post.z,1.4);
-  assert(Math.abs(x-canvas.width/2)<=1);
-  assert(Math.abs(view.screen(post.x,post.z+1,1.4)[0]-x)<=1);
-  assert(Math.abs(view.screen(post.x,post.z+1,1.4)[1]-y)<(y-view.screen(post.x,post.z,2.4)[1])*.2);
+  const [hx,hy]=view.counterLayout.hero;
+  assert(hx<x&&hx>0&&x<canvas.width&&hy>view.screen(post.x,post.z,0)[1]);
+  assert(Math.abs((hx+x)/2-canvas.width/2)<=1);
+  const [rightX,rightZ]=view.movement(1,0);
+  assert(view.screen(post.x+rightX,post.z+rightZ,1.4)[0]>x);
+  assert(Math.abs(view.screen(home.p.x,home.p.z,1.4)[1]-y)<(y-view.screen(post.x,post.z,2.4)[1])*.35);
   assert(items.some(o=>o.k==='sword'));
   home.counter=null;
   view.draw(home,.2);

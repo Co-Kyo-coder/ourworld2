@@ -14,7 +14,7 @@ for (const file of files) {
     const skin = parse(fs.readFileSync(file,'utf8'));
     const parts = Object.values(skin.parts);
     const blocks = parts.reduce((total, boxes)=>total+boxes.length, 0);
-    console.log('通过', path.basename(file), '·', skin.name, '·', parts.length+' 个部件', '·', blocks+' 个方块', '·', Object.keys(skin.palette).length+' 色');
+    console.log('通过', path.basename(file), '·', skin.name, '·', parts.length+' 个部件', '·', blocks+' 个方块', '·', Object.keys(skin.palette).length+' 色', '·', (skin.actions?.length||0)+' 个自定义动作');
   } catch (error) {
     process.exitCode=1;
     console.error('未通过', path.basename(file), '·', error.message);

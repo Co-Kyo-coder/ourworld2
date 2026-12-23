@@ -22,15 +22,9 @@
 .cast-controls{margin:22px 0 16px}
 .arrival-save{border-top:1px solid #8ec1bd44;padding-top:14px;color:var(--soft);font-size:14px;flex-wrap:wrap}
 .arrival-save .google-login{font-size:14px;padding-block:8px}
-#panel:is([data-page=guide],[data-page=gift],[data-page=calling]){width:min(660px,100%)}
-#panel:is([data-page=quests],[data-page=guide],[data-page=gift],[data-page=phone],[data-page=calling]) header{margin-bottom:14px}
-.islander{display:grid;grid-template-columns:26% minmax(0,1fr);gap:24px;align-items:center;margin-bottom:12px}
-.islander-face{background:radial-gradient(ellipse at 50% 68%,#4faf9666,transparent 70%)}
-.islander canvas{width:100%;filter:var(--shadow)}
-.islander small{color:var(--foam);font-weight:bold}
-.islander h2{margin:2px 0 0;font-size:24px;overflow-wrap:anywhere}
-.islander p{font-size:16px;line-height:1.95}
-.gift-item{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#102d40bb;color:var(--gold);border-radius:6px;margin-top:12px;font-size:14px}
+#panel:is([data-page=gift],[data-page=calling]){width:min(660px,100%)}
+#panel:is([data-page=quests],[data-page=gift],[data-page=phone],[data-page=calling]) header{margin-bottom:14px}
+.gift-item{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#102d40bb;color:var(--gold);border-radius:6px;margin:12px 0 20px;font-size:14px}
 .gift-item img{width:38px}
 /* The left page selects a commission. The right page describes its actual objectives. */
 #panel[data-page=quests]{width:min(100%,960px)}
@@ -99,11 +93,30 @@
 .on-call .btn.hangup{background:#ae4441;color:#fff1de;border-radius:24px;padding:10px 30px}
 #telephone.missed::after,#tracker.reward::after{content:"";position:absolute;top:-3px;right:-3px;width:10px;height:10px;background:#ff7656;box-shadow:0 0 0 2px #133445;border-radius:50%}
 #tracker.reward::after{background:var(--gold)}
-#mentorTip{position:absolute;top:calc(var(--pad) + 186px);left:var(--pad);max-width:min(278px,42vw);padding:10px 28px 10px 12px;background:linear-gradient(90deg,#123448f2,#143f4eee);border-left:3px solid var(--foam);border-radius:3px;font-size:14px;line-height:1.55;box-shadow:0 3px #11273866}
-#mentorTip strong,#mentorTip span{display:block}
-#mentorTip strong{color:var(--foam);overflow-wrap:anywhere}
-#mentorTip button{position:absolute;top:3px;right:2px;width:25px;height:25px;color:var(--soft)}
-#hud:has(#incoming:not([hidden])) #mentorTip,#boss:not([hidden])~#mentorTip{display:none}
+/* This layer follows both island sprites and controls inside modal panels.
+   Keep the actual control hit-testable through the frame and dialogue. */
+#mentorTip{position:fixed;inset:0;pointer-events:none;z-index:9;--rim:#ffda75}
+#mentorTip .guide-frame,#mentorTip aside{position:absolute;left:0;top:0;border:2px solid var(--rim);border-radius:9px}
+#mentorTip .guide-frame{outline:2px solid #37251be0;box-shadow:inset 0 0 0 1px #51371d,0 0 14px #ffce586b}
+#mentorTip .guide-frame:before{content:"";position:absolute;inset:-3px;border:4px solid #fff6c9;border-radius:9px;clip-path:polygon(0 0,15px 0,15px 100%,0 100%,0 calc(100% - 15px),100% calc(100% - 15px),100% 100%,calc(100% - 15px) 100%,calc(100% - 15px) 0,100% 0,100% 15px,0 15px)}
+#mentorTip aside{display:flex;align-items:center;gap:10px;padding:10px 30px 10px 10px;width:min(306px,94vw);box-shadow:0 0 0 2px #152637,0 5px #10253766,inset 0 -3px #102638;background:linear-gradient(115deg,#214659,#132e41);font-size:14px;line-height:1.5}
+#mentorTip aside:before{content:"";position:absolute;width:11px;height:11px;rotate:45deg;background:#1b394c;border:solid var(--rim);border-width:0}
+#mentorTip [data-side=left]:before{left:-8px;top:calc(var(--arrow) - 7px);border-width:0 0 2px 2px}
+#mentorTip [data-side=right]:before{right:-8px;top:calc(var(--arrow) - 7px);border-width:2px 2px 0 0}
+#mentorTip [data-side=top]:before{top:-8px;left:calc(var(--arrow) - 7px);border-width:2px 0 0 2px}
+#mentorTip [data-side=bottom]:before{bottom:-8px;left:calc(var(--arrow) - 7px);border-width:0 2px 2px 0}
+#mentorTip [data-side=none]:before{display:none}
+#mentorTip canvas{width:60px;height:60px;flex:none;background:#508b8c;border:2px solid #122639;border-radius:6px;box-shadow:0 0 0 1px #83c0b8}
+#mentorTip strong,#mentorTip span{display:block;overflow-wrap:anywhere}
+#mentorTip strong{color:var(--rim);margin-bottom:2px}
+#mentorTip button{position:absolute;top:1px;right:1px;width:29px;height:29px;color:var(--soft);font-size:19px}
+#mentorTip button:hover{color:#fff}
+#prompt.guided{pointer-events:auto;cursor:pointer}
+#mentorTip:has(~#relink:not([hidden])){display:none}
+@media(max-width:600px),(max-height:500px){
+ #mentorTip aside{font-size:13px;width:min(252px,93vw);padding:7px 27px 8px 8px;gap:7px}
+ #mentorTip canvas{width:46px;height:46px}
+}
 @media(max-width:700px){
  .quest-bar,.quest-bar .tabs{gap:5px}
  .quest-bar .btn,.quest-bar .tab{font-size:13px;padding:6px}
@@ -118,16 +131,28 @@
  .call-row{gap:6px;padding:7px}
  .call-row canvas{width:46px}
  .signal-bar{gap:3px}
- #mentorTip{top:213px;max-width:min(260px,75vw);font-size:13px}
 }
 @media(max-height:500px){
- #mentorTip{top:146px;max-width:30vw;font-size:12px}
  .quest-row{padding-block:5px}
  .quest-title img{width:42px}
 }
 #storyTools{position:absolute;top:calc(var(--pad) + 98px);left:var(--pad);display:flex;gap:6px}
 #storyTools button{display:flex;align-items:center;gap:5px;text-shadow:var(--stroke);background:#102d40dd;border-radius:6px;box-shadow:inset 0 1px #84b6b580,0 2px #112738b3;padding:2px 8px 2px 4px;font-size:14px;color:var(--honey)}
 #storyTools img{width:34px}
+#storyTools #gestureToggle{padding-inline:9px}
+#gestureToggle[aria-expanded=true]{color:#a6ffe5;background:#186166}
+#hud #gestureMenu{
+ position:fixed;left:var(--pad);top:min(34vh,calc(var(--pad) + 144px));width:min(304px,94vw);
+ max-height:60dvh;overflow-y:auto;touch-action:pan-y;visibility:visible;pointer-events:auto;
+ z-index:10;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;
+ background:#142e42f7;border:2px solid var(--edge);box-shadow:0 0 0 2px var(--ink),0 5px #0c223880;
+ padding:8px;border-radius:9px
+}
+#gestureMenu button{display:flex;gap:6px;align-items:center;justify-content:center;min-height:36px;
+ padding:6px;background:#2b5062;border-radius:5px;overflow-wrap:anywhere;font-size:14px}
+#gestureMenu button:hover{background:#23776e;color:var(--honey)}
+#gesturePreview{font:inherit;color:var(--honey);background:#183548;border:1px solid #8ab2b3;border-radius:5px;padding:4px 10px;width:min(100%,210px)}
+body:has(#gestureMenu:not([hidden])) #mentorTip{display:none}
 #storyTools button:hover{background:#186166}
 #target{top:calc(var(--pad) + 145px)}
 #incoming{position:absolute;top:calc(var(--pad) + 12px);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 14px;max-width:min(94vw,410px)}
@@ -150,8 +175,6 @@
 @media(max-width:700px){
  .cast{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  .cast canvas{width:min(100%,13dvh,116px)}
- .islander{gap:10px;grid-template-columns:21% minmax(0,1fr)}
- .islander p{font-size:14px}
  .cast-controls,.arrival-save,.passage{gap:5px}
  .cast-controls{margin:10px 0}
  .cast-controls .btn{font-size:14px}
@@ -209,7 +232,25 @@
 .look-card:disabled small{color:var(--soft)}
 .look-card[aria-pressed=true],.look-card:enabled:hover{border-color:var(--gold);color:var(--gold);background:linear-gradient(#225a67,#27736b)}
 #panel[data-page=newLook]{width:min(100%,720px)}
-.import-pair section{flex:1 1 300px}
+.import-pair{align-items:flex-start;gap:24px;max-width:900px;margin:auto}
+.import-pair section{flex:1 1 260px;text-align:center;position:sticky;top:0}
+.import-pair #importPreview{width:min(270px,35dvh);background:radial-gradient(ellipse closest-side,#5fdbc647,transparent)}
+.import-pair .row{justify-content:center}
+#importActions{flex:1.4 1 320px;min-width:0;padding:14px;background:#0e2637a6;border:1px solid #719ba7;border-radius:8px}
+#actionEditor summary{color:var(--honey);font-weight:bold;cursor:pointer}
+#actionEditor .row,#actionEditor .details,#actionEditor .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+#actionEditor .fields{grid-template-columns:repeat(3,minmax(0,1fr))}
+#actionEditor .details{grid-template-columns:1.5fr 1fr}
+#actionEditor h2{font-size:18px;margin:0}
+#actionEditor label{display:grid;min-width:0;gap:3px;font-size:14px;color:var(--soft)}
+#actionEditor :is(input,button,select){background:#214654;color:var(--foam);padding:6px;border:1px solid #7898a5;border-radius:5px;min-width:0;font:inherit;font-size:14px}
+#actionEditor label :is(input,select){width:100%}
+#actionEditor button:hover:not(:disabled),#clipFrames button.active{background:#87e2c9;color:#11283a}
+#actionEditor :disabled{opacity:.62}
+#actionEditor #clipFrames{display:flex;flex-wrap:wrap;max-height:90px;overflow:auto}
+#actionEditor .sub{font-size:13px;line-height:1.55;margin:5px 0}
+@media(max-width:800px){.import-pair section{position:static}.import-pair{gap:12px}}
+
 .import-pair .cast-name{justify-content:flex-start}
 @media(max-width:760px){
  .passage{gap:4px;letter-spacing:0;font-size:12px}

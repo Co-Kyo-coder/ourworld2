@@ -98,7 +98,7 @@ window.Coop=(g,net=Net)=>{
        g.reconnect=null;g.roomKey=null;g.resumeRole='';
        if(g.run&&(g.guest||local))g.settle(false,expired||local?'断线超时，已放弃行动':'联机中断，行动结束',g.run.loot);
        if(g.guest){
-         g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own));
+         g.practice=null;g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own));
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
        g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=g.remoteGear=null;g.remote=null;
@@ -106,7 +106,7 @@ window.Coop=(g,net=Net)=>{
        notify(g.run?'同伴已离开，可独自继续':'已结束联机');
      }else{
        if(g.run){net.act('leave');return}
-       g.cancelWork();g.guest=next==='guest';g.peer=g.visitor();g.remote={};g.peerSkin=Skins.builtins[1];g.menu('');
+       g.cancelWork();g.practice=null;g.guest=next==='guest';g.peer=g.visitor();g.remote={};g.peerSkin=Skins.builtins[1];g.menu('');
        if(g.guest){party=[];g.locals=[];g.skin=guestSkin;g.tool=own.weapon}
        notify(g.guest?'正在拜访 '+n.room.peer.name:'欢迎 '+n.room.peer.name+' 来访');Sound.play('friend')
      }
@@ -185,13 +185,14 @@ window.Coop=(g,net=Net)=>{
      g.dirty(true);
    }
    if(m.type==='input')sync.receiveInput(m);
-   if(m.type==='use'&&g.run&&(!m.scene||m.scene===g.w.map.id))g.interact(null,true);
+   if(m.type==='gesture')g.playGesture(m.name,true);
+   if(m.type==='use'&&g.run&&(!m.scene||m.scene===g.w.map.id))g.interact(null,true,m.target);
    if(m.type==='cancelGather'&&g.run&&m.scene===g.w.map.id)g.peer.gather=null;
    if(m.type==='endTalk'&&g.run&&m.scene===g.w.map.id&&g.coop?.talk&&g.w.objects[m.index]===g.coop.talk)
      g.endTalk(m.done===true,true);
    if(m.type==='use'&&!g.run&&m.scene==='home'){
-     const door=g.find(g.peer);
-     if(World.isHomeDoor(door?.kind)&&door.x===m.x&&door.z===m.z&&m.open===!door.open)g.interact(door,true)
+     const door=g.nearbyTargets(g.peer).find(o=>World.isHomeDoor(o.kind)&&o.x===m.x&&o.z===m.z);
+     if(door&&m.open===!door.open)g.interact(door,true)
    }
    if(m.type==='pack'&&g.run)g.bagOp(m.op,true);
    if(m.type==='takeLoot'&&g.run)g.takeLoot(m.op,true);
@@ -244,8 +245,8 @@ window.Coop=(g,net=Net)=>{
    // Mirror wear on personal gear. Shared items stay in the run until extraction.
    if(m.type==='wear'&&g.run&&Number.isInteger(m.left)&&m.left>=0){
      const item=own.pack.items.find(i=>i.id===m.id&&i.k===m.k);
-     if(item?.k==='knife'&&m.left===item.n-1){
-       Inventory.take(own.pack,'knife',1,item.id);own.bag.knife--
+     if(World.isKnife(item?.k)&&m.left===item.n-1){
+       Inventory.take(own.pack,item.k,1,item.id);own.bag[item.k]--
      }else if(item&&Inventory.spec[item.k].maxDurability&&m.left===Inventory.durability(item)-1){
        if(m.left)item.durability=m.left;
        else{Inventory.take(own.pack,item.k,1,item.id);own.bag[item.k]--}

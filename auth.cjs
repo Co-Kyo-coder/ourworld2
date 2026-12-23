@@ -20,6 +20,9 @@ function validRoster(s) {
       !Number.isSafeInteger(nextPerson) || nextPerson >= 1000000 ||
       !Number.isSafeInteger(nextLook) || nextLook <= 0 ||
       !Object.keys(appearances).every(k=>/^u[1-9]\d*$/.test(k) && Number(k.slice(1)) < nextLook)) return false;
+  if(s.presetActions!==undefined){
+    try { models.presetActions(s.presetActions); } catch { return false; }
+  }
   const roles = [...friends.map(f=>f?.id), ...queue];
   if (playerId !== null) roles.push(playerId);
   if (!characters[1] || playerId === 1 || queue.includes(1) || !!story !== (playerId !== null) ||

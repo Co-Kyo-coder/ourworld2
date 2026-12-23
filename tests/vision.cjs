@@ -140,14 +140,20 @@ test('fences and low blocks can share a boundary, including during co-op carry p
   assert(Vision.create(g,false)().full);
 });
 
-test('an open shaft stays outdoors until the player walks under the roof',()=>{
+test('natural banks enclose a room at eye height, independently for each viewer',()=>{
   const g=Game.create();
-  Object.assign(g.s,{minute:0,objects:[],edits:{'0,1':[-5,-4,-3],'1,1':[-5,-4,-3,0]}});
-  g.changed(true);g.p.y=-3;
+  Object.assign(g.s,{minute:480,objects:[],edits:{'0,1':[-5,-4,-3,-2,-1]}});
+  g.changed(true);g.p.y=-1;
   assert(g.sight().outdoors);
-  g.p.x=1;
-  assert.equal(g.sight().at(1,1),0);
-  g.p.x=0;
+  const outside=g.actor(2,1);
+  g.s.edits['0,1'].pop();g.changed(true);g.p.y=-2;
+  assert.equal(g.sight().sun,1/3);
+  assert(!g.sight().outdoors);
+  assert.equal(g.sight().at(2,1),0);
+  assert(g.sight(outside).outdoors);
+  g.s.minute=0;
+  assert.equal(g.sight().at(0,1),0);
+  Object.assign(g.p,{x:2,y:0});
   assert(g.sight().outdoors)
 });
 

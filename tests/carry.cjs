@@ -118,6 +118,23 @@ test('large buildings require flat, dry, available land across the whole footpri
   assert.equal(g.w.obstacle(3,0),cabin);
 });
 
+test('a carried block lands on the selected wall layer after the placement animation',()=>{
+  const g=island(),before={...g.s.bag};
+  g.s.edits['-1,1']=[-5,-4,-3,-2,-1,0,1,2,3];
+  g.changed(true);
+  g.select('carry');
+  const wait=()=>{for(let i=0;i<12;i++)g.tick(.05,{})};
+  g.beginWork(cell(g,1,1));wait();
+  assert.equal(g.carry.kind,'block');
+  g.beginWork({...cell(g,-1,1),face:{dx:-1,dz:0,y:2}});
+  assert.equal(g.task.y,2);
+  wait();
+  assert.equal(g.carry,null);
+  assert.deepEqual(g.w.get(-2,1).slice(-2),[0,2]);
+  assert.equal(g.w.get(1,1).at(-1),-1);
+  assert.deepEqual(g.s.bag,before)
+});
+
 test('one top voxel moves, preserving gaps, other layers, inventory and cancellation',()=>{
   const g=island();
   g.s.edits['1,1']=[-5,-4,-3,0];

@@ -677,6 +677,19 @@
       poly(0x584bbe,3,12,12,1,21,12,12,22);
       poly(0x9982ff,4,12,12,2,17,12,12,20);poly(sky,5,12,12,3,10,12,12,18);spark(white,11,9,2)
     },
+    snakeSeed(){packet(true);line(pine,12,17,12,13,9,10);line(pine,12,13,15,10);line(lime,11,17,11,13,8,10);line(lime,11,13,14,10)},
+    snakeGrass(){
+      line(pine,10,21,13,10,8,3);line(pine,13,10,19,2);
+      line(leaf,9,21,12,10,7,3);line(lime,12,10,18,2);
+      for(const y of [11,16]){
+        poly(moss,11,y+3,3,y-3,8,y-2,12,y+1);line(lime,4,y-3,10,y);
+        poly(leaf,11,y+4,16,y-1,22,y-2,19,y+1);line(mint,14,y+1,20,y-2)
+      }
+    },
+    poisonPotion(){potion(pine,lime);line(mint,10,12,12,14,14,12);line(lime,12,14,12,17);dot(white,8,13,15,16)},
+    poisonKnife(){art.knife();poly(leaf,12,10,21,2,15,13);line(mint,13,10,21,2);oval(lime,18,13,1)},
+    poisonIronArrow(){art.ironArrow();poly(leaf,15,4,22,1,19,9);line(mint,15,4,21,2);oval(lime,18,13,1)},
+    poisonStoneArrow(){art.stoneArrow();poly(leaf,15,5,21,2,19,9);line(lime,15,5,21,2);oval(lime,18,13,1)},
     wireSeed(){packet(true);oval(steel,11,14,4);oval(ice,11,13,3);dot(white,10,11,13,12)},
     softWire(){
       for(let x=7;x<=17;x+=5){

@@ -56,7 +56,7 @@ window.Carry=(()=>{
       return World.coast(i,j,g.s.level)>0&&col?.at(c.x===i&&c.z===j?-2:-1)>=-1;
     });
   }
-  function check(g,x,z){
+  function check(g,x,z,height){
     const err=access(g);
     if(err)return err;
     const c=g.carry;
@@ -71,7 +71,11 @@ window.Carry=(()=>{
       if(blocked)return blocked;
       const col=g.w.get(x,z);
       if(!col?.length&&!shore(g,x,z))return '填海需要紧邻天然岸线';
-      if(col?.at(-1)>=6)return '这里已到堆叠上限';
+      const h=height??(col?.at(-1)??-1)+1;
+      if(h>6)return '这里已到堆叠上限';
+      if(!Number.isInteger(h)||h<World.bottom||col?.includes(h))return '此处无法再堆叠';
+      if(h!==(col?.at(-1)??-1)+1&&![[x+1,z],[x-1,z],[x,z+1],[x,z-1]].some(([i,j])=>
+        !(c.x===i&&c.z===j&&c.y===h)&&g.w.get(i,j)?.includes(h)))return '请依附相邻方块铺设';
       return '';
     }
     if(c.kind==='display')return g.placementError({x,z},c.o);
@@ -86,8 +90,8 @@ window.Carry=(()=>{
       if(g.w.get(i,j)?.at(-1)!==y||g.w.floor(i,j,g.p.y)!==y)return '需要同一高度的平整陆地'
     })
   }
-  function place(g,x,z){
-    const err=check(g,x,z);
+  function place(g,x,z,height){
+    const err=check(g,x,z,height);
     if(err)return err;
     const c=g.carry;
     if(c.o){
@@ -96,7 +100,7 @@ window.Carry=(()=>{
     }else{
       const from=g.w.get(c.x,c.z),to=g.w.get(x,z)||[];
       g.s.edits[key(c.x,c.z)]=from.slice(0,-1);
-      g.s.edits[key(x,z)]=[...to,(to.at(-1)??-1)+1];
+      g.s.edits[key(x,z)]=[...to,height??(to.at(-1)??-1)+1].sort((a,b)=>a-b);
     }
     cancel(g);
     g.changed(true);

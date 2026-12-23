@@ -7,7 +7,35 @@ window.View=(()=>{
    const scene=canvas.getContext('2d',{alpha:false}),layer=Iso.canv(1,1);
    const sprites=layer.getContext('2d'),stampLayer=Iso.canv(170,195),stampCtx=stampLayer.getContext('2d');
    stampCtx.imageSmoothingEnabled=false;
-   let holdKey,ground,source,slice=10,ox=0,oy=0,cx=0,cz=0,cy=0,zoom=1,shots=[],nearby=[],debris=[],lastSize='';
+   let holdKey,ground,source,ox=0,oy=0,cx=0,cz=0,cy=0,zoom=1,shots=[],nearby=[],debris=[],lastSize='';
+   let digging,outline;
+   // Save the pose before terrain clipping. Props drawn after the player can
+   // then mask this silhouette with their own opaque pixels, including gaps.
+   function playerOutline(x,y,clip){
+     return (pixels,depth,size,cx,cy,...args)=>{
+       if(outline?.size!==size){
+         const ctx=Iso.canv(size,size).getContext('2d'),image=ctx.createImageData(size,size);
+         outline={ctx,image,size,pose:new Uint32Array(pixels.length),ink:new Uint32Array(image.data.buffer)}
+       }
+       outline.pose.set(pixels);
+       outline.x=x-cx;outline.y=y-cy;outline.ready=false;
+       clip?.(pixels,depth,size,cx,cy,...args)
+     }
+   }
+   function traceBehind(ctx,art,x,y){
+     const {size,pose,ink,image}=outline;
+     const dx=x-outline.x,dy=y-outline.y;
+     if(dx>=size||dy>=size||dx+art.width<=0||dy+art.height<=0)return;
+     if(!outline.ready){
+       for(let i=0;i<pose.length;i++)ink[i]=pose[i]?Ground.silhouette(pose,i,size):0;
+       outline.ready=true
+     }
+     const mask=outline.ctx;
+     mask.putImageData(image,0,0);
+     mask.globalCompositeOperation='destination-in';
+     mask.drawImage(art,dx,dy);
+     ctx.drawImage(mask.canvas,outline.x,outline.y)
+   }
    let carryOffset=0,station=null,reveal=0,focus=0,houseFocus=0;
    const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
    let kickScene,impactStamp,trauma=0,kickAge=0,kickX=0,kickY=0,dirX=0,dirZ=0;
@@ -75,8 +103,32 @@ window.View=(()=>{
         }else if(!a.sprite&&(abs(du)>=a.w||dv<=-a.h||dv>=3))return false;
         return !ground?.mask.covers(u,v,a.py-oy,a.o.y||0,a.model,du,dv)
       });
-      const cell=(!tunnel&&ground?.at(u,v))||{x:R(x),z:R(z),y:feet};
-      return {...cell,aim:{x,z},o:hit?.o}
+      // A one-block rim can cover the entire floor. The pick can still
+      // dig underfoot, but building always uses the visible face.
+      if(digging?.tool==='pick'&&!digging.display&&!tunnel&&!hit&&feet===digging.p.y&&
+         R(x)===R(digging.p.x)&&R(z)===R(digging.p.z)){
+        return {x:R(x),z:R(z),y:feet,aim:{x,z}}
+      }
+      const terrain=ground?.at(u,v),level=terrain?.face?.y;
+      const cell=terrain&&(!tunnel||level>feet&&level<=feet+2)?terrain:{x:R(x),z:R(z),y:feet};
+      return {...cell,aim:{x,z},o:tunnel?undefined:hit?.o}
+   }
+   // Reuse this frame's visible, pickable sprites for the tutorial. The canvas
+   // may also be magnified by CSS inside a building.
+   function guideBounds(kind,p){
+     let best,dist=Infinity;
+     for(const a of nearby){
+       const {o,px,py,w,h,model,sprite}=a;
+       if(kind==='resource'?!o.resource:o.kind!==kind||o.used)continue;
+       const d=World.dist(o,p);
+       if(d>=dist||px<0||px>=canvas.width||py<0||py>=canvas.height)continue;
+       dist=d;
+       best=sprite?{left:px-sprite.x,top:py-sprite.y,width:sprite.canvas.width,height:sprite.canvas.height}:
+         {left:px-w,top:py-h,width:2*w,height:h+(model?.down||4)}
+     }
+     if(!best)return;
+     const r=canvas.getBoundingClientRect(),sx=r.width/canvas.width,sy=r.height/canvas.height;
+     return {left:r.left+best.left*sx,top:r.top+best.top*sy,width:best.width*sx,height:best.height*sy}
    }
    function fx(o,color='#fff4a6',n=10){
      for(let i=0;i<n;i++)debris.push({x:o.x,z:o.z,y:o.y??source?.heightAt?.(o.x,o.z)??0,vx:Math.random()*1.8-.9,vz:Math.random()*1.8-.9,v:Math.random()*3+2,t:0,color})
@@ -84,13 +136,26 @@ window.View=(()=>{
    // One orbit around the live world. Store only the target and travel time,
    // never a picture of the scene. Closing midway reverses the same movement.
    let shopView=null,counterLayout=null;
+   // The live lens is temporary. Retain its screen axes for the next input frame.
+   function movement(x,y){
+     const axis=counterLayout?.right;
+     return axis?[axis[0]*x-axis[1]*y,axis[1]*x+axis[0]*y]:Iso.movement(x,y)
+   }
    function draw(g,dt){
      const target=g.counter;
-     if(!g.w.home||g.guest)shopView=null;
-     else if(target&&target.station!==shopView?.target.station){
-       const [x,z]=Iso.heading(0,1);
-       shopView={target,progress:0,age:0,step:Math.atan2(x,z)*2/Math.PI,coins:g.s.coins}
-     }
+     if(shopView?.world!==g.w)shopView=null;
+     if(target&&target.station!==shopView?.target.station){
+       const o=target.station,dx=g.p.x-o.x,dz=g.p.z-o.z;
+       const distance=hypot(dx,dz);
+       const [x,z]=distance>.06?Iso.heading(dx,dz):Iso.heading(-g.p.dx,-g.p.dz);
+       // Start behind the player, offset to one shoulder. Keep yaw stable when
+       // walking past the speaker so that crossing them never flips the controls.
+       // Compose the two-shot by rotating the camera, never by displacing
+       // a single sprite away from its feet, shadow and depth coordinates.
+       const shoulder=Math.asin(min(.86,1.12/max(.01,distance)));
+       const angle=Math.atan2(x,z)+shoulder;
+       shopView={world:g.w,target,progress:0,age:0,step:Math.atan2(sin(angle),cos(angle))*2/Math.PI,coins:g.s.coins}
+     }else if(target)shopView.target=target;
      const v=shopView;
      counterLayout=null;
      if(!v)return drawScene(g,dt);
@@ -103,24 +168,41 @@ window.View=(()=>{
      const compact=innerWidth<=700&&innerWidth<=innerHeight||innerWidth<=600;
      const ratio=innerWidth/innerHeight;
      const targetSize=compact?min(246,460*ratio):min(620,318*ratio);
-     const unit=compact?min(.128/ratio,.302):min(.211/ratio,.153);
+     const unit=min(.18/ratio,compact?.202:.151);
      const scale=1+(targetSize*unit/Math.hypot(22,10)-1)*mix;
      const lens={post:v.target.station,mix,scale,unit:scale*Math.hypot(22,10),
-       pitch:.588-.463*mix,center:compact?.307:.526,targetSize};
+       pitch:.588-.463*mix,center:compact?.56:.66,targetSize};
      return Iso.withLens(v.step*mix,mix,scale,()=>drawScene(g,dt,lens))
    }
    function drawScene(g,dt,lens){
      screenProject=lens?Iso.captureProjection():project;
      let ctx=scene;
-     const {p,w,s,t,run,peer}=g,under=w.home&&(p.y<0||w.roof(p.x,p.z,p.y));
-     const cut=under?p.y+2:max(10,w.peak||0);
+     const {p,w,s,t,run,peer}=g;
+     const combat=run?.c||g.practice;
+     const projectShot=(x,z,h=0)=>screen(x,z,h+(run?w.heightAt(x,z):w.floor(x,z,p.y)??p.y));
+     const cut=max(10,w.peak||0);
      if(!w.map?.liner&&zoom<.55)zoom=.55;
-     const scale=(under?1.32:1)*zoom;
+     const scale=zoom;
      const ratio=innerWidth/innerHeight,side=min(760,max(377,363*ratio))/scale;
      const viewSize=lens?side+(lens.targetSize-side)*lens.mix:side;
      const width=R(viewSize),height=R(viewSize/ratio);
      const amount=lens?.mix||0,unit=lens?.unit||24,mult=lens?.scale||1;
      const {post}=lens||{};
+     const bodyScale=mult*(1-.12*amount);
+     function social(o,k){
+       if(o.gesture)return {gesture:o.gesture.name,gestureTime:o.gesture.time};
+       if(reducedMotion?.matches||o.moving||o.restraint)return;
+       if(o===post&&g.counter){
+         const age=shopView.age;
+         if(g.counter.gesture)return {gesture:g.counter.gesture,gestureTime:max(0,t-g.counter.gestureAt)};
+         if(shopView.greet!=null)return {gesture:'鞠躬',gestureTime:age-shopView.greet};
+         return {gesture:'挥手',gestureTime:max(0,age-.32)}
+       }
+       if(k!=='worker'&&!o.keyNpc)return;
+       const phase=t+(o.characterId??0)*3.91;
+       const elapsed=phase%7;
+       if(elapsed<2)return {gesture:['挥手','歪头','点头','欢呼'][floor(phase/7)%4],gestureTime:elapsed}
+     }
      if(lastSize!==width+'-'+height){canvas.width=width;canvas.height=height;lastSize=width+'-'+height;ctx.imageSmoothingEnabled=false}
      const hand=w.home?(g.guest?g.remoteHand:g.hand?.()):null;
      const {job,held}=hand||{},heldId=held&&[held.x,held.z,held.y,held.kind].join(',');
@@ -138,15 +220,15 @@ window.View=(()=>{
      carryOffset+=(extra-carryOffset)*(1-Math.exp(-dt*16));
      if(abs(carryOffset)<.1)carryOffset=0;
      const address=w.houseAt?.(p.x,p.z);
-     const house=w.openHouse?.(p.x,p.z,run?.c.enemies)||null;
+     const house=address||null;
      const ship=house?.decks?house:null;
-     if(w!==source||slice!==cut||!ground||heldId!==holdKey){
+     if(w!==source||!ground||heldId!==holdKey){
        holdKey=heldId;
        ground=Ground.bake(w,s,cut,held);
        if(!source||w.map!==source.map||w.home!==source.home){
          cx=p.x;cz=p.z;cy=p.y;debris=[];station=null;reveal=focus=0
        }
-       slice=cut;source=w
+       source=w
      }
      // Track a point in the world so turning never snaps the follow camera.
      const blend=1-Math.exp(-dt*11);
@@ -154,10 +236,9 @@ window.View=(()=>{
      const inside=w.roomAt?.(p.x,p.z),near=w.nearbyStation?.(p.x,p.z);
      if(near&&near!==station){station=near;reveal=focus=0}
      const distance=near?hypot(p.x-near.x,p.z-near.z-3):Infinity;
-     const opening=inside?1:smooth((2.55-distance)/1.75);
-     reveal+=(opening-reveal)*(1-Math.exp(-dt*18));
+     // A doorway can attract the camera without exposing the room outside.
+     reveal=inside?reveal+(1-reveal)*(1-Math.exp(-dt*18)):0;
      if(reveal>.997)reveal=1;
-     if(!opening&&reveal<.003)reveal=0;
      focus+=((inside?1:smooth((1.65-distance)/1.2))-focus)*blend;
      if(!near&&focus<.002){focus=0;station=null}
      // Magnify the persistent scene instead of reallocating the terrain
@@ -166,24 +247,32 @@ window.View=(()=>{
      houseFocus+=((small?1:0)-houseFocus)*blend;
      const magnify=1+focus*max(0,min(.88,width/290-1,height/214-1))+
        houseFocus*max(0,min(.6,width/((address?.w||5)*54+80)-1,height/255-1));
-     if(canvas.style)canvas.style.transform=magnify>1.001?'scale('+magnify.toFixed(4)+')':'';
+     const framing=1+(magnify-1)*(1-amount);
+     if(canvas.style)canvas.style.transform=framing>1.001?'scale('+framing.toFixed(4)+')':'';
      const lock=focus*.72;
      cx+=(p.x+(station?station.x-p.x:0)*lock+(small?(address.x-p.x)*houseFocus*.68:0)-cx)*blend;
      cz+=(p.z+(station?station.z-p.z:0)*lock+(small?(address.z-p.z)*houseFocus*.68:0)-cz)*blend;
      cy+=(feetY+focus*.63-cy)*(1-Math.exp(-dt*7));
      position();
      if(lens){
-       const [x,y]=screen(post.x,post.z,post.y+1.4);
-       ox+=R((width/2-x)*amount);oy+=R((height*lens.center-y)*amount);
-       const [left,top]=screen(post.x,post.z+.72,post.y+.54);
-       counterLayout={left:left/width,top:top/height,span:1.97*unit/width,amount};
-       lens.x=left;lens.depth=project(post.x,post.z)[1]
+       const [x,y]=screen(post.x,post.z,post.y||0),[heroX]=screen(p.x,p.z,p.y);
+       const shift=(x-heroX)*.5;
+       ox+=R((width/2+shift-x)*amount);oy+=R((height*lens.center-y)*amount);
+       const [left,top]=screen(post.x,post.z+.72,(post.y||0)+.54);
+       counterLayout={left:left/width,top:top/height,span:1.97*unit/width,amount,right:Iso.movement(1,0)};
+       const [targetX,targetY]=screen(post.x,post.z,post.y||0);
+       lens.x=targetX;lens.heroX=screen(p.x,p.z,p.y)[0];
+       lens.depth=project(post.x,post.z)[1];lens.heroDepth=project(p.x,p.z)[1];
+       counterLayout.x=targetX/width;counterLayout.head=(targetY-unit*2)/height
      }
      const reduceFlash=g.own.reduceFlash||reducedMotion?.matches;
      impulse(w,run?.c.hands[g.guest?1:0]?.impact,dt,reducedMotion?.matches?0:(g.own.shake??100)/100);
      ox+=kickX;oy+=kickY;
-     ground.update(ox,oy,width,height,house,p);
-     const hover=g.pointerEvent&&!run&&!g.guest&&!lens?pointer(g.pointerEvent,p.y,g.display?.level):null;
+     const sight=g.sight(),outdoors=sight.outdoors&&!address&&!lens;
+     digging=outdoors&&w.home&&p.y<0?g:null;
+     ground.update(ox,oy,width,height,house,p,sight);
+     if(lens)ground.mask.beginCloseUp();
+     const hover=g.pointerEvent&&!run&&!g.guest&&!lens?pointer(g.pointerEvent,p.y):null;
      const fill=(x,y,a,b,col)=>{ctx.fillStyle=col;ctx.fillRect(R(x),R(y),a,b)};
      fill(0,0,width,height,w.theme==='snow'?'#185582':'#138fad');
      ctx.drawImage(ground.canvas,ox-ground.ox,oy-ground.oy);
@@ -199,21 +288,20 @@ window.View=(()=>{
        else if(pulse>.15)fill(a,b,R(2+v*6),1,pulse>.82?'#c5fffd':'#9aede979');
        else if(pulse<-.35)fill(a,b,R(2+v*5),1,'#0a57792b');
      }
-     if(w.home&&!under)Reefs.draw(ctx,g,screen,ground,ox,oy,width,height);
-     if(w.home&&!under){
+     if(w.home)Reefs.draw(ctx,g,screen,ground,ox,oy,width,height);
+     if(w.home&&sight.outdoors){
        for(let j=0;j<3;j++){
          let x=((t*12+width*.71+j*17)%(width+90))-45,y=height*.135+sin(t*.48+j)*4+j*4;
          for(let i=-5;i<=5;i++){let a=y-abs(i)*(.4+.48*cos(t*4+j));fill(x+i,a+1,1,1,'#407791');fill(x+i,a,1,1,'#fffcea')}
        }
      }
-     const sight=g.sight();
      ground.darken(ctx,sight,ox,oy);
      // A sprite's head and its feet share the light at its world position.
      // Sampling the screen behind it would cut off tall models at shadow edges.
      // Batch consecutive sprites at equal brightness. Darken their opaque
      // pixels together, without filtering every pixel-art drawing command.
      let level=255,left=width,right=0,top=height,bottom=0;
-     if(!sight.full&&(under||sight.sun<1)){
+     if(!sight.full&&(!sight.outdoors||sight.sun<1)){
        if(layer.width!==width||layer.height!==height){
          layer.width=width;layer.height=height;sprites.imageSmoothingEnabled=false
        }
@@ -246,7 +334,7 @@ window.View=(()=>{
        if(ctx===sprites){
          // A raid prop fits in a small scratch canvas. Compositing a full
          // viewport per lamplit object otherwise dominates dense night scenes.
-         if(run&&x!=null){
+         if(run&&!lens&&x!=null){
            flush();ctx=stampCtx;level=value;
            left=x-85;right=x+85;top=y-155;bottom=y+40;
            ctx.translate(-left,-top);
@@ -282,16 +370,19 @@ window.View=(()=>{
        if(room&&(room!==station||!reveal)&&k!=='player')return;
        const feet=body?o.y??w.heightAt(o.x,o.z):o.y||0;
        const [x,y]=screen(o.x,o.z,feet);
+       if(lens&&o===p)counterLayout.hero=[x,y];
        if(o.kind==='station'){
          if(x<-138||y<-82||x>width+138||y>height+199)return
        }else if(x<-85*mult||y<-40*mult||x>width+85*mult||y>height+155*mult)return;
-       const sort=project(o.x,o.z)[1]+z+(loft&&feet>0?feet*30:0);
+       const person=['player','peer','worker','ally','npc','friend'].includes(k);
+       const sort=project(o.x,o.z)[1]+(lens&&person?0:z)+(loft&&feet>0?feet*30:0);
        // Cut away foreground objects only when they are between the lens
        // and the counter. The player and other residents keep their positions.
        let opacity=loft&&o.storey===2?ground.upstairs(o.z):layer;
-       if(lens&&o!==post&&sort>lens.depth){
+       if(lens&&!person&&o!==post&&k!=='enemy'&&k!=='arrow'&&sort>min(lens.depth,lens.heroDepth)){
          const reach=k==='apple'||k==='pine'?2.45:(World.size[k]?.[0]||.8)*.5+1.08;
-         opacity=1-smooth((amount-.18)/.66)*smooth((reach+.25-abs(x-lens.x)/unit)*2);
+         const gap=min(sort>lens.depth?abs(x-lens.x):Infinity,sort>lens.heroDepth?abs(x-lens.heroX):Infinity)/unit;
+         opacity*=1-smooth((amount-.18)/.66)*smooth((reach+.25-gap)*2);
          if(opacity<=.001)return
        }
        shots.push({o,k,x,y,feet,sort,opacity})
@@ -300,7 +391,7 @@ window.View=(()=>{
      for(const o of ground.objects){
         if(o.embedded)continue;
         if(held&&held.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
-        if(o.gone||o.y>cut||under&&o.y>p.y||o.kind==='friend'&&o.taken||o.kind==='door'&&o.open&&lab)continue;
+        if(o.gone||o.y>cut||o.kind==='friend'&&o.taken||o.kind==='door'&&o.open&&lab)continue;
         const k=o.kind;
         if(k==='station'){
           if(o===station&&reveal)stamp(o,'inside',-61);
@@ -326,11 +417,11 @@ window.View=(()=>{
         }
         stamp(o,k)
      }
-     if(w.home&&!under)for(const o of Object.values(s.plots))if(o.y<=cut&&o.plant)stamp(o,'crop');
+     if(w.home)for(const o of Object.values(s.plots))if(o.y<=cut&&o.plant)stamp(o,'crop');
      if(run){
        for(const e of run.c.enemies)stamp(e,'enemy');
-       Combat.eachArrow(run.c,o=>stamp(o,'arrow'));
      }
+     if(combat)Combat.eachArrow(combat,o=>stamp(o,'arrow'));
      // Draw the moving joints at the same world depth as the falling body.
      // The final loot position and collision remain authoritative on the host.
      const falls=run?.c.fx.filter(f=>f.type==='fall');
@@ -345,16 +436,18 @@ window.View=(()=>{
        if(run.airdrop)stamp(run.airdrop,'signal')
      }
      if(run)for(const f of run.c.fx)if(f.type==='dismantle')stampDrop(f);
-     for(const d of g.groundDrops())if(run||d.y<=cut&&(!under||d.y<=p.y))stampDrop(d);
+     for(const d of g.groundDrops())if(run||d.y<=cut)stampDrop(d);
      const movingArt=hover&&!job&&g.carry?.kind==='display';
      const placing=g.display||(movingArt&&g.carry.o);
-     const preview=hover&&placing&&{x:hover.x,z:hover.z,kind:'display',k:placing.k,preview:true,
-       y:placing.k==='block'?g.blockHeight(hover)-1:hover.y,
-       valid:movingArt?!Carry.check(g,hover.x,hover.z):g.canDisplay(hover)};
+     const block=hover&&(placing?.k==='block'||g.carry?.kind==='block'&&!job)&&g.blockTarget(hover);
+     const preview=block?{...block,k:'block',y:block.y-1,
+       valid:g.carry?!Carry.check(g,block.x,block.z,block.y):g.canDisplay(hover)}:
+       hover&&placing&&{x:hover.x,z:hover.z,y:hover.y,kind:'display',k:placing.k,preview:true,
+         valid:movingArt?!Carry.check(g,hover.x,hover.z):g.canDisplay(hover)};
      if(w.home){
        for(const d of s.displays||[]){
          if(held?.kind==='display'&&held.x===d.x&&held.z===d.z)continue;
-         if(d.y<=cut&&(!under||d.y<=p.y))stamp(d,'display')
+         if(d.y<=cut)stamp(d,'display')
        }
        if(preview&&preview.k!=='block')stamp(preview,'display',1)
      }
@@ -380,7 +473,7 @@ window.View=(()=>{
        for(const [i,j] of [[-a,-b],[a,-b],[a,b],[-a,b]])ctx.lineTo(...screen(x+i/2,z+j/2,y));
        ctx.closePath();ctx.fillStyle=color+'42';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle=color;ctx.stroke()
      }
-     if(held&&!under&&illuminate(held))footprint(held.x,held.z,held.y,held.kind,'#8ad5df');
+     if(held&&illuminate(held))footprint(held.x,held.z,held.y,held.kind,'#8ad5df');
      if(preview){
        const {x,z,y}=preview;
        const color=preview.valid?'#63ffd0':'#ff725b';
@@ -389,16 +482,24 @@ window.View=(()=>{
          prop('block',...screen(x,z,y));
          ctx.globalAlpha=1;
          footprint(x,z,y+1,'block',color)
+         if(hover.face){
+           const {dx,dz}=hover.face;
+           ctx.beginPath();
+           for(const [t,h] of [[-.5,0],[.5,0],[.5,1],[-.5,1]]){
+             ctx.lineTo(...screen(x-dx*.5+dz*t,z-dz*.5+dx*t,y+h))
+           }
+           ctx.closePath();ctx.stroke()
+         }
        }else footprint(x,z,y,'display',color)
      }else if(hover&&w.home&&!g.guest&&!job&&(g.tool!=='hammer'||g.build)&&!World.isCombatTool(g.tool)&&g.tool!=='med'&&illuminate(g.workTarget(hover))){
-       let {x,z,y}=hover;if(under)y=hover.plane??p.y;
+       let {x,z,y}=hover;
        const build=g.tool==='hammer'&&g.build,move=g.tool==='carry';
        const source=(move||g.tool==='pick')&&!held&&hover.o;
        if(source){x=source.x;z=source.z;y=source.y}
        const kind=build||held?.kind||source?.kind;
        const bad=build?g.buildError(hover):
          held?Carry.check(g,x,z):source?(!Carry.canTake(source)||hypot(x-p.x,z-p.z)>(move?5.25:source.resource?2.5:3.3)):hypot(x-p.x,z-p.z)>3.3;
-       if(held)y=kind==='block'?(w.get(x,z)?.at(-1)??-1):w.floor(x,z)??y;
+       if(held)y=w.floor(x,z)??y;
        footprint(x,z,y,kind,bad?'#ff785e':move?'#6dffcf':'#fffab1');
        if(build||held){
          const [u,v]=screen(x,z,y);
@@ -429,11 +530,12 @@ window.View=(()=>{
      const marks=[];
      let pennant;
      craftSigns.length=0;
-     const heads=w.home&&!under&&(g.guest?s.crafting:s.orders?.length?World.craftHeads(s):null);
+     let trace=false;
+     const heads=w.home&&(g.guest?s.crafting:s.orders?.length?World.craftHeads(s):null);
      for(let {o,k,x,y,feet,opacity} of shots.sort((a,b)=>a.sort-b.sort)){
        if(!(o.kind==='station'?illuminate(o):illuminate(o,x,y)))continue;
        const u=x-ox,v=y-oy;
-       const paint=(r,h,d,draw,mesh,flat)=>ground.mask.paint(ctx,u,v,x,y,feet,r,h,d,draw,mesh,flat);
+       const paint=(r,h,d,draw,mesh,flat)=>ground.mask.paint(ctx,u,v,x,y,feet,r,h,d,draw,mesh,flat,mesh&&o===post);
        const shadow=r=>paint(r+1,5,5,()=>ellipse(ctx,x,y,r,4,'#222d4461'),null,true);
        if(k==='vehicle'){
          // The car mesh already lives in the terrain depth buffer.
@@ -480,7 +582,7 @@ window.View=(()=>{
          continue
        }
        if(k==='arrow'){
-         Combat.drawArrow(ctx,o,(x,z,h=0)=>screen(x,z,h+w.heightAt(x,z)),reduceFlash);
+         Combat.drawArrow(ctx,o,projectShot,reduceFlash);
          continue
        }
        if(k==='signal'){
@@ -564,49 +666,55 @@ window.View=(()=>{
        if(['player','peer','worker','ally','npc','friend'].includes(k)){
          const hero=k==='player',isActor=hero||k==='peer',skin=k==='npc'?Skins.speaker(o):hero?g.mySkin:k==='peer'?g.peerSkin:g.skin(o.characterId);
          const lift=o.lift||0;
-         shadow(max(5,11-R(lift*2)));
+         shadow(R(bodyScale*max(5,11-R(lift*2))));
          if(lift)y=screen(o.x,o.z,feet+lift)[1];
          const owner=isActor&&w.home&&hero!==!!g.guest;
          const gathering=run&&isActor&&o.gather;
          const motion=gathering||owner&&job,tool=gathering?'collector':owner?(motion?.tool||(held?'carry':hand?.tool)):null;
-         const handState=run&&isActor&&!gathering&&o.hp>0?run.c.hands[hero!==!!g.guest?0:1]:null;
+         const handState=combat&&isActor&&!gathering&&!motion&&o.hp>0?combat.hands[hero!==!!g.guest?0:1]:null;
          const swing=handState?.swing,contact=handState?.impact;
-         const impact=contact&&{...contact,age:max(0,run.c.clock-contact.at)};
-         const attack=swing?Combat.attackPose(handState,o.attack,run.c.clock):o.attack||0;
+         const impact=contact&&{...contact,age:max(0,combat.clock-contact.at)};
+         const attack=swing?Combat.attackPose(handState,o.attack,combat.clock):o.attack||0;
          const dx=motion?motion.dx:swing?.dx??o.dx??0,dz=motion?motion.dz:swing?.dz??o.dz??1;
          const rolling=isActor&&o.hp>0&&o.dash>0;
-         const [dxs,dys]=rolling?Iso.heading(o.dashX,o.dashZ):Iso.heading(dx,dz);
+         let [dxs,dys]=rolling?Iso.heading(o.dashX,o.dashZ):Iso.heading(dx,dz);
+         if(lens&&(o===post||hero&&!o.moving&&!rolling)){
+           const [ax,az]=Iso.heading(p.x-post.x,p.z-post.z),length=hypot(ax,az);
+           const face=length>.06?[ax/length,az/length]:[-.45,.89],sign=hero?-1:1;
+           dxs+=(sign*face[0]-dxs)*amount;dys+=(sign*face[1]-dys)*amount
+         }
          const leanX=o.leanX||0,leanZ=o.leanZ||0;
          const forward=leanX*dx+leanZ*dz,side=leanX*dz-leanZ*dx;
          const gear=isActor?g.playerGear(!hero):null;
-         const weapon=!isActor||o.hp<=0||gathering?null:run?(hero?g.weapon:g.peerWeapon):g.heldWeapon(!hero);
+         const weapon=!isActor||o.hp<=0||gathering?null:run?(hero?g.weapon:g.peerWeapon):swing?.weapon??g.heldWeapon(!hero);
          if(o.hp<=0)ctx.globalAlpha=.43;
          else if(lens)ctx.globalAlpha=opacity;
          const release=motion&&(motion.mode==='place'||motion.mode==='put');
+         const clip=ground.mask.actor(u,y-oy,feet+lift,hero,run&&feet%World.flight.top?
+           (Math.ceil(feet/World.flight.top)*World.flight.top-.3)*Iso.Y:Infinity,!!lens,outdoors);
+         if(hero&&outdoors)trace=true;
          const pose=Skins.draw(ctx,skin||Skins.builtins[0],x,y,{
-           time:t,scale:mult,pitch:lens?.pitch,moving:o.moving,air:min(1,lift*2.6),weapon,gear,wave:!!o.keyNpc||k==='worker',dx:dxs,dy:dys,
-           restraint:o.restraint,measure:k==='friend',
+           time:t,scale:bodyScale,pitch:lens?.pitch,moving:o.moving,air:min(1,lift*2.6),weapon,gear,...(!motion&&!(owner&&held)&&social(o,k)),dx:dxs,dy:dys,
+           restraint:o.restraint,measure:o===post?'full':k==='friend',
            roll:rolling?1-o.dash/Game.rollTime:null,steady:reducedMotion?.matches,
            forward:isActor?forward:undefined,side:isActor?side:undefined,
            attack,impact,kick:handState?.kick||0,charge:handState?.charge,reduceFlash,
            stroke:swing?Combat.stroke(handState.combo,attack,swing.weapon,swing):null,
            hurt:(o.hurt||0)*(reduceFlash ? .16 : 1),
-           occlude:ground.mask.actor(u,y-oy,feet+lift,hero,run&&feet%World.flight.top?
-             (Math.ceil(feet/World.flight.top)*World.flight.top-.3)*Iso.Y:Infinity),
+           occlude:hero&&outdoors?playerOutline(x,y,clip):clip,
            tool:weapon||tool==='carry'&&!held&&!release?null:tool,
            grip:owner&&held?({apple:5.6,pine:5.6,lamp:4.3,sign:4.3,ore:7,rock:7,bush:7})[held.kind]:undefined,
            work:motion&&motion.mode!=='take'?motion.progress:undefined,
            drillPitch:gathering&&(gathering.kind==='pine'||gathering.kind==='apple'?0:-.37),
            released:!!(release&&motion.progress>=.36)
          });
+         if(o===post)counterLayout.head=(y-pose.height)/height;
          if(owner&&(held||release)){
            const anchor=pose.carry||(release&&Skins.carryPoint(skin,{tool,gear,time:t,dx:dxs,dy:dys,forward,side,work:.36}));
            cargo(x,y,anchor)
          }
          ctx.globalAlpha=1;
-         if(k==='npc'&&!o.used||k==='friend')marks.push([o,x,y-(pose.height||40)-8,k==='friend'?'#69ffe3':'#ffca4b']);
-         if(k==='worker'&&!g.guest&&o.characterId===g.own.story?.friend&&g.own.tutorial?.enabled&&!g.own.raids)
-           marks.push([o,x,y-(pose.height||40)-8,'#ffcc52']);
+         if(o!==post&&(k==='npc'&&!o.used||k==='friend'))marks.push([o,x,y-(pose.height||40)-8,k==='friend'?'#69ffe3':'#ffca4b']);
          if(k==='peer'||k==='ally'){
            fill(x-12,y-45,24,4,'#192b3d');fill(x-11,y-44,R(22*max(0,o.hp)/o.maxHp),2,k==='peer'?'#79ceff':'#78ee9c')
          }
@@ -637,7 +745,7 @@ window.View=(()=>{
          const facing=k==='bunk'||k==='bedfoot'||k==='shelf'&&o.z===o.room.z-2?0:side;
          name+=':'+(o.room.role||'weather')+':'+facing+(o.used?':used':'')
        }
-       if(o===post&&amount>.68)name=k+':display';
+       if(o===post&&amount>.68&&shopView.target.item)name=k+':display';
        const tree=k==='pine'||k==='apple';
        if(tree)name=Nature.treeKey(snow&&k==='pine'?'snowpine':k,variant);
        const model=tree||!treeKinds.includes(k)?Iso.model(name):null;
@@ -651,10 +759,10 @@ window.View=(()=>{
          if(Number.isFinite(end)&&Number.isFinite(duration)&&duration>0)
            craftSigns.push({kind:k,x:x/width,y:(y-model.up)/height,end,duration})
        }
-       const hide=abs(x-px)<a+8&&y>=py-2&&y-h<py-9&&k!=='boat';
+       const hide=!outdoors&&abs(x-px)<a+8&&y>=py-2&&y-h<py-9&&k!=='boat';
        if(k==='station'&&o===station)ctx.globalAlpha=(1-reveal)*(hide?.32:1);
        else if(o.room)ctx.globalAlpha=reveal*(hide?.46:1);
-       else if(roomCenter&&treeKinds.includes(k)&&abs(x-roomCenter[0])<116&&y>roomCenter[1]-20&&y-h<roomCenter[1]+61)ctx.globalAlpha=1-reveal*.85;
+       else if(!outdoors&&roomCenter&&treeKinds.includes(k)&&abs(x-roomCenter[0])<116&&y>roomCenter[1]-20&&y-h<roomCenter[1]+61)ctx.globalAlpha=1-reveal*.85;
        else if(lens||opacity<1)ctx.globalAlpha=opacity*(hide?.32+.68*amount:1);
        else if(hide)ctx.globalAlpha=.32;
        const target=job&&job.kind===k&&job.x===o.x&&job.z===o.z;
@@ -671,20 +779,25 @@ window.View=(()=>{
          Iso.draw(ctx,name,0,0);ctx.restore();ctx.globalAlpha=1;
          continue
        }
-       if(!model)paint(44,98,18,()=>Nature.draw(ctx,k,x,y,variant));
-       else{
-         paint(model.r,model.up,model.down,()=>Iso.draw(ctx,name,x,y+(k==='boat'?R(1.4*sin(t*2)):0)),model);
+       const art=model||sprite,drawY=y+(k==='boat'?R(1.4*sin(t*2)):0);
+       paint(model?.r??44,model?.up??98,model?.down??18,()=>{
+         if(model)Iso.draw(ctx,name,x,drawY);
+         else Nature.draw(ctx,k,x,y,variant);
+         if(trace&&outline)traceBehind(ctx,art.canvas,x-(art.ox??art.x),drawY-(art.oy??art.y))
+       },model);
+       if(model){
          if(World.isMarket(k)){
            const clerk=World.trader(s,o);
            if(clerk){
-             const focus=o===post?amount:0,rise=.21+.24*focus;
-             const [sx,sy]=screen(o.x-.295*focus,o.z-.24,feet+rise),[dx,dy]=Iso.heading(0,1);
-             const mask=ground.mask.actor(sx-ox,sy-oy,feet+rise,false);
+             const focus=o===post?amount:0,rise=.21;
+             const shift=focus&&shopView.target.item ? .295*focus : 0;
+             const [sx,sy]=screen(o.x-shift,o.z-.24,feet+rise),[dx,dy]=Iso.heading(0,1);
+             const mask=ground.mask.actor(sx-ox,sy-oy,feet+rise,false,Infinity,!!focus);
              const age=shopView?.age||0;
              // Compare the clerk with the actual counter, posts and canopy at any yaw.
-             Skins.draw(ctx,g.skin(clerk.id),sx,sy,{time:t,dx:dx+focus*(.1+.07*sin(age*1.5)),dy,
-               scale:mult*(1-.08*focus),pitch:lens?.pitch,wave:!!focus&&age-shopView.greet<1,occlude(pixels,depth,size,cx,cy,unit,tilt,flat){
-               mask?.(pixels,depth,size,cx,cy,unit,tilt,flat);
+             const face=Skins.draw(ctx,g.skin(clerk.id),sx,sy,{time:t,measure:focus?'full':false,dx:dx*(1-focus)-.27*focus,dy:dy*(1-focus)+focus,
+               scale:bodyScale,pitch:lens?.pitch,...social(o,k),occlude(pixels,depth,size,cx,cy,unit,tilt,flat){
+               if(focus)return mask(pixels,depth,size,cx,cy,unit,tilt,flat);
                for(let n=0;n<pixels.length;n++)if(pixels[n]){
                  const j=floor(n/size),a=sx-x+model.ox+n%size-cx,b=sy-y+model.oy+j-cy;
                  if(a<0||a>=model.canvas.width||b<0||b>=model.canvas.height)continue;
@@ -692,7 +805,9 @@ window.View=(()=>{
                  const h=rise*Iso.Y+flat*(tilt*d*unit+flat*(cy-j-.5));
                  if(model.elevation[b*model.canvas.width+a]>h+.5)pixels[n]=0
                }
+               mask?.(pixels,depth,size,cx,cy,unit,tilt,flat)
              }});
+             if(focus){counterLayout.x=sx/width;counterLayout.head=(sy-face.height)/height}
              if(focus>.68&&shopView.target.item){
                const [tx,ty]=screen(o.x+.52,o.z+.55,feet+.96);
                const alpha=ctx.globalAlpha;
@@ -736,7 +851,7 @@ window.View=(()=>{
      }
      for(let [o,x,y,c] of marks){illuminate(o,x,y);y+=R(sin(t*3)*1.6);for(let j=-4;j<=4;j++){let a=4-abs(j);fill(x-a,y+j,2*a+1,1,'#26415b');if(a)fill(x-a+1,y+j,2*a-1,1,c)}fill(x-1,y-1,2,2,'white')}
      if(ctx===stampCtx)flush();
-     if(run&&!(ship&&p.y))Combat.drawFX(ctx,run.c,(x,z,h=0)=>screen(x,z,h+w.heightAt(x,z)),t,illuminate,w.solid,sight.visible,reduceFlash,true);
+     if(combat&&!(ship&&p.y))Combat.drawFX(ctx,combat,projectShot,t,illuminate,w.solid,sight.visible,reduceFlash,true);
      else if(job&&illuminate(job))Impact.draw(ctx,job,screen,ground,ox,oy);
      debris=debris.filter(d=>{
        d.t+=dt;
@@ -783,7 +898,7 @@ window.View=(()=>{
        }
        ctx.restore()
      }
-     if(sight.sun<1&&!under){
+     if(sight.sun<1){
        ctx.save();ctx.globalAlpha=1-sight.sun;
        function glow(o,h){
          const [x,y]=screen(o.x,o.z,h);
@@ -835,6 +950,19 @@ window.View=(()=>{
        ctx.fillStyle='#e4f7ed';ctx.font='10px monospace';ctx.fillText('C-07   03:17:0'+floor(tick/6),x+7,y+13);
        ctx.restore()
      }
+     // The indicator follows the selected object even when two cues have the same text.
+     const marked=g.interactionMarker;
+     if(marked&&!g.paused&&!lens&&!marked.gone&&p.hp>0){
+       const sprite=nearby.find(item=>item.o===marked);
+       const [x,base]=screen(marked.x,marked.z,marked.y??w.heightAt?.(marked.x,marked.z)??0);
+       const h=sprite?.sprite?.y??sprite?.h??(marked===peer?38:15);
+       const y=max(3,base-R(h)-12+(reducedMotion?.matches?0:R(1.5*sin(t*5))));
+       for(let j=0;j<7;j++){
+         const a=6-j;
+         fill(x-a,y+j,a*2+1,1,'#162633');
+         if(j&&a>1)fill(x-a+2,y+j,a*2-3,1,j<3?'#fff7ce':'#ffce5b')
+       }
+     }
      if(p.hurt>.1&&!reduceFlash)fill(0,0,width,height,'rgba(255,54,37,'+p.hurt*.15+')');
    }
    function rotate(g,step,defer=false){
@@ -842,7 +970,7 @@ window.View=(()=>{
      position();
      if(!defer)draw(g,0)
    }
-   return {pointer,look,draw,fx,screen,rotate,craftSigns,get counterLayout(){return counterLayout},get carryShift(){return carryOffset/canvas.height},
+   return {pointer,look,draw,fx,screen,rotate,movement,guideBounds,craftSigns,get counterLayout(){return counterLayout},get carryShift(){return carryOffset/canvas.height},
      zoom:d=>zoom=max(source?.map?.liner ? .28 : source?.map?.houses?.length ? .55 : .76,min(1.8,zoom*d)),invalidate:()=>ground=null}
  }
  return {create}

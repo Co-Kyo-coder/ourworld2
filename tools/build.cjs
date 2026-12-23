@@ -23,7 +23,7 @@ const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
 const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
 global.window={MAP_DATA:maps};require('../src/maps.js');
 const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
-const files='raster buildings nature icons skins portrait-store maps attacks world inventory item-models vision carry ground impact reefs render machines combat minimap audio network cloud characters quests tutorial phone game coop-sync coop pack-ui story-ui quest-ui phone-ui roster ui main'.split(' ');
+const files='raster buildings nature icons skins portrait-store maps attacks world inventory item-models vision carry ground impact reefs render machines combat minimap audio network cloud characters quests tutorial phone game coop-sync coop pack-ui story-ui quest-ui phone-ui ../skin-kit/actions roster ui main'.split(' ');
 // Fail the build on syntax errors in individual browser scripts.
 for(const name of files){
   const filename='src/'+name+'.js';

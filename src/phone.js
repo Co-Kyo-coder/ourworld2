@@ -24,6 +24,17 @@ window.Phone=(()=>{
         (c.status!=='ring'||Number.isFinite(c.left)&&c.left>0&&c.left<=duration))&&
       p.calls.filter(c=>c.status==='ring').length<=1&&(p.unlocked||!p.calls.length&&!p.queue.length)
   }
+  // Old saves can still contain queued or ringing tutorial calls. Keep the history only.
+  function retireHints(s){
+    const hint=c=>['landing','escort','underground','retry'].includes(c.topic);
+    const p=s.phone;
+    p.queue=p.queue.filter(c=>!hint(c));
+    for(const c of p.calls){
+      if(!hint(c))continue;
+      c.topic='chat';
+      if(c.status==='ring'){c.status='missed';delete c.left}
+    }
+  }
   function give(s){
     if(!s.phone||ready(s))return false;
     s.phone.unlocked=true;s.phone.lastDay=s.day;return true
@@ -41,7 +52,7 @@ window.Phone=(()=>{
     const c=ringing(s);if(!c)return false;
     c.status='missed';c.unread=true;delete c.left;s.phone.delay=10;return true
   }
-  function offer(s,topic,who=s.story?.friend){
+  function offer(s,topic,who){
     if(!ready(s)||!contact(s,who)||!Object.hasOwn(topics,topic))return false;
     const p=s.phone;
     if(!['welcome','daily'].includes(topic)){
@@ -72,23 +83,15 @@ window.Phone=(()=>{
     if(missed?.who===who)delete missed.unread;
     return record(s,who,missed?.who===who&&missed.status==='missed'?missed.topic:'chat','out')
   }
-  function landed(s,hints){
+  const residentOfDay=s=>s.friends[(s.day-1)%s.friends.length].id;
+  function returned(s,success,arrivals){
     if(!ready(s))return;
-    if(hints)offer(s,'landing')
-  }
-  function returned(s,success,arrivals,hints){
-    if(!ready(s))return;
-    const field=c=>['landing','escort','underground'].includes(c.topic);
-    if(ringing(s)&&field(ringing(s)))miss(s);
-    const p=s.phone;
-    for(const c of p.queue.filter(field))record(s,c.who,c.topic,'missed');
-    p.queue=p.queue.filter(c=>!field(c));
     if(success){
       for(const who of arrivals)offer(s,'welcome',who);
-      if(!arrivals.length)offer(s,'home')
-    }else if(hints)offer(s,'retry')
+      if(!arrivals.length)offer(s,'home',residentOfDay(s))
+    }
   }
-  function tick(s,dt,run,hints,visiting=false){
+  function tick(s,dt,run,visiting=false){
     if(!ready(s))return false;
     const p=s.phone,c=ringing(s);
     if(c){
@@ -97,45 +100,25 @@ window.Phone=(()=>{
     }
     p.delay=Math.max(0,p.delay-dt);
     if(p.delay>0)return false;
-    while(p.queue.length){
+    if(p.queue.length){
       const next=p.queue.shift();
-      if(!hints&&['landing','underground','escort','retry'].includes(next.topic))continue;
       record(s,next.who,next.topic,p.quiet?'missed':'ring');return true
     }
-    if(run&&hints){
-      if(run.below&&offer(s,'underground'))return true;
-      if(run.allies.length&&offer(s,'escort'))return true
-    }
-    if(!run&&!visiting&&p.lastDay<s.day)return offer(s,'daily',s.friends[(s.day-1)%s.friends.length].id);
+    if(!run&&!visiting&&p.lastDay<s.day)return offer(s,'daily',residentOfDay(s));
     return false
   }
   function message(g,c,subject){
-    const s=g.own,{who,topic}=c,f=Characters.resident(s,who),friend=who===s.story.friend;
+    const s=g.own,{who,topic}=c,f=Characters.resident(s,who);
     if(subject==='island'){
       const work={farm:'我在地里看着庄稼，有成熟的就送进仓库。',craft:'工坊里有我帮忙，制作能快一些。',trade:'我在管店里的事。每天零点，货架会换一批东西。'};
       return (who===World.herbalist?'让我去普通贸易站值班吧，也许能找到硝磺草种子。':work[f.job]||'我刚在码头转了一圈，海风里带着松木的香味。')+
         '岛上现在有 '+s.friends.length+' 位居民，已经收获了 '+s.crops+' 格庄稼。'
     }
-    if(subject==='chat')return (friend?
-      ['还记得我们拿船桨当晾衣杆的日子吗？现在终于有地方晒被子了。','今晚我把灯挂在窗边。你从海上就能看见家了。','我找到两枚一模一样的贝壳，给你留了一枚。']:
-      ['我给新家挑好了位置。谢谢你那天没有丢下我。','海风把我的帽子吹进了菜地。看来得找根绳子系好。','等天晴了，一起去海边捡贝壳吧。'])[(s.day+who)%3];
-    if(subject==='help'){
-      if(g.run){
-        if(g.p.hp<g.p.maxHp*.45)return '听你喘得好急。先躲到掩体后面，有药膏就按 H 治疗。';
-        if(g.run.below)return '找升降机回地表。按 Tab 打开地图，看看青色标记。';
-        if(g.run.allies.length)return '等等同伴再进绿圈。大家靠近撤离点后按 F，坚持 2.5 秒。';
-        return '按 Tab 看绿色撤离标记。搜查物资后记得装进背包。进绿圈按 F，守住 2.5 秒。'
-      }
-      return '按 B 整理装备，贵重物品先存仓库。按 M 看航线，带上药膏再走吧。'
-    }
+    if(subject==='chat')return ['今晚我把灯挂在窗边。你从海上就能看见家了。','海风把我的帽子吹进了菜地。看来得找根绳子系好。','等天晴了，一起去海边捡贝壳吧。'][(s.day+who)%3];
     return ({
-      landing:'听得见吗？按 Tab 看地图，金色菱形是可搜查的物资。靠近按 F，把想要的东西收进背包。看见绿色箭头了吗？顺着它走就能回家。',
-      escort:'听起来你身边多了个人。撤离前等同伴也走进绿圈，再按 F 守住 2.5 秒。别把人落下了。',
-      underground:'地底下信号不好。记住升降机的位置，按 Tab 找回去的路。要是有危险，就先回地表。',
-      retry:'回来就好。仓库里的东西都在，重新补给再出发吧。没武器也能按 J 出拳，按 Shift 翻滚。',
-      home:'我看到你的船了！灶上的汤还热着。回岛后按 V 可以给大家安排工作。',
-      welcome:'我已经安顿好了，多谢你带我回来。按 V 给我安排份工作吧，我也想出一份力。'
+      home:'我看到你的船了！灶上的汤还热着，回来喝一碗吧。',
+      welcome:'我已经安顿好了，多谢你带我回来。我也想为小岛出一份力。'
     })[topic]||message(g,c,topic==='daily'?'island':'chat')
   }
-  return {topics,initial,valid,ready,give,ringing,unread,miss,silence,connect,landed,returned,tick,message}
+  return {topics,initial,valid,ready,give,ringing,unread,miss,silence,connect,retireHints,returned,tick,message}
 })();

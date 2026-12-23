@@ -71,6 +71,8 @@ window.ItemModels=(()=>{
   // Fresh plants have stems with a different crown for each harvest.
   const leaves=pair(s=>[[2*s,1,0,4,1.6,2,'moss'],[3.7*s,2,0,3,1.7,2.4,'leaf'],[4.6*s,3.6,0,2.2,.65,1.5,'lime']]);
   const stalk=[[0,0,0,1.4,9,1.5,'moss'],...leaves];
+  parts.snakeGrass=[...stalk,...pair(d=>[[d*1.2,8,0,2,3,1.4,'leaf'],[d*2.5,10,0,1.4,3,1.2,'lime'],
+    [d*3.7,12,0,1.4,2,1.2,'mint'],[d*2.3,5,0,4,1,1.5,'jade'],[d*4,6,0,2,2,1.5,'teal']])];
   parts.herb=[...stalk,[0,5,0,2,2,2,'rose'],[0,6,0,5,3,2.5,'pink'],[0,8,0,8,2.5,3,'pink'],
     ...pair(s=>[[s*2.3,9,0,4,3,3.6,'pink'],[s*2.2,12,0,3,.7,2.8,'petal'],
       [s*3.3,9,1.8,1,2,.4,'petal']]),[-2.5,10,2,1,1,.4,'white']];
@@ -85,7 +87,7 @@ window.ItemModels=(()=>{
 
   // Consumables, cartridges, arrow bundles and their markings.
   for(const [k,shade,light,neck,w] of [
-    ['elixir','scarlet','blush',4,9],['vigor','moss','lime',3,8],
+    ['poisonPotion','pine','lime',4,8],['elixir','scarlet','blush',4,9],['vigor','moss','lime',3,8],
     ['stoneSkin','slate','mist',5,10],['manaPotion','iris','lilac',3,9]
   ]){
     parts[k]=[...band(0,w-2,1,'ice'),...band(1,w,5,shade),...band(5.4,w,.9,light),
@@ -94,6 +96,7 @@ window.ItemModels=(()=>{
       [-1.9,3,w*.5,1.1,3.1,.4,'white'],[.85,2,w*.5,.9,.94,.4,light],
       [0,9,0,neck+1,1,neck+1,'honey']]
   }
+  parts.poisonPotion.push([0,2,4.1,1.4,2,.6,'lime'],...pair(d=>[ [d,3.8,4.1,1.3,1.5,.6,'mint'] ]));
   parts.stoneSkin.push([0,3,5,4,1.4,.6,'cream']);
   parts.manaPotion.push([1.2,3,4.6,2.7,.65,.6,'sky'],[1.2,2.1,4.6,.66,2.65,.6,'ice']);
   parts.med=[...band(0,7,1,'jade'),...band(1,9,6,'teal'),...band(7,7,1.4,'aqua'),...band(8.4,8,1.3,'timber'),
@@ -113,7 +116,8 @@ window.ItemModels=(()=>{
     parts[k]=pair(s=>[[s*2.4,0,0,1.2,14,1.25,'oak'],[s*2.4,1,0,3.4,3,1,hard?'jade':'moss'],
       [s*2.4,3,0,2.7,1.7,1,hard?'aqua':'lime'],[s*2.4,13,0,3.6,1.5,2,hard?'steel':'slate'],
       [s*2.4,14.5,0,2.5,1.6,1.7,hard?'mist':'steel'],[s*2.4,16,0,1.3,1.4,1.2,hard?'white':'mist']]);
-    parts[k].push([0,7,0,6.4,1.6,1.6,'chestnut'],[0,8.6,0,6.5,.75,1.65,'sand'])
+    parts[k].push([0,7,0,6.4,1.6,1.6,'chestnut'],[0,8.6,0,6.5,.75,1.65,'sand']);
+    parts[hard?'poisonIronArrow':'poisonStoneArrow']=parts[k].map(b=>b[1]>=14?[...b.slice(0,6),b[1]>=16?'mint':'lime']:b)
   }
 
   // Expedition supplies. The kit clasps, signal lights and arrow tips stay visible in hand.
@@ -272,7 +276,7 @@ window.ItemModels=(()=>{
   function orientation(k){
     if(k==='magicBook')return [0,-.4,0];
     if(k==='staff'||k==='fiber'||k==='magicCrystal')return [0,0,-.32];
-    if(k==='stoneArrow'||k==='ironArrow'||k==='blastArrow')return [0,0,-.58];
+    if(World.arrowOrder.includes(k))return [0,0,-.58];
     if(k==='brassKey')return [0,0,.63];
     if(k==='wood'||k==='iron'||k==='steel'||k==='ingot')return [.58,0,0];
     if(['bow','fanbow','longbow'].includes(k))return [PI/2,-.24,.07];

@@ -3,6 +3,7 @@ window.Roster=(g,tools)=>{
   'use strict';
   const {esc,ico,btn,row,open,page,render,notice,wardrobe,download,editor}=tools;
   const s=g.own,C=Characters,$=id=>document.getElementById(id);
+  let clips,editing=false;
   let target,preview,filter='all',pending,source,confirm,returnTo;
   const person=()=>s.characters[target];
   const outfit=()=>C.model(s,preview);
@@ -18,11 +19,34 @@ window.Roster=(g,tools)=>{
       returnTo=facility?.back
     }
     if(next==='friends'&&facility?.filter)filter=facility.filter;
-    if(next!=='newLook')pending=null
+    if(next!=='newLook'){pending=null;clips=null;editing=false}
+  }
+  function drawImport(dt){
+    const c=$('importPreview');
+    if(!c||!clips)return;
+    const ctx=c.getContext('2d');
+    ctx.clearRect(0,0,c.width,c.height);
+    Skins.draw(ctx,pending,68,98,{scale:1.7,pitch:.21,dx:.3,dy:1,...(clips.editor.open?clips.preview(dt):{})})
   }
   function draw(ui){
+    const panel=$('importActions');
+    if(pending&&panel){
+      let lastForm=importForm();
+      const apply=fn=>{
+        fn();clips.sync();
+        const form=$('importForm'),html=importForm();
+        if(lastForm!==html){
+          const name=$('newPersonName')?.value;
+          form.innerHTML=html;lastForm=html;
+          if(name!=null&&$('newPersonName'))$('newPersonName').value=name
+        }
+      };
+      clips=ActionEditor(panel,()=>pending,apply,msg=>notice(msg));
+      clips.sync();clips.editor.open=editing||!!pending.actions?.length;
+      drawImport(0)
+    }
     for(const c of ui.querySelectorAll('[data-look]')){
-      const k=c.dataset.look,m=k==='pending'?pending:C.model(s,k);
+      const k=c.dataset.look,m=C.model(s,k);
       Skins.draw(c.getContext('2d'),m,28,46,{time:1,scale:1,pitch:.24,dx:.35,dy:1})
     }
   }
@@ -38,7 +62,7 @@ window.Roster=(g,tools)=>{
       return '<button class="look-card" data-go="previewLook:'+k+'" aria-pressed="'+chosen+'" '+(owner&&owner.id!==target?'disabled':'')+'>'+
         portrait(k)+'<strong>'+esc(C.model(s,k).name)+'</strong><small>'+esc(caption)+'</small></button>'
     });
-    const actions=btn(occupying?'已穿戴':'使用此外观','wearLook','primary',!!occupying)+
+    const actions=btn(occupying?'已穿戴':'使用此外观','wearLook','primary',!!occupying)+btn('编辑动作','editActions')+
       (!occupying?btn('创建新角色','createFromLook'):'')+
       (!occupying&&s.appearances[preview]?btn('删除外观','askRemoveLook','warn'):'');
     return '<div class="look-bar">'+(returnTo?btn('‹ 返回角色库','friends'):btn('角色库','friends'))+
@@ -79,23 +103,33 @@ window.Roster=(g,tools)=>{
       '<p>关键角色在固定地点等候救援。每次出航，待救名单首位的普通角色有 '+World.rescueChance*100+'% 的概率出现。联机救回普通角色后，双方各自名单的首位角色入住。</p>'
   }
   function prompt(){
+    return '<div class="import-pair"><section><h2>'+esc(pending.name)+'</h2>'+
+      '<canvas id="importPreview" width="136" height="128"></canvas>'+
+      '<div id="importForm">'+importForm()+'</div></section><div id="importActions"></div></div>'
+  }
+  function importForm(){
     const k=C.findLook(s,pending),occupied=k&&C.owner(s,k);
-    return '<div class="import-pair">'+portrait('pending')+'<section><h2>'+esc(pending.name)+'</h2>'+
-      (occupied?'<p>已收录同款外观，正在由「'+esc(occupied.name)+'」使用。为该角色更换外观后才能重新分配。</p>'+
+    const update=k&&pending.actions&&JSON.stringify(pending.actions)!==JSON.stringify(C.model(s,k).actions||[]);
+    if(editing||update)return '<p>保存后将替换这套外观的自定义动作，保留名字、立绘和岗位。</p>'+
+      row(btn(!update||pending.actions?.length?'保存动作':'恢复默认动作','storeLook','primary',!update)+btn('取消','close','muted'));
+    return (occupied?'<p>已收录同款外观，正在由「'+esc(occupied.name)+'」使用。为该角色更换外观后才能重新分配。</p>'+
         row(btn('查看使用者','dress:'+occupied.id,'primary')):
         '<p>'+(k?'外观库中已有同款。':'仅保存外观，稍后可为任意角色穿戴。')+' 创建新角色会为其分配独立身份，排到待救名单首位。</p>'+
         '<label class="cast-name">角色名<input id="newPersonName" value="'+esc(pending.name)+'" maxlength="12"></label>'+
         row(btn(k?'查看此外观':'仅保存外观','storeLook',source==='skins'?'primary':'')+
           btn('创建新角色','createPerson',source==='skins'?'':'primary')))+
-      btn('取消','close','muted')+'</section></div>'
+      btn('取消','close','muted')
   }
   function content(id){
     if(id==='skins')return looks();
     if(id==='friends')return people();
     if(id==='newLook')return prompt()
   }
-  function beginImport(m){
-    source=page();pending=m;
+  function beginImport(m,edit=false){
+    source=page();editing=edit;
+    const known=C.findLook(s,m),actions=m.actions??(known?C.model(s,known).actions:undefined);
+    pending={...m};
+    if(actions)pending.actions=JSON.parse(JSON.stringify(actions));
     if(source!=='skins')target=s.playerId??0;
     open('newLook')
   }
@@ -104,6 +138,7 @@ window.Roster=(g,tools)=>{
     if(!m||page()!=='newLook'||g.run||g.guest)return;
     let added=false;
     try{
+      Skins.parse(JSON.stringify(Skins.modelOnly(m)));
       const name=asPerson&&C.nameFor(s,$('newPersonName').value);
       if(m.portrait&&!C.findLook(s,m)){
         await PortraitStore.prepare(m.portrait,!g.profile);
@@ -113,7 +148,10 @@ window.Roster=(g,tools)=>{
       const result=C.importLook(g,m,asPerson,name);
       if(result.existing&&added)PortraitStore.discard(m.portrait);
       if(asPerson){open('friends',{filter:'waiting'});notice(name+' 已排在待救首位',{people:null})}
-      else open('skins',{actor:target,preview:result.look,back:source!=='skins'||returnTo})
+      else{
+        const user=C.owner(s,result.look);
+        open('skins',{actor:user?.id??target,preview:result.look,back:source!=='skins'||returnTo})
+      }
     }catch(e){if(added)PortraitStore.discard(m.portrait);notice(e.message)}
   }
   function action(a,k){
@@ -130,6 +168,8 @@ window.Roster=(g,tools)=>{
         if(window.matchMedia?.('(max-width:700px)').matches)$('modelViewer')?.scrollIntoView({block:'nearest'})
       }else if(a==='wearLook'&&p==='skins'){
         C.dress(g,target,preview);render();notice('已更新'+person().name+'的外观',{shirt:null})
+      }else if(a==='editActions'&&p==='skins'){
+        beginImport(outfit(),true)
       }else if(a==='exportSkin'&&p==='skins'){
         download('Tidehaven-'+outfit().name+'.json',outfit())
       }else if(a==='createFromLook'&&p==='skins'&&!C.owner(s,preview)){
@@ -149,5 +189,5 @@ window.Roster=(g,tools)=>{
     }catch(e){notice(e.message)}
     return true
   }
-  return {enter,draw,content,action,outfit,beginImport,back:()=>source,selection:()=>({actor:target,preview,back:returnTo}),hasPending:()=>!!pending};
+  return {enter,draw,drawImport,content,editingActions:()=>editing,action,outfit,beginImport,back:()=>source,selection:()=>({actor:target,preview,back:returnTo}),hasPending:()=>!!pending};
 };

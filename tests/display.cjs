@@ -123,10 +123,27 @@ test('grass uses the item preview, cancellation, drop and terrain commit without
   assert.equal(g.w.floor(-2,1),1);assert.equal(g.own.bag.block,n-2);
   const hole={x:-1,z:1,y:0};
   g.select('pick');assert(!g.display);g.work(hole);assert.equal(g.w.floor(-1,1),-1);
-  assert(select(g,'block'));g.display.level=true;
-  assert(!g.canDisplay(tile));assert(g.beginWork(hole));assert.equal(g.w.floor(-1,1),0);
+  assert(select(g,'block'));
+  assert(!g.canDisplay(tile));assert(g.beginWork({...hole,y:-1}));assert.equal(g.w.floor(-1,1),0);
   const loaded=Game.create();assert.equal(loaded.w.floor(-2,1),1);
   assert.deepEqual(loaded.own.displays,[]);assert(Inventory.valid(loaded.pack(),loaded.own.bag))
+});
+
+test('side placement checks the destination, preserves gaps and supports the next extension',()=>{
+  const g=island(),before=g.s.bag.block;
+  g.s.edits['-1,1']=[-5,-4,-3,-2,-1,0,1,2,3];
+  g.changed(true);
+  assert(select(g,'block'));
+  const wall={x:-1,z:1,y:3,face:{dx:-1,dz:0,y:2}};
+  const blocked={...wall,face:{dx:1,dz:0,y:2}};
+  assert(!g.beginWork(blocked),'the protected spawn must stay clear');
+  assert.equal(g.s.bag.block,before);
+  assert(g.beginWork(wall));
+  assert(!g.beginWork(wall),'the same voxel cannot be filled twice');
+  assert(g.beginWork({...wall,x:-2,y:2}));
+  assert.equal(g.s.bag.block,before-2);
+  const loaded=Game.create();
+  for(const x of [-2,-3])assert.deepEqual(loaded.w.get(x,1).slice(-2),[0,2])
 });
 
 test('every display item continues with another copy, preserving the slot until exhausted',()=>{
@@ -141,20 +158,20 @@ test('every display item continues with another copy, preserving the slot until 
   }
 });
 
-test('level placement runs through the selected stack, backpack and warehouse without reselecting',()=>{
+test('top placement runs through the selected stack, backpack and warehouse without reselecting',()=>{
   const g=island(),s=g.own;
   s.pack=Inventory.insert(Inventory.empty(),{block:17}).pack;
   s.bag=Inventory.totals(s.pack);
   const full=s.pack.items.find(i=>i.n===16),single=s.pack.items.find(i=>i.n===1);
   Inventory.take(s.pack,'block',15,full.id);s.bag.block-=15;
   wh.seed(s,{block:1});
-  const holes=[tile,{...tile,x:-1},{...tile,x:-2}];
+  const holes=[1,-1,-2].map(x=>({x,z:1,y:-1}));
   for(const {x,z} of holes)s.edits[World.key(x,z)]=[-5,-4,-3,-2,-1];
   g.changed(true);
-  assert(g.selectCollectible('block',single.id,'2'));g.display.level=true;
-  assert(g.beginWork(holes[0]));assert.equal(g.display.id,full.id);assert.equal(g.display.level,true);
+  assert(g.selectCollectible('block',single.id,'2'));
+  assert(g.beginWork(holes[0]));assert.equal(g.display.id,full.id);
   assert(g.beginWork(holes[1]));assert.equal(s.bag.block,0);assert(g.display.store);
-  assert.equal(g.display.key,'2');assert.equal(g.display.level,true);assert.equal(wh.count(s,'block'),1);
+  assert.equal(g.display.key,'2');assert.equal(wh.count(s,'block'),1);
   assert(g.beginWork(holes[2]));assert.equal(wh.count(s,'block'),0);assert.equal(g.display,null);
   for(const {x,z} of holes)assert.equal(g.w.floor(x,z),0)
 });

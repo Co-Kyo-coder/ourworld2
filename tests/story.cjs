@@ -30,6 +30,25 @@ test('first entry resumes on step two and enforces the exclusions in the chooser
   assert.match(c.body(),/暮星/);
   c.ui.action('recast');assert.match(c.body(),/谁是你的挚友/);
   c.input.value='渡鸦';c.ui.action('confirmCast');c.ui.action('beginStory');
+  assert.equal(c.body(),undefined);
+  const title={},body={},frame={style:{}},card={style:{setProperty(){}},offsetWidth:290,offsetHeight:94,dataset:{}};
+  let portrait;
+  const canvas={getContext:()=>({clearRect(){},drawImage(face){portrait=face}})};
+  const box={querySelector:q=>({strong:title,span:body,canvas,aside:card,'.guide-frame':frame})[q]};
+  const elements={mentorTip:box,incoming:{hidden:true},boss:{hidden:true},panel:{}};
+  Object.assign(c.ctx,{innerWidth:960,innerHeight:640});
+  c.ctx.Skins.avatar=skin=>skin;
+  c.ctx.document.getElementById=id=>elements[id];
+  let x=190;
+  c.g.view.guideBounds=()=>({left:x,top:180,width:48,height:39});
+  c.ui.update();c.g.t+=45;c.ui.update();
+  assert.equal(box.hidden,false);assert.equal(title.textContent,'渡鸦');
+  assert.equal(portrait,c.ctx.Characters.face(c.g.own,3));
+  assert.match(body.textContent,/WASD/);
+  const pos=frame.style.transform;
+  x+=35;c.ui.position();assert.notEqual(frame.style.transform,pos);
+  c.ui.action('dismissTip');c.ui.update();assert(box.hidden);
+  assert(c.g.own.tutorial.seen.includes('gather'));
   assert.equal(c.g.own.playerId,2);
   assert.equal(c.g.own.characters[2].name,'暮星');
   assert.equal(c.g.own.friends[0].id,3);
@@ -63,7 +82,7 @@ test('key roles cannot be selected, cloned by renaming a JSON, or assigned to a 
   assert.equal(Game.decode(structuredClone(s)).friends[0].job,'farm');
 });
 
-test('a custom guide retains name, job and phone identity through dress changes, deletion and reload',()=>{
+test('a custom friend acts like a resident and retains name, job and phone identity through dress changes, deletion and reload',()=>{
   const {ctx:{Characters:C,Phone,Skins},g,storage,menus}=tab();
   const s=g.own;
   const create=(i,color)=>{
@@ -76,9 +95,10 @@ test('a custom guide retains name, job and phone identity through dress changes,
   assert(!s.queue.includes(id));
   g.tick(.1,{});
   assert.equal(g.find()?.worker,0);
-  assert.match(g.label(g.find()),/挚友海风/);
+  assert(g.locals[0].goal);
+  assert.match(g.label(g.find()),/交谈 · 海风/);
   g.useNearby();
-  assert.equal(menus.at(-1),'guide');
+  assert.equal(menus.at(-1),'meet');
   assert(g.renameResident(id,'回声'));
   g.action('worker',0,'farm');
   Phone.give(s);Phone.connect(s,id);
@@ -113,7 +133,77 @@ function island(){
   return {...a,s,...a.ctx}
 }
 
-test('the first chapter is driven by play, even if every call goes unanswered',()=>{
+test('skin gestures update in place, survive reload and cancel on movement',()=>{
+  const {g,s,Skins,Characters:C,storage}=island();
+  const actions=[{name:'问好',duration:1,frames:[{t:0},{t:.4,head:[0,0,1,0,-20,0]},{t:1}]}];
+  const skin=Skins.parse(JSON.stringify({...g.mySkin,actions}));
+  assert(C.importLook(g,skin,false).existing);
+  assert.equal(Skins.builtins[0].actions,undefined);
+  assert.equal(g.mySkin.actions[0].name,'问好');
+  assert(!g.playGesture('不存在'));assert(g.playGesture('问好'));
+  g.tick(.04,{});assert(g.p.gesture.time>0);
+  g.tick(.04,{x:1,z:0});assert(!g.p.gesture);
+  const m=structuredClone(skin);m.palette.G='#123456';
+  const {look}=C.importLook(g,m,false);
+  C.dress(g,4,look);
+  const job=s.friends[0].job;
+  m.actions[0].name='欢呼';
+  assert(C.importLook(g,m,false).existing);
+  assert.equal(Object.keys(s.appearances).length,1);
+  const b=tab(storage);
+  assert.equal(b.g.mySkin.actions[0].name,'问好');
+  assert.equal(b.g.skin(4).actions[0].name,'欢呼');
+  assert.equal(b.g.own.characters[4].name,'小满');
+  assert.equal(b.g.own.friends[0].job,job);
+  C.importLook(g,{...skin,actions:[]},false);
+  assert(!g.playGesture('问好'));assert(g.playGesture('挥手'));
+  for(let i=0;i<45;i++)g.tick(.04,{});
+  assert(!g.p.gesture)
+});
+
+test('tutorial points to real controls and supports quest and step speakers',()=>{
+  const {g,s,Tutorial:T,Quests:Q,Phone:P,Maps}=island();
+  const target=(page,visited={},near)=>T.current(g,page,near,visited)?.target;
+  const first=Q.tracked(s);
+  assert.equal(T.speaker(s,first).id,s.story.friend);
+  first.guide=1;
+  assert.equal(T.speaker(s,first).id,1);
+  assert.equal(T.speaker(s,first,{guide:0}).id,0);
+  assert.equal(target('',{},{resource:true}),'interact');
+  s.harvests++;
+  assert.equal(target(''),'#portrait');
+  assert.equal(target('bag'),'.pack-item.piece-sword');
+  assert.equal(target('bag',{equip:true}),'[data-go="pack:equip"]');
+  assert.equal(target('',{bag:true}),'#sail');
+  assert.equal(target('sail',{route:true}),'.depart:enabled');
+  assert.equal(target('gift'),'[data-go="takePhone"]');
+  assert(!target('settings'));
+  P.give(s);g.start(Maps[0]);
+  assert.equal(target(''),'#mini');assert.equal(target('map'),'#atlas');
+  assert.equal(target('',{map:true}),'container');
+  assert.equal(target('',{},{kind:'container'}),'interact');
+  assert.equal(target('search'),'[data-go="pack:takeAll"]:enabled');
+  assert.equal(T.current(g,'',{kind:'exit'}).id,'exit');
+  g.finish(true,'安全撤离');
+  assert.equal(target('quests'),'[data-go="claimQuest:first"]');
+  assert(Q.claim(g,'first'));assert.equal(target('quests'),'[data-go="questGo:settle"]');
+  assert.match(target('house'),/job-choices/);
+  s.tutorial.enabled=false;assert(!target('house'));
+  assert(T.valid(s.tutorial))
+});
+
+test('guide cards stay on screen and outside the indicated control',()=>{
+  const {Tutorial:T}=island();
+  for(const [W,H,w,h] of [[390,844,252,94],[740,360,252,84],[1280,780,306,96]]){
+    for(const left of [6,W/2-32,W-70])for(const top of [6,H/2-23,H-52]){
+      const a=T.layout({left,top,width:64,height:46},w,h,W,H);
+      assert(a.left>=0&&a.top>=0&&a.left+w<=W&&a.top+h<=H);
+      assert(a.left>=a.l+a.w||a.left+w<=a.l||a.top>=a.t+a.h||a.top+h<=a.t)
+    }
+  }
+});
+
+test('the first chapter is driven by play, without tutorial calls',()=>{
   const {g,s,Quests:Q,Phone:P,Maps,menus,storage,Tutorial}=island();
   assert.equal(Tutorial.current(g).id,'gather');
   const first=Q.target(g);
@@ -129,13 +219,15 @@ test('the first chapter is driven by play, even if every call goes unanswered',(
   g.start(Maps[0]);assert.equal(menus.at(-1),'gift');assert.equal(s.raids,0);
   assert(P.give(s));assert(!P.give(s));
   const before=structuredClone(s.quests);
-  g.start(Maps[0]);assert.equal(P.ringing(s).topic,'landing');
+  g.start(Maps[0]);assert(!P.ringing(s));
   assert.equal(Q.tracked(s).next.id,'return');
   assert.equal(Tutorial.current(g).id,'search');
-  P.tick(s,16,g.run,true);
-  assert.equal(P.unread(s),1);
+  assert(!P.tick(s,16,g.run));
+  assert.equal(P.unread(s),0);
   assert.deepEqual(structuredClone(s.quests),before);
   g.finish(true,'安全撤离');
+  assert.equal(P.ringing(s).topic,'home');
+  assert(P.tick(s,16,null));assert.equal(P.unread(s),1);
   assert(Q.tracked(s).done);
   assert(!Q.list(s)[1].locked);
   assert(Q.list(s)[2].locked);
@@ -175,22 +267,40 @@ test('earlier work counts after unlock, route progress survives failure and a ca
   assert(Q.list(s)[2].done)
 });
 
+test('legacy tutorial calls retire on load without dropping social calls or quest progress',()=>{
+  const {s,Game,Phone:P}=island();P.give(s);
+  s.phone.calls.push({who:4,topic:'landing',day:1,status:'ring',left:9},{who:4,topic:'retry',day:1,status:'missed',unread:true});
+  s.phone.queue.push({who:4,topic:'escort'},{who:4,topic:'underground'},{who:4,topic:'daily'});
+  const saved=Game.decode(structuredClone(s));
+  assert(!P.ringing(saved));assert.equal(saved.phone.calls.length,2);
+  assert.equal(P.connect(saved,4).topic,'chat');
+  assert(P.tick(saved,11,null));assert.equal(P.ringing(saved).topic,'daily');
+  assert.deepEqual(structuredClone(saved.quests),structuredClone(s.quests));
+});
+
+test('underground trips and failed raids trigger the right guide steps',()=>{
+  const {s,g,Maps,Phone:P,Tutorial}=island();P.give(s);s.harvests=1;
+  g.start(Maps[0]);g.changeFloor(true);
+  assert.equal(Tutorial.current(g).id,'underground');assert(!P.tick(s,11,g.run));
+  g.finish(false,'失利');assert.equal(Tutorial.current(g).id,'retry');
+  assert(!P.ringing(s));assert.equal(s.phone.queue.length,0);
+});
+
 test('callbacks replay the missed topic, call history is capped, and visitors have no phone entry',()=>{
   const {s,g,Phone:P,Maps,storage}=island();
-  P.give(s);g.start(Maps[0]);
+  P.give(s);s.day++;assert(P.tick(s,1,null));
   assert(P.miss(s));assert(!P.connect(s,4,true));
   const call=P.connect(s,4);
-  assert.equal(call.status,'out');assert.equal(call.topic,'landing');
-  assert.match(P.message(g,call),/绿色箭头/);
+  assert.equal(call.status,'out');assert.equal(call.topic,'daily');
+  assert.match(P.message(g,call),/位居民/);
   assert.equal(P.unread(s),0);
   assert(!P.connect(s,2));
-  g.run.allies.push({characterId:1,hp:70});
-  assert(P.tick(s,11,g.run,true));assert.equal(P.connect(s,4,true).topic,'escort');
-  assert(!P.tick(s,11,g.run,true));
+  g.start(Maps[0]);g.run.allies.push({characterId:1,hp:70});
+  assert(!P.tick(s,11,g.run));assert(!P.ringing(s));
   g.finish(true,'安全撤离');
   assert.equal(P.ringing(s).topic,'welcome');assert.equal(P.connect(s,1,true).status,'in');
   assert.equal(P.connect(s,1).status,'out');
-  s.day++;assert(P.tick(s,11,null,false));assert.equal(P.connect(s,1,true).topic,'daily');
+  s.day++;assert(P.tick(s,11,null));assert.equal(P.connect(s,P.ringing(s).who,true).topic,'daily');
   for(let i=0;i<30;i++)P.connect(s,4);
   assert.equal(s.phone.calls.length,24);g.save();
   const b=tab(storage);assert.equal(b.g.own.phone.calls.length,24);
@@ -201,7 +311,7 @@ test('quiet mode is independent of tutorial preferences and a single ringtone se
   const {s,Phone:P,Game}=island();
   s.friends.push({id:1,job:'idle'},{id:s.queue.shift(),job:'idle'});
   P.give(s);s.tutorial.enabled=false;
-  P.returned(s,true,[1,2],false);
+  P.returned(s,true,[1,2]);
   assert.equal(P.ringing(s).who,1);assert.equal(s.phone.queue[0].who,2);
   assert(P.connect(s,1,true));assert(!P.tick(s,5,null,false));
   assert(P.tick(s,5,null,false));assert.equal(P.ringing(s).who,2);
@@ -214,7 +324,7 @@ test('quiet mode is independent of tutorial preferences and a single ringtone se
   assert.throws(()=>Game.decode(q))
 });
 
-test('co-op uses each player’s own guide and call history',()=>{
+test('co-op uses each player’s own residents and call history',()=>{
   const a=tab(),b=tab();
   a.ctx.Characters.start(a.g,0,2,'杏仁','星铃');
   b.ctx.Characters.start(b.g,0,3,'杏仁','渡鸦');
@@ -222,11 +332,12 @@ test('co-op uses each player’s own guide and call history',()=>{
   const {flush}=link(a,b);
   a.g.start(a.ctx.Maps[0]);flush();
   assert(b.ctx.Phone.ready(b.g.own));
-  assert(b.ctx.Phone.connect(b.g.own,3,true));
-  assert(a.ctx.Phone.ringing(a.g.own));
+  assert(!b.ctx.Phone.ringing(b.g.own));assert(!a.ctx.Phone.ringing(a.g.own));
+  assert(b.ctx.Phone.connect(b.g.own,3));
   a.g.finish(true,'平安归来');flush();
   assert.equal(b.g.own.friends[0].id,3);
   assert.equal(a.g.own.friends[0].id,2);
-  assert.equal(a.g.own.phone.calls.at(-1).status,'missed');
-  assert.equal(b.g.own.phone.calls.at(-1).status,'in');
+  assert.equal(a.ctx.Phone.ringing(a.g.own).who,2);
+  assert.equal(b.g.own.phone.calls.at(-1).status,'out');
+  assert.equal(b.g.own.phone.calls.at(-1).who,3);
 });

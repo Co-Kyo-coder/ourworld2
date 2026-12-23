@@ -193,7 +193,7 @@ window.Iso = (() => {
     const ox=Math.ceil(mesh.sprite.ox*capacity),oy=Math.ceil(mesh.sprite.oy*capacity*1.23);
     const w=2*ox,h=oy+Math.ceil((mesh.sprite.canvas.height-mesh.sprite.oy)*capacity*1.23);
     const buf=buffer(w,h);
-    return mesh.detail={capacity,buf,sprite:{canvas:buf.canvas,ox,oy,elevation:new Int16Array(w*h)}}
+    return mesh.detail={capacity,buf,sprite:{canvas:buf.canvas,pixels:buf.pixels,ox,oy,elevation:new Int16Array(w*h)}}
   }
   function model(kind){
     const mesh=geometry(kind);

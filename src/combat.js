@@ -62,7 +62,7 @@
   const eyeInView = (e,p,sight) => e?.alert > 0 && dist(e,p) <= TYPES.frostEye.sight && sight.visible(e);
   // Navigation is host-only. Keep the combat snapshot plain JSON for co-op.
   const navigation = new WeakMap();
-  const starter={get damage(){return World.swordDamage},reach:1.66,delay:.34},punch={damage:12,reach:1.08,delay:.3};
+  const starter={get damage(){return World.swordDamage},reach:1.66,delay:.48},punch={damage:12,reach:1.08,delay:.3};
   const attackSpec=k=>k==='sword'?starter:k==='unarmed'?punch:World.armory[k];
   const swingSound=(kind,weapon)=>weapon==='unarmed'?'punch':kind==='sweep'?'slash':kind;
   const attackState = () => ({ cooldown: 0, combo: 0, saved:0, lastSwing: -10, warned: false,
@@ -74,11 +74,10 @@
     if(!attack)return null;
     const profile=World.attacks[weapon],move=profile.steps[combo];
     if(swing?.rotating)return {kind:'spin',motion:move.motion,wind:1,cut:swing.cut,recover:swing.spent?1:0,step:0};
-    const {motion,kind}=move,base=move.duration??attackSpec(weapon).delay,duration=swing?.duration??base;
-    // Linked recovery extends the tail only. Contact stays on the same frame.
-    const t=1-attack,start=motion?motion.wind*.63*base/duration:move.wind/duration;
-    const end=motion?start+(1-motion.wind)*.41*base/duration:move.end/duration;
-    const wind=min(1,t/start),cut=max(0,min(1,(t-start)/(end-start))),recover=max(0,(t-end)/(1-end));
+    // The cooldown already accounts for combo timing and attack speed. Map
+    // each swing to 8 parts anticipation, 3 parts contact and 10 parts recovery.
+    const {motion,kind}=move,phase=(1-attack)*21;
+    const wind=min(1,phase/8),cut=max(0,min(1,(phase-8)/3)),recover=max(0,(phase-11)/10);
     const from=swing?.from;
     return {kind,wind,cut,recover,motion,tip:motion?.tip??profile.tip,step:combo,chain:!!from,link:from?wind:0,
       previous:from&&profile.steps[combo-1],fromCut:from?.cut??0,fromRecover:from?.recover??0,fromTurn:from?.turn??0}
@@ -188,7 +187,7 @@
     return next;
   }
   function waypoint(c, a, b, solid, radius) {
-    if (clear(a, b, solid, radius)) return b;
+    if (!c.w||clear(a, b, solid, radius)) return b;
     let i = round(a.x) + round(a.z) * c.w, to = { x: round(a.x), z: round(a.z) };
     const next = field(c, b, solid, i);
     if (next[i] < 0) return a;
@@ -353,6 +352,31 @@
       hand.impact={at:c.clock,dx,dz,power,sound,dead,weapon,kind,melee,light,heavy,hold,volley}
     }
   }
+  // Refresh the remaining ticks without postponing the next one on rapid hits.
+  function poison(actor){
+    actor.poisonTicks=World.poison.seconds;
+    actor.poisonNext??=1
+  }
+  function tickPoison(actor,dt,c,env){
+    if(!actor.poisonTicks)return;
+    actor.poisonNext-=dt;
+    while(actor.hp>0&&actor.poisonTicks&&actor.poisonNext<=1e-8){
+      actor.poisonNext+=1;
+      actor.poisonTicks--;
+      const damage=min(World.poison.damage,c?actor.hp:max(0,actor.hp-1));
+      if(!damage)continue;
+      actor.hp-=damage;
+      if(c)effect(c,'number',actor,.7,{damage,poison:true,hostile:!env,y:env?2.2:1.75});
+      if(env&&!actor.hp){
+        actor.hitReact={dx:0,dz:0,power:0,hold:0,age:0,at:c.clock,before:damage};
+        defeat(c,env,actor)
+      }
+    }
+    if(!actor.hp||!actor.poisonTicks){
+      delete actor.poisonTicks;
+      delete actor.poisonNext
+    }
+  }
   function strike(c, env, actor, damage, hostile, impact) {
     if (actor.hp <= 0 || actor.inv > 0) return;
     if(!hostile&&impact){
@@ -380,7 +404,10 @@
     }
     actor.alert=5;
     hitFeedback(c,env,actor,damage,before,impact);
-    if (!actor.hp) {
+    if(!actor.hp)defeat(c,env,actor);
+    return true
+  }
+  function defeat(c,env,actor){
       const boss=isBoss(actor.kind);
       if (boss) {
         for (const s of c.shots) if (s.owner === actor.id) s.done = true;
@@ -392,8 +419,6 @@
         : actor.id % 3 === 0 ? { stone: 2, med: 1 } : { iron: 1, stone: 1 };
       const {kind, dx, dz} = actor;
       env.drop(actor.x, actor.z, loot, {kind, dx, dz}, actor.id);
-    }
-    return true
   }
   function shoot(c, pos, kind, dx, dz, speed, range, damage, slot = 0,weapon=kind) {
     const shot = { kind, x: pos.x, z: pos.z, dx, dz, speed, range, damage, travel: 0, slot };
@@ -410,7 +435,8 @@
     });
     const armored=elite(victim.kind)&&!wild.has(victim.kind);
     if(s.bind&&!victim.inv)victim.slow=max(victim.slow||0,s.bind);
-    hit(victim,s.piercing&&armored?Math.round(s.damage*1.6):s.damage);
+    const landed=hit(victim,s.piercing&&armored?Math.round(s.damage*1.6):s.damage);
+    if(landed&&s.poison&&victim.hp>0)poison(victim);
     if(s.kind==='frost'&&victim.hp>0)victim.frozen=isBoss(victim.kind) ? .2 : 1;
     if(s.kind==='fireball'||s.explosive){
       effect(c,'blast',victim,.32,{});
@@ -497,7 +523,10 @@
     const pose=stroke(hand.combo,p.attack,s.weapon,s);
     if(pose&&pose.wind<1)return;
     const prev=s.cut,q=pose?pose.cut:1;
-    if(q>prev)sweepHit(c,env,hand,slot,move,prev,q);
+    if(q>prev){
+      if(!prev)attackSound(c,hand,env,swingSound(move.kind,s.weapon));
+      sweepHit(c,env,hand,slot,move,prev,q)
+    }
     if(!pose)hand.swing=null
   }
   function sweepHit(c,env,hand,slot,move,prev,q){
@@ -657,7 +686,7 @@
     // Keep the last shot's recoil visible until the gun is ready again.
     const previous=c[slot?'weapon2':'weapon'];
     const stock=k=>env.stock?env.stock(k):bag[k]||0;
-    const ammo=env.weapon==='knife'?'knife':selected?.ammo==='ammo'&&stock('armorRound')?'armorRound':selected?.ammo;
+    const ammo=World.isKnife(env.weapon)?env.weapon:selected?.ammo==='ammo'&&stock('armorRound')?'armorRound':selected?.ammo;
     const empty = ammo && !stock(ammo) && (hand.cooldown<=1e-8||previous!==env.weapon);
     // Breaking removes the item immediately. Keep its current swing (and
     // visible model) through recovery so the rest of its arc still connects.
@@ -720,11 +749,15 @@
     }
     // Check the entire volley before spending any personal or shared arrows.
     const arrows=spec?.branch==='弓弩'?spec.pellets:0;
-    const blasts=arrows?min(arrows,stock('blastArrow')):0;
-    const iron=arrows?min(arrows-blasts,stock('ironArrow')):0;
-    if(arrows&&stock('stoneArrow')<arrows-iron-blasts){
+    const volley=arrows?[]:null;
+    if(arrows)for(const k of World.arrowOrder){
+      const n=min(arrows-volley.length,stock(k));
+      for(let j=0;j<n;j++)volley.push(k);
+      if(volley.length===arrows)break
+    }
+    if(arrows&&volley.length<arrows){
       hand.charge=null;
-      const warning=arrows>1?World.db[weapon]+'需要 '+arrows+' 支箭':'没有箭矢，请携带石箭、铁箭或高爆箭';
+      const warning=arrows>1?World.db[weapon]+'需要 '+arrows+' 支箭':'没有箭矢，请携带普通箭、淬毒箭或高爆箭';
       if(!hand.warned)env.notify(warning,{stoneArrow:0,ironArrow:0});
       hand.warned=true;
       return
@@ -748,7 +781,7 @@
     }
     if(arrows||!empty&&ammo){
       for(let i=0;i<(arrows||1);i++){
-        const item=ammo||(i<blasts?'blastArrow':i<blasts+iron?'ironArrow':'stoneArrow');
+        const item=ammo||volley[i];
         if(env.spendAmmo){
           if(!env.spendAmmo(item))return
         }else bag[item]--
@@ -781,7 +814,6 @@
       if(from)hand.swing.from=from;
       if(weaponId!=null)hand.swing.weaponId=weaponId;
       p.attack=1;
-      attackSound(c,hand,env,swingSound(move.kind,weapon));
     } else if(spec?.speed){
       p.attack=1;
       const {kick,damage,pellets,spread,speed,reach}=spec;
@@ -789,16 +821,17 @@
       attackSound(c,hand,env,kick?'shot':'bow');
       // Use the previous shot's residual drift after aim assist. A rested first shot is exact.
       const aim=kick?hand.drift:0;
-      // Center the stronger arrows when a volley mixes both types.
-      const firstIron=Math.floor((arrows-iron-blasts)/2);
+      // Put the highest-priority arrow in the middle of a three-shot volley.
+      if(arrows===3)[volley[0],volley[1]]=[volley[1],volley[0]];
       for(let i=0;i<pellets;i++){
         const a=aim+(i-(pellets-1)/2)*spread;
-        const bonus=arrows?(i>=firstIron&&i<firstIron+iron+blasts?10:4):0;
-        const projectile=shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage+bonus,slot,weapon);
+        const arrow=volley?.[i],bonus=arrow?World.arrows[arrow]:0;
+        const projectile=shoot(c,p,kick?'shot':World.isKnife(weapon)?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage+bonus,slot,weapon);
         if(ammo==='armorRound')projectile.piercing=true;
-        if(i>=firstIron&&i<firstIron+blasts)projectile.explosive=true
+        if(arrow==='blastArrow')projectile.explosive=true;
+        if(weapon==='poisonKnife'||arrow==='poisonIronArrow'||arrow==='poisonStoneArrow')projectile.poison=true
       }
-      if(weapon!=='knife')env.wearWeapon?.(weapon,weaponId);
+      if(!World.isKnife(weapon))env.wearWeapon?.(weapon,weaponId);
       if(kick){
         if(c.expedition)soundAlarm(c,p,9);
         hand.kick=min(1.5,hand.kick+kick);
@@ -1178,6 +1211,7 @@
         else if(strike(c,env,a,f.damage,true)&&f.mine){f.age=f.life;effect(c,'blast',f,.28,{});break}
       }
     }
+    for(const e of c.enemies)if(e.poisonTicks)tickPoison(e,dt,c,env);
     projectiles(c, env, dt, party);
     c.enemies = c.enemies.filter(e => e.hp > 0);
     for (const e of c.enemies) {
@@ -1206,7 +1240,7 @@
         ctx.fillStyle=age<.07?'#fff6d2':'#ffb75c';
         ctx.fillRect(left+hp,y,min(w-hp,round(lost*lag)),3)
       }
-      ctx.fillStyle=e.frozen>0?'#74efff':'#ef6650';ctx.fillRect(left,y,hp,3);
+      ctx.fillStyle=e.poisonTicks?'#a4ef61':e.frozen>0?'#74efff':'#ef6650';ctx.fillRect(left,y,hp,3);
       y-=5;
     }
     if (e.charge) {
@@ -1351,10 +1385,10 @@
       burst(s,...project(s.x,s.z,s.y||.6),q,1-(1-q)**2)
     }else{
       const {x,y,from,tail,dx,dy}=trajectory(s,project);
-      line(tail,from,'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
+      line(tail,from,s.poison?'#a4ef61bb':'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
       for(const side of [-1,1]){
         line(from,[from[0]-dx*3-dy*side*2,from[1]-dy*3+dx*side*2],'#1abbaa',2);
-        line([x-dx*4-dy*side*2,y-dy*4+dx*side*2],[x,y],'#a8ffef',2)
+        line([x-dx*4-dy*side*2,y-dy*4+dx*side*2],[x,y],s.poison?'#99f441':'#a8ffef',2)
       }
       dot(x,y,GLOW,2)
     }
@@ -1499,7 +1533,7 @@
         line(tail,from,'#fc622c66',3);line(from,[x,y],'#ed5241',2);
         dot(x,y,'#852535',6); dot(x,y,'#ff503d',5); dot(x,y,'#ffb440',3); dot(x,y,GLOW,2);
       } else if (s.kind === 'knife') {
-        line(tail,from,'#badcfa77',3);line(from,[x,y],OUT,5);line(from,[x,y],'#d3edf7',3);
+        line(tail,from,s.poison?'#a4ef61bb':'#badcfa77',3);line(from,[x,y],OUT,5);line(from,[x,y],s.poison?'#99f441':'#d3edf7',3);
         line(from,[from[0]-dx*4,from[1]-dy*4],'#e05c42',3);
         dot(x,y,GLOW,2)
       } else {
@@ -1546,7 +1580,7 @@
         const size=f.hostile?1:pop&&f.big?3:2;
         const left=x-str.length*2*size+(f.lane||0)*(8+7*t);
         const top=y-t*(f.hostile?13:23)+q*q*4-(size-1)*4-(pop?2:0);
-        const color=f.hostile?'#ff8365':f.big?'#ffbb48':pop?'#fffef7':GLOW;
+        const color=f.poison?'#a4ef61':f.hostile?'#ff8365':f.big?'#ffbb48':pop?'#fffef7':GLOW;
         for(const outline of [true,false]){
           for(let i=0;i<str.length;i++){
             const mask=digits[str[i]];
@@ -1578,5 +1612,5 @@
     }
     ctx.restore();
   }
-  window.Combat = { soundAlarm,types:TYPES,elite,wild,isBoss,magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, frostEye, eyeInView };
+  window.Combat = { poison,tickPoison,soundAlarm,types:TYPES,elite,wild,isBoss,magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, frostEye, eyeInView };
 })();

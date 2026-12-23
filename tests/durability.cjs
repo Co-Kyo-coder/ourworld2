@@ -81,6 +81,20 @@ test('gathering waits for the full action, cancels without wear and uses the las
   saved.save();assert.equal(items(ctx.Game.create(),'collector')[0].durability,30)
 });
 
+test('a manually selected resource finishes gathering while a higher-priority drop remains nearby',()=>{
+  const {g}=fresh();
+  assert(g.award({collector:1}));
+  g.start(map);
+  const rock=approach(g,'rock');
+  const {x,z,y}=g.p;
+  g.run.drops.push({x,z,y,manual:true,loot:{wood:1}});
+  assert.equal(g.find().kind,'dropped');
+  assert.equal(g.interactionChoice(1).o,rock);
+  g.useNearby();
+  for(let i=0;i<121;i++)g.tick(1/60,{});
+  assert(rock.gone&&g.container.goods.stone===4)
+});
+
 test('simultaneous co-op gathering charges only the player who completes the node',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   for(const g of [h,v])assert(g.award({collector:1}));
@@ -107,7 +121,7 @@ test('the last point of sword durability pays for the entire sweep',()=>{
     const e=ctx.Combat.spawn(g.run.c,p.x+x,p.z+z,'guard');e.frozen=1;return e
   });
   g.tick(1/60,{tap:true,aim:{x:p.x,z:p.z-1.4}});
-  for(let i=0;i<28;i++)g.tick(1/60,{});
+  for(let i=0;i<36;i++)g.tick(1/60,{});
   assert.deepEqual(enemies.map(e=>e.maxHp-e.hp),[24,24]);
   assert.equal(g.weapon,'unarmed');assert.equal(items(g,'sword').length,0);
   assert.equal(g.own.bag.sword,0)
@@ -137,6 +151,21 @@ test('the last high quality knife hits before switching to a common stack',()=>{
   g.tick(1/60,{attack:true});
   assert.equal(g.run.c.shots[0].damage,57);
   assert.deepEqual(items(g,'knife').map(i=>[i.quality,i.n]),[[0,2]])
+});
+
+test('guest poison uses the guest bottle, health and coated knife stack only',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  assert(v.award({poisonPotion:1,knife:2,poisonKnife:2}));
+  equip(v,items(v,'poisonKnife')[0]);
+  const {flush,advance}=connect(a,b);
+  v.bagOp({action:'drink',id:items(v,'poisonPotion')[0].id});flush();
+  advance(v);
+  assert.equal(v.own.bag.poisonPotion,0);
+  assert.equal(v.own.bag.poisonKnife,1);assert.equal(v.own.bag.knife,2);
+  assert.equal(h.peer.poisonTicks,5);
+  for(let i=0;i<12;i++)advance();
+  assert.equal(h.peer.hp,h.peer.maxHp-25);assert.equal(h.p.hp,h.p.maxHp);
+  assert(!v.p.poisonTicks);assert.equal(v.p.hp,h.peer.hp)
 });
 
 test('shared knives use the selected quality on both islands',()=>{
@@ -227,6 +256,20 @@ test('the last use still shoots and falls back to another copy, then a sword',()
   assert.equal(g.own.weapon,'gun');assert.equal(g.own.weaponId,a.id);
   fire(g);assert.equal(g.own.weapon,'sword');assert.equal(items(g).length,0);
   g.finish(false,'test');assert.equal(items(ctx.Game.create()).length,0)
+});
+
+test('a fatal poison tick leaves a single searchable wreck and does not spend ordinary knives',()=>{
+  const {g,ctx}=fresh();
+  assert(g.award({knife:2,poisonKnife:1}));
+  equip(g,items(g,'poisonKnife')[0]);g.start(map);
+  const c=g.run.c,e=ctx.Combat.spawn(c,g.p.x,g.p.z-1.2);
+  e.hp=24;e.frozen=3;
+  g.tick(1/60,{attack:true});
+  for(let i=0;i<20;i++)g.tick(1/60,{});
+  assert.equal(e.hp,5);assert.equal(g.own.bag.knife,2);assert.equal(g.own.bag.poisonKnife,0);
+  for(let i=0;i<55;i++)g.tick(1/60,{});
+  assert.equal(e.hp,0);assert.equal(g.run.drops.length,1);
+  assert(c.fx.some(f=>f.type==='fall'&&f.target===e.id))
 });
 
 test('one knife recipe yields six throws and no reusable projectile',()=>{
@@ -454,7 +497,7 @@ test('a lethal hit in co-op does not slow the other player or the host',()=>{
   const a=fresh(),b=fresh(),h=a.g;
   equip(h,items(h,'sword')[0]);connect(a,b);
   const e=a.ctx.Combat.spawn(h.run.c,h.p.x,h.p.z-1.2);e.hp=1;e.frozen=1;
-  for(let i=0;i<12&&e.hp;i++)h.tick(1/60,{attack:true});
+  for(let i=0;i<17&&e.hp;i++)h.tick(1/60,{attack:true});
   assert.equal(e.hp,0);assert(h.run.c.hands[0].impact.dead);
   const before=h.run.c.clock;h.tick(1/60,{});
   assert(Math.abs(h.run.c.clock-before-1/60)<1e-8)

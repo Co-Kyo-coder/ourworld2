@@ -238,11 +238,16 @@ test('a v1 island starts fresh without changing the account, and duplicate visua
   assert.equal((await save(s)).status,400);
   delete s.appearances.u2;
   s.characters[1].look='peach';
+  const actions=[{name:'招呼',duration:1,frames:[{t:0},{t:.5,head:[0,0,0,0,-9,0]},{t:1}]}];
+  assert.equal((await save({...s,presetActions:{peach:[...actions,...actions]}})).status,400);
+  assert.equal((await upload({...model,actions:[{...actions[0],duration:-1}]})).status,400);
+  s.presetActions={peach:actions};
   assert.equal((await save(s)).status,200);
   const fresh=await get();
   assert.equal(fresh.revision,1);
   assert.equal(fresh.island.version,2);
   assert.equal(fresh.island.characters[1].look,'peach');
+  assert.deepEqual(fresh.island.presetActions.peach,actions);
   assert.deepEqual((await f.session(token)).account,account);
 });
 
@@ -284,7 +289,7 @@ test('islands, character JSON with portraits, and raid checkpoints follow only t
   const {look}=a.ctx.Characters.importLook(a.g,art,false);
   a.ctx.Characters.start(a.g,look,4,art.name,'小满');
   s.quests.track='rescue';s.tutorial.seen.push('gather');
-  a.ctx.Phone.give(s);
+  a.ctx.Phone.give(s);a.ctx.Phone.connect(s,4);
   a.g.start(a.ctx.Maps[0]);
   assert(await a.profile.flush());
   const uploaded=chunks;
@@ -311,7 +316,8 @@ test('islands, character JSON with portraits, and raid checkpoints follow only t
   assert.equal(b.g.mySkin.name,art.name);
   assert.equal(b.g.mySkin.portrait.image,art.portrait.image);
   assert.equal(b.g.own.appearances[look].portrait.faces,art.portrait.faces);
-  assert.equal(b.ctx.Phone.ringing(b.g.own).topic,'landing');
+  assert(!b.ctx.Phone.ringing(b.g.own));
+  assert.equal(b.g.own.phone.calls[0].topic,'chat');
   assert.equal(b.g.own.quests.track,'rescue');
   assert.deepEqual(Array.from(b.g.own.tutorial.seen),['gather']);
   assert.equal(b.g.w.map.id,'snowpost');

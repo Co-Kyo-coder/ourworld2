@@ -7,6 +7,11 @@ window.Ground=(()=>{
  const ice=[0xbecfe6,0xc9d9ed,0xd6e5f5,0xdeedfb,0xe4f2ff,0xeaf6ff,0xeff9ff,0xf6fdff];
  const packed=[0x8da6c8,0x9fb8d6,0xaac2dd,0xb1c9e3,0xb7cde7,0xbdd3eb,0xc4d9ef,0xcfe1f5];
  const earth=[0xb97d44,0xce9651,0xdca75d,0xe4b264,0xeab96b,0xedc277,0xf1cb81,0xf7d680];
+ // Use the same translucent silhouette for terrain and foreground props.
+ function silhouette(pixels,i,size){
+   const edge=!pixels[i+1]||!pixels[i-1]||!pixels[i+size]||!pixels[i-size];
+   return edge?0xb8fffde8:0x39ffebb0
+ }
  // Clip only the covered spans of an image. The projected feet give a
  // vertical plane for foliage. Buildings and characters supply surface depth.
  function surface(buf,ox,oy,highest){
@@ -38,11 +43,12 @@ window.Ground=(()=>{
      const m=model?.elevation[(floor(dv)+model.oy)*model.canvas.width+floor(du)+model.ox];
      return heights[i+j*W]>round(feet*Iso.Y)+max(0,m!=null&&m!==-128?m:footV-v)+.5
    }
-   function paint(ctx,u,v,x,y,feet,r,up,down,draw,model=null,flat=false){
-     const level=round(feet*Iso.Y);
-     if(peak<=level)return draw();
+   let people;
+   function paint(ctx,u,v,x,y,feet,r,up,down,draw,model=null,flat=false,shareDepth=false){
+     const level=round(feet*Iso.Y),layer=shareDepth&&people;
+     if(!layer&&peak<=level)return draw();
      const U=round(u)+ox,V=round(v)+oy;
-     if(tops&&!overlaps(U,V,r,up,down,level))return draw();
+     if(!layer&&tops&&!overlaps(U,V,r,up,down,level))return draw();
      let clipped=false;
      const x0=max(-r,-U),x1=min(r,W-U);
      const y0=max(-up,-V,model||flat?-up:level-peak);
@@ -52,9 +58,15 @@ window.Ground=(()=>{
        let start;
        for(let i=x0;i<=x1;i++){
          let hidden=false;
-         if(i<x1&&heights[row+i]>level){
+         if(i<x1&&(layer||heights[row+i]>level)){
            const m=model?model.elevation[meshRow+i]:-128;
-           hidden=heights[row+i]>level+(m===-128?plane:max(0,m))
+           hidden=heights[row+i]>level+(m===-128?plane:max(0,m));
+           // The counter can be drawn either before or after a passing player.
+           if(layer&&!hidden&&m!==-128){
+             const h=level+m-.5;
+             if(layer[row+i]>h)hidden=true;
+             else layer[row+i]=h
+           }
          }
          if(hidden){if(start===undefined)start=i}
          else if(start!==undefined){
@@ -70,11 +82,18 @@ window.Ground=(()=>{
      draw();
      if(clipped)ctx.restore()
    }
+   // Terrain can be cached for several frames. Moving silhouettes must be
+   // cleared every frame and never written back to the terrain/picking mask.
+   function beginCloseUp(){
+     if(!buf.people||buf.people.length<W*H)buf.people=new Float32Array(W*H);
+     people=buf.people;
+     people.fill(-Infinity,0,W*H)
+   }
    // The local character renderer already has a per-pixel joint depth buffer.
    // Convert its visible points to the same height units used by the terrain.
-   function actor(u,v,feet,hero,ceiling=Infinity){
-     const level=round(feet*Iso.Y);
-     if(peak<=level)return null;
+   function actor(u,v,feet,hero,ceiling=Infinity,close=false,outdoors=false){
+     const level=round(feet*Iso.Y),layer=close&&people;
+     if(!layer&&peak<=level)return null;
      return (pixels,depth,size,cx,cy,unit,tilt,flat)=>{
        let occluded=0,solid=0;
        const left=ox+u-cx,top=oy+v-cy;
@@ -83,29 +102,34 @@ window.Ground=(()=>{
          for(let i=0;i<size;i++,n++){
            if(!pixels[n])continue;
            solid++;
-           const h=heights[row+i];
-           if(h<=level||h>=ceiling)continue;
+           if(left+i<0||left+i>=W||top+j<0||top+j>=H)continue;
+           const at=row+i,h=heights[at];
+           if(!layer&&(h<=level||h>=ceiling))continue;
            // The one-pixel outline follows the nearest adjacent surface, so
            // the edge of a hidden blade cannot float on top of the wall.
            const d=depth[n]<-999?max(depth[n+1],depth[n-1],depth[n+size],depth[n-size]):depth[n];
            const rise=flat*(tilt*d*unit+flat*(cy-j-.5));
-           if(h>level+max(0,rise)+.55){
+           // At a fixed screen pixel a higher point is closer to the lens.
+           // Keep fractions here: at eye level a whole tile of depth may
+           // separate the projected feet by only a few pixels.
+           if(layer&&layer[at]>level+rise){
+             pixels[n]=0
+           }else if(h<ceiling&&h>level+max(0,rise)+.55){
              occluded++;
              pixels[n]=hero?1:0
-           }
+           }else if(layer)layer[at]=level+rise
          }
        }
-       // Reserve a faint, single-colour silhouette for a mostly hidden player.
+       // Outside, even a low bank keeps its real shape over the player.
        if(hero&&occluded){
-         const show=occluded>=solid*.64;
+         const show=outdoors||occluded>=solid*.64;
          for(let i=0;i<pixels.length;i++)if(pixels[i]===1){
-           const edge=!pixels[i+1]||!pixels[i-1]||!pixels[i+size]||!pixels[i-size];
-           pixels[i]=show?(edge?0xb8fffde8:0x39ffebb0):0
+           pixels[i]=show?silhouette(pixels,i,size):0
          }
        }
      }
    }
-   return {paint,actor,covers}
+   return {paint,actor,covers,beginCloseUp}
  }
  // Store texture samples in world space once. A camera turn only changes
  // the projection of these samples and the visible faces in the viewport.
@@ -535,7 +559,7 @@ window.Ground=(()=>{
    return tex
  }
  function textures(w,cut,s,tiles=w.tiles,atlas=null,objects=w.objects,damage){
-   const cave=cut<10,feet=cut-2,cells=[null],deco=[],walls=[],snow=w.theme==='snow',port=w.map?.id==='tideport';
+   const cells=[null],deco=[],walls=[],snow=w.theme==='snow',port=w.map?.id==='tideport';
    const grove=new Set(),clear=new Set(),noise={};
    for(const o of objects){
      const tree=o.kind==='pine'||o.kind==='apple',x=round(o.x),z=round(o.z);
@@ -548,12 +572,25 @@ window.Ground=(()=>{
        else if(!w.home||World.overlaps(i,j,'tile',o))clear.add(t)
      }
    }
-   const compress=h=>h==null||!cave?h:feet+max(-.4,min(.38,(h-feet)*.28));
+   // A sideways extension can leave an open gap. Keep the floor below it
+   // visible and pickable instead of drawing the whole column as solid.
+   if(w.home){
+     const layers=[];
+     for(const tile of tiles){
+       const {x,z}=tile,top=w.visible(x,z,cut),col=w.get(x,z);
+       if(top==null)continue;
+       layers.push(tile);
+       for(let i=1;i<col.length&&col[i]<=top;i++){
+         if(col[i]-col[i-1]>1)layers.push({...tile,layer:col[i-1]})
+       }
+     }
+     tiles=layers
+   }
    let highest=-Infinity;
    for(const tile of tiles){
-     let {x,z,kind}=tile,actual=w.visible(x,z,cut),y=compress(actual);if(y==null)continue;
+     let {x,z,kind}=tile,y=tile.layer??w.visible(x,z,cut);if(y==null)continue;
      highest=max(highest,y);
-     if(cave)kind=actual>feet?'ceiling':'tunnel';else if(y<0||y<tile.y)kind='rock';
+     if(y<0||y<tile.y)kind='rock';
      const soil=w.home?s.plots[key(x,z)]:null;
      if(soil&&soil.y===y)kind=soil.water?'wet':'dirt';
      const id=cells.length;
@@ -562,11 +599,22 @@ window.Ground=(()=>{
      const edge=[];
      let mask=0;
      for(const [mx,mz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-       const adj=compress(w.visible(x+mx,z+mz,cut))??min(-.57,y-.56);
+       const adjacent=w.visible(x+mx,z+mz,cut);
+       const adj=adjacent??min(-.57,y-.56);
        const neighbour=w.home?w.byCell[key(x+mx,z+mz)]:w.tile(x+mx,z+mz);
        const n=neighbour?.kind||'sea';
        edge.push(n);
        if(kind==='rug'||kind==='wall'||kind==='bridge')mask=mask*2+(n===kind?0:1);
+       if(w.home){
+         const col=w.get(x,z),other=w.get(x+mx,z+mz);
+         for(let h=y;col.includes(h);h--){
+           if(adjacent!=null&&h<=adjacent&&other.includes(h))continue;
+           const top=h,bottom=adjacent==null?max(adj,h-1):h-1;
+           if(top<=bottom)continue;
+           walls.push({x:x+mx*.5,z:z+mz*.5,mx,mz,top:top*Y,bottom:bottom*Y,id,kind:h<0?'rock':sideMaterial,level:h})
+         }
+         continue
+       }
        // The near lip can become lower than its neighbour in the mine cutaway.
        if(kind!=='promenade'&&!tile.cuts&&(adj<y||w.map?.mine&&y>0&&adj>0))walls.push({x:x+mx*.5,z:z+mz*.5,mx,mz,top:y*Y,bottom:adj*Y,id,kind:sideMaterial})
      }
@@ -612,7 +660,7 @@ window.Ground=(()=>{
          atlas?.set(tag,tex)
        }
      }
-     cells.push({x,z,y:actual,plane:y,kind,tex,id});
+     cells.push({x,z,y,plane:y,kind,tex,id});
      function sample(dx,dz,coverage){
        const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,y);
        const edgeDir=abs(dx)>abs(dz)?(dx>0?0:1):(dz>0?2:3);
@@ -677,11 +725,6 @@ window.Ground=(()=>{
            let wet=k==='wet',furrow=abs((dz+.5)*4%1-.5);
            return pix(t<.058?(wet?0x593636:0x985838):furrow<.14?(wet?0x663e34:0xa96a3f):r<.12?(wet?0x90533a:0xd6975e):wet?0x754237:0xc6804c)
          }
-         case 'ceiling':{
-           let metal=H(x,z,feet+1)>.76&&Math.hypot(dx+.1,dz-.13)<.18;
-           return pix(metal?(rn<.42?0x415f79:r<.18?0xd6e8fa:0x77aabe):t<.03?0x42415d:band+rn<-.2?0x575672:fine<.3?0x77718a:0x67647e)
-         }
-         case 'tunnel':return pix(r<.08?0x958486:rn<.1?0xc7ae93:band<-.18?0xe4bb87:0xeecf99);
          case 'rock':return pix(r<.07?0x676782:band<-.7?0x8a8794:rn<.18?0xb0a6a2:0x99939c);
          case 'bridge':{
            const q=bridgeRoad;
@@ -875,7 +918,15 @@ window.Ground=(()=>{
      }
 
    }
-   return {cells,highest,deco,walls}
+   // Wall pixels use the same depth test and ID buffer as horizontal tops.
+   // Other tools still see the owning tile; placement also gets the hit face.
+   const topCount=cells.length;
+   if(w.home)for(const wall of walls){
+     const cell=cells[wall.id];
+     wall.id=cells.length;
+     cells.push({...cell,face:{dx:wall.mx,dz:wall.mz,y:wall.level}})
+   }
+   return {cells,topCount,highest,deco,walls}
  }
  // Material strips run down the sides of blocks. They are shared by all
  // columns and lit per side, independent of the direction of rotation.
@@ -902,7 +953,7 @@ window.Ground=(()=>{
          dep>8?0x493331:dep===6?0x633d30:dep<6?0x945132:0x7b4937):
        kind==='gangway'?0x30465c:kind==='bridge'?0x905637:kind==='sand'?(k<3?0xf5d493:0xcc9157):
        kind==='snow'||kind==='snowpath'||kind==='iceLake'?(seam<6?0xe0f3fa:seam<9?0xc1e2f0:0x98bed7):
-       kind==='rock'||kind==='ceiling'||dep>19?(r<.2?0x505371:0x69657f):
+       kind==='rock'||dep>19?(r<.2?0x505371:0x69657f):
        k<3?0x588439:k<5?0x755034:k>15?0x885532:0xb77c42;
      out[i++]=pix(Iso.shade(col,shade*(r>.8?1.08:r<.17?.89:1),(1-shade)*18))
    }
@@ -976,7 +1027,7 @@ window.Ground=(()=>{
        if(col.length===1)w.tiles=old.tiles.filter(t=>t.x!==held.x||t.z!==held.z)
      }else w={...old,objects:old.objects.filter(o=>o.kind!==held.kind||o.x!==held.x||o.z!==held.z)}
    }
-   const snow=w.theme==='snow',cave=cut<10,feet=cut-2;
+   const snow=w.theme==='snow';
    const sea=shore(w,snow),{SEA}=sea,atlas=w.home?null:new Map();
    const patches=new Map(),damage=snow||w.map?.id==='tideport'?fractures(w):null;
    let region=w.home?textures(w,cut,s):null,anchorX,anchorZ,reach;
@@ -990,13 +1041,33 @@ window.Ground=(()=>{
      lighting??=lightMap(W,L,ox,oy,ids,heights,region.cells,cache,region.highest);
      lighting(target,sight,left-ox,top-oy)
    }
-   let opened,deck=0,foreground=new Set(),mineCell,shipStep=0,previous;
+   let floorTiles,floorY,opened,deck=0,foreground=new Set(),mineCell,shipStep=0,previous;
    const parked=(w.vehicles||[]).map(car=>({car,state:''}));
-   function update(left,top,width,height,house=null,viewer){
+   function update(left,top,width,height,house=null,viewer,sight){
      // The host and guest draw from the same two replicated search flags.
      for(const slot of parked){
        const o=slot.car.storage,state=o.used?':empty':o.searched?':searched':'';
        if(slot.state!==state){slot.state=state;turn=-1}
+     }
+     // Adjacent steps share the same opening. Track the actual height of
+     // each floor so the near rim cannot cover a higher landing or its walls.
+     if(w.home&&viewer){
+       const x=round(viewer.x),z=round(viewer.z),y=viewer.y;
+       const indoors=(a,b,h)=>sight?.enclosed?.(a,b)||w.roof(a,b,h);
+       const inside=indoors(x,z,y);
+       if(inside&&(floorY!==y||floorTiles?.get(key(x,z))!==y)){
+         floorY=y;floorTiles=new Map([[key(x,z),y]]);turn=-1;
+         const queue=[[x,z]];
+         for(const [i,j] of queue){
+           for(const [a,b] of [[i-1,j],[i+1,j],[i,j-1],[i,j+1]]){
+             const id=key(a,b);
+             if(floorTiles.has(id)||!w.get(a,b))continue;
+             const h=w.floor(a,b,y);
+             if(h==null||!indoors(a,b,h))continue;
+             floorTiles.set(id,h);queue.push([a,b])
+           }
+         }
+       }else if(!inside&&floorTiles){floorTiles=null;turn=-1}
      }
      const pad=24,sw=width+pad*2,sh=height+pad*2;
      const heightRatio=Iso.Y/19.5,Y=Iso.Y,view=Iso.projection();
@@ -1027,12 +1098,12 @@ window.Ground=(()=>{
      const here=w.map?.mine&&viewer&&w.tile(round(viewer.x),round(viewer.z));
      const mine=here?.kind==='mine'?here:null;
      if(mineCell!==mine){mineCell=mine;turn=-1}
-     // A tall neighbouring roof can cover both the street and the next
-     // doorway. Trace the camera ray through the player's column. Only
+     // From inside a building, a neighbouring roof can hide the room.
+     // Trace the camera ray through the player's column. Only
      // rebake when the set of intervening buildings actually changes.
      if(viewer&&w.houses?.length){
        const next=new Set(),[x,z]=Iso.inverse(0,Y);
-       for(let h=.5;h<=12;h+=.5){
+       if(house)for(let h=.5;h<=12;h+=.5){
          const b=w.houseAt(viewer.x+x*h,viewer.z+z*h);
          if(b&&b!==house&&h<=(b.w>6?12:b.floors===2?8:5.5))next.add(b)
        }
@@ -1094,10 +1165,18 @@ window.Ground=(()=>{
      const tx=.5*(abs(ax)+abs(bx)),ty=.5*(abs(ay)+abs(by));
      const sx=abs(ex)>1e-11?1/ex:1e11,sz=abs(ez)>1e-11?1/ez:1e11;
      const rx=abs(sx)*.5,rz=abs(sz)*.5;
-     for(let n=1;n<cells.length;n++){
-       const cell=cells[n],{x,z}=cell,plane=lip(x,z,cell.plane),lift=round(plane*Y);
+     // The player's level must also stay pickable when a step is in
+     // front of it. Resolve actual depth within each group of surfaces.
+     const priority=4096;
+     const floorBias=y=>y>floorY?priority:2*priority;
+     for(let n=1;n<region.topCount;n++){
+       const cell=cells[n],{x,z}=cell,plane=lip(x,z,cell.plane);
+       const interior=floorTiles?.get(key(x,z))===cell.y;
+       const lift=round(plane*Y)+(interior?floorBias(cell.y):0);
        const u=ox+ax*x+bx*z-.5,v=oy+ay*x+by*z-plane*Y-.5;
        if(u+tx<0||u-tx>=W||v+ty<0||v-ty>=L)continue;
+       // Indoor light reaches the inner wall, not the topsoil above a ceiling.
+       const hidden=floorTiles&&!interior&&sight&&!sight.outdoors&&!sight.inLayer(cell);
        let tex=cell.tex;
        if(!tex){
          const id=x+z*65536;
@@ -1117,7 +1196,7 @@ window.Ground=(()=>{
            if(heights[i]>lift)continue;
            const pixel=tex[min(T-1,b|0)*T+min(T-1,a|0)];
            if(!pixel)continue;
-           heights[i]=lift;ids[i]=n;pixels[i]=pixel
+           heights[i]=lift;ids[i]=hidden?0:n;pixels[i]=hidden?0xff000000:pixel
          }
        }
      }
@@ -1129,6 +1208,8 @@ window.Ground=(()=>{
        const top=mine?lip(x-mx*.5,z-mz*.5,face.top/19.5)*Y:face.top*heightRatio;
        const bottom=mine?lip(x+mx*.5,z+mz*.5,face.bottom/19.5)*Y:face.bottom*heightRatio;
        if(top<=bottom)continue;
+       const insideY=floorTiles?.get(key(x+mx*.5,z+mz*.5));
+       const bias=insideY!=null&&face.level>insideY?floorBias(insideY):0;
        const dx=mx?bx:ax,dy=mx?by:ay;
        const u=ox+ax*x+bx*z-.5,v=oy+ay*x+by*z-.5;
        const x0=max(0,ceil(u-abs(dx)*.5-1e-7)),end=min(W,ceil(u+abs(dx)*.5+1e-7));
@@ -1138,11 +1219,16 @@ window.Ground=(()=>{
          const t=(k-u)/dx,y=v+dy*t,src=min(T-1,((t+.5)*T)|0);
          const start=max(0,ceil(y-top-1e-7)),endY=min(L,ceil(y-bottom+1e-7));
          for(let j=start,i=start*W+k;j<endY;j++,i+=W){
-           const h=round(y-j);
+           const h=round(y-j)+bias;
            if(heights[i]>=h)continue;
            pixels[i]=tex[(((top-y+j)/heightRatio)|0)*T+src];heights[i]=h;ids[i]=id
          }
        }
+     }
+     // Restore physical heights before lighting and sprite depth tests.
+     if(floorTiles)for(let i=0;i<heights.length;i++){
+       if(heights[i]>priority/2)heights[i]-=round(heights[i]/priority)*priority;
+       else if(!ids[i])heights[i]=-128
      }
      // Bake the visible walls into the same height buffer as the terrain.
      // This also clips walking feet, arrows and cursor targets at the correct
@@ -1272,7 +1358,7 @@ window.Ground=(()=>{
      }
      sc.clearRect(0,0,W,L);
      for(const o of out.objects){
-       if(o.y>cut||o.gone||o.storey||shipStep<0||cave&&o.y>feet)continue;
+       if(o.y>cut||o.gone||o.storey||shipStep<0||floorTiles&&sight&&!sight.inLayer(o))continue;
        const u=round(ax*o.x+bx*o.z)+ox,v=round(ay*o.x+by*o.z-(o.y||0)*Y)+oy;
        if(u<-95||u>W+65||v<-45||v>L+45)continue;
        const k=o.kind,dims=World.size[k];
@@ -1302,6 +1388,7 @@ window.Ground=(()=>{
      ctx.globalAlpha=snow?.32:.29;ctx.drawImage(shadow,0,0);ctx.globalAlpha=1;
      for(const d of deco){
        if(shipStep<0)break;
+       if(floorTiles&&sight&&!sight.inLayer(d))continue;
        const u=round(ax*d.x+bx*d.z),v=round(ay*d.x+by*d.z-d.y*Y);
        if(u+ox<-16||u+ox>=W+16||v+oy<-8||v+oy>=L+20)continue;
        mask.paint(ctx,u,v,u+ox,v+oy,d.y,16,20,8,()=>Nature.draw(ctx,d.kind,u+ox,v+oy,d.v,d.scale))
@@ -1314,5 +1401,5 @@ window.Ground=(()=>{
    }
    return out
  }
- return {bake,surface}
+ return {bake,surface,silhouette}
 })();

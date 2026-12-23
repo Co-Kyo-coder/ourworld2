@@ -157,7 +157,7 @@ test('all five new facilities can be built, used, restored and dismantled',()=>{
     let opened;
     g.menu=k=>opened=k;
     g.useNearby();
-    assert.equal(opened,kind);
+    assert.equal(opened,kind==='market'?'meet':kind);
     assert(Game.create().has(kind));
     work(g,'pick',-2,1,false,o);
     assert(!g.has(kind));
@@ -295,12 +295,15 @@ test('only learned plans can be produced at their station, and the item works on
     g.start({...snow,enemies:[]});
     if(World.potions.includes(item)){
       const drink=()=>g.bagOp({action:'drink',id:g.pack().items.find(i=>i.k===item)?.id});
-      if(item!=='stoneSkin'){drink();assert.equal(s.bag[item],1)}
+      if(item!=='stoneSkin'&&item!=='poisonPotion'){drink();assert.equal(s.bag[item],1)}
       g.p.hp=15;g.p.energy=0;g.p.mana=20;drink();
       if(item==='manaPotion')assert.equal(g.p.mana,80);
       assert.equal(s.bag[item],0);
       if(item==='elixir')assert.equal(g.p.hp,95);
       if(item==='vigor')assert.equal(g.p.energy,100);
+      if(item==='poisonPotion'){
+        advance(g,1.1);assert.equal(g.p.hp,10);assert.equal(g.p.poisonTicks,4)
+      }
       if(item==='stoneSkin'){
         g.tick(.01,{});assert.equal(g.p.defense,30);
         advance(g,25);assert.equal(g.p.defense,0);
@@ -319,7 +322,7 @@ test('only learned plans can be produced at their station, and the item works on
       else if(spec.speed){
         assert.equal(c.shots.length,spec.pellets);
         assert.equal(c.shots[0].damage,scaled(spec.damage)+(spec.branch==='弓弩'?4:0));
-        assert.equal(c.shots[0].kind,spec.kick?'shot':item==='knife'?'knife':'bow');
+        assert.equal(c.shots[0].kind,spec.kick?'shot':World.isKnife(item)?'knife':'bow');
       }
       else if(item==='anchor'){
         assert(c.hands[0].swing.rotating);g.tick(1/60,{});
@@ -553,6 +556,49 @@ test('the two roots are independent, both are required for iron arrows and the f
   assert(!World.validSkills(['stoneArrow','ironArrow']));
   assert(!World.validSkills(['furnace','saber']));
   assert.deepEqual(Game.create().own.learned,s.learned)
+});
+
+test('snake grass yields one renewable seed and enough leaves to brew a poison potion',()=>{
+  const g=island(),s=g.own;
+  buildKnown(g,'alchemy',-2,1);
+  assert(g.award({snakeSeed:1,...World.skills.elixir.cost}));
+  assert.equal(Inventory.rank('snakeSeed'),0);
+  assert(!World.visibleSkill(s,'poisonPotion'));
+  g.action('learn','elixir');
+  assert(World.visibleSkill(s,'poisonPotion'));
+  g.action('learn','poisonPotion');assert(!World.knows(s,'poisonPotion'));
+  work(g,'hoe',1,2);
+  for(let i=0;i<2;i++){
+    work(g,'snakeSeed',1,2);work(g,'water',1,2);
+    assert.equal(Game.create().own.plots['1,2'].plant,'snakeGrass');
+    g.tick(World.cropTime,{});work(g,'hoe',1,2);
+    assert.equal(s.bag.snakeSeed,1)
+  }
+  assert.equal(s.bag.snakeGrass,4);
+  g.action('learn','poisonPotion');g.action('craft','poisonPotion');
+  assert.equal(s.bag.snakeGrass,1);assert.equal(s.bag.poisonPotion,1);
+  const hp=g.p.hp;
+  assert(g.bagOp({action:'drink',id:g.pack().items.find(i=>i.k==='poisonPotion').id}));
+  assert.equal(g.p.hp,hp);assert.equal(s.bag.poisonPotion,0);
+  advance(g,5.1);assert.equal(g.p.hp,hp-25);assert(!g.p.poisonTicks)
+});
+
+test('each smithy coating consumes a potion both to study and per production batch',()=>{
+  for(const [k,parent] of [['poisonKnife','knife'],['poisonStoneArrow','stoneArrow'],['poisonIronArrow','ironArrow']]){
+    const g=island(),s=g.own;
+    buildKnown(g,'smithy',-2,1);
+    assert(!World.visibleSkill(s,k));
+    s.learned.push('furnace','stoneArrow',...(parent==='stoneArrow'?[]:[parent]));
+    assert(World.visibleSkill(s,k));
+    g.action('learn',k);assert(!World.knows(s,k));
+    assert(g.award({poisonPotion:1}));g.action('learn',k);
+    assert(World.knows(s,k));assert.equal(s.bag.poisonPotion,0);
+    const {poisonPotion,...rest}=World.plans[k];
+    assert.equal(poisonPotion,1);assert(g.award(rest));
+    g.action('craft',k);assert(!s.bag[k]);
+    assert(g.award({poisonPotion:1}));g.action('craft',k);
+    assert.equal(s.bag.poisonPotion,0);assert.equal(s.bag[k],parent==='knife'?6:12)
+  }
 });
 
 test('steel cotton can be replanted and only a harvest plus either bow path unlocks fiber',()=>{
@@ -993,7 +1039,9 @@ test('all inventory items have stable daily bids and the limited shelf changes a
   for(let day=2;day<=26;day++){
     r.day=day;
     const offers=World.shelf(r);
-    assert(offers.length>=4&&offers.length<=6);
+    const ordinary=offers.filter(o=>o.k!=='snakeSeed');
+    assert(ordinary.length>=4&&ordinary.length<=6);
+    assert.equal(offers.some(o=>o.k==='snakeSeed'),offers.some(o=>o.k==='seed'));
     assert.equal(new Set(offers.map(o=>o.k)).size,offers.length);
     for(const o of offers){
       seen.add(o.k);assert(o.left===o.limit&&o.limit>0);
@@ -2058,7 +2106,7 @@ test('daily weapon offers cover the current pool with valid prices, grades and k
     for(const item of offers){
       const {k,n,quality,price}=item;
       assert(price>0&&Number.isFinite(price));
-      assert.equal(n,k==='knife'?World.count.knife:1);
+      assert.equal(n,World.isKnife(k)?World.count[k]:1);
       if(!World.weapons.includes(k))continue;
       assert.equal(Inventory.spec[k].stage,World.currentStage);
       assert(Inventory.validQuality(k,quality));seen.add(k);qualities.add(quality)

@@ -428,6 +428,21 @@
         }
         break
       }
+      case "snakeGrass0": case "snakeGrass1": case "snakeGrass2": {
+        const stage=Number(kind.slice(-1)),h=5+stage*5;
+        contour=leaf[0];
+        line(0,0,0,h,leaf[4]);
+        for(const d of [-1,1]){
+          for(let j=0;j<=stage;j++){
+            const y=1+j*4,x=d*(5+stage-j);
+            line(0,y,x,y+4,spruce[4]);line(0,y+1,x,y+4,leaf[6]);
+            line(d*2,y+3,x,y+4,leaf[5])
+          }
+          line(0,h-2,d*3,h+2,leaf[5]);line(0,h-1,d*3,h+3,leaf[7]);
+          if(stage===2)disk(d*3,h+3,1,1,leaf[8])
+        }
+        break
+      }
       case "sulfur0": case "sulfur1": case "sulfur2": crop(true, Number(kind.slice(-1))); break;
       case "turnip0": case "turnip1": case "turnip2":
       case "herb0": case "herb1": case "herb2": crop(kind.startsWith("herb"), Number(kind.slice(-1))); break;

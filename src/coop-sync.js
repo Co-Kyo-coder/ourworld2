@@ -53,7 +53,6 @@ window.CoopSync=(g,{send,snapshotSupplies,applySupplies})=>{
    if(input.dash)buttons.dash=true;
    if(input.jump)buttons.jump=true;
    input.jump=input.dash=false;
-   if(!g.run)return;
    if(input.cancelAttack)buttons={dash:buttons.dash,jump:buttons.jump,cancelAttack:true};
    if(input.tap)buttons.tap=true;
    if(input.aim)buttons.aim=input.aim
@@ -81,7 +80,7 @@ window.CoopSync=(g,{send,snapshotSupplies,applySupplies})=>{
  function snapshot(){
    const {own,peer,coop}=g;
    const frame={a:g.p,b:peer,hand:g.hand(),worn:g.playerGear(),day:own.day,minute:own.minute};
-   if(!g.run)return {...frame,plants:Object.values(own.plots).map(p=>p.age)};
+   if(!g.run)return {...frame,practice:g.practice||null,plants:Object.values(own.plots).map(p=>p.age)};
    const {c,pack,drops,seconds,...run}=g.run;
    const {clock,hands,enemies,shots,fx,...combat}=c;
    const near=o=>Math.abs(o.x-peer.x)<64&&Math.abs(o.z-peer.z)<64;
@@ -91,7 +90,7 @@ window.CoopSync=(g,{send,snapshotSupplies,applySupplies})=>{
      if(bits)flags.push([i,bits])
    }
    return {...frame,run,seconds,combat,clock,flags,pack:coop.cargo,supplies:snapshotSupplies(),
-     drops:drops.filter(near),shots:shots.filter(near),fx:fx.filter(near),
+     drops:drops.filter(near).map(g.identifySource),shots:shots.filter(near),fx:fx.filter(near),
      // Cooldowns, attack buffers and damage decisions are local to the host.
      enemies:enemies.filter(near).map(({cooldown,...enemy})=>enemy),
      hands:hands.map(({combo,swing,kick,charge,impact,attackSound})=>({combo,swing,kick,charge,impact,attackSound}))}
@@ -177,8 +176,11 @@ window.CoopSync=(g,{send,snapshotSupplies,applySupplies})=>{
      Object.assign(g.run,packet.run,{c,drops:m.drops,seconds:m.seconds});
      if(packet.pack&&Inventory.valid(packet.pack))g.run.pack=packet.pack;
      if(packet.supplies||packet.pack)applySupplies(m.supplies)
-   }else if(g.s!==g.own&&packet.plants){
-     for(const [i,p] of Object.values(g.s.plots).entries())p.age=m.plants[i]??p.age
+   }else{
+     const sound=m.practice?.hands?.[1]?.attackSound;
+     if(sound&&sound.at!==g.practice?.hands?.[1]?.attackSound?.at)Sound.play(sound.sound);
+     g.practice=m.practice||null;
+     if(g.s!==g.own&&packet.plants)for(const [i,p] of Object.values(g.s.plots).entries())p.age=m.plants[i]??p.age
    }
    if(g.s!==g.own){g.s.day=m.day;g.s.minute=m.minute}
    g.remoteHand=m.hand||null;
@@ -209,6 +211,8 @@ window.CoopSync=(g,{send,snapshotSupplies,applySupplies})=>{
      // to the start of a new roll instead of interpolating backwards.
      const remaining=q.dash&&!newRoll?p.dash+(q.dash-p.dash)*a:q.dash;
      const y=g.run&&p.y!==q.y?p.y+(q.y-p.y)*a:q.y;
+     if(!q.gesture)delete p.gesture;
+     if(!q.poisonTicks){delete p.poisonTicks;delete p.poisonNext}
      Object.assign(p,q,{x,z,y:Math.abs(q.y-y)<.001?q.y:y,lift,dash:remaining});
      if(p===g.p&&input.look&&!input.attack&&p.hp>0){p.dx=input.look.x;p.dz=input.look.z}
    }
