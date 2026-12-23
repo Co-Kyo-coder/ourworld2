@@ -12,18 +12,19 @@ window.PackUI=(g,ui,helpers)=>{
  const tool=k=>k==='seed'?g.seed:k;
  const count=k=>(s.bag[k]||0)+(g.run?.loot[k]||0);
  const slotCount=(k,stock)=>k==='block'&&home()?World.available(s,k,stock):count(k);
- const sharedCount=i=>spec[i.k].maxDurability?(i.shared?1:0):(g.run?.loot[i.k]||0);
+ const sharedCount=i=>spec[i.k].maxDurability?(i.shared?1:0):(i.k==='knife'?g.run?.knifeLoot?.[I.rank(i.k,i)]||0:g.run?.loot[i.k]||0);
  const selected=k=>I.equipped(g.pack(),k,k===s.weapon?s.weaponId:undefined);
+ const bound=k=>I.equipped(g.pack(),k,s.raidCopies?.[k]??(k===s.weapon?s.weaponId:undefined));
  const inHand=i=>i.k===s.weapon&&selected(i.k)?.id===i.id;
- const condition=i=>spec[i.k].maxDurability?' · 耐久 '+I.durability(i)+'/'+spec[i.k].maxDurability:'';
+ const condition=i=>spec[i.k].maxDurability?' · 耐久 '+I.durability(i)+'/'+I.maxLife(i):'';
  function weaponTags(k){
    const tags=spec[k]?.tags;
    if(!tags)return '';
    return '<div class="weapon-tags" role="group" aria-label="武器标签">'+
      tags.map(tag=>'<span>'+esc(tag)+'</span>').join('')+'</div>'
  }
- function wearMeter(k,remaining,label='耐久'){
-   const max=spec[k]?.maxDurability;
+ function wearMeter(i,label='耐久'){
+   const max=I.maxLife(i),remaining=I.durability(i);
    if(!max)return '';
    const value=remaining??max,fraction=value/max;
    return `<span class="weapon-wear${fraction<=.2?' low':''}" style="--left:${100*fraction}%">
@@ -35,10 +36,10 @@ window.PackUI=(g,ui,helpers)=>{
    if(k==='knife')return '<span class="cue held-weapon">'+ico(k)+'飞刀<b>×'+count(k)+'</b></span>';
    if(!spec[k]?.maxDurability)return '';
    const i=selected(k);
-   return i?'<span class="cue held-weapon" aria-label="'+db[k]+condition(i)+'">'+ico(k)+wearMeter(k,I.durability(i))+'</span>':''
+   return i?'<span class="cue held-weapon" aria-label="'+db[k]+condition(i)+'">'+ico(k)+wearMeter(i)+'</span>':''
  }
- const tint=(k,style='')=>I.quality(k)?`data-quality="${spec[k].quality}" style="--tint:${I.quality(k).color};${style}"`:'';
- const qualityName=k=>I.quality(k)?' · '+I.quality(k).name:'';
+ const tint=(k,style='',i)=>I.quality(k,i)?`data-quality="${I.rank(k,i)}" style="--tint:${I.quality(k,i).color};${style}"`:'';
+ const qualityName=(k,i)=>I.quality(k,i)?' · '+I.qualityLabel(k,i):'';
  const previewModel=k=>`<canvas class="item-model" width="112" height="112" data-model="${k}" aria-hidden="true"></canvas>`;
  const reduceMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  // Discovery is local to the viewer and keyed by the original stack ID.
@@ -89,7 +90,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(!i)return;
    const slot=ui.querySelector('[data-hidden-id="'+id+'"]');
    if(!slot)return;
-   const q=I.quality(i.k);
+   const q=I.quality(i.k,i);
    scan.wait=q.wait;
    scan.pending.delete(id);scan.lit.set(id,elapsed);
    // Replace only the discovered stack. Drag gestures on earlier items stay live.
@@ -103,9 +104,9 @@ window.PackUI=(g,ui,helpers)=>{
      if(button)button.disabled=!enabled
    }
    const info=ui.querySelector('.last-find');
-   info.textContent=q.name+' · '+db[i.k]+(i.n>1?' ×'+i.n:'');
+   info.textContent=I.qualityLabel(i.k,i)+' · '+db[i.k]+(i.n>1?' ×'+i.n:'');
    info.style.color=q.color;
-   Sound.play('reveal'+spec[i.k].quality)
+   Sound.play('reveal'+I.rank(i.k,i))
  }
  function reset(){
    shelfScroll=0;
@@ -148,16 +149,17 @@ window.PackUI=(g,ui,helpers)=>{
      if(hud&&group==='raidExtra'&&(!k||off))return '';
      const bare=hud&&!k&&!island&&j===s[group].findIndex(item=>!item);
      if(!atHome&&hud&&!k&&!bare)return '';
-     const n=!k?null:World.armory[k]?.ammo&&count(k)?count(World.armory[k].ammo):
-       World.armory[k]?.branch==='弓弩'&&count(k)?count('stoneArrow')+count('ironArrow'):
+     const n=!k?null:World.armory[k]?.ammo&&count(k)?count(World.armory[k].ammo)+(World.armory[k].ammo==='ammo'?count('armorRound'):0):
+       World.armory[k]?.branch==='弓弩'&&count(k)?count('stoneArrow')+count('ironArrow')+count('blastArrow'):
        spec[k]?.max>1?(island?World.available(s,k,stock):slotCount(k,stock)):null;
      const label=!k?(hud?'切换空手':'空位 · 可绑定物品'):db[k]+(
        island&&v==='seed'?' · 再按换种':World.casters.includes(k)&&g.run&&s.weapon===k?' · 再按切换法术':'');
-     const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||World.weapons.includes(k));
+     const copy=spec[k]?.stage?bound(k):null;
+     const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||World.weapons.includes(k)&&copy?.id===s.weaponId);
      const cls=[active?'active':'',!hud&&swap===key?'swap':'',off?'missing':'',!k?'empty':''].join(' ');
-     const name=label+qualityName(k);
+     const name=label+qualityName(k,copy);
      const binding=hud?`data-go="slot:${key}" aria-pressed="${!!active}" data-name="${name}"`:`data-belt="${key}" title="${name}"`;
-     return `<button class="${cls}" data-group="${group}" ${tint(k)} ${binding} aria-label="${label} ${key}">
+     return `<button class="${cls}" data-group="${group}" ${tint(k,'',copy)} ${binding} aria-label="${label} ${key}">
        <b>${key}</b>${k?ico(k):bare?ico('unarmed'):hud?'<span>·</span>':'<span>＋</span>'}${n===null?'':'<em>'+n+'</em>'}</button>`
    }
    const slots=[...'1234567890XZ'].map(key=>{
@@ -194,12 +196,14 @@ window.PackUI=(g,ui,helpers)=>{
    }
    if(k&&!slotCount(k))return tell('未携带'+db[k]);
    if(k==='med')return g.heal();
-   if(World.casters.includes(k)&&g.run&&s.weapon===k)return slot('T');
-   if(!k||World.weapons.includes(k))return g.bagOp({action:'equip',k:k||'unarmed',id:k?selected(k)?.id:undefined});
+   if(World.casters.includes(k)&&g.run&&s.weapon===k&&bound(k)?.id===s.weaponId)return slot('T');
+   if(!k||World.weapons.includes(k))return g.bagOp({action:'equip',k:k||'unarmed',id:k?bound(k)?.id:undefined});
    const id=g.pack().items.find(i=>i.k===k)?.id;
    if(World.placeables.includes(k))return g.selectCollectible(k,id,key);
    if(Object.hasOwn(World.buildingPlans,k))return home()?helpers.openIsland(World.buildingPlans[k]):tell('回岛后在木屋科技树使用');
    if(Object.hasOwn(World.diagramTargets,k))return g.bagOp({action:'useDiagram',id,k});
+   if(k==='balloon')return tell('请在背包选择战利品，点击「气球回收」');
+   if(World.fieldGoods[k]&&!World.fieldGoods[k].auto)return g.bagOp({action:'field',k,id});
    if(World.potions.includes(k))return g.bagOp({action:'drink',id});
    if(spec[k].packType)return g.bagOp({action:'wear',slot:'back',id});
    if(spec[k].group==='gear'){
@@ -226,6 +230,11 @@ window.PackUI=(g,ui,helpers)=>{
      if(previous>=0)slots[previous]=null
    }
    list[dest.index]=k;
+   if(old&&s.raidCopies)delete s.raidCopies[old];
+   if(spec[k]?.stage&&current()?.k===k&&!external(focus.zone)){
+     s.raidCopies??={};
+     s.raidCopies[k]=current().id
+   }
    const slots=[...s.raidBelt,...s.raidExtra];
    saveBelt(old===s.weapon&&!slots.includes(s.weapon)||!slots.some(Boolean))
  }
@@ -249,17 +258,17 @@ window.PackUI=(g,ui,helpers)=>{
    if(zone==='box'&&pending(i.id)){
      return `<div class="pack-unknown ${upcoming()===i.id?'scanning':''}" data-hidden-id="${i.id}" style="${area}" aria-label="待搜寻">?</div>`
    }
-   const name=db[i.k]+qualityName(i.k)+' ×'+i.n+condition(i),chosen=focus?.zone===zone&&focus.id===i.id;
+   const name=db[i.k]+qualityName(i.k,i)+' ×'+i.n+condition(i),chosen=focus?.zone===zone&&focus.id===i.id;
    const age=zone==='box'?elapsed-(scan.lit.get(i.id)??-Infinity):Infinity;
    // Let the glow trail into the next slot without extending the scan timer.
-   const span=I.quality(i.k).wait+.1,fresh=age<span;
+   const span=I.quality(i.k,i).wait+.1,fresh=age<span;
    const style=area+(fresh?`--span:${span}s;--elapsed:-${age}s;`:'');
    const art={sword:'packedSword',wood:'packedWood',stone:'packedStone'};
    return `<button class="pack-item piece-${i.k} ${spec[i.k].group} ${chosen?'picked':''} ${i.rot?'rotated':''} ${fresh?'new-find':''}"
-     data-object="${i.id}" data-source="${zone}" ${zone==='box'?'data-loot="'+i.k+'"':''} aria-label="${name}" aria-pressed="${chosen}" ${tint(i.k,style)}
+     data-object="${i.id}" data-source="${zone}" ${zone==='box'?'data-loot="'+i.k+'"':''} aria-label="${name}" aria-pressed="${chosen}" ${tint(i.k,style,i)}
      title="${name} · ${w}×${h} · ${kg(I.mass(i))} kg · ${spec[i.k].max===1?'不可堆叠':'每组 '+spec[i.k].max+' 件'} · 每件 ${World.quote(s,i.k).unit} 金币">
      ${ico(art[i.k]||i.k)}${spec[i.k].max>1?'<b>'+i.n+'</b>':''}${(zone==='main'||zone==='pocket')&&inHand(i)?'<i></i>':''}
-     ${spec[i.k].maxDurability?wearMeter(i.k,I.durability(i),''):''}${fresh?'<span class="find-fx" aria-hidden="true"></span>':''}</button>`
+     ${spec[i.k].maxDurability?wearMeter(i,''):''}${fresh?'<span class="find-fx" aria-hidden="true"></span>':''}</button>`
  }
  function right(actions){
    const p=g.pack(),b=packs[p.type],weight=load(p),worn=p.type!=='none';
@@ -299,8 +308,8 @@ window.PackUI=(g,ui,helpers)=>{
        ${stat(bag.icon,'减重',bag.relief+'%')}
      </div>
    </div>
-   <div class="hand-info">${ico(s.weapon)}<small>手持</small><b>${db[s.weapon]}${s.weapon==='knife'?' ×'+count(s.weapon):''}</b>
-     ${weapon&&spec[s.weapon].maxDurability?wearMeter(s.weapon,I.durability(weapon)):''}</div>
+   <div class="hand-info">${ico(s.weapon)}<small>手持</small><b ${weapon?'style="color:'+I.quality(s.weapon,weapon).color+'"':''}>${db[s.weapon]}${s.weapon==='knife'?' ×'+count(s.weapon):''}</b>
+     ${weapon&&spec[s.weapon].maxDurability?wearMeter(weapon):''}</div>
    <div class="trinkets" role="group" aria-label="饰品 · 暂未开放">
      ${Array.from({length:6},(_,n)=>`<span data-accessory="${n+1}" title="饰品 ${n+1} · 暂未开放" aria-disabled="true">${ico('lock')}</span>`).join('')}
      <small>饰品暂未开放</small>
@@ -361,33 +370,35 @@ window.PackUI=(g,ui,helpers)=>{
  }
 
 
- function itemStats(k){
+ function itemStats(k,i){
    const bag=packs[spec[k]?.packType];
    if(bag)return '容量 '+bag.w+'×'+bag.h+' · 减重 '+bag.relief+'%';
    if(World.casters.includes(k))return World.knows(s,k)?'已装配'+db[World.spellFor(s,k)]:'尚未学习，无法施法';
    if(World.crops[k])return '按 '+I.homeKey(s,'seed')+' 切换播种 · 收获'+db[World.crops[k]];
-   if(k==='sword')return AttackAnimations.describe(World.attacks.sword);
-   if(World.armory[k])return World.skills[k].effect
+   if(k==='sword')return AttackAnimations.describe(World.attacks.sword)+' · 伤害 '+(World.scaledDamage(World.swordDamage,I.damageBonus(i))+(World.knows(s,'strength')?5:0));
+   if(World.armory[k])return World.weaponEffect(k,I.damageBonus(i))
  }
  const external=zone=>zone==='box'||shelfIndex(zone)>=0;
  function details(i){
    if(!i?.k||moving||drag?.moving)return '';
    const {k,n}=i,def=spec[k],{w,h}=shape({...i,rot:i.rot!==turn});
-   const info=itemStats(k),{unit,change}=World.quote(s,k);
+   const q=I.quality(k,i),info=itemStats(k,i),{unit,change}=World.quote(s,k);
    const carried=!external(focus.zone),nearby=g.container?.nearby;
    const wear=def.packType&&(carried?I.swapBag(g.pack(),null,i.id):I.swapBag(g.pack(),I.bagGrid(def.packType)));
    const blocked=wear?.error;
    const action=(text,key,off=false,on=false)=>btn(text,'pack:'+key,on?'primary':'',off);
    return `<aside class="item-popover" aria-label="${db[k]}详情">
      <button class="dismiss-item" data-go="pack:info" aria-label="关闭物品详情">×</button>
-     <div class="loot-current" ${tint(k)}>${previewModel(k)}<div><strong>${db[k]}${qualityName(k)}</strong>
-       ${def.maxDurability?wearMeter(k,I.durability(i)):''}
+     <div class="loot-current" ${tint(k,'',i)}>${previewModel(k)}<div><strong>${db[k]}${def.stage?'':qualityName(k)}</strong>
+       ${def.stage?'<small class="weapon-grade">'+I.qualityLabel(k,i)+'</small>':''}
+       ${def.maxDurability?wearMeter(i):''}
        <small>${w}×${h} · ${kg(def.packType?I.mass(i):def.g*quantity)} kg</small>
        ${info?'<small>'+info+'</small>':''}
        ${blocked?'<small class="swap-error">'+blocked+'</small>':wear&&g.pack().type!=='none'?
          '<small>物品转入新包 · '+(wear.outgoing?'旧包放不下，丢在脚边':'旧空包收入新包')+'</small>':''}</div></div>
      ${weaponTags(k)}
      <div class="item-summary">
+       ${def.stage&&q.damage?'<small style="color:'+q.color+'">基础伤害 +'+q.damage+'%'+(def.maxDurability?' · 耐久上限 +'+q.life+'%':'')+'</small>':''}
        <div class="item-description">${esc(def.description)}</div>
        ${g.peer&&g.run&&World.diagrams.includes(k)&&(!carried||!s.bag[k])?'<small>消耗队伍共享的 1 张图纸，只有使用者学会。</small>':''}
        <small>今日收购 ${unit} 金币 / 件　<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'+':''}${change}%</em>${quantity>1?' · 共 '+World.cents(unit)*quantity/100+' 金币':''}</small>
@@ -405,6 +416,8 @@ window.PackUI=(g,ui,helpers)=>{
          k==='med'?action('使用 +45','heal',g.p.hp>=g.p.maxHp,true):'',
          World.potions.includes(k)?action('饮用','drink',k==='stoneSkin'&&!g.run,true):'',
          carried&&World.casters.includes(k)&&World.knows(s,k)?World.spells.filter(id=>World.canCast(s,id)).map(id=>btn(db[id],'spell:'+id+':'+k,id===World.spellFor(s,k)?'chosen':'')).join(''):'',
+         carried&&World.fieldGoods[k]&&!World.fieldGoods[k].auto&&k!=='balloon'?action(g.run?'使用':'远征时使用','field',!g.run,true):'',
+         carried&&g.run&&k!=='balloon'&&!def.packType&&sharedCount(i)&&count('balloon')?action('气球回收 ×'+Math.min(3,quantity,sharedCount(i)),'recover',false,true):'',
          carried&&canDisplay(k)?action('放置','display',false,true):''
        ].join('')}
        ${(carried||!nearby)&&(g.run||home())?action('丢下 ×'+quantity,'leave'):''}
@@ -475,9 +488,9 @@ window.PackUI=(g,ui,helpers)=>{
    const deposits=box.nearby||!box.warehouse&&scan?.pending.size?[]:I.depositItems(p,s,box);
    return {
      takeAll:grids.some(grid=>grid.items.some(visible)),
-     stackTake:grids.some(grid=>grid.items.some(i=>visible(i)&&I.canStack(p,i.k))),
+     stackTake:grids.some(grid=>grid.items.some(i=>visible(i)&&I.canStack(p,i.k,i))),
      putAll:!!deposits.length,
-     stackPut:deposits.some(i=>grids.some(grid=>I.canStack(grid,i.k)))
+     stackPut:deposits.some(i=>grids.some(grid=>I.canStack(grid,i.k,i)))
    }
  }
  function bulkBar(box,state,put){
@@ -530,7 +543,7 @@ window.PackUI=(g,ui,helpers)=>{
    const i=current(),id=i?.id;
    if(key==='toggleRaid'){raidView=!raidView;swap=null;render();return}
    if(key==='clearRaid'){
-     s.raidBelt.fill(null);s.raidExtra.fill(null);
+     s.raidBelt.fill(null);s.raidExtra.fill(null);delete s.raidCopies;
      return saveBelt(true)
    }
    if(key==='prevShelf'||key==='nextShelf')return scrollShelf(key==='prevShelf'?-1:1);
@@ -546,6 +559,11 @@ window.PackUI=(g,ui,helpers)=>{
    if(i&&g.container&&(key==='transfer'||external(focus.zone)&&['wearStore','wear','equip','heal','drink','useDiagram','leave'].includes(key))){
      if(prev!==stamp()){pick(null);render();return tell('物资已变化，请重新选择')}
      return containerAction(i,focus.zone,quantity,['heal','drink','useDiagram'].includes(key)?'consume':key)
+   }
+   if(key==='recover'&&i){
+     const balloon=g.pack().items.find(a=>a.k==='balloon');
+     if(balloon)g.bagOp({action:'field',k:'balloon',id:balloon.id,target:id,good:i.k,n:quantity});
+     pick(null);render();return
    }
    if(key==='turnHero'){rear=!rear;render();return}
    if(key==='moveItem'&&i){moving=true;render();return}
@@ -640,7 +658,7 @@ window.PackUI=(g,ui,helpers)=>{
    const u=(x-rect.left)*b.w/rect.width,v=(y-rect.top)*b.h/rect.height;
    const i=current(),size=shape({...i,rot:i.rot!==turn});
    const match=zonePack(zone).items.find(a=>a.id===+el.closest('[data-object]')?.dataset.object);
-   if(match&&match.k===i.k&&spec[i.k].max>1&&(zone!==focus?.zone||match.id!==focus.id)){
+   if(match&&I.sameStack(match,i)&&spec[i.k].max>1&&(zone!==focus?.zone||match.id!==focus.id)){
      return {grid,zone,x:match.x,y:match.y,...shape(match)}
    }
    const local=drag?.moving&&zone===focus?.zone;
@@ -786,7 +804,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(a.dataset.object){
      const id=+a.dataset.object,i=zonePack(zone).items.find(a=>a.id===id);
      if(focus?.zone===zone&&focus.id===id)pick(null);
-     else if(i&&focus&&i.k===current()?.k&&spec[i.k].max>1)return put(zone,i.x,i.y);
+     else if(i&&focus&&current()&&I.sameStack(i,current())&&spec[i.k].max>1)return put(zone,i.x,i.y);
      else pick(zone,id);
      render();return
    }

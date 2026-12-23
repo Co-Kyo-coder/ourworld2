@@ -269,7 +269,7 @@ window.Ground=(()=>{
      // sampled only when they actually intersect the viewport.
      let tex=null;
      if(!fieldKinds.has(kind)){
-       const tag=w.theme==='lab'?tile:atlas&&kind+(kind==='rug'?tile.room?.role:'')+':'+mask+':'+floor(H(x,z,19)*(mask?3:24));
+       const tag=w.theme==='lab'||kind==='iceLake'||kind==='quaypath'?tile:atlas&&kind+(kind==='rug'?tile.room?.role:'')+':'+mask+':'+floor(H(x,z,19)*(mask?3:24));
        tex=atlas?.get(tag);
        if(!tex){
          tex=new Uint32Array(T*T);
@@ -295,6 +295,23 @@ window.Ground=(()=>{
          case 'tunnel':return pix(r<.08?0x958486:rn<.1?0xc7ae93:band<-.18?0xe4bb87:0xeecf99);
          case 'rock':return pix(r<.07?0x676782:band<-.7?0x8a8794:rn<.18?0xb0a6a2:0x99939c);
          case 'bridge':return pix((dz+.5)*4%1<.11?0x694738:abs(dx)>.42&&n!=='bridge'?0xffce7b:r<.1?0xc98c50:0xe0aa67);
+         case 'clinicEdge':case 'clinicTile':case 'hallTile':{
+           const tile=min(t,abs(dx),abs(dz));
+           if(tile<.022)return pix(k==='hallTile'?0x677778:0x669894);
+           if(k==='clinicEdge')return pix(abs(dx)<.23?0x47a19a:0xb9d8ca);
+           const dark=(dx<0)!==(dz<0);
+           return pix(k==='hallTile'?dark?0x8a9b95:0x9bacab:dark?0xb7d8d2:0xcce6d8)
+         }
+         case 'curb':return pix(t<.08?0x505e61:floor((dx+dz+1)*3)%2?0x37495a:0xe6ae50);
+         case 'carpet':return pix(abs(dz)>.41?0xe3b879:abs(abs(dx)+abs(dz)-.45)<.05?0xb65e4d:0x963f45);
+         case 'iceLake':{
+           const fracture=abs(sin(x*.96+dx+sin(z+dz)*.32+(z+dz)*.57));
+           return pix(fracture<.025?0xe0fafa:band>.35?0x93d4e1:rn<.18?0x9cdeea:0x79b9d5)
+         }
+         case 'quaypath':{
+           const seam=min(abs((x+dx+.5)%3),abs((z+dz+.5)%2));
+           return pix(seam<.04?0x485d61:seam<.08?0xa6a991:band<-.6?0x657b68:r<.12?0x738689:rn<.14?0x849396:0x889994)
+         }
          case 'steel':case 'guide':{
            if(w.theme==='lab'){
              // Large staggered steel plates, lit route edges and drainage
@@ -400,6 +417,7 @@ window.Ground=(()=>{
  // shadows follow the viewer continuously and lamp falloff crosses tile edges.
  // Keep vertical faces on their owning tile, even at a fractional camera yaw.
  function lightMap(W,L,ox,oy,ids,heights,cells,cache,highest){
+   const Y=Iso.Y;
    const N=5,r=(N-1)/2,canvas=canv(W,L),ctx=canvas.getContext('2d');
    const img=ctx.createImageData(W,L),pixels=new Uint32Array(img.data.buffer);
    const [ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
@@ -478,14 +496,15 @@ window.Ground=(()=>{
    }
    function update(left,top,width,height){
      const pad=24,sw=width+pad*2,sh=height+pad*2;
+     const heightRatio=Iso.Y/19.5,Y=Iso.Y,view=Iso.projection();
      if(sw!==W||sh!==L){
        W=canvas.width=shadow.width=sw;L=canvas.height=shadow.height=sh;
        sc.imageSmoothingEnabled=ctx.imageSmoothingEnabled=false;
        img=ctx.createImageData(W,L);pixels=new Uint32Array(img.data.buffer);
        ids=new Uint16Array(W*L);heights=buf.heights=new Int16Array(W*L);
        if(w.levels)buf.tops=new Int16Array(ceil(W/16)*ceil(L/16));
-     }else if(turn===Iso.turn&&abs(left+pad-ox)<pad&&abs(top+pad-oy)<pad)return;
-     turn=Iso.turn;lighting=null;
+     }else if(turn===view&&abs(left+pad-ox)<pad&&abs(top+pad-oy)<pad)return;
+     turn=view;lighting=null;
      out.ox=ox=left+pad;out.oy=oy=top+pad;
      if(!w.home){
        // The circumscribed world-space circle also covers tall sprites and
@@ -551,7 +570,8 @@ window.Ground=(()=>{
      // A vertical face projects to one continuous span per screen column.
      const [vx,vz]=Iso.world(10/22,1);
      for(const face of walls){
-       const {x,z,mx,mz,top,bottom,id,kind}=face;
+       const {x,z,mx,mz,id,kind}=face;
+       const top=face.top*heightRatio,bottom=face.bottom*heightRatio;
        if(mx*vx+mz*vz<=1e-8)continue;
        const dx=mx?bx:ax,dy=mx?by:ay;
        const u=ox+ax*x+bx*z-.5,v=oy+ay*x+by*z-.5;
@@ -564,7 +584,7 @@ window.Ground=(()=>{
          for(let j=start,i=start*W+k;j<endY;j++,i+=W){
            const h=round(y-j);
            if(heights[i]>=h)continue;
-           pixels[i]=tex[((top-y+j)|0)*T+src];heights[i]=h;ids[i]=id
+           pixels[i]=tex[(((top-y+j)/heightRatio)|0)*T+src];heights[i]=h;ids[i]=id
          }
        }
      }
@@ -584,7 +604,7 @@ window.Ground=(()=>{
        if(u<-95||u>W+65||v<-45||v>L+45)continue;
        const k=o.kind,dims=World.size[k];
        if(!dims&&k!=='crate')continue;
-       const tree=k==='pine'||k==='apple',tall=tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market'].includes(k);
+       const tree=k==='pine'||k==='apple',tall=tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k);
        const [a,b]=o.site?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
        mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?89:width+5,tall?38:height+2,tall?42:height+3,()=>{

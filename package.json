@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node tools/build.cjs",
     "start": "node server.cjs",
-    "test": "node tests/camera.cjs && node tests/scene.cjs && node tests/arrows.cjs && node tests/portraits.cjs && node tests/vision.cjs && node tests/jump.cjs && node tests/carry.cjs && node tests/maps.cjs && node tests/combat.cjs && node tests/machines.cjs && node tests/wear.cjs && node tests/item-models.cjs && node tests/loot-ui.cjs && node tests/island.cjs && node tests/crafting-ui.cjs && node tests/inventory.cjs && node tests/durability.cjs && node tests/display.cjs && node tests/journey.cjs && node tests/network.cjs"
+    "test": "node tests/camera.cjs && node tests/scene.cjs && node tests/arrows.cjs && node tests/portraits.cjs && node tests/vision.cjs && node tests/jump.cjs && node tests/carry.cjs && node tests/maps.cjs && node tests/expeditions.cjs && node tests/combat.cjs && node tests/machines.cjs && node tests/wear.cjs && node tests/item-models.cjs && node tests/loot-ui.cjs && node tests/island.cjs && node tests/commerce.cjs && node tests/crafting-ui.cjs && node tests/inventory.cjs && node tests/durability.cjs && node tests/display.cjs && node tests/journey.cjs && node tests/reconnect.cjs && node tests/network.cjs"
   },
   "engines": {
     "node": ">=22.15.0"

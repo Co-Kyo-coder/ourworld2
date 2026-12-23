@@ -19,7 +19,7 @@
   </div>
  </div>
  <div id="boss" class="frame" hidden>
-  <strong>霜眼</strong><span id="bossAction"></span><b id="bossValue"></b>
+  <strong id="bossName">霜眼</strong><span id="bossAction"></span><b id="bossValue"></b>
   <div class="meter"><div id="bossHp"></div></div>
   <div id="bossCast"></div>
  </div>
@@ -45,6 +45,9 @@
 </div>
 <div id="veil" hidden><section id="panel" data-texture="piling" role="dialog" aria-modal="true" tabindex="-1" aria-label="岛屿手册"></section></div>
 <div id="toasts" role="status"></div>
+<div id="relink" hidden role="status" aria-live="polite"><section class="frame">
+ <h2 id="linkTitle"></h2><strong id="linkTime"></strong><p id="linkHint"></p>
+</section></div>
 <input id="inSkin" type="file" accept=".json,application/json" hidden>
 <input id="inResident" type="file" accept=".json,application/json" hidden>
 <input id="inSave" type="file" accept=".json,application/json" hidden>

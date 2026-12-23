@@ -283,14 +283,30 @@ test('automatic aiming needs light, while a manually directed shot still works i
   }
 });
 
-test('night lighting reaches the landings and interaction points on all three floors',()=>{
+test('a random rescue carries its night light after leaving the spawn point',()=>{
+  for(const name of ['01-snowpost','02-tideport']){
+    const g=Game.create(undefined,{vision:true,rescueRandom:()=>0});
+    g.s.minute=0;g.start(require('../maps/'+name+'.json'));
+    const npc=g.w.objects.find(o=>o.kind==='friend'&&!o.keyNpc);
+    assert(npc);
+    Object.assign(g.p,{x:npc.x,z:npc.z,y:npc.y});
+    assert.equal(g.sight().light(npc),1);
+    g.interact(npc);
+    const ally=g.run.allies[0];assert(ally);
+    assert.equal(g.sight().light(ally),1);
+    ally.z+=1;g.p.z+=1;assert.equal(g.sight().light(ally),1)
+  }
+});
+
+test('night lighting reaches the landings and interaction points on both islands and their underground floors',()=>{
   const snow=require('../maps/01-snowpost.json');
-  for(const map of [snow,snow.basement,require('../maps/02-tideport.json')]){
+  const port=require('../maps/02-tideport.json');
+  for(const map of [snow,snow.basement,port,port.basement]){
     const g=island();
     g.s.minute=0;g.start(map);
     assert(g.sight().visible(g.p),map.name+' landing');
     for(const o of g.w.objects){
-      if(!['door','hatch','npc','sign','radio','friend','crate','console','exit','lift'].includes(o.kind))continue;
+      if(!['door','stairs','hatch','npc','sign','radio','friend','crate','console','exit','lift'].includes(o.kind))continue;
       g.p.x=o.x;g.p.z=o.z+(o.kind==='door'?1:0);
       assert(g.sight().visible(o),map.name+' '+o.kind+' '+[o.x,o.z]);
     }

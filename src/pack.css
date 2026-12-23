@@ -333,7 +333,7 @@
 .last-find{min-height:1.55em;line-height:1.4;text-align:center;font-size:14px;font-weight:700;letter-spacing:.03em}
 .loot-current[data-quality]{display:flex;gap:10px;align-items:center;flex:1 1 auto;min-width:0}
 .loot-current[data-quality]>div{min-width:0}
-.loot-current[data-quality] strong{color:var(--tint)}
+.loot-current[data-quality] strong,.loot-current .weapon-grade{color:var(--tint)}
 .item-model{image-rendering:pixelated;width:78px;aspect-ratio:1;flex:none;
  background:radial-gradient(ellipse 60% 36% at 50% 68%,color-mix(in srgb,var(--tint) 21%,transparent),transparent)}
 :is(#hotbar,.belt) button[data-quality]:not([data-quality="0"])::after{content:"";position:absolute;left:6%;bottom:32%;width:6px;height:6px;transform:rotate(45deg);background:var(--tint);box-shadow:0 0 0 1px var(--ink);pointer-events:none}

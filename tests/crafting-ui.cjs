@@ -18,7 +18,8 @@ function station(kind,t){
   if(kind==='cabin')Object.assign(g.p,{x:-3.7,z:-.4});
   else{
     s.learned.push(kind);
-    wh.seed(s,World.recipes[kind]);
+    wh.seed(s,World.originalRecipes[kind]);
+    assert(g.award(Object.fromEntries(Object.entries(World.originalRecipes[kind]).map(([k,v])=>[k,v*2]))));
     const factory=kind==='factory';
     if(factory){
       Object.assign(g.p,{x:4,z:3});
@@ -249,12 +250,12 @@ test('one warehouse scan updates both costs and remaining construction counts',(
   Object.defineProperty(grid,'items',{get(){reads++;return items}});
   ui.open('build');fire('buildGroup:家具');ui.updateHotbar();
   assert.match(buildBar.innerHTML,/仓库 4"/);
-  assert(buildBar.innerHTML.includes('椅子，可建 '+(s.bag.wood+4)+' 件'));
+  assert(buildBar.innerHTML.includes('椅子，可建 '+Math.floor((s.bag.wood+4)/3)+' 件'));
   assert.equal(reads,1);
   Inventory.take(grid,'wood',1);
   ui.updateHotbar();
   assert.match(buildBar.innerHTML,/仓库 3"/);
-  assert(buildBar.innerHTML.includes('椅子，可建 '+(s.bag.wood+3)+' 件'))
+  assert(buildBar.innerHTML.includes('椅子，可建 '+Math.floor((s.bag.wood+3)/3)+' 件'))
 });
 
 test('the bridge keeper speaks before dropping two gifts, once per expedition',()=>{
@@ -325,7 +326,7 @@ for(const [kind,root,products] of [
 test('selecting only previews, planning reserves materials and finished goods wait for collection',t=>{
   const {g,s,ui,button,click,fire,elements:{panel}}=station('smithy',t);
   s.learned.push('furnace','knife');
-  wh.seed(s,{iron:6});
+  wh.seed(s,{iron:12});
   const counts=()=>['wood','iron','knife'].map(k=>World.available(s,k));
   const [wood,iron,knives]=counts();
   g.useNearby();g.notice=ui.notice;
@@ -336,16 +337,16 @@ test('selecting only previews, planning reserves materials and finished goods wa
   assert.deepEqual(counts(),[wood,iron,knives]);
   click('make:knife');
   assert.match(panel.innerHTML,/制作中/);
-  assert.deepEqual(counts(),[wood-2,iron-4,knives]);
+  assert.deepEqual(counts(),[wood-6,iron-12,knives]);
   t.mock.timers.tick(World.batchTime.knife);
   fire('collect:0');assert(!button('collect:0'));
   assert.equal(s.orders.length,1);
-  assert.deepEqual(counts(),[wood-2,iron-4,knives]);
+  assert.deepEqual(counts(),[wood-6,iron-12,knives]);
   t.mock.timers.tick(World.batchTime.knife);
   assert(button('collect:0'));assert(!button('cancelCraft:0'));
-  assert.deepEqual(counts(),[wood-2,iron-4,knives]);
+  assert.deepEqual(counts(),[wood-6,iron-12,knives]);
   click('collect:0');fire('collect:0');
-  assert.deepEqual(counts(),[wood-2,iron-4,knives+12]);
+  assert.deepEqual(counts(),[wood-6,iron-12,knives+12]);
   assert.match(panel.innerHTML,/已收取 飞刀 ×12/);
   assert(!s.orders.length)
 });
@@ -404,6 +405,26 @@ test('crafting preview and queue use the current worker speed',t=>{
   click('make:charcoal');assert.equal(s.orders[0].end-Date.now(),1080);
   assert.match(panel.innerHTML,/--time:1080ms/);
   t.mock.timers.tick(1080);click('collectAll');assert(!s.orders.length)
+});
+
+test('resident effect status distinguishes an inactive job, a shipment, selling out and a missed day',()=>{
+  const {g,s,ui,click,button,elements:{panel}}=station('market');
+  s.marketSeed=0;s.coins=1000;
+  s.friends.push({skin:World.herbalist,job:'idle'});
+  g.useNearby();
+  assert.match(panel.innerHTML,/草药商 · 未生效/);
+  assert.match(panel.innerHTML,/50% 概率额外上架硝磺草种子/);
+  click('worker:0:trade');assert.match(panel.innerHTML,/草药商 · 已生效/);
+  ui.open('');g.useNearby();
+  assert.match(panel.innerHTML,/硝磺草种子已上架/);
+  const limit=World.shelf(s).find(i=>i.k==='sulfurSeed').limit;
+  click('offer:sulfurSeed');
+  for(let i=0;i<limit;i++)click('buy:sulfurSeed');
+  assert.match(panel.innerHTML,/硝磺草种子已售罄/);
+  assert.match(button('buy:sulfurSeed'),/disabled/);
+  s.day++;ui.open('');g.useNearby();
+  assert.match(panel.innerHTML,/硝磺草种子今日未到货/);
+  assert(!button('offer:sulfurSeed'))
 });
 
 test('unattended markets lead to work assignments, then show the manager and live quotes',()=>{
@@ -610,12 +631,15 @@ test('learning the short sword unlocks a regular recipe even with a starter swor
   assert(World.knows(s,'sword'));
   assert.equal(s.bag.sword,1);
   assert.deepEqual(materials(),before.map(n=>n-1));
-  assert.doesNotMatch(elements.panel.innerHTML,/强化短剑|短剑强化|强化至/);
+  assert.match(button('upgradeRecipe:sword'),/disabled/);
+  s.coins=50;click('pattern:sword');click('upgradeRecipe:sword');
+  assert.equal(s.coins,30);assert.equal(World.forgeLevel(s,'sword'),1);
+  assert.match(elements.panel.innerHTML,/强化至 \+2/);
   click('production:smithy');
   assert(recipes().has('sword'));
   make('sword');
   assert.match(elements.panel.innerHTML,/武器标签[^]*?近战[^]*?冷兵器[^]*?单手[^]*?匕首/);
-  assert.deepEqual(materials(),before.map(n=>n-3));
+  assert.deepEqual(materials(),before.map(n=>n-7));
   assert.equal(s.bag.sword,2);
   assert.equal(s.pack.items.filter(i=>i.k==='sword').length,2);
   assert(!Object.hasOwn(s,'upgrade'));
@@ -776,17 +800,51 @@ test('owned casting tools and learned spells do not add loadout controls',()=>{
   assert(recipes().has('book'));
 });
 
+test('trade station sells only the selected weapon quality',()=>{
+  const {g,s,click,button,elements:{panel}}=station('market');
+  s.friends.push({skin:World.herbalist,job:'trade'});
+  assert(g.award({gun:2}));
+  assert(g.award({gun:1},{},false,4));
+  g.useNearby();click('trade:sell');click('offer:gun');
+  assert.match(panel.innerHTML,/传说 ×1/);
+  click('saleRank:gun:4');
+  assert(button('sell:gun:4'));assert(!button('sellAll:gun:4'));
+  click('saleRank:gun:0');click('sellAll:gun:0');
+  assert.deepEqual(g.saleItems('gun').map(i=>i.quality),[4])
+});
+
+test('queued batches keep their quality through save and pickup',t=>{
+  const {g,s,click,elements}=station('factory',t);
+  s.blueprints.push('sulfur');
+  const storage=new Map();
+  t.mock.method(localStorage,'getItem',key=>storage.get(key));
+  t.mock.method(localStorage,'setItem',(key,val)=>storage.set(key,val));
+  s.learned.push('furnace','powder','ammo','gun');
+  wh.seed(s,{iron:30,wood:16});
+  const rolls=[0,4];
+  t.mock.method(Inventory,'rollQuality',()=>rolls.shift());
+  g.useNearby();
+  click('craft:gun');
+  assert.match(elements.panel.innerHTML,/第 1 阶段 · 随机品质/);
+  assert(g.planCraft('gun',2));
+  const h=Game.create(),order=h.own.orders[0];
+  assert.deepEqual(order.qualities,[0,4]);
+  t.mock.timers.tick(2*World.craftTime(s,'gun'));
+  assert(h.resolveOrder(order));
+  assert.deepEqual(h.pack().items.filter(i=>i.k==='gun').map(i=>[i.quality,i.durability]),[[0,120],[4,480]])
+});
+
 test('guns can be crafted again while carried or stored',t=>{
   const {g,s,ui,make,elements}=station('factory',t);
   s.learned.push('furnace','powder','ammo','gun','knife');
-  wh.seed(s,{iron:20,wood:12});
+  wh.seed(s,{iron:40,wood:24});
   g.useNearby();
   make('gun');
   const first=g.pack().items.find(i=>i.k==='gun');
   first.durability=4;
   make('gun');
   const guns=g.pack().items.filter(i=>i.k==='gun');
-  assert.deepEqual(guns.map(Inventory.durability),[4,Inventory.spec.gun.maxDurability]);
+  assert.deepEqual(guns.map(Inventory.durability),[4,Inventory.maxLife(guns[1])]);
   ui.open('');
   for(const item of guns)assert(wh.move(g,{id:item.id}));
   assert.equal(wh.count(s,'gun'),2);
@@ -806,6 +864,7 @@ test('knives come in a stack at the smithy',t=>{
   click('craft:knife');
   assert.match(elements.panel.innerHTML,/飞刀 ×6/);
   assert.match(elements.panel.innerHTML,/每次投出消耗 1 把/);
+  t.mock.method(Inventory,'rollQuality',()=>2);
   make('knife');make('knife');
   assert.equal(s.bag.knife,12);
   assert.deepEqual(g.pack().items.filter(i=>i.k==='knife').map(i=>i.n),[12])
@@ -814,7 +873,7 @@ test('knives come in a stack at the smithy',t=>{
 test('crafting another magic book does not require storing the first one',t=>{
   const {g,s,make}=station('enchant',t);
   s.learned.push('book','magicBook');
-  wh.seed(s,{book:2,herb:4});
+  wh.seed(s,{book:6,herb:12});
   g.useNearby();
   make('magicBook');make('magicBook');
   assert.equal(s.bag.magicBook,2);
@@ -918,4 +977,33 @@ test('display mode gives mouse and touch instructions, then names the item to co
   fire('dropCollectible');prompt();
   assert(!g.display&&actions.hidden);
   assert.equal(g.run.drops.at(-1).loot.watch,1)
+});
+
+test('armoury counter follows its own resident and transfers the previewed quality once',()=>{
+  const {g,s,ui,click,button,elements:{panel}}=station('armsMarket');
+  const shop=s.objects.find(o=>o.kind==='armsMarket');
+  s.marketSeed=532;s.coins=1000;
+  s.friends.push({skin:World.herbalist,job:'idle'},{skin:2,job:'idle'});
+  const general={kind:'market',x:4,z:3,y:0,built:true};
+  s.objects.push(general);
+  World.markets(s);
+  g.action('worker',1,'trade',general.stall);
+  g.useNearby();assert.equal(ui.page,'house');
+  assert.match(button('worker:0:trade:'+general.stall),/disabled/);
+  click('worker:0:trade:'+shop.stall);ui.open('');
+  g.useNearby();assert.equal(ui.page,'market');
+  assert.equal(g.counter.clerk,s.friends[0]);assert.equal(g.counter.station,shop);
+  assert(!button('trade:sell'));assert.match(panel.innerHTML,/今日军备/);
+  const lot=World.armsShelf(s,shop).find(i=>i.quality>0);assert(lot);
+  click('offer:'+lot.k);
+  assert.equal(g.counter.item,lot.k);
+  assert.match(panel.innerHTML,new RegExp(Inventory.qualityLabel(lot.k,lot)));
+  click('buy:'+lot.k);
+  const got=g.pack().items.find(i=>i.k===lot.k&&i.quality===lot.quality);
+  assert(got);assert.equal(got.durability,Inventory.maxLife(lot));
+  assert.equal(s.coins,World.cents(1000-lot.price)/100);
+  assert.equal(World.armsShelf(s,shop).find(i=>i.k===lot.k).left,9);
+  click('manageClerk');assert.equal(ui.page,'house');assert(!g.counter);
+  click('worker:0:trade:'+shop.stall);
+  assert(!World.hasTrader(s,shop));assert(World.hasTrader(s,general))
 });

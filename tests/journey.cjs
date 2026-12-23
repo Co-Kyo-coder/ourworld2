@@ -327,6 +327,10 @@ for(const route of [0,1]){
   Object.assign(g.run.allies[0],{x:snow.exit[0],z:snow.exit[1]});
   use(g,'exit');frames(g,151);
   assert(ctx.World.hasHerbalist(s));
+  s.marketSeed=0;
+  g.action('buy','sulfurSeed');assert(!s.bag.sulfurSeed);
+  g.action('worker',0,'idle');
+  g.action('worker',s.friends.findIndex(f=>f.skin===ctx.World.herbalist),'trade');
   g.action('buy','sulfurSeed');assert.equal(s.bag.sulfurSeed,3);
   g.select('pick');g.work({x:-2,z:1,y:0,o:g.w.obstacle(-2,1)});
   assert(!g.has('market'));
@@ -335,6 +339,8 @@ for(const route of [0,1]){
   at(g,5,4);
   collect(g,6,4); collect(g,4,5);
   at(g,1,3);
+  const shelf=wh.building(s);
+  shelf.grid=ctx.Inventory.insert(shelf.grid,ctx.World.recipes.factory).pack;
   build(g,'factory',4,4);
   g.action('craft','gun');assert(!s.bag.gun);
   at(g,0,1);
@@ -358,7 +364,7 @@ for(const route of [0,1]){
   g.action('craft','iron');assert.equal(s.bag.iron,iron+1);
   g.action('learn','ammo');
   assert(ctx.World.knows(s,'ammo'));
-  assert(g.award(ctx.World.skills.gun.cost));g.action('learn','gun');g.action('craft','gun');
+  assert(g.award(ctx.World.plans.gun));assert(g.award(ctx.World.skills.gun.cost));g.action('learn','gun');g.action('craft','gun');
   assert.equal(s.weapon,'gun');
   g.select('sulfurSeed');g.work(plot);g.select('water');g.work(plot);g.tick(ctx.World.cropTime,{});g.work(plot);
   g.action('craft','powder');
@@ -393,11 +399,11 @@ for(const route of [0,1]){
   at(h,0,-1);
   collect(h,.1,-3.2); collect(h,1,-3);
   at(h,1,1);
-  build(h,'greenhouse',1,-2);
+  assert(h.award(ctx.World.recipes.greenhouse));build(h,'greenhouse',1,-2);
   assert(wh.unload(h),'clear contiguous space for the bow after random finds');
   h.action('craft','bow');assert(!h.own.bag.bow);
   assert(h.award(ctx.World.skills.stoneArrow.cost));h.action('learn','stoneArrow');
-  assert(h.award(ctx.World.skills.bow.cost));h.action('learn','bow');h.action('craft','bow');
+  assert(h.award(ctx.World.skills.bow.cost));h.action('learn','bow');assert(h.award(ctx.World.plans.bow));h.action('craft','bow');
   assert.equal(h.own.weapon,'bow');
 }
 
@@ -486,7 +492,7 @@ for(const route of [0,1]){
   assert.equal(ctx.Combat.frostEye(g.run.c).hp,eye.maxHp);
   g.p.hp=0;frames(g,1);
   assert(g.w.home && !g.run && !g.own.log[0].success);
-  assert.equal(g.own.bag.weatherLog,1);
+  assert(!g.own.bag.weatherLog);assert.equal(g.own.log[0].loot.weatherLog,1);
 }
 
 // A failed expedition must not register tech, deposit loot or remove the
@@ -495,13 +501,14 @@ for(const route of [0,1]){
   const {g,ctx,storage}=tab(), [snow,port]=ctx.Maps;
   g.action('sleep');
   assert.equal(g.own.day,2,'sleeping at dawn advances a day');
-  const bag=JSON.stringify(g.own.bag), candidate=g.own.queue[0];
+  const candidate=g.own.queue[0];
   g.start(snow);
   use(g,'npc');use(g,'door');use(g,'crate','blueprint');use(g,'friend');
   g.p.hp=0;
   frames(g,1);
   assert(g.w.home && !g.run && !g.own.log[0].success);
-  assert.equal(JSON.stringify(g.own.bag),bag);
+  assert.equal(g.own.pack.type,'none');assert.equal(g.own.pack.items.length,0);
+  g.own.pack.type='canvas';
   assert.equal(g.own.queue[0],candidate);
   assert(!tab(storage).g.own.blueprints.length);
   g.start(snow);
@@ -550,6 +557,7 @@ for(const route of [0,1]){
 {
   const a=tab(),h=a.g;
   h.action('learn','smithy');
+  assert(h.award(a.ctx.World.recipes.smithy));
   build(h,'smithy',-2,1);
   const cost=a.ctx.World.skills.furnace.cost;
   assert(h.award(cost));
@@ -592,7 +600,7 @@ for(const route of [0,1]){
   assert(h.coop.learned.includes('haste')&&!h.coop.learned.includes('magicBook'));
   h.s.minute=720;
   const wood=h.own.bag.wood;
-  for(const [kind,key,count] of [['apple','wood',4],['pine','wood',5],['rock','stone',4],['ore','ironOre',4]]){
+  for(const [kind,key,count] of [['apple','wood',4],['pine','wood',5],['rock','stone',4],['ore','ironOre',4],['bush','bushSeed',1]]){
     const node=h.w.objects.find(o=>{
       if(o.kind!==kind||h.w.floor(o.x,o.z+1)!==o.y)return false;
       at(h,o.x,o.z+1,h.peer);
@@ -627,9 +635,10 @@ for(const route of [0,1]){
     assert.equal(player.own.bag.wood,wood+9);
     assert.equal(player.own.bag.turnip,1);
     assert.equal(player.own.bag.ironOre,5);
+    for(const seed of ['pineSeed','appleSeed','bushSeed'])assert.equal(player.own.bag[seed],1);
   }
   assert.equal(v.own.bag.collector,1);
-  assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,26);
+  assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,25);
   assert(!h.own.bag.collector)
 }
 
@@ -916,7 +925,8 @@ for(const route of [0,1]){
   h.p.hp=h.peer.hp=0;
   both(2);
   assert(!h.run && !v.run && !h.own.log[0].success && !v.own.log[0].success);
-  assert.equal(h.own.bag.ammo,previous);
+  assert(!h.own.bag.ammo);assert(h.own.log[0].loot.ammo>=previous);
+  h.own.pack.type=v.own.pack.type='canvas';
   assert.equal(v.own.returned,1);
 
   const first=a.ctx.Skins.builtins.length;
@@ -938,7 +948,7 @@ for(const route of [0,1]){
   const offline={room:null,visits:[],requests:[]};
   b.net.state(offline);a.net.state(offline);
   assert(!v.guest && !v.run && v.w.home && v.s===v.own);
-  assert.equal(v.own.bag.ammo,guestAmmo);
+  assert(!v.own.bag.ammo);assert.equal(v.own.pack.type,'none');
   assert(!h.peer && h.run);
   use(h,'exit');frames(h,151);
   assert.equal(h.own.returned,2);
@@ -970,7 +980,7 @@ for(const route of [0,1]){
   assert.equal(v.own.spell,'frost');assert.equal(v.own.bag.elixir,0);
   v.bagOp({action:'drink',id:v.pack().items.find(i=>i.k==='manaPotion').id});flush();
   assert.equal(h.peer.mana,100);assert.equal(h.coop.bag.manaPotion,0);
-  h.finish(false,'test');flush();
+  h.finish(true,'test');flush();
   assert.equal(v.own.weapon,'staff');assert.equal(v.own.bag.elixir,0);assert.equal(v.own.bag.manaPotion,0);
   assert(b.ctx.Inventory.valid(v.own.pack,v.own.bag));
   h.start(a.ctx.Maps[0]);flush();

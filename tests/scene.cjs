@@ -112,3 +112,49 @@ for(const restraint of Object.keys(World.restraints)){
   assert.equal(test.run.allies[0].skin,captive.skin)
 }
 console.log('Placement, camera turns, enemy picking, impact, steady aim, motion options and floor reset passed.');
+
+// The live counter uses the island camera, including when the player reverses mid-pan.
+{
+  const canvas=document.createElement('canvas'),home=Game.create(canvas),view=home.view;
+  const post={kind:'market',x:-2,z:1,y:0,built:true};
+  home.s.objects.push(post);
+  home.s.friends.push({skin:World.herbalist,job:'trade'});
+  World.markets(home.s);
+  home.changed(true);
+  view.rotate(home,.45,true);view.zoom(1.25);
+  view.draw(home,.02);
+  const framing=()=>[canvas.width,canvas.height,...view.screen(post.x,post.z,1.4),Iso.turn];
+  const start=framing();
+  const counter={station:post,clerk:World.trader(home.s,post),item:'sword'};
+  assert(counter.clerk);
+  home.counter=counter;
+  view.draw(home,.26);
+  const partial=view.counterLayout.amount;
+  assert(partial>0&&partial<1);
+  assert.notDeepEqual(framing(),start);
+  items.length=0;
+  view.draw(home,.7);
+  assert.equal(view.counterLayout.amount,1);
+  assert.equal(Iso.turn,start.at(-1));
+  const [x,y]=view.screen(post.x,post.z,1.4);
+  assert(Math.abs(x-canvas.width/2)<=1);
+  assert(Math.abs(view.screen(post.x,post.z+1,1.4)[0]-x)<=1);
+  assert(Math.abs(view.screen(post.x,post.z+1,1.4)[1]-y)<(y-view.screen(post.x,post.z,2.4)[1])*.2);
+  assert(items.some(o=>o.k==='sword'));
+  home.counter=null;
+  view.draw(home,.2);
+  const returning=view.counterLayout.amount;
+  assert(returning>0&&returning<1);
+  home.counter=counter;view.draw(home,.05);
+  assert(view.counterLayout.amount>returning&&view.counterLayout.amount<1);
+  home.counter=null;view.draw(home,.55);
+  assert.equal(view.counterLayout,null);
+  assert.deepEqual(framing(),start);
+  motion.matches=true;
+  home.counter=counter;view.draw(home,.01);
+  assert.equal(view.counterLayout.amount,1);
+  home.counter=null;view.draw(home,.01);
+  assert.deepEqual(framing(),start);
+  motion.matches=false;
+  view.rotate(home,-.45,true)
+}

@@ -2,12 +2,12 @@ window.World = (()=>{
   'use strict';
   const {hash}=Iso, key=(x,z)=>x+','+z, dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
   const size={cabin:[3.7,2.9],tower:[1.8,1.8],workshop:[2.6,1.8],factory:[3.4,2.6],greenhouse:[3.2,2.5],sofa:[1.9,.96],chair:[.76,.78],bench:[1.6,.7],fence:[1,.45],lamp:[.45,.45],sign:[.6,.5],pine:[.78,.78],apple:[.85,.85],rock:[.86,.86],ore:[.9,.9],bush:[.6,.6],dock:[2,4],boat:[3.1,1.5]};
-  Object.assign(size,{warehouse:[1,1],gym:[2.4,1.6],alchemy:[1.8,.94],smithy:[2.4,1.8],enchant:[1.4,1.4],market:[2.2,1.4],woodDoor:[1,1],fenceGate:[1,1]});
+  Object.assign(size,{warehouse:[1,1],gym:[2.4,1.6],alchemy:[1.8,.94],smithy:[2.4,1.8],enchant:[1.4,1.4],market:[2.2,1.4],armsMarket:[2.2,1.4],supplyMarket:[2.2,1.4],woodDoor:[1,1],fenceGate:[1,1]});
   size.blastFurnace=[2,2];
   const isHomeDoor=kind=>kind==='woodDoor'||kind==='fenceGate';
   const db={
     woodDoor:'木门',fenceGate:'栅栏门',
-    warehouse:'仓库',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',
+    warehouse:'仓库',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',armsMarket:'武器贸易站',supplyMarket:'远行物资站',
     book:'书',magicBook:'魔法书',castingUnit:'施术单元',castingCore:'施术核心',magicCrystal:'具魔结晶',
     slime:'史莱姆召唤',haste:'神行术',
     staff:'简易法杖',unarmed:'空手',ironOre:'铁矿',ingot:'铁锭',charcoal:'木炭',steel:'精钢',
@@ -16,27 +16,31 @@ window.World = (()=>{
     elixir:'生命药水',vigor:'活力药水',stoneSkin:'石肤药水',
     manaPotion:'魔力药水',pulse:'星辉弹',fireball:'火球术',frost:'冰霜箭',lightning:'闪电术',
     wisp:'召唤灵火',sentinel:'召唤雷塔',mend:'群体治愈',barrier:'守护结界',
-    scrap:'废零件',lacquer:'漆皮',wire:'旧线圈',vase:'描金瓷瓶',whale:'翡翠鲸雕',watch:'鎏金怀表',
+    bearing:'精密轴承',optic:'瞄准棱镜',sealRing:'耐寒胶圈',hawser:'绞盘钢索',
+    wolfBell:'雪原铜铃',barometer:'极光气压计',conch:'玫瑰海螺',portLamp:'七号码头提灯',
+    pelt:'兽皮',fang:'兽牙',plume:'翎羽',carapace:'蟹甲',scrap:'废零件',lacquer:'漆皮',wire:'旧线圈',vase:'描金瓷瓶',whale:'翡翠鲸雕',watch:'鎏金怀表',
     wood:'木材',stone:'石材',iron:'铁片',block:'草土块',seed:'萝卜种子',spore:'心心草种子',turnip:'白萝卜',herb:'心心草',
     sulfurSeed:'硝磺草种子',sulfur:'硝磺',powder:'火药',ammo:'简易弹丸',shell:'简易霰弹子弹',
-    med:'药膏',core:'精密核心',brassKey:'黄铜钥匙',pass:'港区通行证',blueprint:'易燃易爆物质妥善存储方案书',lens:'聚光镜片',weatherLog:'风暴档案',
+    med:'药膏',core:'精密核心',brassKey:'黄铜钥匙',pass:'港区通行证',blueprint:'易燃易爆物质妥善存储方案书',lens:'聚光镜片',weatherLog:'风暴档案',portLog:'封存航线图',quarantineLog:'隔离记录',
     canvasPack:'帆布行囊',trailPack:'轻行背包',surveyPack:'科考背包',
     helmet:'勘探头盔',armor:'防护甲',sword:'短剑',pick:'采掘镐',carry:'搬运',hoe:'锄头',hammer:'建造锤',water:'洒水壶',
     cabin:'木屋',workshop:'工坊',tower:'灯塔',factory:'枪械厂',greenhouse:'温室',lamp:'路灯',fence:'木栅栏',sofa:'沙发',chair:'椅子',bench:'长椅',sign:'路牌',boat:'帆船',dock:'码头',
-    apple:'苹果树',rock:'石块',ore:'矿石',pine:'松树',bush:'灌木',
+    pineSeed:'松树种子',appleSeed:'苹果树种子',bushSeed:'灌木种子',apple:'苹果树',rock:'石块',ore:'矿石',pine:'松树',bush:'灌木',
     axe:'采集',map:'航海图',bag:'背包',shirt:'衣橱',people:'岛民'
   };
-  const recipes={
+  const materialCost=base=>Object.fromEntries(Object.entries(base).map(([k,n])=>[k,n*3]));
+  const originalRecipes={
     warehouse:{wood:4,stone:2},
     cabin:{wood:10,stone:6},workshop:{wood:6,stone:4},factory:{wood:8,iron:5,core:1},greenhouse:{wood:7,stone:4},
     gym:{wood:5,stone:3,iron:1},alchemy:{wood:4,stone:2},smithy:{wood:4,stone:6,iron:2},
-    blastFurnace:{stone:8,iron:3},enchant:{stone:5,iron:2,core:1},market:{wood:5,stone:2,iron:1},
+    blastFurnace:{stone:8,iron:3},enchant:{stone:5,iron:2,core:1},market:{wood:5,stone:2,iron:1},armsMarket:{wood:6,stone:2,iron:4},supplyMarket:{wood:5,stone:3,iron:2},
     woodDoor:{wood:3},fence:{wood:1},fenceGate:{wood:2},lamp:{wood:1,iron:1},sofa:{wood:4},chair:{wood:1},bench:{wood:2},sign:{wood:1},tower:{stone:12,wood:6,core:1}
   };
+  const recipes=Object.fromEntries(Object.entries(originalRecipes).map(([k,v])=>[k,materialCost(v)]));
   const buildGroups={
     家具:['sofa','chair','bench','lamp','sign'],
     生产:['smithy','blastFurnace','factory','alchemy','enchant'],
-    设施:['warehouse','market','greenhouse','gym','tower'],
+    设施:['warehouse','market','armsMarket','supplyMarket','greenhouse','gym','tower'],
     建筑:['cabin','workshop','woodDoor','fence','fenceGate']
   };
   // Each row branches from an island level. Expanding makes the row available
@@ -50,14 +54,16 @@ window.World = (()=>{
       chair:[{wood:1},'放在屋内或户外，靠近按 F 可以休息。']
     }},
     {cost:{wood:6,stone:4},nodes:{
-      market:[{wood:2,stone:1},'安排至少一名居民负责贸易后，可出售战利品、购买补给。'],
+      market:[{wood:2,stone:1},'每座站需单独指派一名居民值守，可出售战利品、购买补给。'],
+      armsMarket:[{wood:3,iron:2},'每天随机出售当前阶段的武器、护具和背包。需要单独指派一名店员。'],
+      supplyMarket:[{wood:3,iron:1},'指派一名居民担任远行物资商人，出售特殊弹药、药品与野外装备。'],
       factory:[{blueprint:1},'研究和制作火药、弹药与枪械。','这本方案书收在雪松哨站军械库的保管箱里。'],
       blastFurnace:[{blastPlan:1},'用 2 铁矿和 1 木炭炼成 1 精钢，可用于研究和制作简易采集装置。','搜查物资箱、补给柜和重装守卫残骸有机会找到这本书。'],
       woodDoor:[{wood:2},'装在围墙的空位，关门可以遮光。'],
       fenceGate:[{wood:1},'可以透光的门，靠近按 F 开关。']
     }},
     {cost:{wood:9,stone:6,core:1},nodes:{
-      greenhouse:[{lens:1},'使全岛浇过水的作物生长速度提高 70%。','在青苔旧港的船坞寻找聚光镜片。'],
+      greenhouse:[{lens:1},'使全岛浇过水的作物生长速度提高 70%。','在旧港维修船坞寻找镜片。护士站或货运办公室有通行证。'],
       gym:[{stone:2},'锻炼身体，提升生命上限、短剑伤害和体力恢复速度。'],
       lamp:[{iron:1},'夜间照亮道路和周围的设施。'],
       sign:[{wood:1},'标记道路，靠近按 F 查看航行手册。'],
@@ -76,12 +82,15 @@ window.World = (()=>{
       cabinNodes[k]={name:db[k],icon:'house',requires:null,level,cost,effect,hint}
     }
   }
+  cabinNodes.armsMarket.requires=cabinNodes.supplyMarket.requires='market';
   const buildingPlans={lens:'greenhouse'};
   const buildLock=(s,k)=>k==='cabin'||knows(s,k)?'':'请在木屋科技树解锁'+db[k];
   // spore/herb are the basic herb in saves, recipes and map templates.
   // Even a crop grown entirely under the greenhouse bonus takes 30 minutes.
   const greenhouseRate=1.7,cropTime=30*60*greenhouseRate;
-  const crops={seed:'turnip',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur'};
+  const saplings={pineSeed:'pine',appleSeed:'apple',bushSeed:'bush'};
+  const isSapling=k=>Object.values(saplings).includes(k);
+  const crops={seed:'turnip',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur',...saplings};
   const seedChoices=s=>Object.keys(crops).filter(k=>k==='seed'||k==='spore'||available(s,k)>0);
   const rescueChance=.15;
   const restraints={suspended:'放下并解绳',caged:'开笼并解绳',seated:'解开绳索'};
@@ -172,7 +181,19 @@ window.World = (()=>{
   const isCombatTool=k=>k==='unarmed'||weapons.includes(k);
   const mana={max:100,regen:4,potion:60};
   const potions=['elixir','vigor','stoneSkin','manaPotion'];
-  const supplies=['med','knife',...cartridges,'stoneArrow','ironArrow',...potions];
+  const fieldGoods={
+    traumaKit:{name:'军用急救包',price:25,rank:2,g:350,description:'远征时立即恢复 100 点生命。'},
+    stimulant:{name:'兴奋剂',price:30,rank:2,g:100,description:'30 秒内移速提高 25%，体力恢复速度提高 50%。'},
+    adrenaline:{name:'肾上腺素',price:45,rank:3,g:100,description:'20 秒内免疫减速，攻击速度提高 30%。'},
+    armorRound:{name:'穿甲弹',price:40,n:20,rank:2,g:24,auto:true,description:'左轮、卡宾枪和步枪优先装填。对重甲机械和首领额外造成 60% 伤害。'},
+    blastArrow:{name:'高爆箭',price:35,n:10,rank:2,g:45,auto:true,description:'弓弩优先装填。命中后对周围 1.8 格内的其他敌人造成 26 点伤害。'},
+    repairKit:{name:'便携维修箱',price:50,rank:2,g:600,description:'远征中恢复手持武器 50% 的最大耐久。'},
+    flare:{name:'信号弹',price:80,rank:3,g:150,description:'在室外召唤空投，8 秒后送达。附近敌人会被引来。'},
+    beacon:{name:'应急撤离信标',price:150,rank:3,g:450,description:'室外原地建立 45 秒撤离区。全队到齐后按 F，守住 2.5 秒撤离。'},
+    balloon:{name:'物资回收气球',price:120,rank:3,g:300,description:'在室外选中背包里的战利品，点击「气球回收」。最多送回 3 件，阵亡也可取回。'}
+  };
+  for(const [k,v] of Object.entries(fieldGoods))db[k]=v.name;
+  const supplies=['med','knife',...cartridges,'stoneArrow','ironArrow',...potions,...Object.keys(fieldGoods)];
   const spells=['pulse','fireball',...scrollSpells];
   const spellSlot=tool=>tool==='magicBook'?'bookSpell':'spell';
   const spellFor=(s,tool=s.weapon)=>s[spellSlot(tool)];
@@ -210,7 +231,7 @@ window.World = (()=>{
       fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，用播种工具切换种子，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
     }},
     factory:{name:'火器',icon:'gun',nodes:{
-      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:s=>'护送'+(s.residentNames?.[herbalist]||'芽芽')+'回岛，在贸易站购买硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
+      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:s=>'护送'+(s.residentNames?.[herbalist]||'芽芽')+'回岛，安排她值守普通贸易站，有机会买到硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
       ammo:{name:db.ammo,icon:'ammo',requires:['powder','furnace'],effect:'制作基础弹药，开启左轮与卡宾枪图纸。',cost:{powder:1,iron:1}},
       shell:{name:db.shell,icon:'shell',requires:'ammo',effect:'制作霰弹。每发可同时射出 5 颗弹丸。',cost:{ammo:3,iron:1}}
     }},
@@ -230,19 +251,47 @@ window.World = (()=>{
       barrier:scrollSpell('barrier','支援','为自己和附近同伴提供 40 点护盾')
     }}
   };
-  for(const [k,a] of Object.entries(armory)){
-    plans[k]=a.make;
-    const damage=a.damage+(a.pellets>1?' × '+a.pellets:'');
+  const swordDamage=24;
+  const scaledDamage=(damage,bonus=0)=>Math.round(damage*(100+bonus)/100);
+  function weaponEffect(k,bonus=0){
+    const a=armory[k],base=scaledDamage(a.damage,bonus);
+    const damage=base+(a.pellets>1?' × '+a.pellets:'');
     const {steps,charge}=attacks[k];
-    a.action=AttackAnimations.describe(attacks[k]);
-    const hits=steps.some(step=>step.power)?'一二三四五'[steps.length-1]+'段伤害 '+steps.map(step=>Math.round(a.damage*(step.power??1))).join(' / ')
+    const hits=steps.some(step=>step.power)?'一二三四五'[steps.length-1]+'段伤害 '+steps.map(step=>Math.round(base*(step.power??1))).join(' / ')
       :'伤害 '+damage+' · 间隔 '+a.delay+' 秒';
     const spin=attacks[k].spinThrow;
-    const effect=spin?'按住原地旋转，每秒消耗 '+spin.drain+' 体力，每圈伤害 '+Math.round(a.damage*spin.power)+
-      '。松手掷出 '+spin.range+' 格，命中伤害 '+a.damage+'。靠近落点按 F 捡回。':
+    return spin?'按住原地旋转，每秒消耗 '+spin.drain+' 体力，每圈伤害 '+Math.round(base*spin.power)+
+      '。松手掷出 '+spin.range+' 格，命中伤害 '+base+'。靠近落点按 F 捡回。':
       a.action+' · '+hits+(charge?' · 按住蓄力 '+charge.seconds+' 秒，松开发射':'');
+  }
+  // An armory entry without a recipe is reserved for unique, red-only weapons.
+  const exclusiveWeapon=k=>Object.hasOwn(armory,k)&&!armory[k].make;
+  for(const [k,a] of Object.entries(armory)){
+    if(exclusiveWeapon(k))continue;
+    plans[k]=a.make;
+    a.action=AttackAnimations.describe(attacks[k]);
+    const effect=weaponEffect(k);
     const tree=a.branch==='枪械'?trees.factory:trees.smithy;
     tree.nodes[k]={name:db[k]+'图纸',icon:k,effect,branch:a.branch,requires:a.requires,cost:a.study}
+  }
+  // Expedition parts are paid per weapon, independent of the bulk material multiplier.
+  const components={
+    crossbow:{bearing:1},carbine:{optic:1},shotgun:{sealRing:1},
+    wildCrossbow:{fang:2},fanbow:{plume:3},longbow:{plume:2},rifle:{optic:2},
+    dagger:{fang:1},spear:{pelt:1},greataxe:{pelt:2,sealRing:1},
+    trident:{carapace:2,hawser:1},greatsword:{carapace:3},maul:{bearing:2},anchor:{hawser:2}
+  };
+  const partSources={
+    pelt:'雪松哨站 · 雪狼、野猪等',fang:'雪松哨站 · 雪狼、野猪、巨熊',
+    plume:'雪松哨站 · 雪鸮或青苔旧港 · 海鸥',carapace:'青苔旧港 · 寄居蟹、岩壳巨蟹',
+    bearing:'两岛 · 维修蜘蛛，旧港 · 机械叉车',optic:'两岛 · 安保机器人，雪原 · 狙击无人机，旧港 · 巡检探照机',
+    sealRing:'雪松哨站 · 机械犬、侦察雪橇、除雪者',hawser:'青苔旧港 · 捕捞机械、重型搬运机'
+  };
+  const originalPlans={...plans},bulkPlans={...plans};
+  for(const k of weapons)if(plans[k]){
+    bulkPlans[k]=materialCost(plans[k]);
+    plans[k]={...bulkPlans[k],...components[k]};
+    if(armory[k])armory[k].make=plans[k]
   }
   const skills={};
   for(const [building,tree] of Object.entries(trees)){
@@ -260,7 +309,7 @@ window.World = (()=>{
   }
   function missingSkill(s,k){
     const node=skills[k];
-    if(node.building==='cabin')return !knows(s,k)&&s.level<node.level?'需要岛屿 '+node.level+' 级':'';
+    if(node.building==='cabin'&&!knows(s,k)&&s.level<node.level)return '需要岛屿 '+node.level+' 级';
     if(knows(s,k)&&hasDiagram(s.blueprints,k))return '';
     if(!discoveredSkill(s,k))return node.scroll?'请回岛使用对应卷轴':'请先使用对应图纸';
     const missing=parents(k).filter(id=>!knows(s,id));
@@ -287,40 +336,60 @@ window.World = (()=>{
     }
     return ''
   }
+  const maxForgeLevel=20;
+  const forgeLevel=(s,k)=>s.forgeLevels?.[k]||0;
+  const canForge=k=>weapons.includes(k)&&!exclusiveWeapon(k)&&Object.hasOwn(plans,k);
+  function upgradeCost(s,k){
+    const n=forgeLevel(s,k);
+    return canForge(k)&&knows(s,k)&&n<maxForgeLevel?20+5*n+n*n:null
+  }
   const oldSkills={potency:'elixir',brewing:'vigor',tonic:'stoneSkin',masonry:'saber',loading:'maul',precision:'crossbow',ward:'fireball',blink:'frost',flame:'lightning'};
-  const collectibles=['vase','whale','watch'];
+  const commonArt=['vase','whale','watch'];
+  const collectibles=[...commonArt,'wolfBell','barometer','conch','portLamp'];
   const placeables=[...collectibles,'block'];
-  const sell={scrap:4,lacquer:3,wire:6,magicCrystal:6,vase:85,whale:125,watch:180};
-  const tradeLoot=Object.keys(sell);
-  const expeditionLoot=new Set(['wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','turnip','med','seed','ammo','weatherLog',
+  const sell={pelt:6,fang:10,plume:5,carapace:7,scrap:4,lacquer:3,wire:6,magicCrystal:6,vase:85,whale:125,watch:180};
+  const specialties={bearing:9,optic:14,sealRing:8,hawser:10,wolfBell:160,barometer:235,conch:145,portLamp:235};
+  const tradeLoot=[...Object.keys(sell),...Object.keys(specialties)];
+  const expeditionLoot=new Set([...Object.keys(saplings),...Object.keys(fieldGoods),'ironOre','wood','iron','stone','core','pass','brassKey','blueprint','lens','spore','herb','turnip','med','seed','ammo','weatherLog','portLog','quarantineLog',
     ...forgeLoot,...diagrams,...weapons,...magicLoot,...tradeLoot]);
   // Base bids are per item. Retail offers below are priced per bundle.
   Object.assign(sell,{
     wood:1,stone:1,ironOre:2,iron:3.5,ingot:4,charcoal:1.2,steel:7,block:.8,seed:.75,spore:1.25,herb:2,turnip:2,
     wireSeed:5,softWire:3,fiber:7,sulfurSeed:2,sulfur:2,powder:3,med:4,ammo:.55,shell:1,ironArrow:.6,stoneArrow:.3,
-    core:45,brassKey:24,pass:32,blueprint:60,blastPlan:52,lens:48,weatherLog:150,castingCore:18,castingUnit:26,book:6,
+    core:45,brassKey:24,pass:32,blueprint:60,blastPlan:52,lens:48,weatherLog:150,portLog:120,quarantineLog:150,castingCore:18,castingUnit:26,book:6,
     magicBook:25,staff:35,elixir:8,vigor:9,stoneSkin:12,manaPotion:10,collector:24,
     helmet:22,armor:40,canvasPack:9,trailPack:18,surveyPack:28,sword:12
   });
   for(const k of [...diagrams,...scrolls])sell[k]=scrolls.includes(k)?44:52;
   for(const [k,a] of Object.entries(armory)){
-    const cost=Object.entries(a.make).reduce((total,[id,n])=>total+sell[id]*n,0);
+    if(exclusiveWeapon(k)){sell[k]=a.value??sell.sword;continue}
+    // Preserve ordinary prices independently from the new crafting requirements.
+    const cost=Object.entries(originalPlans[k]).reduce((total,[id,n])=>total+sell[id]*n,0);
     sell[k]=Math.round(cost*120/(count[k]||1))/100
   }
   const shop={
     canvasPack:{n:1,price:15},trailPack:{n:1,price:30},surveyPack:{n:1,price:45},
     wood:{n:4,price:6},stone:{n:4,price:6},iron:{n:2,price:10},med:{n:2,price:12},
+    pineSeed:{n:3,price:6},appleSeed:{n:3,price:6},bushSeed:{n:3,price:5},
     seed:{n:4,price:5},spore:{n:3,price:6},sulfurSeed:{n:3,price:9},ammo:{n:12,price:18},core:{n:1,price:75}
   };
+  Object.assign(sell,{pineSeed:1,appleSeed:1,bushSeed:1});
+  for(const [k,v] of Object.entries(fieldGoods))sell[k]=v.price*.4/(v.n||1);
   const cents=value=>Math.round(value*100);
+  // Append so existing daily prices retain their item index.
+  Object.assign(sell,specialties);
   const productIds=Object.keys(sell);
-  const shelfPool=['wood','iron','surveyPack','med','seed','ammo','stone','core','spore','canvasPack','trailPack'];
+  const shelfPool=['wood','iron','surveyPack','med','seed','ammo','stone','core','spore','canvasPack','trailPack',...Object.keys(saplings)];
+  const stockMultiplier=10;
+  function stationStock(trade,o,k){
+    return {limit:stockMultiplier,left:Math.max(0,stockMultiplier-(trade.armSales?.[o.stall]?.[k]||0))}
+  }
   const newTrade=day=>({day,bought:{},sales:[{},{},{},{}]});
   function tradeDay(s){
     const trade=s.trade;
     if(trade.day!==s.day){
       for(let d=0;d<Math.min(4,s.day-trade.day);d++){trade.sales.unshift({});trade.sales.pop()}
-      trade.day=s.day;trade.bought={}
+      trade.day=s.day;trade.bought={};delete trade.armSales
     }
     return trade
   }
@@ -336,20 +405,94 @@ window.World = (()=>{
     const recent=sales.slice(1).reduce((n,items)=>n+(items[k]||0),0);
     return {unit,price,change,pressure,recent,sold:sales[0][k]||0}
   }
-  function shelf(s){
-    const {bought}=tradeDay(s),seedDay=s.day%2===1;
-    const size=Math.min(seedDay?5:6,4+s.day%3);
+  // Effects belong to the rescued resident, independent of names and player outfits.
+  const effectsByResident={
+    [herbalist]:[{name:'草药商',job:'trade',station:'market',type:'stock',item:'sulfurSeed',chance:.5,salt:947}]
+  };
+  const residentEffects=skin=>effectsByResident[skin]||[];
+  function activeEffects(s,f,station){
+    if(!f||!s.friends.includes(f))return [];
+    return residentEffects(f.skin).filter(e=>f.job===e.job&&(!e.station||
+      station?.kind===e.station&&s.objects.includes(station)&&trader(s,station)===f))
+  }
+  function shelf(s,station){
+    const {bought}=tradeDay(s),shops=markets(s);
+    station??=shops.find(o=>o.kind==='market'&&trader(s,o));
+    if(station&&(station.kind!=='market'||!shops.includes(station)))return [];
+    const size=4+s.day%3;
     const ids=Array.from({length:size},(_,i)=>shelfPool[((s.day-1)*5+i)%shelfPool.length]);
-    if(seedDay&&hasHerbalist(s))ids.push('sulfurSeed');
+    // Roll once per island, effect and day. Moving the clerk cannot reroll or refill stock.
+    for(const effect of activeEffects(s,trader(s,station),station)){
+      if(effect.type==='stock'&&hash(s.day,s.marketSeed,effect.salt)<effect.chance&&!ids.includes(effect.item))
+        ids.unshift(effect.item)
+    }
     return ids.map(k=>{
-      const limit=shop[k].price>=30?1:2+Math.floor(hash(s.day,productIds.indexOf(k),732)*4);
+      const limit=stockMultiplier*(shop[k].price>=30?1:2+Math.floor(hash(s.day,productIds.indexOf(k),732)*4));
       return {k,n:shop[k].n,limit,left:Math.max(0,limit-(bought[k]||0)),...quote(s,k)}
     })
   }
-  const inStock=(s,k)=>shelf(s).some(i=>i.k===k&&i.left>0);
+  const inStock=(s,k,station)=>shelf(s,station).some(i=>i.k===k&&i.left>0);
   const jobs={farm:'种地',craft:'制作',trade:'贸易'};
   const jobCount=(s,job)=>s.friends.reduce((n,f)=>n+(f.job===job?1:0),0);
-  const hasTrader=s=>s.friends.some(f=>f.job==='trade');
+  const isMarket=k=>k==='market'||k==='armsMarket'||k==='supplyMarket';
+  // Coordinates change when a stall is carried. Keep its inventory and clerk on a stable ID.
+  function markets(s){
+    const shops=s.objects.filter(o=>isMarket(o.kind));
+    if(shops.length)s.marketSeed??=Math.floor(Math.random()*0x7fffffff);
+    const ids=new Set();
+    for(const o of shops){
+      if(!Number.isSafeInteger(o.stall)||o.stall>=1e9||o.stall<=0||ids.has(o.stall))o.stall=(s.lastStall||0)+1;
+      s.lastStall=Math.max(s.lastStall||0,o.stall);ids.add(o.stall)
+    }
+    const waiting=[];
+    for(const f of s.friends)if(f.job==='trade'&&!ids.delete(f.stall)){
+      delete f.stall;waiting.push(f)
+    }
+    for(const id of ids){
+      if(!waiting.length)break;
+      waiting.shift().stall=id
+    }
+    return shops
+  }
+  const trader=(s,o)=>o?.stall&&s.friends.find(f=>f.job==='trade'&&f.stall===o.stall);
+  const hasTrader=(s,o)=>markets(s).some(m=>(!o||o===m)&&trader(s,m));
+  const currentStage=1;
+  const equipmentStage={helmet:1,armor:1,canvasPack:1,trailPack:1,surveyPack:1};
+  const weaponPrices=[1,1.5,3,7,20];
+  function armsShelf(s,o){
+    const trade=tradeDay(s);
+    if(o?.kind!=='armsMarket'||!markets(s).includes(o))return [];
+    // Separate daily streams for assortment and quality. Reopening a shop never rerolls it.
+    const seed=o.stall*193+(s.marketSeed||0),random=(i,salt)=>hash(s.day,seed+i,salt);
+    const pool=weapons.filter(k=>!exclusiveWeapon(k)&&Inventory.spec[k].stage===currentStage);
+    const picks=[];
+    for(let i=0;i<4&&pool.length;i++)picks.push(pool.splice(Math.floor(random(i,513)*pool.length),1)[0]);
+    for(const bag of [false,true]){
+      const gear=Object.keys(equipmentStage).filter(k=>equipmentStage[k]===currentStage&&!!Inventory.spec[k].packType===bag);
+      if(gear.length)picks.push(gear[Math.floor(random(+bag,721)*gear.length)])
+    }
+    return picks.map((k,i)=>{
+      const quality=Inventory.spec[k].stage?Inventory.rollQuality(()=>random(i,893)):undefined;
+      const n=k==='knife'?count.knife:1;
+      const base=shop[k]?.price??Math.round(Math.ceil(sell[k]*n*1.75)*weaponPrices[quality??0]);
+      const bid=quote(s,k),price=Math.round(base*(100+bid.change))/100;
+      return {...bid,k,n,quality,base,price,...stationStock(trade,o,k)}
+    })
+  }
+  const planChance=.05;
+  function marketOffers(s,o){
+    if(!markets(s).includes(o))return [];
+    const trade=tradeDay(s);
+    const offer=(k,base,n=1)=>({...quote(s,k),change:0,pressure:0,k,n,base,price:base,...stationStock(trade,o,k)});
+    const lots=o.kind==='market'?shelf(s,o):o.kind==='armsMarket'?armsShelf(s,o):
+      Object.entries(fieldGoods).map(([k,v])=>offer(k,v.price,v.n));
+    const seed=s.marketSeed+o.stall*193;
+    if(hash(s.day,seed,1171)<planChance){
+      const k=diagrams[Math.floor(hash(s.day,seed,1172)*diagrams.length)];
+      lots.unshift(offer(k,Inventory.rank(k)===4?500:200))
+    }
+    return lots
+  }
   const craftBonusPerWorker=25;
   const craftBonus=s=>jobCount(s,'craft')*craftBonusPerWorker;
   const queueSize=8,maxBatches=99;
@@ -366,7 +509,7 @@ window.World = (()=>{
   const batchDuration=(base,bonus)=>Math.round(base*100/(100+bonus));
   const craftTime=(s,k)=>batchDuration(batchTime[k],craftBonus(s));
   const orderTime=(order,bonus)=>order.n*batchDuration(order.base,bonus);
-  const batchCost=(k,n)=>Object.fromEntries(Object.entries(plans[k]).map(([id,m])=>[id,m*n]));
+  const batchCost=(k,n,legacy=false,withParts=true)=>Object.fromEntries(Object.entries((legacy?originalPlans:withParts?plans:bulkPlans)[k]).map(([id,m])=>[id,m*n]));
   const ordersAt=(s,kind)=>s.orders.filter(order=>recipeStation(order.k)===kind);
   // The first unclaimed order is either ready or currently running.
   function craftHeads(s){
@@ -379,7 +522,7 @@ window.World = (()=>{
   }
   function valuables(guard=false,random=Math.random){
     const rare=random()<(guard ? .25 : .06);
-    const pool=rare?collectibles:['scrap','lacquer','wire'];
+    const pool=rare?commonArt:['scrap','lacquer','wire'];
     return {[pool[Math.floor(random()*pool.length)]]:rare?1:1+Math.floor(random()*3)}
   }
   // One extra roll per container. Lockers and guards have better odds.
@@ -395,16 +538,28 @@ window.World = (()=>{
     if(roll<.172)return {stoneArrow:6};
     return {}
   }
-  // Hidden is a research rule. Only item quality gates monster weapons.
+  // Separate rolls keep a trophy from replacing a crafting part or a diagram.
+  // [item, chance, count]
+  const salvage={
+    repair:[['bearing',1,1]],fork:[['bearing',.75,1]],security:[['optic',.35,1]],
+    scanner:[['optic',.8,1]],sniper:[['optic',1,1]],
+    hound:[['sealRing',.65,1]],sled:[['sealRing',1,1]],plow:[['sealRing',1,2]],
+    fisher:[['hawser',1,1]],carrier:[['hawser',1,2],['portLamp',.06,1]],
+    wolf:[['wolfBell',.02,1]],alpha:[['wolfBell',.5,1]],
+    suppressor:[['barometer',.06,1]],frostEye:[['barometer',.3,1]],
+    hermit:[['conch',.04,1]],rockcrab:[['conch',.14,1]],warden:[['portLamp',.3,1]]
+  };
+  // Stage selects the weapon pool. Roll the individual weapon's quality separately.
   function monsterDrop(kind,random=Math.random){
-    const loot=kind==='guard'||kind==='frostEye'?smithDrop(true,random,false):{};
-    if(kind==='frostEye'&&random()<bossDiagramChance){
+    const loot=kind==='guard'||(kind==='frostEye'||kind==='warden')?smithDrop(true,random,false):{};
+    if((kind==='frostEye'||kind==='warden')&&random()<bossDiagramChance){
       loot[diagrams[Math.floor(random()*diagrams.length)]]=1
     }
     if(random()<.002){
-      const pool=weapons.filter(k=>Inventory.spec[k].quality===0);
+      const pool=weapons.filter(k=>!exclusiveWeapon(k)&&Inventory.spec[k].stage===currentStage);
       if(pool.length)loot[pool[Math.floor(random()*pool.length)]]=1
     }
+    for(const [id,chance,n] of salvage[kind]||[])if(random()<chance)loot[id]=n;
     return loot
   }
   function magicDrop(source,random=Math.random){
@@ -466,7 +621,7 @@ window.World = (()=>{
       let plant=x===2?'turnip':x===3?'herb':null;
       plots[key(x,z)]={x,z,y:0,plant,water:!!plant,age:x===2?cropTime:x===3?cropTime/3:0};
     }
-    return {version:1,forgeVersion:7,coins:0,trade:newTrade(1),orders:[],rescueModels:[],learned:[],spell:'pulse',bookSpell:'pulse',day:1,minute:480,level:0,objects,plots,cropTime,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,harvests:0,log:[],cleared:[]};
+    return {version:1,forgeVersion:7,forgeLevels:{},coins:0,trade:newTrade(1),orders:[],rescueModels:[],learned:[],spell:'pulse',bookSpell:'pulse',day:1,minute:480,level:0,objects,plots,cropTime,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,harvests:0,log:[],cleared:[]};
   }
   // Integer cells are indexed by the height of their top face. Gaps remain air.
   const bottom=-5;
@@ -533,7 +688,7 @@ window.World = (()=>{
   }
   // Chunk lists hold references only. Collision, sight and navigation use
   // flat cell indices so no string keys are allocated while moving.
-  const gatherTime={pine:1.6,apple:1.6,rock:2,ore:2.4};
+  const gatherTime={pine:1.6,apple:1.6,bush:1.2,rock:2,ore:2.4};
   const gatherable=k=>Object.hasOwn(gatherTime,k);
   // One forecast per three game hours. Both peers derive it from the island clock.
   const climates={
@@ -558,6 +713,45 @@ window.World = (()=>{
     const a=t*t*(3-2*t),mix=k=>(prev[k]||0)*(1-a)+(next[k]||0)*a;
     return {name:'转'+next.name.slice(-1),light:mix('light'),visibility:mix('visibility'),
       rain:mix('rain'),snow:mix('snow'),fog:mix('fog')}
+  }
+  // One host-selected manifest per departure. Keep object order stable for checkpoints and co-op flags.
+  function voyage(map,seed){
+    if(!map?.events?.length||!map.crossings?.length||map.crossings.some(([a,z,b])=>z+1>=map.h||b>=map.w)||!Number.isInteger(seed))return map;
+    const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
+    const pick=list=>list[Math.floor(rand()*list.length)];
+    const supply=pick(map.events.filter(e=>!e.hot)),danger=pick(map.events.filter(e=>e.hot));
+    const selected=[supply,danger];
+    const objects=map.objects.map(o=>{
+      const event=selected.find(e=>e.x===o.x&&e.z===o.z);
+      if(!event||o.kind!=='crate')return o;
+      const loot={...o.loot};add(loot,event.loot);
+      return {...o,loot,event:event.hot?'alarm':'aid',name:(event.hot?'警戒货箱 · ':'增援物资 · ')+o.name}
+    });
+    const snow=map.theme==='snow';
+    const groups=snow?[['wolf','boar','owl'],['hound','security','drone'],['sled','sniper']]:
+      [['sweeper','crawler','hermit'],['security','scanner','fisher'],['gull','drone']];
+    const enemies=map.enemies.map(e=>{
+      if(e.kind==='alpha'&&rand()>.42)return {...e,kind:'wolf'};
+      const bag=groups.find(list=>list.includes(e.kind));
+      if(!bag||rand()>.4)return e;
+      return {...e,kind:pick(bag)}
+    });
+    // Reinforcements take an existing sentry position, never a random blocked tile.
+    let posts=enemies.filter(e=>!['hare','deer','alpha'].includes(e.kind)&&dist(e,danger)<17&&dist(e,danger)>2);
+    if(posts.length){
+      const index=enemies.indexOf(pick(posts));
+      enemies[index]={...enemies[index],kind:pick(snow?['bear','plow','suppressor']:['riot','carrier','medic']),patrol:true}
+    }
+    // Only overlay open water. No permanent route, lock or authored encounter is removed.
+    const [west,z,east,name]=pick(map.crossings),grid=map.grid.slice();
+    const crossing={x:Math.round((west+east)/2),z,name,event:true};
+    for(let j=z-1;j<=z+1;j++){
+      const row=grid[j];
+      grid[j]=row.slice(0,west)+row.slice(west,east+1).replaceAll('~','=')+row.slice(east+1)
+    }
+    for(let x=west+3;x<east-1;x+=6)if(map.grid[z+1][x]==='~')objects.push({kind:'lamp',low:true,x,z:z+1});
+    const report=name+'开放　补给 · '+supply.name+'　警戒 · '+danger.name;
+    return {...map,grid,objects,enemies,report,crossing,places:[crossing,...map.places,...selected.map(e=>({x:e.x,z:e.z,name:e.hot?'⚠ 警戒货箱':'＋ 增援物资',event:e.hot?'alarm':'aid'}))]}
   }
   function raid(map,rollLoot=true,includeKey=true){
     const {theme,w:width,h:height}=map,lab=theme==='lab',span=12;
@@ -586,12 +780,28 @@ window.World = (()=>{
       const t={x,z,y:base+(kind==='wall'?2:0),kind};
       peak=Math.max(peak,t.y);
       tiles.push(t);cells[z*width+x]=t;chunk(x,z).tiles.push(t);
+      if(map.ice&&x>=map.ice[0]&&x<=map.ice[2]&&z>=map.ice[1]&&z<=map.ice[3]&&c===':')t.kind='iceLake';
+      if(map.crossing&&theme==='snow'&&c==='='&&map.crossing.z-1<=z&&z<=map.crossing.z+1&&Math.abs(x-map.crossing.x)<19)t.kind='iceLake';
+      if(map.id==='tideport'){
+        if(c===':'){
+          t.kind='quaypath';
+          if(z>=193&&x>=122&&x<=130)t.kind='bridge';
+          else if((Math.abs(x-126)===3&&z>126&&z<176)||(z===107&&x>180&&x<225)||((z===112||z===132)&&x>=186&&x<226))t.kind='curb'
+        }
+        if(c==='i'){
+          if(x>=30&&x<=64&&z>=79&&z<=99)t.kind=Math.abs(x-47)===2?'clinicEdge':'clinicTile';
+          if(z>=103&&z<=125&&x>=107&&x<=145)t.kind=Math.abs(x-126)===3?'curb':'hallTile';
+          if(z>57&&z<81&&x>76&&x<175&&Math.abs(z-69)<=3)t.kind='carpet';
+          if(z<26||z>190||x>=185)t.kind='steel'
+        }
+      }
       if(c==='#'||c==='H')walls[n]=1;
       if(c==='^')blocked[n]=t
     }
     const heightAt=(x,z)=>cells[index(Math.round(x),Math.round(z))]?.y??0;
-    const exit={x:map.exit[0],z:map.exit[1],y:0,kind:lab?'lift':'exit',name:lab?'乘升降机返回地面':'撤离点'};
-    objects.push(exit);
+    const exit={x:map.exit[0],z:map.exit[1],y:0,kind:lab?'lift':'exit',name:lab?'乘升降机返回地面':map.id==='tideport'?'北部防波堤':'撤离点'};
+    const firstExit=objects.findIndex(o=>o.kind==='exit');
+    objects.splice(firstExit<0?objects.length:firstExit,0,exit);
     // Interiors are part of the same terrain, combat space and object list.
     // Only the viewer's roof cutaway changes when crossing the threshold.
     const cellAt=(x,z)=>cells[index(Math.round(x),Math.round(z))];
@@ -632,8 +842,8 @@ window.World = (()=>{
         blocked[index(o.x,o.z)]=o;
         if(o.loot)flags.push(i)
       }
-      if(['rock','ore','pine','apple','bush','tank','radar','fan','door'].includes(o.kind))blocked[index(o.x,o.z)]=o;
-      if(['door','lamp','console','lift','hatch','recorder'].includes(o.kind))fixtures.push(o);
+      if(['rock','ore','pine','apple','bush','tank','radar','fan','door','prop'].includes(o.kind))blocked[index(o.x,o.z)]=o;
+      if(['stairs','exit','door','lamp','console','lift','hatch','recorder','friend','npc'].includes(o.kind))fixtures.push(o);
       if(['crate','door','sign','radio','npc','console','friend'].includes(o.kind))flags.push(i)
     }
     function solid(x,z){
@@ -649,7 +859,7 @@ window.World = (()=>{
       if(!Number.isInteger(skin)||skin<0||skin===herbalist||!poses.includes(restraint)||
          !Number.isInteger(x)||!Number.isInteger(z)||solid(x,z)||roomAt(x,z))return;
       const o={kind:'friend',x,z,y:heightAt(x,z),skin,restraint};
-      flags.push(objects.length);objects.push(o);chunk(x,z).objects.push(o);
+      flags.push(objects.length);objects.push(o);fixtures.push(o);chunk(x,z).objects.push(o);
       return o
     }
     function rescueSpot(random=Math.random){
@@ -669,9 +879,9 @@ window.World = (()=>{
       }
       if(!seen[index(exit.x,exit.z)])return null;
       const restraint=poses[Math.floor(random()*poses.length)];
-      for(let n=queue.length;n>0;n--){
-        const i=Math.floor(random()*n),t=queue[i],{x,z}=t;
-        queue[i]=queue[n-1];
+      const first=Math.floor(random()*queue.length);
+      for(let n=0;n<queue.length;n++){
+        const t=queue[(first+n)%queue.length],{x,z}=t;
         if(dist(t,exit)<8||t.room||t.porch||t.y!==0||t.kind==='bridge'||Math.hypot(x-map.spawn[0],z-map.spawn[1])<8)continue;
         if(solid(x-1,z)||solid(x+1,z)||solid(x,z-1)||solid(x,z+1))continue;
         if(near(x,z,2).some(o=>dist(t,o)<2)||map.enemies?.some(e=>dist(t,e)<6))continue;
@@ -716,7 +926,8 @@ window.World = (()=>{
     if(!afford(s,recipes[kind]))return '材料不足';
     return ''
   }
-  return {home,raid,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
-    jobs,jobCount,hasTrader,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
-    productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,collectibles,placeables,valuables};
+  return {home,raid,voyage,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
+    stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,marketOffers,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,
+    jobs,jobCount,residentEffects,activeEffects,hasTrader,trader,markets,isMarket,armsShelf,currentStage,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,partSources,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
+    productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,swordDamage,scaledDamage,weaponEffect,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,collectibles,placeables,valuables};
 })();

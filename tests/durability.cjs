@@ -18,12 +18,13 @@ function fire(g){
 }
 function forge(g){
   g.own.learned.push('smithy');
+  assert(g.award({wood:8,stone:12,iron:4}));
   g.tool='hammer';g.build='smithy';g.work({x:-2,z:1,y:0});
   assert(g.has('smithy'));
   g.own.objects.push({kind:'factory',x:4,z:4,y:0,built:true});
   g.own.blueprints.push('sulfur');
   g.own.learned.push('furnace','powder','ammo','gun','knife');
-  assert(g.award({iron:12,wood:6}))
+  assert(g.award({iron:36,wood:20}))
 }
 function chest(g){
   const o=g.w.objects.find(a=>a.kind==='crate');
@@ -69,7 +70,7 @@ test('gathering waits for the full action, cancels without wear and uses the las
   g.container=null;
   approach(g,'ore');g.useNearby();tick(144);
   assert.equal(items(g,'collector')[0].durability,7);
-  g.finish(false,'test');
+  g.finish(true,'test');
   const saved=ctx.Game.create();
   assert.equal(saved.own.bag.collector,1);
   assert.equal(items(saved,'collector')[0].durability,7);
@@ -112,9 +113,53 @@ test('the last point of sword durability pays for the entire sweep',()=>{
   assert.equal(g.own.bag.sword,0)
 });
 
+test('legendary gun keeps its roll and remaining life through firing, island drop and reload',()=>{
+  const {g,ctx}=fresh();
+  forge(g);
+  ctx.Inventory.rollQuality=()=>4;
+  g.action('craft','gun');
+  assert.equal(items(g)[0].durability,480);
+  g.start(map);g.tick(1/60,{attack:true});
+  assert.equal(g.run.c.shots[0].damage,75);
+  g.finish(true,'test');
+  const [weapon]=items(g);
+  assert(g.bagOp({action:'leave',k:'gun',id:weapon.id,n:1}));
+  const h=ctx.Game.create();
+  ctx.Inventory.rollQuality=()=>assert.fail('manual drop rerolled');
+  h.useNearby();
+  assert.deepEqual(items(h).map(i=>[i.quality,i.durability]),[[4,479]])
+});
+
+test('the last high quality knife hits before switching to a common stack',()=>{
+  const {g}=fresh();
+  assert(g.award({knife:2}));assert(g.award({knife:1},{},false,4));
+  equip(g,items(g,'knife')[1]);g.start(map);
+  g.tick(1/60,{attack:true});
+  assert.equal(g.run.c.shots[0].damage,57);
+  assert.deepEqual(items(g,'knife').map(i=>[i.quality,i.n]),[[0,2]])
+});
+
+test('shared knives use the selected quality on both islands',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  for(const g of [h,v])assert(g.award({knife:2}));
+  a.ctx.Inventory.rollQuality=()=>4;
+  const {flush,advance}=connect(a,b);
+  const o=h.w.objects.find(o=>o.kind==='crate');
+  o.loot={knife:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  h.interact();transfer(h,h.container.grid.items[0],'take');advance();
+  const stacks=g=>items(g,'knife').map(i=>[i.quality,i.n]);
+  for(const g of [h,v])assert.deepEqual(stacks(g),[[0,2],[4,1]]);
+  v.bagOp({action:'equip',k:'knife',id:items(v,'knife')[1].id});flush();
+  advance(v);
+  for(const g of [h,v])assert.deepEqual(stacks(g),[[0,2]]);
+  h.finish(true,'test');flush();
+  for(const g of [h,v])assert.deepEqual(stacks(g),[[0,2]])
+});
+
 test('duplicate recipes remain craftable and only the selected gun wears down',()=>{
   const {g,ctx}=fresh();
   forge(g);
+  ctx.Inventory.rollQuality=()=>0;
   g.action('craft','gun');g.action('craft','gun');
   const full=ctx.Inventory.spec.gun.maxDurability;
   assert(full>1);assert.deepEqual(condition(g),[full,full]);
@@ -122,7 +167,7 @@ test('duplicate recipes remain craftable and only the selected gun wears down',(
   equip(g,second);g.start(map);fire(g);
   assert.equal(items(g).find(i=>i.id===first.id).durability,full);
   assert.equal(items(g).find(i=>i.id===second.id).durability,full-1);
-  g.finish(false,'test');
+  g.finish(true,'test');
   const saved=ctx.Game.create();
   assert.deepEqual(condition(saved),[full-1,full]);
   assert.equal(saved.own.weaponId,second.id);
@@ -154,7 +199,8 @@ test('storage, taking off a pack and picking up a dropped gun preserve its remai
 });
 
 for(const success of [true,false])test('personal and recovered copies stay separate through a chest and '+(success?'extraction':'failure'),()=>{
-  const {g,ctx}=fresh(),full=ctx.Inventory.spec.gun.maxDurability;
+  const {g,ctx}=fresh(),full=ctx.Inventory.spec.gun.maxDurability*4;
+  ctx.Inventory.rollQuality=()=>4;
   assert(g.award({gun:1}));
   items(g)[0].durability=12;
   g.start(map);chest(g);
@@ -170,7 +216,7 @@ for(const success of [true,false])test('personal and recovered copies stay separ
   equip(g,items(g).find(i=>i.durability===12));fire(g);
   assert.deepEqual(condition(g),[11,full-1]);
   g.finish(success,'test');
-  assert.deepEqual(condition(ctx.Game.create()),success?[11,full-1]:[11])
+  assert.deepEqual(condition(ctx.Game.create()),success?[11,full-1]:[])
 });
 
 test('the last use still shoots and falls back to another copy, then a sword',()=>{
@@ -209,7 +255,7 @@ test('emptying one stack selects the next stack before switching to a sword',()=
   equip(g,last);g.start(map);fire(g);
   assert.equal(g.own.weapon,'knife');assert.equal(g.own.weaponId,large.id);
   assert.deepEqual(items(g,'knife').map(i=>i.n),[20]);
-  fire(g);g.finish(false,'test');
+  fire(g);g.finish(true,'test');
   const loaded=ctx.Game.create();
   assert.deepEqual(items(loaded,'knife').map(i=>i.n),[19]);
   loaded.start(map);
@@ -331,7 +377,8 @@ test('a guest can use carried and shared diagrams in the field, teaching only th
   assert(b.ctx.World.visibleSkill(v.own,'anchor'));
   h.finish(false);flush();
   const saved=b.ctx.Game.create().own;
-  assert.equal(saved.bag.riflePlan,1);assert(!saved.bag.anchorPlan);
+  assert(!saved.bag.riflePlan&&!saved.bag.anchorPlan);
+  assert.equal(saved.log[0].loot.riflePlan,1);
   assert.deepEqual(Array.from(saved.learned),['rifle','anchor']);
   assert.deepEqual(Array.from(a.ctx.Game.create().own.learned),['trident'])
 });
@@ -340,6 +387,7 @@ test('guest throws a shared anchor once and recovers the same wear for both play
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   const {flush}=connect(a,b);
   const o=h.w.objects.find(o=>o.kind==='crate');
+  a.ctx.Inventory.rollQuality=()=>4;
   o.loot={anchor:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
   h.interact();transfer(h,h.container.grid.items[0],'take');
   const [x,z]=map.spawn;
@@ -354,7 +402,7 @@ test('guest throws a shared anchor once and recovers the same wear for both play
   const d=h.groundDrops()[0];assert(d.thrown&&!d.personal.anchor);
   Object.assign(h.peer,{x:d.x,z:d.z});h.interact(null,true);flush();
   assert.equal(v.own.weapon,'anchor');assert.equal(h.run.loot.anchor,1);assert.equal(v.run.loot.anchor,1);
-  for(const g of [h,v])assert.equal(items(g,'anchor')[0].durability,149)
+  for(const g of [h,v])assert.equal(items(g,'anchor')[0].durability,599)
 });
 
 test('guest draws, cancels and releases on the host without double-charging arrows or wear',()=>{
@@ -422,7 +470,8 @@ test('a guest throws from the selected knife stack even on failed extraction',()
   const stacks=g=>items(g,'knife').map(i=>i.n);
   assert.deepEqual(stacks(v),[19,1]);
   h.finish(false,'test');flush();
-  assert.deepEqual(stacks(b.ctx.Game.create()),[19,1])
+  assert.deepEqual(stacks(b.ctx.Game.create()),[]);
+  assert.equal(v.own.log[0].loot.knife,20)
 });
 
 test('guest wear and breakage follow the selected weapon through host snapshots and a failed run',()=>{
@@ -433,11 +482,12 @@ test('guest wear and breakage follow the selected weapon through host snapshots 
   advance(v);assert.deepEqual(condition(v),[1,9]);assert.equal(v.own.weaponId,active.id);
   advance(v);assert.deepEqual(condition(v),[9]);assert.equal(v.own.weaponId,backup.id);
   h.finish(false,'test');flush();
-  assert.deepEqual(condition(b.ctx.Game.create()),[9]);assert.equal(items(h).length,0)
+  assert.deepEqual(condition(b.ctx.Game.create()),[]);assert.equal(v.own.log[0].loot.gun,1);assert.equal(items(h).length,0)
 });
 
 test('a shared find wears on both clients without affecting matching personal weapons',()=>{
-  const a=fresh(),b=fresh(),h=a.g,v=b.g,full=a.ctx.Inventory.spec.gun.maxDurability;
+  const a=fresh(),b=fresh(),h=a.g,v=b.g,full=a.ctx.Inventory.spec.gun.maxDurability*4;
+  a.ctx.Inventory.rollQuality=()=>4;
   assert(h.award({gun:1}));assert(v.award({gun:1}));
   items(h)[0].durability=7;items(v)[0].durability=12;
   const {advance,flush}=connect(a,b);
@@ -545,5 +595,28 @@ test('two simultaneous attacks cannot fire the same final shared round twice',()
     assert.equal(items(g).length,0);
     assert.equal(g.own.weapon,'sword');
     assert(!g.run.loot.gun)
+  }
+});
+
+test('a guest can secure shared loot before a wipe, preserving grade and condition on both islands',()=>{
+  const a=fresh(),b=fresh(),h=a.g,v=b.g;
+  assert(v.award({balloon:1}));
+  a.ctx.Inventory.rollQuality=()=>4;
+  const {advance,flush}=connect(a,b);
+  chest(h);
+  transfer(h,h.container.grid.items[0],'take');h.closeSearch();advance();
+  const gun=items(v)[0],balloon=items(v,'balloon')[0];
+  assert.equal(gun.quality,4);
+  v.bagOp({action:'field',k:'balloon',id:balloon.id,target:gun.id,good:'gun',n:1});flush();
+  for(const g of [h,v]){
+    assert(!g.run.loot.gun);assert.equal(items(g).length,0);
+    assert.equal(g.run.recovered.length,1)
+  }
+  assert(!v.own.bag.balloon);
+  h.finish(false,'test');flush();
+  for(const {g,ctx} of [a,b]){
+    assert(!g.run);assert(!g.own.bag.gun);
+    const saved=ctx.Game.create(),d=saved.own.drops.find(o=>o.loot.gun);
+    assert(d.delivery);assert.equal(d.quality,4);assert.equal(d.durability,480)
   }
 });

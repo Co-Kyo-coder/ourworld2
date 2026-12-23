@@ -32,7 +32,7 @@ test('all items have a display quality and basic resources stay white or green',
   for(const [k,d] of Object.entries(I.spec)){
     const q=I.quality(k);
     assert(q?.name&&q.wait>0&&/^#[a-f0-9]{6}$/i.test(q.color),k);
-    ranks.add(d.quality)
+    ranks.add(I.rank(k))
   }
   assert.equal(ranks.size,5);
   for(const k of ['wood','stone','ironOre','iron','charcoal','block','seed','spore','herb','turnip','sulfur','wire','scrap','powder'])
@@ -90,6 +90,19 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   const details=ui.search();
   assert.match(details,/data-model="watch"/);assert.match(details,/鎏金怀表 · 传说/);
   ui.update(1);assert.equal(sounds.length,5)
+});
+
+test('different copies of a weapon reveal their own grade, stats and sound',()=>{
+  const {ui,grid,click,sounds}=fixture({gun:2});
+  const item=grid.items[1];item.quality=4;item.durability=479;
+  assert.doesNotMatch(ui.search(),/传说|480/);
+  ui.update(.2);ui.update(.4);click(item);
+  const details=ui.search();
+  assert.deepEqual(sounds,['reveal0','reveal4']);
+  assert.match(details,/第 1 阶段 · 传说/);
+  assert.match(details,/耐久 479\/480/);
+  assert.match(details,/伤害 75/);
+  assert.match(details,/基础伤害 \+200% · 耐久上限 \+300%/)
 });
 
 test('warehouse refresh checks identity and revision without serializing the shelves',()=>{

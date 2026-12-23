@@ -28,6 +28,7 @@ function commit(g,x,z){
 test('moving a loaded warehouse splits and reconnects its island storage group',()=>{
   const g=island();
   g.own.learned.push('warehouse');
+  assert(g.award({wood:10,stone:2}));
   for(const z of [1,2]){
     g.tool='hammer';g.build='warehouse';assert(g.work({x:1,z}))
   }
@@ -247,19 +248,19 @@ function advance(g,seconds){
 test('one hammer selection builds until stock runs out, then resumes after a refill',()=>{
   const g=island(),s=g.own;
   s.learned.push('chair');
-  assert(Inventory.take(s.pack,'wood',s.bag.wood-1));s.bag.wood=1;
-  const shelf=require('./warehouse-fixture.cjs').seed(s,{wood:1});
+  assert(Inventory.take(s.pack,'wood',s.bag.wood-3));s.bag.wood=3;
+  const shelf=require('./warehouse-fixture.cjs').seed(s,{wood:3});
   g.changed(true);
   g.select('hammer');g.chooseBuild('家具','chair');
   const place=(x,z=3)=>{g.beginWork(cell(g,x,z));advance(g,.6)};
   place(1);assert.equal(g.build,'chair');assert.equal(g.tool,'hammer');
-  assert.equal(s.bag.wood,0);assert.equal(World.stored(s,'wood'),1);
+  assert.equal(s.bag.wood,0);assert.equal(World.stored(s,'wood'),3);
   place(1);place(2,1); // Existing chair, then an occupied crop plot.
-  assert.equal(World.stored(s,'wood'),1);
+  assert.equal(World.stored(s,'wood'),3);
   place(2);assert.equal(shelf.grid.items.length,0);
   place(3);assert.equal(s.objects.filter(o=>o.kind==='chair').length,2);
   assert.match(g.buildError(cell(g,3,3)),/材料不足/);
-  assert(g.award({wood:1}));place(3);
+  assert(g.award({wood:3}));place(3);
   assert.equal(Game.create().own.objects.filter(o=>o.kind==='chair').length,3);
   g.beginWork(cell(g,3,1),true);
   assert.equal(g.tool,s.weapon);assert(!g.build)
@@ -319,7 +320,7 @@ test('either pick button demolishes a built facility exactly once at impact',()=
     assert(!Game.create().w.obstacle(1,2));
   }
 });
-test('starter buildings require prompt confirmation and return their rebuild costs',()=>{
+test('starter buildings require prompt confirmation and return their original materials',()=>{
   for(const kind of ['cabin','workshop','tower']){
     const g=island(),o=g.s.objects.find(a=>a.kind===kind),before={...g.s.bag};
     move(g,o.x,o.z+2);
@@ -335,7 +336,7 @@ test('starter buildings require prompt confirmation and return their rebuild cos
     assert.equal(g.task.mode,'demolish');
     advance(g,.65);
     assert(!g.has(kind));
-    World.add(before,World.recipes[kind]);
+    World.add(before,World.originalRecipes[kind]);
     assert.deepEqual(g.s.bag,before);
   }
 });
@@ -365,4 +366,20 @@ test('a missed click, a cave ceiling or a stale hit cannot destroy a surface fac
   g.beginWork({...cell(g,1,-3),o:bush},true);
   advance(g,.6);
   assert(g.s.objects.includes(bush));
+});
+
+test('carrying a staffed weapon shop moves the keeper without rerolling the shelf',()=>{
+  const g=island(),s=g.s,o={kind:'armsMarket',x:-3,z:0,built:true};
+  s.objects=[o];s.plots={};s.friends.push({skin:s.queue.shift(),job:'idle'});s.coins=10000;
+  g.changed(true);move(g,0,1);g.action('worker',0,'trade');
+  g.tick(.01,{});
+  const first=World.armsShelf(s,o)[0];g.action('buy',first.k,undefined,o);
+  const shelf=World.armsShelf(s,o);assert.equal(shelf[0].left,9);
+  assert.equal(Carry.take(g,{o}),'');commit(g,3,0);
+  g.tick(.01,{});
+  assert.equal(g.locals[0].x,3);
+  assert.deepEqual(World.armsShelf(s,o),shelf);
+  const saved=Game.create().own,shop=World.markets(saved)[0];
+  assert.equal(World.trader(saved,shop).skin,s.friends[0].skin);
+  assert.deepEqual(World.armsShelf(saved,shop),shelf)
 });

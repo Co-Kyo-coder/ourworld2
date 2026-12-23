@@ -395,6 +395,9 @@ const props={
     [0,-4.51,5.17,2.21,2.12,2.61,'n'],[0,-3.12,6.79,2.04,2.16,1.98,'o'],
     [0,-1.51,8,1.81,2.18,1.34,'o'],[0,-.3,8.95,2.93,2.59,1.44,'steel'],
     [0,.27,9.65,3.16,2.46,1.27,'edge']],
+  pineSeed:[...sack(true),[0,-4,3,1,5,1,'n'],[0,-3,3,5,1,1,'m'],[0,-2,3,3,2,1,'o']],
+  appleSeed:[...sack(false),[0,-4,3,4,3.5,1,'r'],[1,-.5,3,2,1,1,'o']],
+  bushSeed:[...sack(true),[0,-4,3,5,2,1,'m'],[-1,-2,3,3,1,1,'o'],[1,-3,3.6,1,1,1,'r']],
   seed:sack(false),spore:[...sack(true),[0,-3,3,3,3,1,'r']],sulfurSeed:[...sack(false),[0,-3,3,3,3,1,'G']],wireSeed:[...sack(true),[0,-3,3,3,3,1,'ice']],block:turf(),
   drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
   grain:[[0,0,0,1,.83,1.14,'G']]
@@ -972,7 +975,7 @@ function draw(ctx,skin,x,y,opt={}){
   if(opt.roll!=null)return drawRoll(ctx,skin,x,y,opt);
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed',water=tool==='water',toss=tool==='block'||tool==='carry';
+  const sow=tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed'||['pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
   const drilling=tool==='collector';
   const equip=drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;

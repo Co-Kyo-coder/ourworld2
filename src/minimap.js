@@ -27,6 +27,9 @@ window.Mini = (()=>{
         c==='^'?(snow?(height>=19?0xe3f4ff:height>=14?0x92b3d2:0x547697):0x526572):
         c==='#'?(lab?0x253549:0x455975):c==='='?0xdb9959:c===':'?(lab?paint.guide:snow?0x809fb9:0xe8be74):
         lab?paint.steel:edge?(snow?0xecfdff:0xffdf94):snow?(light<.3?0xc5d8e9:0xd6e7f1):(light<.25?0x75ac6c:0x85b972);
+      if(map.crossing&&Math.abs(z-map.crossing.z)<=1&&Math.abs(x-map.crossing.x)<18&&c==='=')col=0x5ff3d6;
+      if(c===':'&&map.id==='tideport')col=0x9baba4;
+      if(map.ice&&x>=map.ice[0]&&x<=map.ice[2]&&z>=map.ice[1]&&z<=map.ice[3])col=0x74ccec;
       if(map.elevation&&(c==='.'||c==='^'))col=Iso.shade(col,c==='^'?1+slope*.12:.92+height*.009+slope*.026,0);
       // The HUD paints solid sea underneath. On an open chart let deep
       // water fall away so the island silhouette is the edge of the map.
@@ -120,7 +123,7 @@ window.Mini = (()=>{
     exit:['..kkkkk..','.kaaaaak.','kafawafak','kafwwwfak','kawwwwwak','kaffwffak','kaffwffak','.kaaaaak.','..kkkkk..'],
     north:['k...k','kk..k','kk..k','k.k.k','k..kk','k..kk','k...k']
   };
-  const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','market','boat']);
+  const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket','boat']);
   function draw(canvas,g,large=false,zoomIn=false){
     const {w,p,run}=g,W=canvas.width,H=canvas.height;
     // The sailing menu is a static route preview. Live maps keep the chart
@@ -166,6 +169,12 @@ window.Mini = (()=>{
       (!w.near||Math.abs(o.x-p.x)<(large?29:16)&&Math.abs(o.z-p.z)<(large?23:16))&&
       (o.kind!=='friend'||!o.taken)&&(o.kind==='boat'||seen(o)));
     if(w.exit)contacts.push(w.exit);
+    for(const o of w.map?.objects||[])if(o.kind==='exit'&&!contacts.includes(o)&&!contacts.some(v=>v.kind==='exit'&&o.x===v.x&&o.z===v.z))contacts.push(o);
+    if(run&&!run.below){
+      if(run.beacon)contacts.push(run.beacon);
+      if(run.airdrop)contacts.push({...run.airdrop,kind:'radio',name:'空投途中'});
+      for(const d of run.drops||[])if(d.airdrop)contacts.push({...d,kind:'radio',name:'信号空投'})
+    }
     if(w.hatch&&run?.found)contacts.push(w.hatch);
     const reserve=[],labels=[], annotated=new Set();
     if(!overview)for(const o of contacts){
@@ -191,8 +200,10 @@ window.Mini = (()=>{
     if(atlas)for(const place of w.map.places||[]){
       const [x,y]=pos(place);
       if(x<0||x>W||y<0||y>H)continue;
-      box(x-2,y-2,5,5,ink);box(x-1,y-1,3,3,'#fff3c8');
-      label(x,y,place.name,2)
+      if(place.event){
+        box(x-4,y-4,9,9,ink);box(x-3,y-3,7,7,place.event==='alarm'?'#fc5742':'#75ffcb')
+      }else{box(x-2,y-2,5,5,ink);box(x-1,y-1,3,3,'#fff3c8')}
+      label(x,y,place.name,place.event?0:2)
     }
     for(const o of contacts){
       let [x,y]=pos(o), id=o.kind, used=o.used||o.open;
@@ -212,7 +223,8 @@ window.Mini = (()=>{
       else if(id==='crate'){if(used)id='empty'}
       else if(id==='door'){label(x,y,o.name,1);if(used)id='open'}
       else if(id==='console'){id=used?'empty':'radio';label(x,y,used?'已启动':'仪器',1)}
-      else if(id==='hatch'){label(x,y,'检修井',0)}
+      else if(id==='stairs'){label(x,y,o.name,1);id='hatch'}
+      else if(id==='hatch'){label(x,y,w.map.id==='tideport'?'隔离中心':'检修井',0)}
       else if(id==='exit'||id==='lift'){
         if(id==='lift')id='hatch';
         label(x,y,o.name,0);
@@ -236,8 +248,8 @@ window.Mini = (()=>{
     }
     for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&seen(e)){
       const [x,y]=pos(e);
-      if(e.kind==='frostEye'){
-        sprite(e.kind,x,y,zoom);label(x,y,'霜眼',1);
+      if(e.kind==='frostEye'||e.kind==='warden'){
+        sprite('frostEye',x,y,zoom);label(x,y,e.kind==='warden'?'典狱长':'霜眼',1);
         reserve.push([x-5*zoom,y-5*zoom,10*zoom,10*zoom])
       }else{
         dot(x,y,colors.v,large?3:2);reserve.push([x-4,y-4,9,9])

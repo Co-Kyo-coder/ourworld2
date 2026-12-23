@@ -16,8 +16,8 @@
     state = next;
     call(onState, state);
   }
-  function offline() {
-    if (state.online) setState({...state, online:false, room:null, visits:[],
+  function offline(takenOver=false) {
+    if (state.online) setState({...state, online:false, room:null, takenOver, visits:[],
       friends:state.friends.map(f => ({...f, online:false}))});
   }
   const notice = text => call(onNotice, text);
@@ -74,6 +74,7 @@
     } else if (e.type === 'state') {
       c.room = e.room;
       delay = 800;
+      if(e.state.room)e.state.room.key=e.room;
       setState(e.state);
     } else if (e.type === 'message') {
       if (c.room && e.room === c.room) call(onMessage, e.data);
@@ -81,7 +82,7 @@
     else if (e.type === 'ping') enqueue('pong', {});
     else if (e.type === 'replaced') {
       replaced = true;
-      offline();
+      offline(true);
       notice('此好友码已在另一页面登录，当前页面已离线');
     }
   }
@@ -118,7 +119,7 @@
           if (frame.startsWith('data: ')) receive(c, JSON.parse(frame.slice(6)));
         }
       }
-    } catch { /* A closed stream invalidates the room. Reconnect only the account. */ }
+    } catch { /* Reconnect with the same account so the server can restore its reserved seat. */ }
     finally {
       clearTimeout(c.timeout);
       c.controller.abort();
@@ -152,6 +153,7 @@
     window.addEventListener('pageshow', () => {
       if (paused) { paused = false; connect(); }
     });
+    window.addEventListener('offline', () => current?.controller.abort());
     window.addEventListener('online', connect);
     connect();
   }

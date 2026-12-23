@@ -7,9 +7,9 @@ const {island:fresh}=require('./game-fixture.cjs').install({persist:true});
 require('../src/carry.js');
 const {tab,link}=require('./coop-fixture.cjs');
 const tile={x:1,y:0,z:1};
-function island(){
+function island(extra){
   const g=fresh();
-  assert(g.award({vase:1,whale:1,watch:1}));
+  assert(g.award(extra?{[extra]:1}:{vase:1,whale:1,watch:1}));
   return g
 }
 function select(g,k){
@@ -17,9 +17,9 @@ function select(g,k){
   return g.bagOp({action:'display',id,k})
 }
 
-for(const k of ['vase','whale','watch']){
+for(const k of World.collectibles){
   test(k+' is placed from a specific stack, saved as a display and retrievable with F',()=>{
-    const g=island(),before=g.rev;
+    const g=island(k),before=g.rev;
     assert(select(g,k));assert.equal(g.display.k,k);
     assert.equal(g.own.bag[k],1);assert(g.canDisplay(tile));
     assert(g.beginWork(tile));assert.equal(g.display,null);
@@ -131,7 +131,7 @@ test('grass uses the item preview, cancellation, drop and terrain commit without
 
 test('every display item continues with another copy, preserving the slot until exhausted',()=>{
   for(const k of World.collectibles){
-    const g=island();assert(g.award({[k]:1}));
+    const g=island(k);assert(g.award({[k]:1}));
     const [other,chosen]=g.pack().items.filter(i=>i.k===k);
     assert(g.selectCollectible(k,chosen.id,'3'));
     assert(g.beginWork(tile));assert.equal(g.display.key,'3');assert.equal(g.display.id,other.id);

@@ -21,12 +21,48 @@
     guard:   { hp: 134,radius: .34, speed: 1.38, sight: 5.2,  reach: 1.28, tell: .62, delay: 1.5, damage: 19 },
     frostEye:{ hp: 920,radius: .69, speed: 1.55, sight: 14 }
   };
-  const frostEye = c => c.enemies.find(e => e.kind === 'frostEye' && e.hp > 0);
+  // Stats in map cells and seconds. The host owns all movement, damage and faction targeting.
+  const roster={
+    // name, hp, speed, sight, reach, wind-up, recovery, damage, behaviour
+    security:['安保机器人',66,1.6,6,5,.58,1.8,7,'burst'],
+    repair:['维修蜘蛛',39,2.55,6,2,.6,2,12,'repair'],
+    wolf:['雪狼',39,2.7,5,2.9,.42,1.3,9,'dash'],
+    boar:['野猪',70,1.7,4.6,4.1,.74,2,14,'dash'],
+    owl:['雪鸮',36,2.7,6,4,.6,1.6,10,'dash'],
+    hound:['军用机械犬',64,3,5.5,3.6,.45,1.45,11,'dash'],
+    sled:['侦察雪橇',61,2.7,7,5.2,.53,2.5,13,'mine'],
+    sniper:['狙击无人机',54,1.6,9,8.5,1.25,2.3,21,'snipe'],
+    bear:['雪原巨熊',170,1.6,6,2.4,.84,1.65,21,'maul'],
+    plow:['除雪者',162,1.4,7,6,.9,2,22,'dash'],
+    suppressor:['极地镇压者',185,1.36,8,7,1,2.5,21,'rocket'],
+    alpha:['白狼王',126,3,7,4,.48,1.2,14,'dash'],
+    hare:['雪兔',18,3.9,4,0,0,0,0,'flee'],deer:['驯鹿',50,3.5,4.5,0,0,0,0,'flee'],
+    sweeper:['清洁机器人',43,2.1,4,3.2,.43,1.5,7,'dash'],
+    scanner:['巡检探照机',38,2.2,7,6.4,.94,3,0,'alert'],
+    fork:['机械叉车',87,1.8,7,6.4,.87,2.4,18,'dash'],
+    hermit:['寄居蟹',42,1.8,2.25,1.26,.29,1.3,10,'bite'],
+    gull:['海鸥',31,2.9,5,3.8,.49,1.7,8,'dash'],
+    fisher:['捕捞机械',63,1.4,6,5,.75,2.5,7,'net'],
+    riot:['防暴执行者',130,1.66,6,2.3,.65,1.9,16,'dash'],
+    carrier:['重型搬运机',159,1.22,7,6,.99,2.1,22,'crate'],
+    medic:['医疗处置机',97,2,6,5.4,.7,2.3,10,'dart'],
+    rockcrab:['岩壳巨蟹',145,1.57,5,3.8,.78,2,19,'dash'],
+    warden:['典狱长',960,1.82,14,11,.86,1.3,22,'lockdown']
+  };
+  const wild=new Set(['wolf','boar','bear','owl','alpha','deer','hare','gull','rockcrab','hermit']);
+  const trophies=k=>k==='owl'||k==='gull'?{plume:2}:k==='rockcrab'||k==='hermit'?{carapace:k==='rockcrab'?4:1}:
+    k==='alpha'||k==='bear'?{pelt:4,fang:2}:k==='wolf'||k==='boar'?{pelt:1,fang:1}:{pelt:1};
+  const isBoss=k=>k==='frostEye'||k==='warden';
+  const elite=k=>TYPES[k]?.hp>=120||k==='medic';
+  for(const [kind,[name,hp,speed,sight,reach,tell,delay,damage,skill]] of Object.entries(roster))
+    TYPES[kind]={name,hp,speed,sight,reach,tell,delay,damage,skill,radius:kind==='warden'?.7:hp>=120?.4:.29};
+  const frostEye = c => c.enemies.find(e => isBoss(e.kind) && e.hp>0);
+
   const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
   const eyeInView = (e,p,sight) => e?.alert > 0 && dist(e,p) <= TYPES.frostEye.sight && sight.visible(e);
   // Navigation is host-only. Keep the combat snapshot plain JSON for co-op.
   const navigation = new WeakMap();
-  const starter={damage:24,reach:1.66,delay:.34},punch={damage:12,reach:1.08,delay:.3};
+  const starter={get damage(){return World.swordDamage},reach:1.66,delay:.34},punch={damage:12,reach:1.08,delay:.3};
   const attackSpec=k=>k==='sword'?starter:k==='unarmed'?punch:World.armory[k];
   const swingSound=(kind,weapon)=>weapon==='unarmed'?'punch':kind==='sweep'?'slash':kind;
   const attackState = () => ({ cooldown: 0, combo: 0, saved:0, lastSwing: -10, warned: false,
@@ -85,11 +121,12 @@
     return n > .00001 ? [x / n, z / n] : [0, 1];
   }
   function create(map, paired = false) {
-    const c = { w: map.w, h: map.h, snow:map.theme==='snow', enemies: [], shots: [], fx: [], summons:[], clock: 0, serial: 0,
+    const c = { w: map.w, h: map.h, expedition:!!map.id,snow:map.theme==='snow', enemies: [], shots: [], fx: [], summons:[], clock: 0, serial: 0,
       weapon: 'unarmed', weapon2: 'unarmed', hands: [attackState(), attackState()] };
     for (const e of map.enemies || []) {
       const enemy = spawn(c, e.x, e.z, e.kind);
-      if (paired && e.kind === 'frostEye') enemy.hp = enemy.maxHp = enemy.hp * 1.5;
+      if(e.patrol)enemy.patrol={x:e.x,z:e.z};
+      if (paired && isBoss(e.kind)) enemy.hp = enemy.maxHp = enemy.hp * 1.5;
     }
     return c;
   }
@@ -97,7 +134,7 @@
     const hp = Math.round(TYPES[kind].hp*(c.snow&&kind!=='frostEye'?1.25:1)), id = ++c.serial;
     const e = { kind, x, z, hp, maxHp: hp, id, dx: 0, dz: 1, moving: false,
       hurt: 0, attack: 0, alert: 0, cooldown: .35, charge: null, stride: id * 3.7 };
-    if (kind === 'frostEye') Object.assign(e, { anchor: {x,z}, enraged:false, lastSkill:'' });
+    if (isBoss(kind)) Object.assign(e, { anchor: {x,z}, enraged:false, lastSkill:'' });
     c.enemies.push(e);
     return e;
   }
@@ -195,7 +232,7 @@
   // A pellet spread may strengthen an impulse, but cannot restart the
   // stagger. The archive guardian holds its position and its cast timing.
   function stagger(e,dx,dz,hold,travel,volley,slot){
-    if(!e.hp||e.frozen>0||e.kind==='frostEye')return;
+    if(!e.hp||e.frozen>0||isBoss(e.kind))return;
     const r=e.recoil;
     if(r){
       if(r.slot===slot&&r.volley===volley){
@@ -247,7 +284,7 @@
     const power=min(1.5,(light ? .52 : heavy?1.06:.78)+total*.005+(melee ? .095 : 0)+(dead ? .18 : 0));
     const travel=power*(light ? .15 : heavy ? .48 : kind==='cleave' ? .35 : .265);
     const attrs={target:e.id,slot,kind,volley};
-    const boss=e.kind==='frostEye',drone=e.kind==='drone',guard=e.kind==='guard';
+    const boss=isBoss(e.kind),drone=e.kind==='drone',guard=e.kind==='guard';
     const y=boss ? 1.44 : drone ? 1.03 : guard ? .92 : .46;
     const old=e.hitReact;
     e.hitReact={dx,dz,power,hold,heavy,light,age:0,at:c.clock,before:old&&old.age<.07?old.before:before};
@@ -280,6 +317,12 @@
   }
   function strike(c, env, actor, damage, hostile, impact) {
     if (actor.hp <= 0 || actor.inv > 0) return;
+    if(!hostile&&impact){
+      const face=impact.dx*actor.dx+impact.dz*actor.dz;
+      if(['riot','rockcrab'].includes(actor.kind)&&face<-.4&&!actor.attack)damage=max(1,round(damage*.28));
+      if(actor.kind==='plow'&&face>.45)damage=round(damage*1.6);
+      if(actor.kind==='wolf'||actor.kind==='alpha')soundAlarm(c,actor,7,true)
+    }
     if(hostile&&actor.defense)damage=max(1,round(damage*(100-actor.defense)/100));
     if(hostile&&actor.shield>0){
       const absorbed=min(damage,actor.shield);
@@ -300,13 +343,13 @@
     actor.alert=5;
     hitFeedback(c,env,actor,damage,before,impact);
     if (!actor.hp) {
-      const boss=actor.kind==='frostEye';
+      const boss=isBoss(actor.kind);
       if (boss) {
         for (const s of c.shots) if (s.owner === actor.id) s.done = true;
-        effect(c, 'iceBurst', actor, .75, {radius:2.8});
+        effect(c, actor.kind==='warden'?'blast':'iceBurst', actor, .75, {radius:2.8});
       }
       const loot = boss ? { core: 3, castingCore: 2, magicCrystal: 2, med: 2 }
-        : actor.kind === 'guard' ? { core: 1, iron: 2, med: 1 }
+        : wild.has(actor.kind) ? trophies(actor.kind) : elite(actor.kind) ? { core: 1, iron: 2, med: 1 }
         : actor.kind === 'drone' ? { iron: 1, ammo: 5 }
         : actor.id % 3 === 0 ? { stone: 2, med: 1 } : { iron: 1, stone: 1 };
       const {kind, dx, dz} = actor;
@@ -317,21 +360,25 @@
   function shoot(c, pos, kind, dx, dz, speed, range, damage, slot = 0,weapon=kind) {
     const shot = { kind, x: pos.x, z: pos.z, dx, dz, speed, range, damage, travel: 0, slot };
     if(kind!=='zap'){shot.weapon=weapon;shot.volley=c.clock}
-    if (pos.kind === 'frostEye') shot.owner = pos.id;
+    if (isBoss(pos.kind)) shot.owner = pos.id;
     c.shots.push(shot);
     effect(c, 'flash', { x: pos.x + dx * .78, z: pos.z + dz * .78 }, .12, { dx,dz,kind,hostile: kind === 'zap' });
+    return shot
   }
   function impact(c,env,s,victim){
     const hit=(e,n,from)=>strike(c,env,e,n,s.kind==='zap',{
       dx:from?e.x-from.x:s.dx,dz:from?e.z-from.z:s.dz,kind:s.kind,slot:s.slot,
       weapon:s.weapon||s.kind,volley:s.volley??c.clock
     });
-    hit(victim,s.damage);
-    if(s.kind==='frost'&&victim.hp>0)victim.frozen=victim.kind==='frostEye' ? .2 : 1;
-    if(s.kind==='fireball'){
+    const armored=elite(victim.kind)&&!wild.has(victim.kind);
+    if(s.bind&&!victim.inv)victim.slow=max(victim.slow||0,s.bind);
+    hit(victim,s.piercing&&armored?Math.round(s.damage*1.6):s.damage);
+    if(s.kind==='frost'&&victim.hp>0)victim.frozen=isBoss(victim.kind) ? .2 : 1;
+    if(s.kind==='fireball'||s.explosive){
       effect(c,'blast',victim,.32,{});
+      if(c.expedition)soundAlarm(c,victim,10);
       for(const e of c.enemies){
-        if(e!==victim&&e.hp>0&&dist(victim,e)<=1.8&&clear(victim,e,env.solid))hit(e,26,victim)
+        if(e!==victim&&e.hp>0&&dist(victim,e)<=1.8&&clear(victim,e,env.solid))hit(e,s.splash??26,victim)
       }
     }
     if(s.kind==='lightning'){
@@ -396,6 +443,7 @@
     let best = Infinity, target;
     for (const e of c.enemies) {
       const d = dist(p, e);
+      if (!manual&&TYPES[e.kind].skill==='flee')continue;
       if (d > range || e.hp <= 0 || (env.visible && !env.visible(e))) continue;
       const dot = ((e.x - p.x) * dx + (e.z - p.z) * dz) / max(d, .001);
       if (manual && dot < (melee ? .22 : .94) && dist(e, aim) > .76) continue;
@@ -453,7 +501,7 @@
       if(p.energy<1){env.notify('体力不足',{bolt:0});return}
       const [dx,dz]=facing(c,env,false,range);
       s=hand.swing={weapon:env.weapon,weaponId:env.weaponId,at:c.clock,rotating:true,
-        dx,dz,cut:0,nextHit:{},range:spec.reach,damage:round(spec.damage*power)};
+        dx,dz,cut:0,nextHit:{},range:spec.reach,damage:round(spec.damage*power),throwDamage:spec.damage};
       hand.combo=0;
       attackSound(c,hand,env,'spin')
     }
@@ -483,7 +531,7 @@
     const cargo=!broken&&env.throwAnchor?.(s.weaponId);
     if(!broken&&env.throwAnchor&&!cargo)return;
     c.shots.push({kind:'anchor',weapon:s.weapon,slot,x:p.x,z:p.z,dx,dz,range,speed,travel:0,
-      damage:spec.damage,volley:c.clock,cargo});
+      damage:s.throwDamage,volley:c.clock,cargo});
     c[slot?'weapon2':'weapon']=env.weapon;
     attackSound(c,hand,env,'slash')
   }
@@ -491,7 +539,7 @@
     hand.attackSound={at:c.clock,sound};
     env.sound(sound)
   }
-  function cast(c,env,slot,hand,party,dx,dz,press){
+  function cast(c,env,slot,hand,party,dx,dz,press,bonus){
     const {player:p,spell:k}=env,spell=magic[k];
     p.attack=0;
     if(!spell||(!spell.speed||spell.life)&&!press)return;
@@ -502,7 +550,7 @@
     if(spell.life){
       // One active summon per caster. No player references in replicated state.
       c.summons=c.summons.filter(a=>a.slot!==slot);
-      const summon={x:p.x,z:p.z,slot,kind:k,life:spell.life,cooldown:0};
+      const summon={x:p.x,z:p.z,slot,kind:k,life:spell.life,cooldown:0,damage:World.scaledDamage(spell.damage,bonus)};
       if(k==='slime'){
         for(const offset of [.75,-.75]){
           const side={x:p.x-offset*dz,z:p.z+offset*dx};
@@ -524,7 +572,10 @@
         else a.shield=40;
         effect(c,'aura',a,.6,{kind:k})
       }
-    }else shoot(c,p,k,dx,dz,spell.speed,8.5,spell.damage,slot,env.weapon);
+    }else{
+      const shot=shoot(c,p,k,dx,dz,spell.speed,8.5,World.scaledDamage(spell.damage,bonus),slot,env.weapon);
+      if(k==='fireball')shot.splash=World.scaledDamage(26,bonus)
+    }
     hand.exhausted=false;p.attack=1;p.mana-=spell.cost;hand.cooldown=spell.delay;
     env.wearWeapon?.(env.weapon,env.weaponId);
     attackSound(c,hand,env,k==='lightning'?'zap':k==='mend'?'heal':'cast')
@@ -545,11 +596,11 @@
       let target,range=a.kind==='sentinel'?7:5;
       for(const e of c.enemies){
         const d=dist(a,e);
-        if(e.hp>0&&d<range&&clear(a,e,env.solid)){target=e;range=d}
+        if(e.hp>0&&TYPES[e.kind].skill!=='flee'&&d<range&&clear(a,e,env.solid)){target=e;range=d}
       }
       if(target){
         const [dx,dz]=unit(target.x-a.x,target.z-a.z);
-        shoot(c,a,a.kind,dx,dz,spell.speed,8,spell.damage,a.slot)
+        shoot(c,a,a.kind,dx,dz,spell.speed,8,a.damage??spell.damage,a.slot)
       }
       a.cooldown=target?spell.interval:.15;
       return true
@@ -560,7 +611,7 @@
     const hand = c.hands[slot];
     if(hand.impact&&c.clock-hand.impact.at>.22)hand.impact=null;
     if(hand.attackSound&&c.clock-hand.attackSound.at>.22)delete hand.attackSound;
-    hand.cooldown -= dt;
+    hand.cooldown -= dt*(p.adrenaline>0?1.3:1);
     p.hurt = max(0, (p.hurt || 0) - dt * 4.2);
     hand.kick*=Math.exp(-dt*12);
     hand.drift*=Math.exp(-dt*3.7);
@@ -568,14 +619,17 @@
     // Keep the last shot's recoil visible until the gun is ready again.
     const previous=c[slot?'weapon2':'weapon'];
     const stock=k=>env.stock?env.stock(k):bag[k]||0;
-    const ammo=env.weapon==='knife'?'knife':selected?.ammo;
+    const ammo=env.weapon==='knife'?'knife':selected?.ammo==='ammo'&&stock('armorRound')?'armorRound':selected?.ammo;
     const empty = ammo && !stock(ammo) && (hand.cooldown<=1e-8||previous!==env.weapon);
     // Breaking removes the item immediately. Keep its current swing (and
     // visible model) through recovery so the rest of its arc still connects.
     const finishing=hand.swing?.broken&&hand.cooldown>1e-8;
     const weapon = finishing ? hand.swing.weapon : empty ? (stock('sword')?'sword':'unarmed') : (env.weapon || 'unarmed');
     const weaponId=empty?undefined:env.weaponId??undefined;
-    const spec=attackSpec(weapon),profile=World.attacks[weapon];
+    const base=attackSpec(weapon),profile=World.attacks[weapon];
+    // Capture the firing copy before spending the last knife or breaking a weapon.
+    const bonus=env.damageBonus?.(weapon,weaponId)||0;
+    const spec=bonus&&base?{...base,damage:World.scaledDamage(base.damage,bonus)}:base;
     // Switching copies during wind-up cancels that swing. Once it has landed,
     // changing to a spare of the same kind must not charge it for the follow-through.
     if(previous!==weapon||hand.equippedId!==(weaponId??null)){
@@ -628,10 +682,11 @@
     }
     // Check the entire volley before spending any personal or shared arrows.
     const arrows=spec?.branch==='弓弩'?spec.pellets:0;
-    const iron=arrows?min(arrows,stock('ironArrow')):0;
-    if(arrows&&stock('stoneArrow')<arrows-iron){
+    const blasts=arrows?min(arrows,stock('blastArrow')):0;
+    const iron=arrows?min(arrows-blasts,stock('ironArrow')):0;
+    if(arrows&&stock('stoneArrow')<arrows-iron-blasts){
       hand.charge=null;
-      const warning=arrows>1?World.db[weapon]+'需要 '+arrows+' 支箭':'没有箭矢，请携带石箭或铁箭';
+      const warning=arrows>1?World.db[weapon]+'需要 '+arrows+' 支箭':'没有箭矢，请携带石箭、铁箭或高爆箭';
       if(!hand.warned)env.notify(warning,{stoneArrow:0,ironArrow:0});
       hand.warned=true;
       return
@@ -655,7 +710,7 @@
     }
     if(arrows||!empty&&ammo){
       for(let i=0;i<(arrows||1);i++){
-        const item=ammo||(i<iron?'ironArrow':'stoneArrow');
+        const item=ammo||(i<blasts?'blastArrow':i<blasts+iron?'ironArrow':'stoneArrow');
         if(env.spendAmmo){
           if(!env.spendAmmo(item))return
         }else bag[item]--
@@ -665,7 +720,7 @@
     const [dx,dz]=facing(c,aim===env.aim?env:{...env,aim},melee,weapon==='sword'?undefined:spec?.reach);
     p.dx = dx;
     p.dz = dz;
-    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued);
+    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued,bonus);
     if (melee) {
       let from;
       if(link){
@@ -697,14 +752,17 @@
       // Use the previous shot's residual drift after aim assist. A rested first shot is exact.
       const aim=kick?hand.drift:0;
       // Center the stronger arrows when a volley mixes both types.
-      const firstIron=Math.floor((arrows-iron)/2);
+      const firstIron=Math.floor((arrows-iron-blasts)/2);
       for(let i=0;i<pellets;i++){
         const a=aim+(i-(pellets-1)/2)*spread;
-        const bonus=arrows?(i>=firstIron&&i<firstIron+iron?10:4):0;
-        shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage+bonus,slot,weapon)
+        const bonus=arrows?(i>=firstIron&&i<firstIron+iron+blasts?10:4):0;
+        const projectile=shoot(c,p,kick?'shot':weapon==='knife'?'knife':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage+bonus,slot,weapon);
+        if(ammo==='armorRound')projectile.piercing=true;
+        if(i>=firstIron&&i<firstIron+blasts)projectile.explosive=true
       }
       if(weapon!=='knife')env.wearWeapon?.(weapon,weaponId);
       if(kick){
+        if(c.expedition)soundAlarm(c,p,9);
         hand.kick=min(1.5,hand.kick+kick);
         hand.drift=min(.21,hand.drift+kick*.16);
         env.recoil?.(-dx*kick,-dz*kick)
@@ -810,6 +868,190 @@
     }
     env.sound('alarm');
   }
+  function soundAlarm(c,p,range,pack=false){
+    for(const e of c.enemies){
+      if(isBoss(e.kind)||e.hp<=0||dist(e,p)>range)continue;
+      if(pack?!['wolf','alpha'].includes(e.kind):wild.has(e.kind))continue;
+      e.alert=max(e.alert,3.6)
+    }
+  }
+  function rival(c,e,env,party){
+    if(!c.expedition||isBoss(e.kind)||!party.some(a=>dist(a,e)<13))return;
+    let best=4.3,mark;
+    for(const a of c.enemies){
+      if(a===e||a.hp<=0||isBoss(a.kind))continue;
+      const d=dist(e,a);
+      if(d>=best)continue;
+      const hunt=['wolf','alpha','bear'].includes(e.kind)&&['boar','deer','hare'].includes(a.kind)
+        ||e.kind==='bear'&&a.kind==='wolf';
+      if(!hunt&&(wild.has(a.kind)===wild.has(e.kind)||!['security','hound','guard','suppressor'].some(k=>e.kind===k||a.kind===k)))continue;
+      if(clear(e,a,env.solid,.05)){best=d;mark=a}
+    }
+    return mark
+  }
+  // Fighting machines and wildlife never grant remote player kills or weapon experience.
+  function contact(c,env,e,a,damage,party){
+    if(!a||a.hp<=0)return;
+    if(party.includes(a)){
+      if(!strike(c,env,a,damage,true))return;
+      if(['medic','fisher','sweeper','plow'].includes(e.kind))a.slow=max(a.slow||0,e.kind==='fisher'?2:1.25);
+      if(['riot','bear','fork','warden'].includes(e.kind)){
+        a.pushX=(a.pushX||0)+e.dx*.94;a.pushZ=(a.pushZ||0)+e.dz*.94
+      }
+    }else{
+      a.hp=max(0,a.hp-damage);a.hurt=1;
+      if(!a.hp)env.drop(a.x,a.z,wild.has(a.kind)?trophies(a.kind):{scrap:1},{kind:a.kind,dx:a.dx,dz:a.dz},a.id)
+    }
+  }
+  function dashStep(c,e,env,party,dt){
+    const d=e.rush,go=min(d.left,dt*d.speed),r=TYPES[e.kind].radius*.69;
+    const stop=()=>{
+      e.rush=null;e.cooldown=max(e.cooldown,e.kind==='warden'?2.2:1.1);
+      effect(c,'spark',e,.28,{dx:-e.dx,dz:-e.dz,big:true,hostile:true})
+    };
+    for(let n=0;n<go;n+=.1){
+      const step=min(.1,go-n),x=e.x+e.dx*step,z=e.z+e.dz*step;
+      if(!free(env.solid,x,z,r))return stop();
+      e.x=x;e.z=z;e.moving=true;e.stride+=step*6;
+      for(const a of (e.kind==='fork'||e.kind==='plow'||d.rival?[...party,...c.enemies]:party)){
+        if(a===e||a.hp<=0||dist(e,a)>r+.45||!clear(e,a,env.solid))continue;
+        if(!party.includes(a)&&(isBoss(a.kind)||a.id!==d.rival&&!['fork','plow'].includes(e.kind)))continue;
+        contact(c,env,e,a,d.damage,party);return stop()
+      }
+    }
+    d.left-=go;
+    if(d.left<.001)e.rush=null
+  }
+  function fieldAI(c,e,env,party,dt){
+    const k=e.kind,s=TYPES[k],boss=k==='warden',solid=env.solid;
+    if(boss&&!e.enraged&&e.hp<=e.maxHp*.5){
+      e.enraged=true;e.rush=null;windUp(e,'overheat',1.35);env.sound('overload');return
+    }
+    if(e.rush)return dashStep(c,e,env,party,dt);
+    if(e.burst&&(e.burst.wait-=dt)<=0){
+      const a=e.burst.left*.08-.12;
+      shoot(c,e,'zap',e.dx*cos(a)-e.dz*sin(a),e.dz*cos(a)+e.dx*sin(a),6.7,8,7);
+      if(--e.burst.left<=0)e.burst=null;else e.burst.wait=.16
+    }
+    if(e.charge){
+      const q=e.charge;
+      if((q.left-=dt)>0)return;
+      const {skill,marks,radius,damage}=q;
+      const target=c.enemies.find(a=>a.id===q.rival&&a.hp>0);
+      e.charge=null;e.attack=1;e.cooldown=e.enraged?.92:s.delay;
+      if(skill==='overheat')return;
+      if(skill==='repair'){
+        const ally=c.enemies.find(a=>a.id===q.ally&&a.hp>0);
+        if(ally&&dist(e,ally)<4&&clear(e,ally,solid)){
+          ally.hp=min(ally.maxHp,ally.hp+(k==='medic'?21:14));
+          effect(c,'arc',e,.36,{toX:ally.x,toZ:ally.z});effect(c,'aura',ally,.39,{kind:'mend'})
+        }
+        return
+      }
+      if(skill==='alert'||skill==='howl'){
+        soundAlarm(c,e,11,skill==='howl');env.sound('alarm');
+        effect(c,'blast',e,.32,{});return
+      }
+      if(skill==='deploy'){
+        if(!c.enemies.some(a=>a.kind==='repair'&&a.hp>0)&&free(solid,e.x-1,e.z,.3))spawn(c,e.x-1,e.z,'repair');
+        return
+      }
+      if(skill==='dash'){
+        e.rush={left:q.distance,speed:boss?10:k==='sweeper'?6.8:8.4,damage,rival:q.rival};
+        if(k==='sweeper'||k==='plow')effect(c,'hazard',e,3,{radius:1.65,slow:true});
+        return
+      }
+      if(skill==='hook'){
+        for(const a of party){
+          const x=a.x-e.x,z=a.z-e.z,along=x*e.dx+z*e.dz;
+          if(along<=0||along>q.distance||abs(x*e.dz-z*e.dx)>.57||!clear(e,a,solid)||a.inv>0)continue;
+          effect(c,'arc',e,.32,{toX:a.x,toZ:a.z});
+          if(strike(c,env,a,13,true)){a.pushX=-e.dx*max(0,along-1);a.pushZ=-e.dz*max(0,along-1)}
+        }
+        return
+      }
+      if(['burst','snipe','net','dart'].includes(skill)){
+        if(target){if(clear(e,target,solid))contact(c,env,e,target,damage,party);return}
+        const shot=shoot(c,e,'zap',e.dx,e.dz,skill==='snipe'?16:6.6,s.reach+1,damage);
+        if(skill==='net'||skill==='dart')shot.bind=skill==='net'?2:1.1;
+        if(skill==='burst')e.burst={left:k==='suppressor'?4:2,wait:.16};
+        env.sound('zap');return
+      }
+      if(marks){
+        for(const point of marks){
+          if(['mine','steam','spray'].includes(skill)){
+            effect(c,'hazard',point,skill==='mine'?5:2.4,{radius,damage,arm:.4,mine:skill==='mine'});continue
+          }
+          effect(c,'blast',point,.3,{});
+          for(const a of target?[...party,target]:party)if(dist(point,a)<=radius&&clear(point,a,solid))contact(c,env,e,a,damage,party)
+        }
+        env.sound('heavyHit');return
+      }
+      const range=skill==='sweep'?3.1:1.65;
+      effect(c,'slash',e,.27,{dx:e.dx,dz:e.dz,range,hostile:true});
+      for(const a of target?[...party,target]:party)if(dist(e,a)<range&&(a.x-e.x)*e.dx+(a.z-e.z)*e.dz>-.05&&clear(e,a,solid))contact(c,env,e,a,damage,party);
+      return
+    }
+    e.alert=max(0,e.alert-dt);
+    if(e.attack>.1||!party.length)return;
+    let goal,d=s.sight*(boss?1:env.visibility?.(e)??1),ally;
+    for(const a of party){
+      if(a.hp<=0||boss&&env.allies?.includes(a))continue;
+      if(dist(e,a)<=d&&clear(e,a,solid,.04)){goal=a;d=dist(e,a)}
+    }
+    if(s.skill==='flee'){
+      if(goal){const [x,z]=unit(e.x-goal.x,e.z-goal.z);move(e,x*dt*s.speed,z*dt*s.speed,solid,.19);e.stride+=dt*18}
+      return
+    }
+    if(k==='repair'||k==='medic'){
+      ally=c.enemies.find(a=>a!==e&&a.hp>0&&!wild.has(a.kind)&&a.hp<a.maxHp&&dist(a,e)<6&&clear(e,a,solid));
+      if(ally){goal=ally;d=dist(e,ally)}
+    }
+    if(!goal&&!e.alert)goal=rival(c,e,env,party);
+    if(!goal){
+      if(e.patrol&&!e.alert&&party.some(a=>dist(a,e)<18)){
+        const a=c.clock*.5+e.id;
+        const x=e.patrol.x+cos(a)*2.3,z=e.patrol.z+sin(a)*2.3;
+        if(!solid(x,z)){const [u,v]=unit(x-e.x,z-e.z);move(e,u*dt,v*dt,solid,.28);e.stride+=dt*5}
+      }
+      if(e.alert&&!boss)pursue(c,e,env.lure&&dist(e,env.lure)<16?env.lure:party[e.pursuit]||party[0],solid,dt);
+      return
+    }
+    d=dist(e,goal);
+    const foe=!ally&&!party.includes(goal);
+    if(!foe&&!ally){
+      if(k==='wolf'&&!e.alert)soundAlarm(c,e,6,true);
+      e.alert=3;e.pursuit=party.indexOf(goal)
+    }
+    if(k==='hermit')e.uncovered=true;
+    const reach=ally?2.6:k==='repair'?1.2:s.reach;
+    if(d>reach||boss&&e.cooldown>0&&d>2.4){
+      if(!boss||dist(e,e.anchor)<7)pursue(c,e,goal,solid,dt*(k==='bear'&&e.hp<e.maxHp/2?1.5:1));
+      return
+    }
+    [e.dx,e.dz]=unit(goal.x-e.x,goal.z-e.z);
+    if(e.cooldown>0)return;
+    const i=e.turn||0;e.turn=i+1;
+    let skill=ally?'repair':k==='repair'?'bite':s.skill;
+    if(k==='alpha'&&i%4===0)skill='howl';
+    if(k==='bear'&&i%3!==2)skill=d>1.6?'dash':'bite';
+    if(k==='suppressor'&&i%2)skill='burst';
+    if(k==='medic'&&!ally&&i%3===2)skill='spray';
+    if(k==='carrier'&&d<2.3)skill='maul';
+    if(boss){
+      const cycle=e.enraged?['dash','steam','hook','slam','slam','sweep']:['hook','slam','deploy','sweep','crate'];
+      skill=cycle[i%cycle.length];e.lastSkill=skill
+    }
+    const props={distance:skill==='dash'?min(reach+.6,d+1.4):reach,damage:s.damage,rival:foe?goal.id:null,ally:ally?.id};
+    if(['maul','slam','crate','rocket','steam','spray','mine'].includes(skill)){
+      const radial=skill==='maul'||skill==='steam',at=radial?e:goal;
+      props.radius=radial?2.65:skill==='mine'?1.05:1.7;
+      props.marks=[{x:at.x,z:at.z}];
+      if(skill==='steam')props.damage=11
+    }
+    windUp(e,skill,skill==='howl'?.55:k==='bear'&&skill==='bite'?.36:s.tell,props);
+    if(boss||s.tell>=.7)env.sound('alarm')
+  }
   function think(c, e, env, party, dt) {
     const stats = TYPES[e.kind], { solid } = env;
     e.moving = false;
@@ -825,6 +1067,7 @@
     }
     e.attack = max(0, e.attack - dt * 4);
     e.cooldown -= dt;
+    if(stats.skill)return fieldAI(c,e,env,party,dt);
     if (e.kind === 'frostEye') return guardArchive(c,e,env,party,dt);
     if (e.charge) {
       const q = e.charge;
@@ -865,7 +1108,7 @@
         if (e.kind !== 'crawler') env.sound('alarm');
       }
     } else {
-      const target = goal || party[e.pursuit] || party[0];
+      const target = goal || env.lure&&dist(e,env.lure)<16&&env.lure || party[e.pursuit] || party[0];
       if (target) pursue(c,e,target,solid,dt*(e.recoil?min(1,(e.recoil.age-e.recoil.hold)/.1):1));
     }
   }
@@ -888,13 +1131,21 @@
     attack(c, env, 0, dt,party);
     if (partner) attack(c, partner, 1, dt,party);
     if(c.summons.length)summons(c,env,dt);
+    for(const f of c.fx)if(f.type==='hazard'&&f.age>=(f.arm||0)&&f.age<f.life){
+      for(const a of party)if(a.hp>0&&dist(a,f)<=f.radius&&clear(f,a,env.solid)){
+        if(f.slow)a.slow=max(a.slow||0,.6);
+        else if(strike(c,env,a,f.damage,true)&&f.mine){f.age=f.life;effect(c,'blast',f,.28,{});break}
+      }
+    }
     projectiles(c, env, dt, party);
     c.enemies = c.enemies.filter(e => e.hp > 0);
     for (const e of c.enemies) {
-      if (e.kind !== 'frostEye' && !e.frozen && !e.alert && !e.charge && !e.hurt && !e.attack && !e.moving && e.cooldown<=0 &&
-          !party.some(a=>abs(a.x-e.x)<7&&abs(a.z-e.z)<7)) continue;
+      if(e.hp<=0)continue;
+      if (!isBoss(e.kind)&&!e.patrol&&!e.rush&&!e.burst && !e.frozen && !e.alert && !e.charge && !e.hurt && !e.attack && !e.moving && e.cooldown<=0 &&
+          !party.some(a=>abs(a.x-e.x)<11&&abs(a.z-e.z)<11)) continue;
       think(c, e, env, party, dt);
     }
+    c.enemies=c.enemies.filter(e=>e.hp>0);
   }
 
   const OUT = '#192638', GLOW = '#fff5b7';
@@ -904,7 +1155,7 @@
     const charge = e.charge ? 1 - e.charge.left / e.charge.total : 0;
     x=round(x); y=round(y)-body.height-5;
     if (e.hp < e.maxHp) {
-      const w=e.kind==='frostEye'?46:e.kind==='guard'?31:24;
+      const w=isBoss(e.kind)?46:elite(e.kind)?31:24;
       const left=x-(w>>1),hp=max(1,round(w*e.hp/e.maxHp));
       ctx.fillStyle=OUT;ctx.fillRect(left-1,y-1,w+2,5);
       if(e.hitReact){
@@ -1141,16 +1392,17 @@
     for (const e of c.enemies) {
       if (!e.charge) continue;
       const k = 1-e.charge.left/e.charge.total;
-      if (e.kind==='frostEye') { warning(e,k); continue; }
+      if (e.kind==='frostEye'||e.charge.marks||e.charge.skill==='overheat') { warning(e,k); continue; }
       if (!illuminate(e)) continue;
       ctx.globalAlpha = .45+k*.5;
-      if (e.kind === 'drone') {
+      if (e.kind === 'drone'||['dash','burst','snipe','net','dart','hook'].includes(e.charge.skill)) {
         for (let n=.48; n<=e.charge.distance+.3; n+=.26) {
+          if(solid(e.x+e.dx*n,e.z+e.dz*n))break;
           const p = project(e.x+e.dx*n,e.z+e.dz*n,.53);
           dot(p[0],p[1],k<.7?'#ea3d35':'#ff773d',2);
         }
       } else {
-        const r = TYPES[e.kind].reach+.34;
+        const r = e.charge.skill==='sweep'?3.1:e.charge.skill==='bite'?1.65:min(4,TYPES[e.kind].reach+.34);
         for (let i=-14; i<=14; i++) {
           const a = atan2(e.dz,e.dx)+PI*i/28;
           const [x,y] = project(e.x+r*cos(a),e.z+r*sin(a),.04);
@@ -1222,7 +1474,12 @@
       const q = f.age/f.life, t = 1-(1-q)**2;
       const [x,y] = project(f.x,f.z,f.y||.6);
       ctx.globalAlpha = min(1,(1-q)*3.4);
-      if(f.type==='iceBurst'){
+      if(f.type==='hazard'){
+        for(let i=0;i<52;i++){
+          const a=i*TAU/52,r=f.radius*(i%3?1:.6+.25*sin(time*5));
+          dot(...project(f.x+r*cos(a),f.z+r*sin(a),.1),f.slow?'#9aeaf4':i%2?'#ffb449':'#ff4439',3)
+        }
+      }else if(f.type==='iceBurst'){
         iceBurst(f,q,t)
       }else if(f.type==='aura'){
         for(let j=0;j<32;j++){
@@ -1280,5 +1537,5 @@
     }
     ctx.restore();
   }
-  window.Combat = { magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, frostEye, eyeInView };
+  window.Combat = { soundAlarm,types:TYPES,elite,wild,isBoss,magic,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, stroke, attackPose, preview, resetHands, frostEye, eyeInView };
 })();

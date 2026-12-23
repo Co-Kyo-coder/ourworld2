@@ -24,7 +24,7 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/inventory.js'), 
 for(const k of schema.MapRewards)assert(simulation.World.expeditionLoot.has(k),'联机结算遗漏地图奖励 '+k);
 for(const k of simulation.World.diagrams)assert(!schema.MapRewards.has(k),'地图固定奖励不能包含 BOSS 图纸 '+k);
 for(const k of simulation.World.expeditionLoot)assert(simulation.Inventory.spec[k],'奖励缺少背包定义 '+k);
-const obstacles = ['pine', 'apple', 'bush', 'ore', 'rock', 'radar', 'fan', 'tank','dome','boathouse','watchpost',
+const obstacles = ['prop','pine', 'apple', 'bush', 'ore', 'rock', 'radar', 'fan', 'tank','dome','boathouse','watchpost',
   'bunk','bedfoot','heater','shelf','recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
 // Four-way paths are conservative for actual traversal. When probing for lock
 // bypasses, allow diagonals across corners and interaction from tile edges.
@@ -33,7 +33,10 @@ function flood(map, locked, diagonals = false) {
     obstacles.includes(o.kind) || (locked && o.kind === 'door')).map(o => String([o.x, o.z])));
   const queue = [map.spawn];
   const seen = new Set([String(map.spawn)]);
+  const stairs=new Map(map.objects.filter(o=>o.kind==='stairs').map(o=>[[o.x,o.z].join(),o.to]));
   for (const [x, z] of queue) {
+    const dest=stairs.get([x,z].join());
+    if(dest&&!seen.has(String(dest))){assert(!blocked.has(String(dest))); seen.add(String(dest));queue.push(dest)}
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       if (dx && dz && !diagonals) continue;
       const next = [x + dx, z + dz], key = String(next);
@@ -91,11 +94,11 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
     }
     if(m.id==='snowpost'){
       const sites=game.objects.filter(o=>o.kind==='station');
-      assert.equal(sites.length,15);
+      assert.equal(sites.length,6);
       assert.equal(new Set(sites.map(o=>o.role)).size,5);
-      assert.equal(new Set(sites.map(o=>o.exterior)).size,15);
+      assert.equal(new Set(sites.map(o=>o.exterior)).size,6);
       const layouts=sites.map(o=>game.objects.filter(v=>v.room===o).map(v=>[v.kind,v.x-o.x,v.z-o.z].join()).sort().join('|'));
-      assert.equal(new Set(layouts).size,15);
+      assert.equal(new Set(layouts).size,6);
       assert(game.peak>=12);
       assert(game.objects.some(o=>o.kind==='dome'&&o.x===37&&o.z===76&&o.y===0&&locked.reaches([o.x,o.z+2])));
     }
@@ -121,8 +124,8 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
       assert(!liberal.reaches([eye.x,eye.z]),'the boss must be behind the interlock');
     }
     for (const o of m.objects.filter(o=>o.kind==='console')) assert(locked.reaches([o.x,o.z]));
-    assert.equal(reachableLoot(m,'weatherLog',liberal).length,0);
-    assert.equal(reachableLoot(m,'weatherLog',open).length,1);
+    assert.equal(reachableLoot(m,m.id==='isobar'?'weatherLog':'quarantineLog',liberal).length,0);
+    assert.equal(reachableLoot(m,m.id==='isobar'?'weatherLog':'quarantineLog',open).length,1);
   } else {
     assert(game.near(...m.spawn,20,'tiles').length < game.tiles.length/4);
     for(const o of game.objects) assert(game.near(o.x,o.z,2).includes(o));

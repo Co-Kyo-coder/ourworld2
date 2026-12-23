@@ -413,26 +413,72 @@
         B(.21*i,1.16,.33,.35,.07,.36,pearl)
       }
     }
-    function market() {
+    function market(arms=false,field=false) {
+      const cloth=field?'#394568':arms?'#aa3741':teal,trim=field?'#f8aa45':arms?'#ffd786':pearl;
       platform(2.2,1.4);
       for(const x of [-.96,.96]){
-        B(x,.2,-.52,.14,1.91,.15,oak);
-        B(x,.2,.44,.11,1.58,.12,cedar);
-        beam([x,2.1,-.58],[x,1.79,.63],.09,bark)
+        B(x,.2,-.55,.14,2.58,.15,oak);
+        B(x,.26,-.55,.18,.18,.18,bark);
+        beam([x,2.15,-.58],[x,2.54,.23],.09,honey);
+        B(x,2.48,-.1,.13,.13,.91,cedar);
+        for(const y of [.52,2.02,2.19])B(x,y,-.55,.16,.065,.17,gold)
       }
-      for(let i=0;i<9;i++){
-        const x=(i-4)*.26,c=i%2?pearl:teal;
-        Q([[x-.13,2.21,-.69],[x-.13,1.87,.71],[x+.13,1.87,.71],[x+.13,2.21,-.69]],c);
-        B(x,1.71,.71,.26,.17,.055,c);B(x,1.65,.71,.19,.07,.055,c)
+      B(0,2.42,-.56,2.2,.27,.14,bark);
+      B(0,.24,-.62,2.02,.57,.1,oak);
+      for(const x of [-.93,.93]){
+        B(x,2.01,.05,.035,.5,.035,ink);
+        lantern(x,1.66,.05)
       }
-      B(0,.21,.28,1.94,.56,.62,oak);B(0,.77,.28,2.15,.09,.77,honey);
-      for(const x of [-.85,-.45,.45,.85])B(x,.22,.61,.065,.54,.044,cedar);
-      disk(0,.54,.63,.24,bark);disk(0,.54,.66,.19,gold);disk(0,.54,.68,.09,oak,4);
-      for(const i of [-1,1]){
-        B(i*.58,.86,.26,.68,.15,.5,cedar);
-        for(let j=0;j<5;j++)drum(i*.58+(j%3-1)*.19,1,.19+(j%2)*.17,.125,j===1?.26:.18,i<0?coral:'#a6d74b',6)
+      for(let i=0;i<11;i++){
+        const x=(i-5)*.214,c=i%2?trim:cloth;
+        Q([[x-.107,2.88,-.73],[x-.107,2.56,.29],[x+.107,2.56,.29],[x+.107,2.88,-.73]],c);
+        B(x,2.43,.29,.214,.14,.056,c);
+        B(x,2.38,.29,.164,.06,.056,c);
+        B(x,2.37,.30,.16,.026,.06,gold)
       }
-      lantern(0,.86,.25);pennant(-.96,2.17,-.52,.59,.65)
+      // The fold-up felt display keeps merchandise readable against the shoreline.
+      if(role==='display'){
+        B(.52,.92,.32,.76,.88,.06,bark);
+        B(.52,.93,.36,.72,.85,.04,honey);
+        B(.52,.94,.39,.69,.81,.03,arms?'#283956':'#225758');
+        for(const x of [.22,.82])for(const y of [.98,1.71])disk(x,y,.412,.023,gold,6)
+      }
+      // Open service bay between the rear screen and the front counter.
+      B(0,.21,.45,2.04,.62,.38,bark);
+      for(let i=-5;i<=5;i++)B(i*.18,.25,.65,.17,.56,.04,i%2?oak:'#ab633e');
+      for(const y of [.23,.74])B(0,y,.68,2.11,.08,.06,bark);
+      B(0,.82,.43,2.19,.11,.55,honey);
+      B(0,.85,.715,2.18,.038,.034,butter);
+      B(0,.3,.71,.78,.45,.05,cloth);
+      B(0,.29,.74,.8,.033,.035,gold);
+      if(field){
+        B(0,.37,.77,.10,.32,.04,pearl);B(0,.48,.77,.32,.10,.04,pearl);
+        for(const d of [-1,1]){
+          if(role==='display'&&d>0)continue;
+          B(.8*d,.93,.33,.34,.25,.3,'#58634a');
+          B(.8*d,1.16,.33,.38,.05,.32,'#e49232');
+          B(.8*d,.97,.49,.05,.15,.02,pearl);
+          B(.8*d,1.02,.49,.16,.05,.02,pearl)
+        }
+      }else if(arms){
+        for(const d of [-1,1]){
+          beam([-.16*d,.36,.76],[.18*d,.70,.76],.053,pearl);
+          beam([-.04*d,.36,.78],[-.16*d,.48,.78],.036,gold);
+          if(role==='display'&&d>0)continue;
+          B(d*.83,.93,.38,.31,.15,.29,iron);
+          B(d*.83,1.05,.39,.24,.07,.24,slate);
+          B(d*.83,.985,.54,.24,.045,.025,ink);
+          B(d*.83,.94,.57,.04,.13,.03,gold)
+        }
+      }else{
+        disk(0,.54,.76,.175,gold);disk(0,.54,.78,.084,oak,4);
+        for(const d of [-1,1]){
+          if(role==='display'&&d>0)continue;
+          B(d*.82,.93,.36,.39,.12,.38,oak);
+          for(let j=0;j<4;j++)drum(d*.82+(j%2-.5)*.16,1.04,.29+(j>>1)*.15,.094,j===1?.21:.15,d<0?coral:'#a6d74b',6)
+        }
+      }
+      for(const x of [-.94,.94])for(const y of [.27,.78])disk(x,y,.725,.035,gold,6)
     }
 
     function factory() {
@@ -1455,6 +1501,100 @@
       B(.39,1.6,-.18,.16,.11,.16,glow)
     }
     if(kind.startsWith('stationCut'))return stationCut(Number(kind.slice(10)));
+    if(kind==='guideLamp'){
+      B(0,0,0,.33,.12,.33,ink);B(0,.12,0,.25,.25,.25,butter);B(0,.35,0,.33,.07,.33,iron);return
+    }
+    if(kind==='stairs'){
+      for(let i=0;i<5;i++){
+        B(0,0,.48-i*.22,1.38,.13*(i+1),.24,i%2?slate:iron);
+        for(const s of [-1,1])B(s*.67,.13*i,.48-i*.22,.09,.8,.1,gold)
+      }
+      return
+    }
+    if(kind==='prop'){
+      const pair=fn=>{for(const s of [-1,1])fn(s)};
+      if(role.startsWith('cargo')){
+        const tone=['#ae4837','#326692','#489278','#f2edd9','#e9a82e','#354357'][Number(role.at(-1))];
+        B(0,.02,0,1,1.43,1.03,tone);
+        for(const x of [-.37,-.13,.13,.37])B(x,.06,0,.11,1.35,1.075,tone);
+        for(const y of [.02,1.38])B(0,y,0,1,.08,1.12,iron);
+        return
+      }
+      if(role==='funnel'||role==='crane'){
+        B(0,0,0,2.7,.5,2.7,ink);
+        if(role==='funnel'){
+          B(0,.5,0,2.48,1.2,2.45,pearl);
+          for(const y of [.65,1.19])for(let j=-1;j<2;j++)B(j*.7,y,0,.46,.27,2.49,teal);
+          B(0,1.7,0,1.85,2.46,1.88,cherry);B(0,3,0,1.88,.45,1.9,pearl);
+          B(0,4,0,1.9,.48,1.95,ink)
+        }else{
+          pair(s=>B(s*.57,.5,0,.32,4,.56,gold));
+          for(let i=0;i<10;i++)B(0,.6+.36*i,.35,1.1,.08,.07,iron);
+          B(0,4.45,0,7,.35,.5,gold);B(-2,4.76,0,1.45,.86,1.05,teal);
+          B(3.2,1.45,0,.08,3,.08,ink);B(3.2,1.16,0,.46,.35,.36,gold)
+        }
+        return
+      }
+      if(role==='debris'){
+        for(let i=0;i<5;i++){
+          B(i*.5-1,.05,.28*Math.sin(i),.62,.25+i*.14,.4,i===3?coral:slate);
+          B(i*.48-1,.26+i*.14,.28*Math.sin(i),.59,.08,.38,pearl)
+        }
+        return
+      }
+      if(['wing','cockpit','tail'].includes(role)){
+        B(0,.14,0,3.8,1.7,2.5,slate);B(0,.52,0,3.86,1.1,2.56,pearl);
+        B(0,.77,0,3.89,.27,2.63,coral);
+        for(let j=-2;j<=2;j++)B(j*.67,1.17,0,.4,.35,2.61,ink);
+        if(role==='wing')pair(s=>{
+          B(0,1.35,s*3.2,2.1,.17,4.9,slate);
+          B(-.32,.55,s*3,1.77,1,1.1,iron);B(-1.21,.66,s*3,.1,.78,.86,ink);
+          B(0,1.44,s*5.6,1.95,.12,.45,coral)
+        });
+        if(role==='tail'){
+          B(-3,.27,0,2.1,.47,2.4,iron);B(-2.8,.74,-1,2,.51,.2,coral);
+          B(.75,1.68,0,1.6,2,.31,coral);B(1.1,3.4,0,.84,.75,.32,pearl);B(1,1.6,0,1,.2,5,pearl)}
+        if(role==='cockpit'){
+          B(-2.7,.36,0,.91,.78,1.32,pearl);B(-2.6,1,0,.54,.12,1.32,teal);
+          B(-2,.37,0,1,1.23,2,pearl);B(-2.3,.86,0,.9,.55,1.7,teal)}
+        return
+      }
+      if(role==='lifeboat'||role==='dinghy'){
+        B(0,.09,0,3,.28,1.08,ink);B(0,.37,0,3.5,.25,1.2,coral);
+        pair(s=>{B(0,.58,s*.55,3.4,.21,.15,pearl);B(s*1.8,.45,0,.3,.26,.77,coral);B(s*.65,.62,0,.31,.09,.96,oak)});
+        return
+      }
+      if(role==='nets'||role==='timber'){
+        for(let i=0;i<3;i++)for(let j=0;j<3-i;j++)B(0,i*.31,(j-1+i*.5)*.3,1.4,.29,.28,i%2?oak:cedar);
+        pair(s=>B(s*.4,0,0,.085,.9,.95,role==='nets'?teal:bark));return
+      }
+      if(role==='cot'||role==='lodge'){
+        B(0,0,0,1,.44,1.63,iron);B(0,.44,0,1.03,.17,1.67,pearl);
+        B(0,.6,.2,1.04,.1,1.18,role==='cot'?mint:cherry);B(0,.62,-.55,.79,.12,.37,butter);
+        pair(s=>B(0,.14,s*.82,1,.72,.08,slate));return
+      }
+      if(role==='engine'){
+        B(0,0,0,1.25,1.41,1.03,teal);B(0,1.42,0,1.32,.12,1.07,iron);
+        B(0,.28,.54,1,.78,.03,ink);
+        for(let j=0;j<6;j++)B(0,.33+.12*j,.56,.91,.056,.05,slate);
+        B(.39,1.16,.56,.14,.16,.05,gold);return
+      }
+      if(role==='seats'||role==='table'||role==='cafe'){
+        pair(s=>B(s*.56,0,0,.12,.64,.54,iron));
+        B(0,.54,0,1.66,.17,.82,role==='seats'?teal:oak);
+        if(role==='seats')B(0,.67,-.36,1.66,.65,.15,teal);
+        else {B(0,.69,0,1.5,.05,.77,pearl);pair(s=>B(s*.42,.72,.1,.31,.065,.28,butter));B(0,.71,-.12,.15,.44,.15,teal)}
+        return
+      }
+      B(0,0,0,1.2,1.7,.69,role==='clinic'?pearl:role==='barracks'?iron:bark);
+      if(role==='clinic'){
+        B(0,.82,.35,.8,.21,.04,cherry);B(0,.53,.36,.21,.8,.05,cherry)
+      }else for(let j=0;j<3;j++){
+        B(0,.1+j*.53,0,1.26,.09,.8,cedar);
+        for(let i=0;i<5;i++)B((i-2)*.216,.19+j*.53,.27,.18,.27+i%2*.12,.22,[teal,sand,slate,coral,mint][(i+j)%5])
+      }
+      return
+    }
     switch (kind) {
       case 'receiver':case 'freezer':case 'monitor':case 'dynamo':return apparatus(kind);
       case 'bunk':case 'bedfoot':case 'heater':case 'shelf':case 'recorder':case 'recording':
@@ -1486,6 +1626,8 @@
       case 'blastFurnace': return blastFurnace();
       case 'enchant': return enchant();
       case 'market': return market();
+      case 'armsMarket': return market(true);
+      case 'supplyMarket': return market(false,true);
       case 'factory': return factory();
       case 'greenhouse': return greenhouse();
       case 'tower': return tower();

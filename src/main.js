@@ -1,10 +1,27 @@
 (async()=>{
  'use strict';
- const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas);
+ const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas,{resume:true});
  const missing=g.own.custom.some(s=>s.portraitId)&&await PortraitStore.restore(g.own.custom);
  const ui=Interface(g);
  if(missing)ui.notice('部分皮肤附件缺失，重新导入原文件可恢复');
  const network=Coop(g);
+ if(g.expiredRaid)ui.open('result');
+ if(g.run)Sound.scene(g.w.theme);
+ const relink=$('relink');
+ function linkStatus(){
+   const r=g.reconnect;
+   if(!r){if(!relink.hidden){relink.hidden=true;delete relink.dataset.time;clear()}return}
+   if(relink.hidden){clear();document.activeElement?.blur();relink.hidden=false}
+   const left=Math.max(0,Math.ceil((r.until-Date.now())/1000));
+   const time=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+   const status=[time,g.restoring,r.local,!!g.run].join('/');
+   if(relink.dataset.time===status)return;
+   relink.dataset.time=status;
+   $('linkTitle').textContent=g.restoring?'好友码已在另一页面登录':r.local?'正在重新连接':'正在等待同伴重连';
+   $('linkTime').textContent=g.restoring?'':time;
+   $('linkHint').textContent=g.restoring?'请在新页面继续游戏。':!g.run?'连接恢复后自动返回房间。':
+     !r.local&&!g.guest?'远征已暂停。同伴超时后，你可以独自继续。':'远征已暂停。倒计时结束前未能恢复，将遗失所有携带物品和装备。'
+ }
  let last=performance.now(),saving=0,held=new Set(),aim=null,dash=false,jump=false,click=false,offset=null,joystick=[0,0],auto=false;
  // Accumulate key time between frames too. A tap gives fine control, and
  // releasing a key stops the camera without snapping to a compass heading.
@@ -22,8 +39,9 @@
  Sound.set(g.own.audio);
  const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyN:'net',KeyI:'friends',KeyV:'house',Tab:'map'};
  function clear(){cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
- function act(){if(!g.paused)g.useNearby()}
+ function act(){if(!g.paused&&!g.view.counterLayout)g.useNearby()}
  document.addEventListener('keydown',e=>{
+   if(g.reconnect)return;
    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    if(e.target.tagName==='INPUT'&&e.code!=='Escape')return;
    Sound.unlock();
@@ -33,6 +51,7 @@
      if(['KeyF','Space','Enter'].includes(e.code)){e.preventDefault();ui.advanceTalk()}
      return
    }
+   if(ui.page==='market'&&e.code==='KeyF'){clear();ui.open('');return}
    if(ui.page==='search'&&e.code==='KeyF'){clear();ui.open('');return}
    if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
@@ -63,11 +82,11 @@
  document.addEventListener('visibilitychange',()=>{clear();last=performance.now();g.save()});
  document.addEventListener('pointerdown',()=>Sound.unlock(),{passive:true});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
- canvas.addEventListener('wheel',e=>{e.preventDefault();g.view.zoom(e.deltaY<0?1.1:1/1.1)},{passive:false});
+ canvas.addEventListener('wheel',e=>{e.preventDefault();if(g.view.counterLayout||g.counter)return;g.view.zoom(e.deltaY<0?1.1:1/1.1)},{passive:false});
  canvas.addEventListener('pointermove',e=>{offset=e;if(g.run&&click)aim=g.view.pointer(e,g.p.y).aim});
  canvas.addEventListener('pointerleave',()=>{offset=null;g.pointerEvent=null});
  canvas.addEventListener('pointerdown',e=>{
-   if(g.paused||![0,2].includes(e.button))return;
+   if(g.paused||g.view.counterLayout||![0,2].includes(e.button))return;
    if(e.button===2&&g.display)return g.dropCollectible();
    const plane=g.display?.level||e.button===2&&g.tool==='pick'&&g.p.y<=-3;
    const tile=g.view.pointer(e,g.p.y,plane);
@@ -102,7 +121,8 @@
  $('use').onclick=act;
  function frame(now){
    let dt=Math.max(.001,Math.min(.05,(now-last)/1000));last=now;
-   if(!g.paused){
+   const controlsLocked=g.paused||g.view.counterLayout;
+   if(!controlsLocked){
      orbit(performance.now());
      if(pendingTurn){g.view.rotate(g,pendingTurn,true);pendingTurn=0}
    }
@@ -110,16 +130,17 @@
    let y=+held.has('KeyS')-held.has('KeyW')+Number(held.has('ArrowDown'))-held.has('ArrowUp')+joystick[1];
    const [vx,vz]=Iso.movement(x,y);
    if(g.run&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
-   const look=g.view.look(offset,g.p);
-   let input=g.paused?{cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
+   const look=controlsLocked?null:g.view.look(offset,g.p);
+   let input=controlsLocked?{cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
    cancelAttack=false;
    dash=jump=tap=false;tapAim=null;
-   if(!g.paused||g.peer){
-     g.pointerEvent=offset;
-     network(dt,input);g.tick(dt,input);
+   if(!g.paused||g.peer||g.counter){
+     if(g.counter)clear();
+     g.pointerEvent=controlsLocked?null:offset;
+     network(dt,input);if(!g.reconnect)g.tick(dt,input);
      if((saving+=dt)>4){saving=0;g.save()}
    }else clear();
-   g.view.draw(g,dt);ui.update(dt);
+   linkStatus();g.view.draw(g,dt);if(!g.reconnect)ui.update(dt);
    requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)

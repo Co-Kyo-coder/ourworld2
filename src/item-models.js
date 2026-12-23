@@ -47,6 +47,10 @@ window.ItemModels=(()=>{
     lacquer:[[0,0,0,11,1.5,9,'rose'],[-1,1.4,-.6,11,1.5,8.5,'scarlet'],[-1,2.9,-.6,10,.35,8,'blush'],
       [1.3,3,0,10,1.6,9,'red'],[4,3,4.7,4,2,1.8,'rose'],[-2,4,4.8,5,1,1.2,'scarlet'],
       [0,0,0,1.8,5,9.3,'oak'],[-.25,5,0,.65,.3,9.3,'cream'],[0,1.4,4.8,2.7,2.4,.4,'honey']],
+    pelt:[[0,0,0,10,3,8,'chestnut'],[0,3,0,11,1.4,9,'timber'],...pair(s=>[[s*4,3,0,2,1.5,12,'oak'],[s*2,4,0,1,1,8,'bark']])],
+    fang:[[2,0,0,7,3,6,'oak'],[1,3,0,6,4,5,'cream'],[0,7,0,4,2,4,'ice'],[-2,9,0,3,2,3,'cream'],[-4,11,0,2,1,2,'white']],
+    plume:Array.from({length:10},(_,i)=>[[i-5,i,0,i<2?1:4,1.6,2,'mist'],[i-5,i,0,1,1.6,2.5,'white']]).flat(),
+    carapace:[[0,0,0,11,3,9,'rose'],[0,2,0,13,2,7,'scarlet'],[0,4,0,9,2,7,'red'],[-2,6,0,3,.5,4,'blush']],
     scrap:[...pair(s=>[[s*3.55,1,0,2.3,7,3,'steel'],[0,4.5+s*3.5-1.15,0,5,2.3,3,'steel'],
        [s*5.2,3.4,0,2,2.2,3,'slate'],[0,4.5+s*5.3-1,0,2.2,2,3,'slate'],
        [s*3.3,2,1.55,.8,5,.3,'mist'],[0,4+s*3.3,1.55,5,1,.3,'mist'],
@@ -112,6 +116,20 @@ window.ItemModels=(()=>{
     parts[k].push([0,7,0,6.4,1.6,1.6,'chestnut'],[0,8.6,0,6.5,.75,1.65,'sand'])
   }
 
+  // Expedition supplies. The kit clasps, signal lights and arrow tips stay visible in hand.
+  for(const [k,body,lid] of [['traumaKit','pine','moss'],['repairKit','navy','amber']]){
+    parts[k]=[[0,0,0,13,8,6,body],[0,6,0,13.5,2.5,6.5,lid],[0,10,0,6,1,1,'steel'],
+      ...pair(d=>[[d*2.6,8,0,1,2,1,'steel'],[d*4.8,5,3.4,1,2,1,'sand']])];
+  }
+  parts.traumaKit.push([0,1,3.4,2,6,.6,'white'],[0,3,3.5,6,2,.6,'white']);
+  parts.repairKit.push([0,1,3.4,1.6,5,.6,'mist'],...pair(d=>[[d,4,3.4,1.2,2,.8,'ice']]));
+  parts.stimulant=[...band(0,5,1,'steel'),...band(1,6,7,'moss'),...band(3,6.3,3,'lime'),...band(8,4,2,'mist'),...band(10,4,1,'gold'),[0,2,3.3,1,4,.5,'white']];
+  parts.adrenaline=[[0,0,0,.7,5,.7,'steel'],...band(4,3,1,'mist'),...band(5,4,6,'scarlet'),...band(10,4,2,'ice'),[0,12,0,7,1,3,'steel'],[0,13,0,2,3,2,'mist'],[0,16,0,5,1,3,'red'],[-1,5,2,.7,5,.4,'white']];
+  parts.armorRound=parts.ammo.map(b=>[...b.slice(0,6),({timber:'navy',sand:'sky',gold:'scarlet'})[b[6]]||b[6]]);
+  parts.blastArrow=[...parts.ironArrow,...pair(d=>[[d*2.4,11,0,3,4,3,'scarlet'],[d*2.4,13,0,3.2,1,3.2,'gold']])];
+  parts.flare=[...band(0,4,3,'navy'),...band(3,4,7,'scarlet'),...band(5,4.2,2,'cream'),...band(10,5,2,'amber'),[0,12,0,3,3,3,'gold'],[.6,15,0,1,2,1,'cream']];
+  parts.beacon=[...band(0,10,2,'navy'),...band(2,8,2,'steel'),...band(4,4,6,'honey'),...band(10,6,3,'teal'),...band(13,4,1,'aqua'),[0,10,3,2,2,.4,'white']];
+  parts.balloon=[[0,0,0,7,4,6,'oak'],[0,0,0,2,4.3,6.5,'cream'],...pair(d=>[[d*2.6,4,0,.65,5,.65,'sand']]),...band(8,8,2,'rose'),...band(10,12,6,'scarlet'),...band(16,9,2,'red'),[0,10,0,3,6.2,12.2,'sand'],[-3,13,5,2,2,1,'white']];
   // Book bindings, stamped scrolls and rolled plans. The miniature schematic
   // matches the object unlocked by each individual diagram.
   function journal(c){
@@ -124,6 +142,8 @@ window.ItemModels=(()=>{
   parts.blastPlan=[...journal('slate'),[0,4,2.3,5,4,.4,'mist'],[0,4,2.6,3,2.5,.4,'amber'],[0,4,2.9,1,1.5,.4,'gold'],[-1,8,2.3,2,2,.4,'steel']];
   parts.weatherLog=[...journal('deep'),...disc(7,2.2,5,.8,'honey'),...disc(7,2.6,4,.5,'blue'),
     [0,4,3,1,6,.4,'white'],[0,6.5,3,5,1,.4,'white'],[0,6.5,3.3,1,1,.5,'red'],[4,3,0,3,2,4.3,'oak']];
+  parts.portLog=[...journal('blue'),[0,5,2.5,8,2,.4,'gold']];
+  parts.quarantineLog=[...journal('slate'),[0,5,2.5,6,2,.4,'red'],[0,5,2.6,2,6,.4,'red']];
   function scroll(c){
     return [[0,1,0,8,10,1,c],...pair(s=>[
       [0,5+s*5,0,11,2.4,2.4,'cream'],[s*5.6,0,0,1.2,2.4,2.4,'honey'],[s*5.6,10,0,1.2,2.4,2.4,'honey'],
@@ -192,6 +212,31 @@ window.ItemModels=(()=>{
   parts.lens=[...disc(6,0,12,3,'chestnut'),...disc(6,0,11,3.4,'honey'),...disc(6,0,9,3.8,'deep'),
     ...disc(6,0,8,4.5,'blue'),...disc(6,0,6,5.1,'sky'),[-1.5,7,2.7,2.1,.9,.4,'white'],
     [-2.5,6,2.6,.9,2,.4,'ice'],[2.5,4,2.5,1,1,.4,'white']];
+  // Rings and cable windings leave the centre open when seen from above.
+  const hoop=(y,r,w,h,c)=>Array.from({length:16},(_,i)=>{
+    const a=i*PI/8;
+    return [cos(a)*r,y,sin(a)*r,w,h,w,c]
+  });
+  parts.bearing=[...hoop(0,5,2.4,3,'steel'),...hoop(0,2.8,1.7,3,'slate'),
+    ...hoop(2.4,4,1.5,1.3,'ice').filter((_,i)=>i%2===0)];
+  parts.sealRing=[...hoop(0,5,2.3,2,'ink'),...hoop(2,5,2.3,.7,'teal'),...hoop(2.7,4,2.2,2,'navy')];
+  parts.hawser=[...hoop(0,5,2.5,2,'slate'),...hoop(2,5,2.5,1.6,'mist'),...hoop(3.6,5,2.5,1.4,'steel'),
+    [0,0,5,4,5.7,3,'amber'],[-1,5.7,5,1,.4,3,'honey'],[6,.5,4,1,1.4,9,'steel']];
+  parts.optic=[[0,0,0,12,2,7,'navy'],...Array.from({length:5},(_,i)=>[0,2+i*1.4,0,10-i*2,1.4,6,i%2?'blue':'sky']),
+    [-2,5,3,1,2,.5,'white'],[0,8.6,0,2,.6,6,'ice']];
+  parts.wolfBell=[...band(0,13,1,'chestnut'),...band(1,13,1.3,'honey'),...band(2.3,10,1,'rose'),
+    ...band(3.3,9,4,'amber'),...band(7.3,7,2,'honey'),[0,9.3,0,2,2,2,'gold'],
+    ...pair(s=>[[s*2.5,10,0,4,2.3,2,'scarlet'],[s*4,9.3,0,2,4,1.8,'rose']]),[-2,4,4,1,2,1,'cream']];
+  parts.barometer=[[0,0,0,16,2,7,'bark'],[0,2,0,15,1,6,'oak'],...disc(9,0,14,5,'chestnut'),
+    ...disc(9,.5,13,5,'honey'),...disc(9,1,11,4.5,'deep'),
+    ...Array.from({length:7},(_,i)=>[i-3,9+sin(i*1.4),3.4,1,2.4,.4,i%2?'teal':'aqua']),
+    ...Array.from({length:5},(_,i)=>[i-1,8+i,3.8,1,1,.5,'cream']),[0,8,4,1.6,1.6,.6,'red']];
+  parts.conch=[...disc(5,0,10,7,'rose',2),...disc(5,.5,9,8,'petal',2),...disc(5,1,6,7.5,'blush',2),
+    ...disc(5,2,4,6,'pink',2),[2,5,5,2,1,.5,'cream'],[-3,1,0,3,6,6,'blush'],[-5,1,0,2,5,5,'petal'],
+    [-7,1,0,2,3,3,'cream'],[5,1,0,5,2,9,'blush'],[7,2,0,1,2,9,'cream']];
+  parts.portLamp=[...band(0,10,1.6,'deep'),...band(1.6,10,1,'teal'),...band(2.6,7,7,'honey'),
+    ...band(4,7.5,4,'cream'),...band(9.6,10,1,'oak'),...band(10.6,7,2,'jade'),
+    ...pair(s=>[[s*4,2,0,1.2,8,2,'deep'],[s*3,12,0,.8,3,1,'amber']]),[0,15,0,6.8,.8,1,'gold']];
   parts.watch=[...disc(6,0,12,3,'amber'),...disc(6,.5,11,3,'gold'),...disc(6,1,9,2.4,'navy'),
     [0,5.7,2.3,.78,3.6,.4,'cream'],[1.2,5,2.3,2.3,1,.4,'white'],[0,5.5,2.5,1,1,.5,'honey'],
     ...pair(s=>[[s*3.6,5.6,2.4,.9,.9,.4,'honey'],[0,5.6+s*3.6,2.4,.9,.9,.4,'honey'],
@@ -227,7 +272,7 @@ window.ItemModels=(()=>{
   function orientation(k){
     if(k==='magicBook')return [0,-.4,0];
     if(k==='staff'||k==='fiber'||k==='magicCrystal')return [0,0,-.32];
-    if(k==='stoneArrow'||k==='ironArrow')return [0,0,-.58];
+    if(k==='stoneArrow'||k==='ironArrow'||k==='blastArrow')return [0,0,-.58];
     if(k==='brassKey')return [0,0,.63];
     if(k==='wood'||k==='iron'||k==='steel'||k==='ingot')return [.58,0,0];
     if(['bow','fanbow','longbow'].includes(k))return [PI/2,-.24,.07];

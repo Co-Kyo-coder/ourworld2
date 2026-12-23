@@ -31,6 +31,23 @@ for(const turn of [.003,.175,.897,1.25,2.537,3.985,-.215]){
   assert.equal(Iso.turn,0);
 }
 
+Iso.rotate(.71);
+const orientation=Iso.turn,originalY=Iso.Y;
+for(const amount of [.04,.52,1]){
+  Iso.withLens(-1.33*amount,amount,1+amount*2,()=>{
+    checkProjection();
+    assert(Iso.Y>originalY);
+    near(Iso.captureProjection()(3,-7,1),Iso.project(3,-7,1))
+  });
+  assert.equal(Iso.turn,orientation);
+  assert.equal(Iso.Y,originalY);
+  checkProjection()
+}
+assert.throws(()=>Iso.withLens(.4,.6,2,()=>{throw Error('interrupted frame')}),/interrupted/);
+assert.equal(Iso.projection(),orientation);
+checkProjection();
+Iso.rotate(-.71);
+
 const read=o=>Skins.parse(JSON.stringify(o));
 const hand=Array(6).fill('AAAAAA');
 const old={format:'tidehaven-skin-1',name:'旧衣',palette:{A:'#fedcba'},head:Array(20).fill('A'.repeat(21)),

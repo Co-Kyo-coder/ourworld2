@@ -4,10 +4,10 @@
   const sites = ['dome','boathouse','watchpost'];
   const equipment = ['recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
   const furniture = [...equipment,'bunk','bedfoot','heater','shelf'];
-  const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'crate', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console']);
-  const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye']);
+  const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'crate', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console','prop','stairs','exit']);
+  const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye',...'security repair wolf boar owl hound sled sniper bear plow suppressor alpha hare deer sweeper scanner fork hermit gull fisher riot carrier medic rockcrab warden'.split(' ')]);
   for(const kind of ['station',...furniture])objects.add(kind);
-  const items = window.MapRewards = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog',
+  const items = window.MapRewards = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog','portLog','quarantineLog','scrap','lacquer','wire','watch','turnip',
     'ironOre','stoneArrow','wireSeed','longbow','slimeScroll','hasteScroll','castingCore','magicCrystal','rifle','shell','blastPlan','wildCrossbow','fanbow','rapier','greatsword',
     'dagger','spear','glaive','trident','halberd','maul','mace','greataxe','anchor',
     'frostScroll','lightningScroll','wispScroll','sentinelScroll','mendScroll','barrierScroll']);
@@ -35,7 +35,7 @@
     function mark(pos, name, indoor=false) {
       check(Array.isArray(pos) && pos.length === 2 && pos.every(Number.isInteger), `${name} 缺少整数坐标`);
       const [x, z] = pos;
-      check(indoor?grid[z]?.[x]==='i':['.', ':', '='].includes(grid[z]?.[x]), `${name} 位于不可通行处 (${pos})`);
+      check(indoor?grid[z]?.[x]==='i':['.', ':', '=','i'].includes(grid[z]?.[x]), `${name} 位于不可通行处 (${pos})`);
       check(!used.has(String(pos)), `${name} 与其他标记重叠 (${pos})`);
       used.add(String(pos));
     }
@@ -61,7 +61,7 @@
         if(i===x&&j===z)continue;
         check(grid[j]?.[i]==='H'&&map.elevation?.[j][i]===map.elevation?.[z][x],kind+' 需要平整的三格宽地基')
       }
-      if (equipment.includes(kind)||['crate', 'npc', 'radio', 'door', 'hatch', 'console'].includes(kind)) check(typeof o.name === 'string' && o.name.trim(), `${kind} 缺少名称`);
+      if (equipment.includes(kind)||['crate', 'npc', 'radio', 'door', 'hatch', 'console','stairs','exit'].includes(kind)) check(typeof o.name === 'string' && o.name.trim(), `${kind} 缺少名称`);
       if (['npc', 'radio', 'sign', 'console'].includes(kind)) check(typeof o.text === 'string' && o.text.trim(), `${kind} 缺少文本`);
       if (o.giftText != null) check(kind === 'npc' && typeof o.giftText === 'string' && o.giftText.trim(), '赠礼对话无效');
       if (kind === 'door') {
@@ -73,16 +73,27 @@
           check(items.has(item) && Number.isInteger(count) && count > 0, `${o.name} 奖励无效 ${item}`);
         }
       }
+      if(kind==='stairs')check(o.name&&o.to?.length===2&&'i:='.includes(grid[o.to[1]]?.[o.to[0]]),'楼梯出口无效');
+      if(kind==='prop')check(typeof o.model==='string','陈设缺少模型');
       if (o.alarm != null) {
         check(['radio','console'].includes(kind) && Array.isArray(o.alarm), '伏击事件仅适用于电台或仪器');
         for (const pos of o.alarm) mark(pos, '伏击点');
       }
     }
+    if(map.events){
+      check(map.events.some(e=>e.hot)&&map.events.some(e=>!e.hot),'缺少补给或警戒事件');
+      for(const event of map.events){
+        check(map.objects.some(o=>o.kind==='crate'&&o.x===event.x&&o.z===event.z),'事件箱位置错误');
+        for(const [k,n] of Object.entries(event.loot))check(items.has(k)&&Number.isInteger(n)&&n>0,'事件奖励无效 '+k);
+      }
+      check(map.crossings?.every(([x,z,end])=>x>=0&&end<w&&x<end&&z>0&&z<h-1&&grid[z].slice(x,end).includes('~')),'临时通路需横跨海面')
+    }
     let boss = false;
     for (const {kind, x, z} of map.enemies) {
       check(enemies.has(kind), `未知敌人 ${kind}`);
+      if(kind==='warden'){check(id==='quarantine'&&underground&&!boss,'典狱长只能放置在隔离中心');boss=true}
       if(kind==='frostEye'){
-        check(underground && !boss, '霜眼只能在地下研究院放置一次');
+        check(id==='isobar'&&underground && !boss, '霜眼只能在地下研究院放置一次');
         boss=true
       }
       mark([x, z], kind);

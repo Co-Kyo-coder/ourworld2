@@ -34,7 +34,8 @@ window.View=(()=>{
      const [u,v]=project(cx,cz,cy);
      ox=R(canvas.width/2-u);oy=R(canvas.height*.518-v+carryOffset)
    }
-   const screen=(x,z,h=0)=>{let [u,v]=project(x,z,h);return [R(ox+u),R(oy+v)]};
+   let screenProject=project;
+   const screen=(x,z,h=0)=>{let [u,v]=screenProject(x,z,h);return [R(ox+u),R(oy+v)]};
    // Pick the painted body, not the floor behind a tall enemy. The model
    // renderer shares a scratch buffer, so retain each visible silhouette.
    const targets=[];
@@ -80,13 +81,45 @@ window.View=(()=>{
    function fx(o,color='#fff4a6',n=10){
      for(let i=0;i<n;i++)debris.push({x:o.x,z:o.z,y:o.y??source?.heightAt?.(o.x,o.z)??0,vx:Math.random()*1.8-.9,vz:Math.random()*1.8-.9,v:Math.random()*3+2,t:0,color})
    }
+   // One orbit around the live world. Store only the target and travel time,
+   // never a picture of the scene. Closing midway reverses the same movement.
+   let shopView=null,counterLayout=null;
    function draw(g,dt){
+     const target=g.counter;
+     if(!g.w.home||g.guest)shopView=null;
+     else if(target&&target.station!==shopView?.target.station){
+       const [x,z]=Iso.heading(0,1);
+       shopView={target,progress:0,age:0,step:Math.atan2(x,z)*2/Math.PI,coins:g.s.coins}
+     }
+     const v=shopView;
+     counterLayout=null;
+     if(!v)return drawScene(g,dt);
+     const steady=reducedMotion?.matches;
+     v.progress=steady?+!!target:max(0,min(1,v.progress+(target?dt/.68:-dt/.48)));
+     if(!v.progress&&!target){shopView=null;return drawScene(g,dt)}
+     if(!steady)v.age+=dt;
+     if(v.coins!==g.s.coins){v.coins=g.s.coins;v.greet=v.age}
+     const mix=smooth(v.progress);
+     const compact=innerWidth<=700&&innerWidth<=innerHeight||innerWidth<=600;
+     const ratio=innerWidth/innerHeight;
+     const targetSize=compact?min(246,460*ratio):min(620,318*ratio);
+     const unit=compact?min(.128/ratio,.302):min(.211/ratio,.153);
+     const scale=1+(targetSize*unit/Math.hypot(22,10)-1)*mix;
+     const lens={post:v.target.station,mix,scale,unit:scale*Math.hypot(22,10),
+       pitch:.588-.463*mix,center:compact?.307:.526,targetSize};
+     return Iso.withLens(v.step*mix,mix,scale,()=>drawScene(g,dt,lens))
+   }
+   function drawScene(g,dt,lens){
+     screenProject=lens?Iso.captureProjection():project;
      let ctx=scene;
      const {p,w,s,t,run,peer}=g,under=w.home&&(p.y<0||w.roof(p.x,p.z,p.y));
      const cut=under?p.y+2:max(10,w.peak||0);
      const scale=(under?1.32:1)*zoom;
      const ratio=innerWidth/innerHeight,side=min(760,max(377,363*ratio))/scale;
-     const width=R(side),height=R(side/ratio);
+     const viewSize=lens?side+(lens.targetSize-side)*lens.mix:side;
+     const width=R(viewSize),height=R(viewSize/ratio);
+     const amount=lens?.mix||0,unit=lens?.unit||24,mult=lens?.scale||1;
+     const {post}=lens||{};
      if(lastSize!==width+'-'+height){canvas.width=width;canvas.height=height;lastSize=width+'-'+height;ctx.imageSmoothingEnabled=false}
      const hand=w.home?(g.guest?g.remoteHand:g.hand?.()):null;
      const {job,held}=hand||{},heldId=held&&[held.x,held.z,held.y,held.kind].join(',');
@@ -132,11 +165,18 @@ window.View=(()=>{
      cz+=(p.z+(station?station.z-p.z:0)*lock-cz)*blend;
      cy+=(feetY+focus*.63-cy)*(1-Math.exp(-dt*7));
      position();
+     if(lens){
+       const [x,y]=screen(post.x,post.z,post.y+1.4);
+       ox+=R((width/2-x)*amount);oy+=R((height*lens.center-y)*amount);
+       const [left,top]=screen(post.x,post.z+.72,post.y+.54);
+       counterLayout={left:left/width,top:top/height,span:1.97*unit/width,amount};
+       lens.x=left;lens.depth=project(post.x,post.z)[1]
+     }
      const reduceFlash=g.own.reduceFlash||reducedMotion?.matches;
      impulse(w,run?.c.hands[g.guest?1:0]?.impact,dt,reducedMotion?.matches?0:(g.own.shake??100)/100);
      ox+=kickX;oy+=kickY;
      ground.update(ox,oy,width,height);
-     const hover=g.pointerEvent&&!run&&!g.guest?pointer(g.pointerEvent,p.y,g.display?.level):null;
+     const hover=g.pointerEvent&&!run&&!g.guest&&!lens?pointer(g.pointerEvent,p.y,g.display?.level):null;
      const fill=(x,y,a,b,col)=>{ctx.fillStyle=col;ctx.fillRect(R(x),R(y),a,b)};
      fill(0,0,width,height,w.theme==='snow'?'#185582':'#138fad');
      ctx.drawImage(ground.canvas,ox-ground.ox,oy-ground.oy);
@@ -209,7 +249,7 @@ window.View=(()=>{
          level=value;
          // Use the same swept bounds as the viewport culling below. A load
          // in flight or a combat effect may extend beyond its owner's bounds.
-         if(x==null||(held||job)&&(o===p||o===peer)){left=top=0;right=width;bottom=height}
+         if(lens||x==null||(held||job)&&(o===p||o===peer)){left=top=0;right=width;bottom=height}
          else{
            left=min(left,x-85);right=max(right,x+85);
            top=min(top,y-155);bottom=max(bottom,y+40)
@@ -219,15 +259,24 @@ window.View=(()=>{
      }
      function stamp(o,k,z=0){
        if(!sight.inLayer(o))return;
-       const body=run&&(k==='player'||k==='peer'||k==='ally'||k==='enemy'||k==='drop'||k==='arrow');
+       const body=run&&(k==='player'||k==='peer'||k==='ally'||k==='enemy'||k==='drop'||k==='signal'||k==='arrow');
        const room=body?w.roomAt(o.x,o.z):o.room;
        if(room&&(room!==station||!reveal)&&k!=='player')return;
        const feet=body?w.heightAt(o.x,o.z):o.y||0;
        const [x,y]=screen(o.x,o.z,feet);
        if(o.kind==='station'){
          if(x<-138||y<-82||x>width+138||y>height+199)return
-       }else if(x<-85||y<-40||x>width+85||y>height+155)return;
-       shots.push({o,k,x,y,feet,sort:project(o.x,o.z)[1]+z})
+       }else if(x<-85*mult||y<-40*mult||x>width+85*mult||y>height+155*mult)return;
+       const sort=project(o.x,o.z)[1]+z;
+       // Cut away foreground objects only when they are between the lens
+       // and the counter. The player and other residents keep their positions.
+       let opacity=1;
+       if(lens&&o!==post&&sort>lens.depth){
+         const reach=k==='apple'||k==='pine'?2.45:(World.size[k]?.[0]||.8)*.5+1.08;
+         opacity=1-smooth((amount-.18)/.66)*smooth((reach+.25-abs(x-lens.x)/unit)*2);
+         if(opacity<=.001)return
+       }
+       shots.push({o,k,x,y,feet,sort,opacity})
      }
      shots=[];nearby=[];targetCount=0;
      for(const o of ground.objects){
@@ -272,6 +321,10 @@ window.View=(()=>{
        const t=min(1,max(0,(fall.age-.045)/(fall.contact-.045))),q=1-(1-t)**2;
        stamp({...d,fall,x:fall.x+(d.x-fall.x)*q,z:fall.z+(d.z-fall.z)*q},'drop',-1)
      }
+     if(run&&!run.below){
+       if(run.beacon)stamp(run.beacon,'signal');
+       if(run.airdrop)stamp(run.airdrop,'signal')
+     }
      if(run)for(const f of run.c.fx)if(f.type==='dismantle')stampDrop(f);
      for(const d of g.groundDrops())if(run||d.y<=cut&&(!under||d.y<=p.y))stampDrop(d);
      const movingArt=hover&&!job&&g.carry?.kind==='display';
@@ -288,7 +341,7 @@ window.View=(()=>{
      }
      for(const ally of run?.allies||[])if(ally.hp>0)stamp(ally,'ally');
      if(peer)stamp(peer,'peer',.3);
-     if(w.home)for(const f of g.locals||[])if(f.y<=cut)stamp(f,'worker');
+     if(w.home)for(const f of g.locals||[])if(f.y<=cut&&!f.stall)stamp(f,'worker');
      stamp(p,'player',.5);
      const [px,py]=screen(p.x,p.z,feetY+(p.lift||0));
      const roomCenter=station&&reveal?screen(station.x,station.z,station.y):null;
@@ -357,7 +410,7 @@ window.View=(()=>{
      const marks=[];
      craftSigns.length=0;
      const heads=w.home&&!under&&(g.guest?s.crafting:s.orders?.length?World.craftHeads(s):null);
-     for(let {o,k,x,y,feet} of shots.sort((a,b)=>a.sort-b.sort)){
+     for(let {o,k,x,y,feet,opacity} of shots.sort((a,b)=>a.sort-b.sort)){
        if(!(o.kind==='station'?illuminate(o):illuminate(o,x,y)))continue;
        const u=x-ox,v=y-oy;
        const paint=(r,h,d,draw,mesh,flat)=>ground.mask.paint(ctx,u,v,x,y,feet,r,h,d,draw,mesh,flat);
@@ -372,6 +425,10 @@ window.View=(()=>{
          continue
        }
        const variant=World.variant(o);
+       if(k==='crop'&&World.isSapling(o.plant)){
+         paint(22,44,10,()=>Nature.draw(ctx,o.plant,x,y,variant,(o.plant==='bush'?.44:.18)*(1+o.age/World.cropTime)));
+         continue
+       }
        if(k==='crop'){paint(17,23,7,()=>Nature.draw(ctx,o.plant+(o.age>=World.cropTime?2:o.age>=World.cropTime/3?1:0),x,y,variant));continue}
        if(k==='display'){
          if(!World.collectibles.includes(o.k))continue;
@@ -400,6 +457,25 @@ window.View=(()=>{
          Combat.drawArrow(ctx,o,(x,z,h=0)=>screen(x,z,h+w.heightAt(x,z)),reduceFlash);
          continue
        }
+       if(k==='signal'){
+         const rescue=o===run.beacon,glow=rescue?'#68ffca':'#ff9558';
+         paint(60,110,36,()=>{
+           const radius=rescue?57:18;
+           ellipse(ctx,x,y,radius,radius*.59,glow+'48');
+           for(let j=0;j<32;j++){
+             const a=j*Math.PI/16+t*.28;
+             fill(x+radius*cos(a),y+radius*.59*sin(a),2,2,glow)
+           }
+           ItemModels.draw(ctx,rescue?'beacon':'flare',x,y,{yaw:t*.5,scale:1});
+           if(!rescue){
+             const h=18+min(80,o.left*24);
+             ellipse(ctx,x,y-h-10,13,7,'#f7d5aa');
+             for(const d of [-1,1])for(let i=0;i<10;i++)fill(x+d*(10-i*.7),y-h-9+i,1,2,'#fbf2d8');
+             fill(x-6,y-h,13,9,'#563743');fill(x-5,y-h+1,11,6,'#ed9a43');fill(x-1,y-h,3,9,'#ffe4a4')
+           }
+         },null,true);
+         continue
+       }
        if(k==='drop'){
          if(o.corpse){
            const fall=o.fall,kind=o.corpse.kind;
@@ -422,7 +498,8 @@ window.View=(()=>{
          // Ground items share the inspection model and the scene's depth mask.
          const items=Object.keys(o.loot).filter(id=>o.loot[id]>0&&Inventory.spec[id]);
          if(!items.length)continue;
-         const key=items[0],rank=Inventory.spec[key].quality,tint=Inventory.quality(key).color;
+         const key=items[0],copy=o.grid?.items.find(i=>i.k===key)||o;
+         const rank=Inventory.rank(key,copy),tint=Inventory.quality(key,copy).color;
          const phase=hash(o.x*100,o.z*100)*6.28,clock=reducedMotion?.matches?0:t;
          paint(18,40,8,()=>{
            ellipse(ctx,x,y,10,4,'#0e2036a0');
@@ -478,9 +555,10 @@ window.View=(()=>{
          const gear=isActor?g.playerGear(!hero):null;
          const weapon=!isActor||o.hp<=0||gathering?null:run?(hero?g.weapon:g.peerWeapon):g.heldWeapon(!hero);
          if(o.hp<=0)ctx.globalAlpha=.43;
+         else if(lens)ctx.globalAlpha=opacity;
          const release=motion&&(motion.mode==='place'||motion.mode==='put');
          const pose=Skins.draw(ctx,skin||Skins.builtins[0],x,y,{
-           time:t,moving:o.moving,air:min(1,lift*2.6),weapon,gear,wave:!!o.keyNpc||k==='worker',dx:dxs,dy:dys,
+           time:t,scale:mult,pitch:lens?.pitch,moving:o.moving,air:min(1,lift*2.6),weapon,gear,wave:!!o.keyNpc||k==='worker',dx:dxs,dy:dys,
            restraint:o.restraint,measure:k==='friend',
            roll:rolling?1-o.dash/Game.rollTime:null,steady:reducedMotion?.matches,
            forward:isActor?forward:undefined,side:isActor?side:undefined,
@@ -515,16 +593,19 @@ window.View=(()=>{
        const side=o.room?Math.sign(o.room.x-o.x):0;
        if(World.isHomeDoor(k)||k==='fence')name=railModel(k,o.open,w.turned.has(o));
        if(k==='station')name=o.exterior;
+       if(k==='prop')name='prop:'+o.model;
+       if(run&&k==='lamp'&&(o.low||w.tile(o.x,o.z)?.kind==='planks'))name='guideLamp';
        if(k==='smithy')name=smithy;
        if(o.room){
          const facing=k==='bunk'||k==='bedfoot'||k==='shelf'&&o.z===o.room.z-2?0:side;
          name+=':'+(o.room.role||'weather')+':'+facing+(o.used?':used':'')
        }
+       if(o===post&&amount>.68)name=k+':display';
        const tree=k==='pine'||k==='apple';
        if(tree)name=Nature.treeKey(snow&&k==='pine'?'snowpine':k,variant);
        const model=tree||!treeKinds.includes(k)?Iso.model(name):null;
        const sprite=!model?Nature.sprite(k,variant):null;
-       if(tree||World.trees[k]||k==='market'||World.isHomeDoor(k)){h=model.up;a=model.r}
+       if(k==='prop'||tree||World.trees[k]||World.isMarket(k)||World.isHomeDoor(k)){h=model.up;a=model.r}
        nearby.push({o,px:x,py:y,w:a,h,model,sprite});
        // Use the visible model's projected roof so the HUD follows rotation,
        // zoom and elevation. Hidden or carried buildings never reach this pass.
@@ -537,6 +618,7 @@ window.View=(()=>{
        if(k==='station'&&o===station)ctx.globalAlpha=(1-reveal)*(hide?.32:1);
        else if(o.room)ctx.globalAlpha=reveal*(hide?.46:1);
        else if(roomCenter&&treeKinds.includes(k)&&abs(x-roomCenter[0])<116&&y>roomCenter[1]-20&&y-h<roomCenter[1]+61)ctx.globalAlpha=1-reveal*.85;
+       else if(lens)ctx.globalAlpha=opacity*(hide?.32+.68*amount:1);
        else if(hide)ctx.globalAlpha=.32;
        const target=job&&job.kind===k&&job.x===o.x&&job.z===o.z;
        if(target&&!job.hit&&['chop','demolish','dig'].includes(job.mode)){
@@ -555,6 +637,36 @@ window.View=(()=>{
        if(!model)paint(44,98,18,()=>Nature.draw(ctx,k,x,y,variant));
        else{
          paint(model.r,model.up,model.down,()=>Iso.draw(ctx,name,x,y+(k==='boat'?R(1.4*sin(t*2)):0)),model);
+         if(World.isMarket(k)){
+           const clerk=World.trader(s,o);
+           if(clerk){
+             const focus=o===post?amount:0,rise=.21+.24*focus;
+             const [sx,sy]=screen(o.x-.295*focus,o.z-.24,feet+rise),[dx,dy]=Iso.heading(0,1);
+             const mask=ground.mask.actor(sx-ox,sy-oy,feet+rise,false);
+             const age=shopView?.age||0;
+             // Compare the clerk with the actual counter, posts and canopy at any yaw.
+             Skins.draw(ctx,g.skin(clerk.skin),sx,sy,{time:t,dx:dx+focus*(.1+.07*sin(age*1.5)),dy,
+               scale:mult*(1-.08*focus),pitch:lens?.pitch,wave:!!focus&&age-shopView.greet<1,occlude(pixels,depth,size,cx,cy,unit,tilt,flat){
+               mask?.(pixels,depth,size,cx,cy,unit,tilt,flat);
+               for(let n=0;n<pixels.length;n++)if(pixels[n]){
+                 const j=floor(n/size),a=sx-x+model.ox+n%size-cx,b=sy-y+model.oy+j-cy;
+                 if(a<0||a>=model.canvas.width||b<0||b>=model.canvas.height)continue;
+                 const d=depth[n]<-999?max(depth[n+1],depth[n-1],depth[n-size],depth[n+size]):depth[n];
+                 const h=rise*Iso.Y+flat*(tilt*d*unit+flat*(cy-j-.5));
+                 if(model.elevation[b*model.canvas.width+a]>h+.5)pixels[n]=0
+               }
+             }});
+             if(focus>.68&&shopView.target.item){
+               const [tx,ty]=screen(o.x+.52,o.z+.55,feet+.96);
+               const alpha=ctx.globalAlpha;
+               ctx.globalAlpha*=smooth((focus-.68)/.3);
+               ellipse(ctx,tx,ty,unit*.375,unit*.052,shopView.target.color||'#ffdd96');
+               ellipse(ctx,tx,ty-1,unit*.35,unit*.046,'#253546');
+               ItemModels.draw(ctx,shopView.target.item,tx,ty-unit*(.04+.018*sin(age*2)),{scale:unit/32,yaw:age*.65+.45});
+               ctx.globalAlpha=alpha
+             }
+           }
+         }
          if(k==='heater'){
            const [a,b]=screen(o.x+.08*side,o.z-.13*side,o.y+1.2);
            for(let i=0;i<3;i++){
@@ -574,10 +686,10 @@ window.View=(()=>{
        ctx.globalAlpha=1;
        if(o.room&&o.loot&&!o.used&&reveal>.92)marks.push([o,x,y-model.up-7,k==='locker'||k==='firstaid'?'#ffe779':'#60ffdf']);
        if(k==='crate'&&!o.used||k==='radio'&&!o.used){
-         const locked=o.loot?.weatherLog&&eye;
-         marks.push([o,x,y-(k==='crate'?23:31),locked?'#fc5742':'#ffe779'])
+         const locked=(o.loot?.weatherLog||o.loot?.quarantineLog)&&eye;
+         marks.push([o,x,y-(k==='crate'?23:31),locked||o.event==='alarm'?'#fc5742':o.event==='aid'?'#75ffcb':'#ffe779'])
        }
-       if(k==='hatch'||k==='lift'||k==='console'&&!o.used)marks.push([o,x,y-(k==='hatch'?16:45),k==='console'?'#ffb34b':'#64fff3']);
+       if(k==='stairs'||k==='hatch'||k==='lift'||k==='console'&&!o.used)marks.push([o,x,y-(k==='hatch'?16:45),k==='console'?'#ffb34b':'#64fff3']);
      }
      for(let [o,x,y,c] of marks){illuminate(o,x,y);y+=R(sin(t*3)*1.6);for(let j=-4;j<=4;j++){let a=4-abs(j);fill(x-a,y+j,2*a+1,1,'#26415b');if(a)fill(x-a+1,y+j,2*a-1,1,c)}fill(x-1,y-1,2,2,'white')}
      if(ctx===stampCtx)flush();
@@ -633,10 +745,27 @@ window.View=(()=>{
        for(const o of ground.objects){
          if(o.gone||o.kind!=='lamp'&&o.kind!=='tower')continue;
          if(held?.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
-         const [x,y]=screen(o.x,o.z,o.y+(o.kind==='tower'?4.35:lab?.36:1.94));
+         const [x,y]=screen(o.x,o.z,o.y+(o.kind==='tower'?4.35:lab||o.low?.36:1.94));
          if(x<-23||x>width+23||y<-23||y>height+23||!sight.visible(o))continue;
          for(let i=0;i<4;i++)ellipse(ctx,x,y,6+i*5,6+i*4,lab?'#68f5ff18':'#ffd36521')
        }
+       ctx.restore()
+     }
+     // The surviving clip cuts out before the passengers reach the end of the pier.
+     if(run?.filmUntil>run?.seconds&&!run.below&&w.map.id==='tideport'){
+       const tick=floor((8-run.filmUntil+run.seconds)*6),x=width-184,y=42;
+       ctx.save();
+       fill(x-3,y-3,170,94,'#14222d');fill(x,y,164,88,'#577073');
+       for(let i=0;i<44;i++)fill(x+hash(i,tick>>2)*144,y+hash(i,7)*86,10,1,'#829495');
+       for(let j=0;j<10;j++)fill(x+j*14,y+45,13,24,'#a8b4ac');
+       for(let j=0;j<7;j++){
+         const u=x+5+j*12+tick*.88;
+         fill(u,y+38,5,11,'#273238');fill(u+.5,y+33,4,4,'#283942');
+         for(const d of [-1,1])fill(u+1+d*(tick%2?2:1),y+49,2,5,'#273238')
+       }
+       for(let i=0;i<88;i+=3)fill(x,y+i,164,1,'#12232c50');
+       if(tick>39)for(let i=0;i<170;i++)fill(x+hash(i,tick)*135,y+hash(tick,i)*87,23,2,'#b4c7c7aa');
+       ctx.fillStyle='#e4f7ed';ctx.font='10px monospace';ctx.fillText('C-07   03:17:0'+floor(tick/6),x+7,y+13);
        ctx.restore()
      }
      if(p.hurt>.1&&!reduceFlash)fill(0,0,width,height,'rgba(255,54,37,'+p.hurt*.15+')');
@@ -646,7 +775,7 @@ window.View=(()=>{
      position();
      if(!defer)draw(g,0)
    }
-   return {pointer,look,draw,fx,screen,rotate,craftSigns,get carryShift(){return carryOffset/canvas.height},
+   return {pointer,look,draw,fx,screen,rotate,craftSigns,get counterLayout(){return counterLayout},get carryShift(){return carryOffset/canvas.height},
      zoom:d=>zoom=max(.76,min(1.8,zoom*d)),invalidate:()=>ground=null}
  }
  return {create}

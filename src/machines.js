@@ -149,7 +149,148 @@ window.Machines=(()=>{
     ember:'#353535',lamp:'#484848',hot:'#494949',teal:'#343434',ice:'#454545',arc:'#484848',
     snow:'#cccccc',glacier:'#a0a0a0',cobalt:'#505050',coolant:'#383838',diode:'#454545'
   }};
+  // Modular field rigs. Each asset includes both its live pose and a grounded salvage pose.
+  const fauna=['wolf','alpha','boar','hound','bear','deer','hare'];
+  const flyers=['gull','owl','scanner','sniper'];
+  const haulers=['plow','fork','sled','sweeper','warden','carrier'];
+  const fieldScale={wolf:.88,alpha:1.11,bear:1.18,hare:.54,deer:.96,owl:.77,gull:.69,boar:.89,hound:.94,carrier:1.03,warden:1.36,rockcrab:1.1};
+  const material={
+    wolf:['steel','snow'],alpha:['white','glacier'],bear:['bronze','ivory'],boar:['dark','bronze'],
+    hound:['cobalt','ice'],deer:['bronze','ivory'],hare:['snow','white'],gull:['white','steel'],owl:['snow','ivory'],
+    scanner:['gold','lamp'],sniper:['snow','cobalt'],security:['teal','steel'],repair:['teal','ice'],
+    carrier:['orange','gold'],medic:['white','ember'],sweeper:['teal','white'],fork:['gold','lemon'],
+    fisher:['teal','gold'],sled:['glacier','cobalt'],plow:['orange','snow'],suppressor:['snow','teal'],
+    riot:['iron','glacier'],hermit:['rust','ivory'],rockcrab:['iron','bronze'],warden:['gold','lemon']
+  };
+  const field={};
+  for(const [k,[base,trim]] of Object.entries(material)){
+    const p={};
+    const box=(name,x,y,z,w,h,d,c)=>{(p[name]??=[]).push([x,y,z,w,h,d,c])};
+    const B=(...a)=>box('body',...a),H=(...a)=>box('face',...a),A=(...a)=>box('arm',...a);
+    const animal=fauna.includes(k),heavy=k==='bear'||k==='boar',dog=k==='hound';
+    if(animal){
+      const w=heavy?13:9;
+      B(0,0,-1,w,8,16,base);B(0,1,4,w+.8,8,7,base);B(0,.6,7,w-2,6,3,trim);
+      H(0,0,0,9,8,8,base);H(0,.2,4.4,5,3,4,k==='boar'?'rust':trim);
+      H(0,2.1,6.3,3,1.7,1,'black');
+      for(const s of [-1,1]){
+        H(s*2.8,4,4,.95,1.8,1,dog?'ember':'black');
+        H(s*3,7,-1,2.5,k==='hare'?8:heavy?2:4,3,base);
+        if(k==='deer'){
+          H(s*3.9,8,1,1,8,1,'bronze');H(s*5,12,1,3,1,1,'bronze');H(s*6.4,12,1,1,2,1,'bronze')
+        }
+        if(k==='boar')H(s*3,1,5,1.1,3,1.1,'white');
+        if(k==='alpha')H(s*4,-1,-1,3,8,7,'white')
+      }
+      if(dog){B(0,7,1,7,3,8,'iron');B(0,10,2,6,.6,2,'ice');H(0,3,4.5,8,1,1,'ember')}
+      box('paw',0,-5,0,heavy?4:2.8,7,3.5,base);box('paw',0,-6,1,3.1,2.4,4,dog?'iron':'black');
+      box('tail',0,-1,-3,3,3,7,base);box('tail',0,-1,-7,3,3,2,trim)
+    }else if(flyers.includes(k)){
+      const bird=k==='gull'||k==='owl';
+      B(0,0,0,9,7,10,base);B(0,1,-6,6,2,4,trim);
+      H(0,0,0,8,6,6,base);
+      for(const s of [-1,1])H(s*2,3,3,1.5,1.6,1,k==='owl'?'gold':'black');
+      if(bird){
+        H(0,1.1,3,2,2,k==='gull'?6:3,'gold');
+        A(6,0,0,12,2,7,base);A(13,-1,-2,5,2,6,trim);A(16,-1,-3,2,1.8,5,'iron')
+      }else{
+        H(0,0,4,6,5,3,'black');H(0,1,6,4,3,1,k==='scanner'?'lamp':'ember');
+        A(7,0,0,11,2,3,'iron');A(10,1,0,6,2,7,trim);
+        box('blade',0,0,0,11,.6,1.2,'black');box('blade',0,0,0,1.2,.6,11,'iron');
+        if(k==='sniper'){B(0,-2,6,2,2,16,'iron');B(0,-2,14,3,2,3,'cobalt')}
+      }
+    }else if(haulers.includes(k)){
+      B(0,1,0,16,5,17,'iron');B(0,6,0,14,4,16,base);
+      B(0,9,-3,12,k==='sweeper'?1:7,8,trim);
+      if(k!=='sweeper'){
+        B(0,11,-2,12.3,4,8.6,'black');B(0,12,2,9,1,1,'ember');
+        B(-3,16,-3,2,2,2,'ember');B(4,9,-6,2,9,2,'rubber')
+      }
+      for(const s of [-1,1]){
+        B(s*8,0,0,3,5,18,'black');B(s*8,4,0,3,1.3,17,'steel');
+        for(let i=-3;i<=3;i++)B(s*9.4,1,i*2.4,.6,2,1.6,'iron');
+        B(s*4,7,8,3,1.6,1,'hot')
+      }
+      if(k==='fork'){A(0,0,0,2,15,2,'rubber');A(0,0,5,2,1,12,'steel')}
+      if(k==='plow'){A(0,0,1,13,7,2,'gold');A(0,0,2,13,1.6,2,'steel')}
+      if(k==='sweeper'){A(0,0,2,8,1,7,'ice');A(0,1,2,6,1,6,'iron')}
+      if(k==='sled')A(0,3,-3,3,3,12,'steel');
+      if(k==='warden'||k==='carrier'){
+        A(0,0,0,5,7,12,base);A(0,-1,5,5,6,5,'rubber');A(0,-2,8,7,7,4,trim);
+        for(const s of [-1,1])A(s*3,-4,10,1.8,8,3,'iron');
+        for(let i=0;i<3;i++)A(0,-1+i*2,10,4,1,.5,'black');
+        B(0,11,-8,8,6,3,'rust');B(0,12,-10,6,3,1,'ember');
+        B(0,17,-2,11,1,7,'iron')
+      }
+    }else if(['repair','hermit','rockcrab'].includes(k)){
+      B(0,0,0,14,4,11,base);B(0,4,-1,11,5,10,k==='hermit'?'teal':trim);
+      B(0,9,-1,8,2,8,k==='hermit'?'steel':base);
+      for(const s of [-1,1])B(s*3,3,6,2,2,1,k==='repair'?'ice':'black');
+      if(k==='repair'){B(0,11,-1,7,1,2,'white');B(0,11,-1,2,1,7,'white')}
+      A(0,-1,2,5,4,6,base);A(0,1,5,4,2,3,trim)
+    }else{
+      B(0,0,0,12,12,9,base);B(0,6,.5,13,4,10,trim);
+      H(0,0,0,9,7,8,base);H(0,2,4,10,3,2,'black');H(0,3,5,6,1,1,k==='medic'?'ice':'ember');
+      A(0,-3,0,4,8,6,trim);A(0,-3,5,3,4,12,'iron');A(0,-2,11,2,2,1,'black');
+      if(k==='medic'){H(0,7,0,6,1,2,'ember');H(0,7,0,2,1,6,'ember')}
+      if(k==='fisher')A(0,-4,9,6,6,4,'gold');
+      if(k==='suppressor')for(const s of [-1,1])B(s*7,10,1,5,6,14,'iron');
+      if(k==='riot'){box('shield',0,0,0,15,18,2,'iron');box('shield',0,12,1,13,3,1,'ice');box('shield',0,2,1,14,2,1,'gold')}
+    }
+    field[k]={live:{parts:{...parts,...p},palette},dead:{parts:{...parts,...p},palette:wreck.palette}}
+  }
+  function fieldRig(ctx,e,x,y,time,occlude,reduce,fall,progress=0){
+    const k=e.kind,model=field[k],scale=fieldScale[k]||.86;
+    const yaw=atan2(...Iso.heading(e.dx,e.dz)),step=e.moving?sin(e.stride):0;
+    const beat=sin(time*4+(e.id||0)),wind=e.charge?1-e.charge.left/e.charge.total:0;
+    const hit=sin((e.attack||0)*2.4),down=fall?min(1,fall.age/fall.contact):0;
+    const opt={time,occlude,scale,measure:!fall,flash:(reduce?.15:1)*(e.hurt||0)};
+    if(e.hitReact&&!fall){react(e,opt);if(reduce)opt.flash*=.14}
+    return Skins.drawRig(ctx,down>=.92?model.dead:model.live,x,y,opt,yaw,114,.65,joint=>{
+      const a=down*1.53,c=cos(a),s=sin(a),sink=down*(fauna.includes(k)?5:7);
+      let n=0;
+      function put(part,u,h,v,roll=0,pitch=0,turn=0){
+        const drift=progress*(++n%2?1:-1)*9;
+        joint(part,u*c+h*s-6*down+drift,h*c-u*s+sink+sin(PI*down)*3,v,yaw+turn,pitch,roll-a,1-progress)
+      }
+      if(fauna.includes(k)){
+        const h=6+.35*beat+abs(step)*1.2-wind;
+        put('body',0,h,0,0,wind*.14);
+        put('face',0,h+4-wind*2,7+hit*3,0,-hit*.27);
+        put('tail',0,h+4,-7,0,-.28,beat*.27);
+        for(const side of [-1,1])for(const d of [-1,1])put('paw',side*3,h,d*5,0,step*side*d*.56)
+      }else if(flyers.includes(k)){
+        const h=(15+beat*1.7-7*hit)*(1-down)+down*3;
+        put('body',0,h,0);put('face',0,h+2,5);
+        for(const side of [-1,1]){
+          put('arm',side*3,h+4,0,side*(model.live.parts.blade?0:sin(time*12)*.61),0,side<0?PI:0);
+          if(model.live.parts.blade)put('blade',side*13,h+8,0,0,0,time*18*side)
+        }
+      }else if(haulers.includes(k)){
+        put('body',0,.2+abs(step)*.32,0);
+        for(const side of [-1,1]){
+          const big=k==='warden'||k==='carrier';
+          put('arm',side*(big?10:k==='plow'?6:4),big?10+wind*4:.8,k==='sled'?-3:big?2:9,0,big?wind*.6-hit*.65:0,k==='plow'?side*.19:0)
+        }
+      }else if(['repair','hermit','rockcrab'].includes(k)){
+        const hide=k==='hermit'&&!e.uncovered&&!down;
+        put('body',0,hide?0:3+beat*.34,0);
+        if(!hide)for(const side of [-1,1]){
+          for(let j=-1;j<=1;j++)put('shin',side*8,4,j*4,side*.7,step*side*(j===0?-.4:.4));
+          put('arm',side*6,3+wind*3,5+hit*3)
+        }
+      }else{
+        put('body',0,7+abs(step),0);put('face',0,19+abs(step),0);
+        for(const side of [-1,1]){
+          put('boot',side*3,6,step*side*3);
+          put('arm',side*7,14,hit*3,0,wind*.2)
+        }
+        if(k==='riot')put('shield',-1,1,9+hit*3,0,wind*.13)
+      }
+    })
+  }
   function drawCorpse(ctx,{kind,dx,dz},x,y,occlude,progress=0){
+    if(field[kind])return fieldRig(ctx,{kind,dx,dz},x,y,0,occlude,true,{age:1,contact:1},progress);
     const yaw=atan2(...Iso.heading(dx,dz));
     const span=kind==='frostEye'?124:progress?116:90;
     return Skins.drawRig(ctx,wreck,x,y,{occlude,scale:sizes[kind]},yaw,span,.55,
@@ -232,7 +373,7 @@ window.Machines=(()=>{
   };
   function react(e,opt){
     const {age,power,dx,dz}=e.hitReact;
-    const {pivot,lean,travel,lift}=recoilPose[e.kind];
+    const {pivot,lean,travel,lift}=recoilPose[e.kind]||recoilPose.guard;
     // Let the recoil release on the same beat as the blade and enemy feet.
     const hold=e.hitReact.hold??.035;
     const t=max(0,min(1,(age-hold)/(.22-hold))),decay=(1-t)**2;
@@ -250,6 +391,7 @@ window.Machines=(()=>{
     }
   }
   function draw(ctx,e,x,y,time,occlude,reduceFlash=false,fall=null,still=false){
+    if(field[e.kind])return fieldRig(ctx,e,x,y,time,occlude,reduceFlash,fall);
     const opt={time,hurt:e.hurt,occlude,scale:sizes[e.kind],measure:e.charge||e.hp<e.maxHp};
     if(e.hitReact){react(e,opt);time=opt.time}
     if(reduceFlash){

@@ -13,11 +13,17 @@ class Rejected extends Error {
   constructor(message, code = 400) { super(message); this.code = code; }
 }
 
-function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs = 5000} = {}) {
+function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs = 5000, graceMs = 180000} = {}) {
   fs.mkdirSync(dataDir, {recursive: true, mode: 0o700});
   const file = path.join(dataDir, 'users.json');
   let users = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
-  const live = new Map(), sessions = new Map();
+  const live = new Map(), sessions = new Map(), reserved = new Map();
+  // A vacant seat retains only room membership. The returning browser gets a fresh connection.
+  function release(s){
+    reserved.delete(s.id);
+    clearTimeout(s.timer);
+    s.timer=null;s.until=0
+  }
   // Commit both halves of a friendship together, then publish the new state.
   function commit(...records) {
     const next = {...users};
@@ -43,7 +49,9 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
         online: true, ...person(s.id),
         friends: u.friends.map(id => ({...person(id), online: live.has(id)})),
         requests: u.requests.map(person), visits: [...s.visits].map(person),
-        room: s.peer ? {role: s.role, peer: person(s.peer.id)} : null
+        room: s.peer ? {role:s.role,peer:person(s.peer.id),generation:s.group.generation,
+          away:!!s.peer.until,remaining:s.peer.until?Math.max(0,s.group.deadline-Date.now()):0,
+          expedition:s.group.start?.map||null} : null
       };
       const key = JSON.stringify(state);
       if (s.prev !== key) {
@@ -60,16 +68,29 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     if (!s.peer) return;
     notify(s.peer, message);
     for (const member of [s, s.peer]) {
+      release(member);
+      member.group = null;
       member.peer = null;
       member.role = member.room = '';
     }
   }
-  function disconnect(s) {
+  function disconnect(s,hold=true) {
     if (live.get(s.id) !== s) return;
     live.delete(s.id);
     sessions.delete(s.token);
     clearVisits(s);
-    dissolve(s, '伙伴已离线，房间已解散');
+    if(hold&&s.peer){
+      const group=s.group;
+      group.deadline ||= Date.now()+graceMs;
+      s.until=group.deadline;
+      reserved.set(s.id,s);
+      s.timer=setTimeout(()=>{
+        if(reserved.get(s.id)!==s)return;
+        dissolve(s,'等待重连超时，房间已解散');
+        refresh()
+      },Math.max(0,s.until-Date.now()));
+      s.timer.unref()
+    }else dissolve(s, '伙伴已离线，房间已解散');
     s.res.end();
     refresh();
   }
@@ -86,15 +107,29 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     const old = live.get(id);
     if (old) {
       publish(old, {type:'replaced'});
-      disconnect(old);
+      disconnect(old,!!old.group?.start);
     }
     res.writeHead(200, {'Content-Type':'text/event-stream; charset=utf-8', 'X-Accel-Buffering':'no'});
     const s = {id, token:secret(), res, last:Date.now(), visits:new Set(), room:''};
+    const seat=reserved.get(id);
+    if(seat&&seat.until<=Date.now())dissolve(seat,'等待重连超时，房间已解散');
+    if(seat?.peer){
+      release(seat);
+      const {peer,role,room,group}=seat;
+      Object.assign(s,{peer,role,room,group});
+      peer.peer=s;
+      group.generation++;
+      if(!peer.until)group.deadline=0
+    }
     live.set(id, s);
     sessions.set(s.token, s);
     res.on('close', () => disconnect(s));
     publish(s, {type:'ready', auth:{id, token}, session:s.token});
     refresh();
+    if(s.role==='guest'&&s.group?.result){
+      publish(s,{type:'message',room:s.room,data:s.group.result});
+      delete s.group.result
+    }
   }
 
   function act(s, {action, id}) {
@@ -130,7 +165,7 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
         if (!friends) throw new Rejected('请先成为好友');
         if (action === 'remove') {
           commit({...u, friends:remove(u.friends, id)}, {...target, friends:remove(target.friends, s.id)});
-          if (s.peer === other) dissolve(s, '好友关系已解除，房间已解散');
+          if (s.peer?.id === id) dissolve(s, '好友关系已解除，房间已解散');
           s.visits.delete(id);
           other?.visits.delete(s.id);
         } else {
@@ -152,6 +187,7 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
               s.role = 'host';
               other.role = 'guest';
               s.room = other.room = secret();
+              s.group=other.group={generation:0,deadline:0,start:null};
             } else notify(other, u.name + ' 拒绝了来访申请');
           } else throw new Rejected('未知操作');
         }
@@ -174,7 +210,16 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     if (url === '/net/send') {
       // An in-flight packet from a previous room must never reach a new partner.
       if (!s.peer || s.room !== req.headers['x-room']) throw new Rejected('房间已解散', 409);
-      publish(s.peer, {type:'message', room:s.room, data});
+      if(s.role==='host'&&data?.type==='start'){
+        s.group.start={map:data.map};
+        refresh()
+      }
+      if(s.role==='host'&&data?.type==='end'){
+        s.group.start=null;
+        if(s.peer.until)s.group.result=data
+      }
+      if(!s.peer.until)publish(s.peer, {type:'message', room:s.room, data});
+      if(data?.type==='end')refresh();
     }
     res.writeHead(204).end();
   }
@@ -224,7 +269,8 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
   server.on('close', () => clearInterval(ticker));
   server.stop = () => new Promise(resolve => {
     server.close(resolve);
-    for (const s of live.values()) disconnect(s);
+    for (const s of live.values()) disconnect(s,false);
+    for (const s of reserved.values()) dissolve(s,'服务已停止');
     server.closeAllConnections();
   });
   return server;

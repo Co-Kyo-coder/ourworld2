@@ -23,14 +23,20 @@ window.Iso = (() => {
   }
   function local(x,z){return [c*x-s*z,s*x+c*z]}
   function world(x,z){return [c*x+s*z,c*z-s*x]}
+  let zoom=1,tilt=1,height=Y,depthY=det/(X*Y);
   function project(x,z,h=0){
-    return [xx*x+xz*z,yx*x+yz*z-Y*h]
+    return [xx*x+xz*z,yx*x+yz*z-height*h]
   }
-  function inverse(u,v,h=0){v+=h*Y;return [(yz*u-xz*v)/det,(xx*v-yx*u)/det]}
+  // Keep the last rendered view available for screen-space anchors between draws.
+  function captureProjection(){
+    const a=xx,b=xz,c=yx,d=yz,y=height;
+    return (x,z,h=0)=>[a*x+b*z,c*x+d*z-y*h]
+  }
+  function inverse(u,v,h=0){v+=h*height;const d=det*zoom*zoom*tilt;return [(yz*u-xz*v)/d,(xx*v-yx*u)/d]}
   function heading(x,z){
-    return [(xx*x+xz*z)/span,(xx*z-xz*x)/span]
+    return [(xx*x+xz*z)/(span*zoom),(xx*z-xz*x)/(span*zoom)]
   }
-  function movement(u,v){return [(xx*u-xz*v)/span,(xz*u+xx*v)/span]}
+  function movement(u,v){return [(xx*u-xz*v)/(span*zoom),(xz*u+xx*v)/(span*zoom)]}
   const canv=(w,h)=>Object.assign(document.createElement("canvas"),{width:w,height:h});
   function hash(x,z,k=0){
     let n=Math.imul(x|0,0x19660d)^Math.imul(z|0,0x3c6ef35f)^Math.imul(k|0,197831);
@@ -87,18 +93,18 @@ window.Iso = (() => {
   }
   const dX=Z/X,dY=det/(X*Y);
   function coords(x,y,z,ox=0,oy=0){
-    return [ox+xx*x+xz*z,oy+yx*x+yz*z-Y*y,(-xz*x+xx*z)/X+dY*y]
+    return [ox+xx*x+xz*z,oy+yx*x+yz*z-height*y,(-xz*x+xx*z)/(X*zoom)+depthY*y]
   }
   // Recover vertical elevation at each visible pixel from its affine depth.
   // At a fixed screen coordinate, the point with greater elevation is nearer.
   function elevations(buf,ox,oy,values=new Int8Array(buf.depth.length)){
     const {width:w,height:h}=buf.canvas;
-    const k=(dX*B-A)/det,l=(dX*Z+X)/det,scale=Y/(dY+l*Y);
+    const k=(dX*B-A)/(det*zoom),l=(dX*Z+X)/(det*zoom*tilt),scale=height/(depthY+l*height),cap=values.BYTES_PER_ELEMENT===1?127:32767;
     for(let y=0,i=0;y<h;y++){
       const base=l*(y+.5-oy)+k*(.5-ox);
       for(let x=0;x<w;x++,i++){
         const d=buf.depth[i];
-        values[i]=d<-999?-128:Math.max(-127,Math.min(127,Math.round((d-base-k*x)*scale)))
+        values[i]=d<-999?-128:Math.max(-127,Math.min(cap,Math.round((d-base-k*x)*scale)))
       }
     }
     return values
@@ -162,27 +168,54 @@ window.Iso = (() => {
     for(const f of mesh.faces)buf.face(f.p.map(p=>points.get(p)),pix(0x112f47));
     return mesh.shadow={canvas:buf.finish(false),ox,oy,scale}
   }
+  // The inspection lens affects only one draw pass. Movement, picking back
+  // on the island and UI miniatures keep the player's original orientation.
+  function withLens(step,amount,scale,draw){
+    const saved=turn;
+    try{
+      rotate(step);
+      zoom=scale;tilt=1-.79*amount;
+      height=Y*(1+.22*amount)*zoom;
+      depthY=dY*tilt*Y*zoom/height;
+      xx*=zoom;xz*=zoom;yx*=zoom*tilt;yz*=zoom*tilt;
+      return draw()
+    }finally{
+      zoom=tilt=1;height=Y;depthY=dY;
+      turn=saved;rotate(0)
+    }
+  }
+  const projection=()=>tilt===1&&zoom===1?turn:turn+'|'+tilt+'|'+zoom;
+  function closeBuffer(mesh){
+    // Bound the cache to one enlarged buffer per visible mesh.
+    if(mesh.detail?.capacity>=zoom)return mesh.detail;
+    const capacity=Math.max(1,Math.ceil(zoom*2)/2);
+    const ox=Math.ceil(mesh.sprite.ox*capacity),oy=Math.ceil(mesh.sprite.oy*capacity*1.23);
+    const w=2*ox,h=oy+Math.ceil((mesh.sprite.canvas.height-mesh.sprite.oy)*capacity*1.23);
+    const buf=buffer(w,h);
+    return mesh.detail={capacity,buf,sprite:{canvas:buf.canvas,ox,oy,elevation:new Int16Array(w*h)}}
+  }
   function model(kind){
     const mesh=geometry(kind);
-    const {buf,vertices,faces,sprite}=mesh;
-    if(mesh.angle===turn)return sprite;
+    const frame=tilt===1&&zoom===1?mesh:closeBuffer(mesh),key=projection();
+    const {vertices,faces}=mesh,{buf,sprite}=frame;
+    if(frame.angle===key)return sprite;
     const {ox,oy,elevation}=sprite,{width:w,height:h}=sprite.canvas;
     buf.depth.fill(-1e5);buf.pixels.fill(0);
     // Horizontal view direction = world(Z / X, 1). A box only draws
     // its nearest X and Z faces, even between cardinal directions.
-    const vx=-xz/X,vz=xx/X;
+    const vx=-xz/(X*zoom),vz=xx/(X*zoom);
     const sx=-.15*c+.12*s,sz=.15*s+.12*c;
     const light=[0,vz>0?.79+sz:0,vz<0?.79-sz:0,vx>0?.79+sx:0,vx<0?.79-sx:0,1.04];
     for(let i=0;i<vertices.length;i++){
       const {x,y,z,out}=vertices[i];
-      out[0]=ox+xx*x+xz*z;out[1]=oy+yx*x+yz*z-Y*y;out[2]=vx*x+vz*z+dY*y
+      out[0]=ox+xx*x+xz*z;out[1]=oy+yx*x+yz*z-height*y;out[2]=vx*x+vz*z+depthY*y
     }
     for(let i=0;i<faces.length;i++){
       const f=faces[i];
       let factor=light[f.axis];
       if(!f.axis){
         // Two-sided sails and beams use the normal facing the lens.
-        const sign=f.x*vx+f.y*dY+f.z*vz>0?1:-1;
+        const sign=f.x*vx+f.y*depthY+f.z*vz>0?1:-1;
         factor=.79+sign*(.24*f.y+sx*f.x+sz*f.z)
       }
       // Tree rings have consistent winding. Cull each triangle separately
@@ -198,7 +231,7 @@ window.Iso = (() => {
         buf.depth[i-w]>-999?elevation[i-w]:-128,buf.depth[i+w]>-999?elevation[i+w]:-128);
       r=Math.max(r,Math.abs(x-ox)+1);up=Math.max(up,oy-y);down=Math.max(down,y-oy+1)
     }
-    sprite.r=r;sprite.up=up;sprite.down=down;mesh.angle=turn;
+    sprite.r=r;sprite.up=up;sprite.down=down;frame.angle=key;
     return sprite
   }
   function draw(ctx,kind,x,y){const m=model(kind);ctx.drawImage(m.canvas,Math.round(x)-m.ox,Math.round(y)-m.oy)}
@@ -208,5 +241,5 @@ window.Iso = (() => {
       let w=Math.round(rx*Math.sqrt(1-(i/ry)**2));ctx.fillRect(Math.round(x)-w,Math.round(y)+i,2*w+1,1)
     }
   }
-  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,treeShadow,draw,ellipse,TAU,Y}
+  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,withLens,projection,captureProjection,treeShadow,draw,ellipse,TAU,get Y(){return height}}
 })();

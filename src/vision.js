@@ -101,6 +101,8 @@ window.Vision=(()=>{
         lights.push({x:o.x,z:o.z+(o.kind==='station'?3.75:1.75),radius:5});
         if(o.kind==='station')lights.push({x:o.x,z:o.z+.4,radius:6.8})
       }
+      else if(World.isMarket(o.kind))lights.push({x:o.x,z:o.z,radius:4});
+      else if(o.kind==='friend'||o.kind==='npc')lights.push({x:o.x,z:o.z,radius:3,source:o});
       else if(o.kind==='recorder')lights.push({x:o.x,z:o.z+1,radius:6});
       else if(range(o.kind))lights.push({x:o.x,z:o.z,radius:range(o.kind)})
       else if(['lift','hatch','console'].includes(o.kind))lights.push({x:o.x,z:o.z,radius:4})
@@ -142,7 +144,7 @@ window.Vision=(()=>{
       if(under)return o.y<=feet;
       return !w.roof(o.x,o.z,o.y)
     }
-    function field(px,pz,sun,carrier,outdoors){
+    function field(px,pz,sun,carrier,outdoors,allies){
       const ambient=under&&!outdoors?0:sun,shaft=sun*.8**max(0,-feet);
       const portable=carrier&&{x:carrier.x,z:carrier.z,radius:range(held.kind)};
       function brightArea(radius){
@@ -163,10 +165,17 @@ window.Vision=(()=>{
         const sources=bins.get(bin(z)*65536+bin(x))||empty;
         for(let i=portable?-1:0;i<sources.length;i++){
           const l=i<0?portable:sources[i];
+          if(l.source?.taken)continue;
           const d2=(x-l.x)**2+(z-l.z)**2;
           if(d2>=l.radius*l.radius)continue;
           const power=(l.sky?shaft:1)*smooth(1-Math.sqrt(d2)/l.radius);
           if(power>value&&reaches(l.x,l.z,x,z,wall))value=power
+        }
+        // A rescued islander carries the same small light away from the rescue point.
+        if(allies)for(const ally of allies){
+          if(ally.hp<=0||abs(x-ally.x)>=3||abs(z-ally.z)>=3)continue;
+          const power=smooth(1-Math.hypot(x-ally.x,z-ally.z)/3);
+          if(power>value&&reaches(ally.x,ally.z,x,z,wall))value=power
         }
         return round(value*255)/255
       }
@@ -176,7 +185,7 @@ window.Vision=(()=>{
         const dx=px-o.x,dz=pz-o.z,d=max(1,abs(dx),abs(dz));
         return at(o.x+dx/d,o.z+dz/d)
       }
-      return {px,pz,sun,at,light,inLayer,brightArea,outdoors,lx:carrier?.x,lz:carrier?.z,full:!opaque&&ambient===1,visible:o=>light(o)>0}
+      return {px,pz,sun,at,light,allies,inLayer,brightArea,outdoors,lx:carrier?.x,lz:carrier?.z,full:!opaque&&ambient===1,visible:o=>light(o)>0}
     }
     return {w,feet,under,held,doors,field,inLayer,opaque,enclosed}
   }
@@ -214,8 +223,8 @@ window.Vision=(()=>{
       const owner=g.guest?g.peer:g.p;
       const carrier=range(held?.kind)&&owner&&data.inLayer(owner)?owner:null;
       const prev=data.current;
-      if(!prev||prev.outdoors!==outdoors||!outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||prev.sun!==sun||prev.lx!==carrier?.x||prev.lz!==carrier?.z){
-        data.current=data.field(p.x,p.z,sun,carrier,outdoors)
+      if(!prev||prev.allies!==g.run?.allies||prev.outdoors!==outdoors||!outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||prev.sun!==sun||prev.lx!==carrier?.x||prev.lz!==carrier?.z){
+        data.current=data.field(p.x,p.z,sun,carrier,outdoors,g.run?.allies)
       }
       return data.current
     }

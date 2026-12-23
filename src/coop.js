@@ -1,7 +1,7 @@
 // Only actions travel upstream. The host resolves movement, encounters and extraction.
 window.Coop=(g)=>{
  const {own}=g,notify=(t,cue={people:null},brief)=>g.notice(t,cue,brief);
- let role='',elapsed=0,lastInput=0,rev=0,waiting=true,party=[],dash=false,jump=false,pending=new Set(),sync=null;
+ let role=g.resumeRole||'',generation=0,elapsed=0,lastInput=0,rev=0,waiting=true,party=[],dash=false,jump=false,pending=new Set(),sync=null;
  let tap=false,tapAim=null,cancelAttack=false;
  // Keep local skin attachments out of peer model packets.
  const send=(type,payload={})=>Net.send({type,...payload,...(payload.skin?.portrait?{skin:Skins.modelOnly(payload.skin)}:{})});
@@ -11,7 +11,7 @@ window.Coop=(g)=>{
    let {objects,edits,level,plots,day,minute,friends,drops,displays}=own;
    objects=objects.map(o=>o.kind==='warehouse'?{kind:o.kind,x:o.x,z:o.z,y:o.y,built:true}:o);
    const residentNames=Object.fromEntries([...friends.map(f=>f.skin),World.herbalist,own.queue[0]].filter(id=>own.residentNames[id]).map(id=>[id,own.residentNames[id]]));
-   send('island',{level,objects,edits,plots,day,minute,drops,displays,residentNames,crafting:World.craftHeads(own),smithyLit:World.knows(own,'furnace'),friends:friends.map(f=>({skin:f.skin,job:f.job}))});
+   send('island',{level,objects,edits,plots,day,minute,drops,displays,residentNames,crafting:World.craftHeads(own),smithyLit:World.knows(own,'furnace'),friends:friends.map(f=>({skin:f.skin,job:f.job,stall:f.stall}))});
    rev=g.rev
  }
  function share(){
@@ -22,18 +22,57 @@ window.Coop=(g)=>{
      for(let f of own.friends)if(f.skin>=Skins.builtins.length)send('model',{id:f.skin,skin:g.skin(f.skin)})
    }else send('ready',profile())
  }
+ function suspend(local,remaining=Game.reconnectMs){
+   if(!role||!g.peer)return;
+   const until=Date.now()+remaining;
+   if(g.reconnect){
+     g.reconnect.until=Math.min(g.reconnect.until,until);
+     g.reconnect.local=local;
+     return
+   }
+   g.reconnect={until,local};
+   g.remote={cancelAttack:true};sync=null;
+   dash=jump=tap=cancelAttack=false;tapAim=null;
+   g.closeSearch();g.menu('');g.save()
+ }
+ function resumeParty(){
+   g.reconnect=null;g.resumeRole='';
+   sync=null;g.remote={cancelAttack:true};elapsed=1;
+   if(g.run&&role==='host'&&g.coop){
+     g.closeSearch();
+     const raid=g.raidInfo(),id=raid.rescue?.skin;
+     if(id>=Skins.builtins.length)send('model',{id,skin:g.skin(id)});
+     send('resume',{...raid,recovered:g.run.recovered,pack:g.coop.cargo,base:g.coop.pack,loot:g.run.loot,
+       knifeLoot:g.run.knifeLoot,gear:g.coop.weapon,diagrams:g.coop.blueprints,...Game.supplies(g.coop)})
+   }else if(!g.run)share();
+   g.save();notify('已重新连接，继续行动')
+ }
  function state(n){
+   if(n.takenOver){
+     if(role){g.restoring=true;suspend(true)}
+     return
+   }
+   if(n.online===false&&role){suspend(true);return}
    let next=n.room?.role||'';
+   if(next&&((g.expiredRoom&&n.room.key===g.expiredRoom)||(role&&g.roomKey&&n.room.key!==g.roomKey))){Net.act('leave');next=''}
+   const expired=g.reconnect?.until<=Date.now();
+   if(expired&&next&&g.reconnect.local){Net.act('leave');next=''}
+   const returning=next&&role===next&&(g.reconnect||generation!==(n.room.generation||0));
+   if(next){g.roomKey=n.room.key;generation=n.room.generation||0}
    if(role!==next){
      dash=jump=tap=cancelAttack=false;tapAim=null;
      if(!next){
+       const local=g.reconnect?.local;
+       if(local&&expired)g.expiredRoom=g.roomKey;
+       g.reconnect=null;g.roomKey=null;g.resumeRole='';
+       if(g.run&&(g.guest||local))g.settle(false,expired||local?'断线超时，已放弃行动':'联机中断，行动结束',g.run.loot);
        if(g.guest){
-         if(g.run)g.settle(false,'与岛主断开',g.run.loot);
          g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own));
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
        g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=g.remoteGear=null;g.remote=null;sync=null;waiting=true;
-       notify('已结束联机');
+       if(g.run)g.save();
+       notify(g.run?'同伴已离开，可独自继续':'已结束联机');
      }else{
        if(g.run){Net.act('leave');return}
        g.cancelWork();g.guest=next==='guest';g.peer=g.visitor();g.remote={};g.peerSkin=Skins.builtins[1];g.menu('');
@@ -42,6 +81,8 @@ window.Coop=(g)=>{
      }
      role=next;if(role)share()
    }
+   if(next&&n.room.away)suspend(false,n.room.remaining);
+   else if(returning)resumeParty();
    const current=new Set(),added=[];
    for(const group of ['requests','visits'])for(const person of n[group]){
      const key=group+':'+person.id;
@@ -71,14 +112,15 @@ window.Coop=(g)=>{
    }
  }
  function applyLoadout(m,base){
-   g.run.pack=m.pack;g.run.loot=m.loot;
+   if(Array.isArray(m.recovered))g.run.recovered=m.recovered;
+   g.run.pack=m.pack;g.run.loot=m.loot;g.run.knifeLoot=m.knifeLoot||{};
    if(base){
      own.pack=base;own.bag=Inventory.totals(base);
      supplies(m);g.save()
    }
  }
  function receive(m){
-   if(!m||!role||!g.peer)return;
+   if(!m||!role||!g.peer||g.reconnect)return;
    if(role==='host'){
      if(m.type==='ready'&&!g.run){
        if(!Inventory.valid(m.pack)){
@@ -131,9 +173,19 @@ window.Coop=(g)=>{
       // Keep residents in place while their paths are updated for the new layout.
       g.w=World.home(g.s);
    }
+   if(m.type==='resume'&&Inventory.valid(m.base)&&Inventory.valid(m.pack)){
+     if(!g.run){
+       const map=Maps.find(t=>t.id===m.map);if(!map)return;
+       g.start(map,true,m.rescue,m.includeKey,m.seed)
+     }
+     g.closeSearch();g.menu('');
+     applyLoadout(m,m.base);
+     for(const id of m.diagrams||[])if(World.diagrams.includes(id)&&!World.diagramKnown(own,id))g.applyDiagram(id);
+     g.save();g.dirty();return
+   }
    if(m.type==='start'&&!g.run){
      const map=Maps.find(t=>t.id===m.map);if(!map)return;
-     sync=null;dash=jump=tap=cancelAttack=false;tapAim=null;g.start(map,true,m.rescue,m.includeKey)
+     sync=null;dash=jump=tap=cancelAttack=false;tapAim=null;g.start(map,true,m.rescue,m.includeKey,m.seed)
    }
    if(m.type==='talk'&&g.run&&m.scene===g.w.map.id){
      const npc=g.w.objects[m.index];
@@ -160,8 +212,7 @@ window.Coop=(g)=>{
      }
      return
    }
-   // Personal wear persists on a failed expedition too. Shared weapons live
-   // only in the run snapshot until successful extraction.
+   // Mirror wear on personal gear. Shared items stay in the run until extraction.
    if(m.type==='wear'&&g.run&&Number.isInteger(m.left)&&m.left>=0){
      const item=own.pack.items.find(i=>i.id===m.id&&i.k===m.k);
      if(item?.k==='knife'&&m.left===item.n-1){
@@ -207,7 +258,7 @@ window.Coop=(g)=>{
             if(eye.charge && eye.charge.skill!==prev?.charge?.skill)
               Sound.play(eye.enraged&&!prev?.enraged?'overload':'alarm');
             if(eye.attack>(prev?.attack||0) && eye.lastSkill!=='overload')
-              Sound.play(eye.lastSkill==='barrage'?'zap':'iceCrack')
+              Sound.play(eye.kind==='warden'?'heavyHit':eye.lastSkill==='barrage'?'zap':'iceCrack')
           }
         }
         const next={...m.run};
@@ -222,6 +273,7 @@ window.Coop=(g)=>{
       const loot={};for(const k of World.expeditionLoot){
         if(Number.isInteger(m.loot?.[k])&&m.loot[k]>0)loot[k]=Math.min(m.loot[k],48*Inventory.spec[k].max)
       }
+      if(Array.isArray(m.recovered))g.run.recovered=m.recovered;
       if(Inventory.valid(m.pack))g.run.pack=m.pack;
       supplies(m);
       g.settle(!!m.success,String(m.reason).slice(0,24),loot,Array.isArray(m.rescued)?m.rescued:[])
@@ -229,6 +281,13 @@ window.Coop=(g)=>{
  }
  function tick(dt,input){
    if(!role||!g.peer)return;
+   if(g.reconnect){
+     if(!g.restoring&&g.reconnect.until<=Date.now()){
+       if(g.reconnect.local&&Net.state?.online)Net.act('leave');
+       state({room:null,requests:[],visits:[]})
+     }
+     return
+   }
    if(g.guest&&sync){
      for(let [p,q] of [[g.p,sync.b],[g.peer,sync.a]]){
        const a=Math.hypot(p.x-q.x,p.z-q.z)>1.5?1:1-Math.exp(-dt*32);
@@ -281,6 +340,7 @@ window.Coop=(g)=>{
    }
  }
  g.originalSkin=g.skin;g.share=share;g.send=send;
+ if(g.guest)g.skin=i=>party[i]||Skins.builtins[i]||Skins.builtins[1];
  Net.start(state,receive,notify);
  return tick
 };

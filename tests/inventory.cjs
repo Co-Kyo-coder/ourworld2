@@ -20,6 +20,7 @@ function buildStore(g,x,z){
 }
 test('only constructed warehouses store items, share a view by edge and split without moving contents',()=>{
   const g=island();
+  assert(g.award({wood:24,stone:12}));
   assert(!g.own.storage);assert(!g.bagOp({action:'store',id:item(g,'wood').id}));
   const a=buildStore(g,1,1),b=buildStore(g,1,2),c=buildStore(g,1,3);
   for(const o of [a,b,c])assert.deepEqual(I.totals(o.grid),{});
@@ -44,7 +45,7 @@ test('only constructed warehouses store items, share a view by edge and split wi
 });
 
 test('a warehouse view expires when construction spends stored materials',()=>{
-  const g=island(),o=buildStore(g,1,1);
+  const g=island();assert(g.award({wood:14,stone:2}));const o=buildStore(g,1,1);
   g.interact(o);
   const box=g.container,wood=item(g,'wood');
   assert(g.takeLoot({key:box.key,rev:box.rev,from:-1,to:0,...wood,quick:true}));
@@ -168,7 +169,7 @@ test('bulk stacks fill only existing slots in either direction and full transfer
 });
 
 test('bulk deposit searches all linked shelves for partial stacks before allocating slots',()=>{
-  const g=island(),a=buildStore(g,1,1),b=buildStore(g,1,2);
+  const g=island();assert(g.award({wood:16,stone:8}));const a=buildStore(g,1,1),b=buildStore(g,1,2);
   a.grid=I.insert(a.grid,{wood:19,stone:17}).pack;
   b.grid=I.insert(b.grid,{wood:18,stone:19}).pack;
   const original=I.totals(g.pack());
@@ -232,10 +233,41 @@ test('rectangles rotate, reject overlaps and edges, split and merge only up to t
   assert(I.valid(merged.pack,{wood:23,core:2}))
 });
 
-test('all weapons are white while condition limits remain compatible with older saves',()=>{
+test('weapon rank probabilities, damage, durability limits and legacy defaults',()=>{
+  const counts=[0,0,0,0,0];
+  for(let i=0;i<10000;i++)counts[I.rollQuality(()=>(i+.5)/10000)]++;
+  assert.deepEqual(counts,[5500,2700,1200,500,100]);
+  const p=I.insert(I.empty('survey'),{gun:5},(()=>{let q=0;return ()=>q++})()).pack;
+  assert.deepEqual(p.items.map(I.damageBonus),[0,20,50,100,200]);
+  assert.deepEqual(p.items.map(I.durability),[120,156,210,300,480]);
+  assert(I.valid(p,{gun:5}));
+  const last=p.items.at(-1);
+  last.durability++;assert(!I.valid(p));last.durability--;
+  for(const invalid of [-1,5,1.5,'2',null]){last.quality=invalid;assert(!I.valid(p))}
+  delete last.quality;delete last.durability;
+  assert.equal(I.durability(last),120);
+  assert.equal(I.damageBonus(last),0);
+  assert(I.valid(p))
+});
+
+test('different knife grades stay separate through split, storage and shift-click',()=>{
+  let p=I.insert(I.empty(),{knife:6},1).pack;
+  p=I.insert(p,{knife:6},4).pack;
+  const [a,b]=p.items;
+  assert.equal(I.move(p,{...b,x:a.x,y:a.y}).error,'不同品质无法堆叠');
+  const box=I.transfer(p,I.storeGrid(),{...b,n:3,quick:true,quality:0});
+  assert.equal(box.pack.items[0].quality,4);
+  const r=I.transfer(box.pack,box.rest,{...box.pack.items[0],quick:true,stackOnly:true});
+  assert.deepEqual(r.pack.items.map(i=>[i.quality,i.n]),[[1,6],[4,6]]);
+  const split=I.quickInsert(r.pack,'knife',2,b.id);
+  assert.equal(split.pack.items.at(-1).quality,4)
+});
+
+test('all current weapons are stage one while condition limits remain compatible with older saves',()=>{
   for(const k of World.weapons){
     const spec=I.spec[k];
-    assert.equal(spec.quality,0,k);
+    assert.equal(spec.stage,1,k);
+    assert.equal(I.rank(k,{k}),0,k);
     if(k==='knife')continue;
     const max=k==='sword'?80:k==='carbine'?240:['bow','dagger','mace','spear'].includes(k)?100:
       ['gun','crossbow','saber','glaive','maul','greataxe'].includes(k)?120:['rifle','greatsword'].includes(k)?180:150;
@@ -473,10 +505,12 @@ test('a chest drop preserves the personal part of the stack, shared loot and wea
   const drop=(k,n)=>g.takeLoot({...request(g,k,n,0,0),action:'leave',id:g.container.grid.items.find(i=>i.k===k).id});
   assert(g.takeLoot({...request(g,'wood',4,0,0),action:'put',quick:true}));
   assert.equal(drop('wood',5),5);assert.equal(g.container.goods.wood,1);
+  const original=g.container.grid.items.find(i=>i.k==='gun');
   assert.equal(drop('gun',1),1);assert.deepEqual(g.container.goods,{wood:1});
   assert(!g.run.loot.wood);assert(!g.run.loot.gun);assert.equal(g.own.bag.wood,10);
   const [wood,gun]=g.groundDrops();
-  assert.equal(wood.personal.wood,4);assert.equal(gun.grid.items[0].durability,I.spec.gun.maxDurability);
+  assert.equal(wood.personal.wood,4);assert.equal(gun.grid.items[0].quality,original.quality);
+  assert.equal(gun.grid.items[0].durability,I.maxLife(original));
   at(g,wood);g.interact();
   if(g.container?.nearby)assert(g.takeLoot({...request(g,'wood',5,0,0),quick:true}));
   assert.equal(g.own.bag.wood,14);assert.equal(g.run.loot.wood,1);check(g)
@@ -532,7 +566,7 @@ test('field loot in a dropped backpack returns on pickup but remains at risk on 
   assert(g.takeLoot({action:'wearPack',key:g.container.key,rev:g.container.rev}));
   assert.equal(g.run.loot.gun,1);assert.equal(item(g,'gun').durability,21);
   assert.equal(g.own.bag.wood,14);check(g);
-  g.finish(false,'test');assert(!item(g,'gun'));assert.equal(g.own.bag.wood,14);check(g)
+  g.finish(false,'test');assert(!item(g,'gun'));assert.deepEqual(g.own.bag,{});assert.equal(g.own.log[0].loot.wood,14);check(g)
 });
 
 test('reordered presets migrate to empty slots once, without losing gear or hand-picked bindings',()=>{
@@ -694,6 +728,19 @@ test('spell scrolls can be used from the bag and storage without a station',()=>
   assert.deepEqual(Game.create().own.learned,['slime','haste']);check(g)
 });
 
+test('a shortcut remembers the chosen copy and its color after switching and reloading',()=>{
+  const g=island(),{bar,click}=packPanel(g);
+  assert(g.award({gun:1}));assert(g.award({gun:1},{},false,4));
+  const [white,gold]=g.pack().items.filter(i=>i.k==='gun');
+  g.bagOp({action:'equip',k:'gun',id:white.id});
+  click({object:gold.id});click({belt:'1'});
+  assert.match(bar.beltHTML(true),/data-quality="4"[^>]*data-go="slot:1"[^>]*传说/);
+  bar.slot('1');assert.equal(g.own.weaponId,gold.id);
+  g.bagOp({action:'equip',k:'unarmed'});
+  const h=Game.create();
+  packPanel(h).bar.slot('1');assert.equal(h.own.weaponId,gold.id)
+});
+
 test('raid shortcuts accept exact weapons, materials, gear and potions and can all be cleared',()=>{
   const g=island(),s=g.own,{bar,listeners,click}=packPanel(g);
   assert(loadout(g,'survey'));
@@ -847,7 +894,7 @@ test('a chest remembers rotated and split stacks, returned supplies and empty ce
   assert.equal(g.own.bag.iron,3);assert.equal(g.run.loot.iron,2);
   assert(I.valid(o.grid,{wood:4},true));check(g);
   g.finish(false,'test');check(g);
-  assert.equal(g.own.bag.iron,3);assert.equal(g.own.bag.wood,10)
+  assert.deepEqual(g.own.bag,{});assert.equal(g.own.log[0].loot.iron,5);assert.equal(g.own.log[0].loot.wood,10)
 });
 
 test('overweight pickup and crafting failures preserve the source and all ingredients',()=>{
@@ -860,7 +907,9 @@ test('overweight pickup and crafting failures preserve the source and all ingred
     assert(g.award(World.skills[k].cost));g.action('learn',k);
     assert(World.knows(g.own,k));
   }
-  assert(g.award({stone:66,herb:1}));
+  wh.seed(g.own,World.plans.bow);
+  wh.unload(g);
+  assert(g.award({stone:94}));
   const before=structuredClone(g.own);
   let message;
   g.notice=text=>message=text;
@@ -878,7 +927,7 @@ test('overweight pickup and crafting failures preserve the source and all ingred
   const d={x:g.p.x,z:g.p.z,loot:{core:1}};
   g.run.drops.push(d);g.tick(.02,{});
   assert(g.run.drops.includes(d));check(g);
-  g.finish(false,'test');check(g);
+  g.finish(true,'test');check(g);
   assert.deepEqual(g.own.bag,before.bag);
   assert(wh.move(g,{id:item(g,'stone').id}));
   g.action('craft','bow');
@@ -947,7 +996,7 @@ test('medicine follows the chosen stack and belt shortcuts never duplicate its c
   g.start(map);g.p.hp=20;
   g.heal(false,id);assert(!g.pack().items.some(i=>i.id===id));
   g.finish(false,'test');
-  assert.equal(g.own.bag.med,1);check(g)
+  assert(!g.own.bag.med);assert.equal(g.own.log[0].loot.med,1);check(g)
 });
 
 test('farmers tend plots and deliver to warehouses during expeditions without changing the travelling load',()=>{

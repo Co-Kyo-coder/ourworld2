@@ -13,7 +13,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tide-test-'));
 const tabs = [];
 let server, base, port = 0;
 async function launch() {
-  server = createServer({dataDir, pulseMs:300});
+  server = createServer({dataDir, pulseMs:300, graceMs:1100});
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   port = server.address().port;
@@ -160,8 +160,33 @@ async function run() {
   assert.equal(b2.state.id, second);
   assert(b.notices.some(t => t.includes('另一页面')));
   await pair(b2);
+  const key=a.state.room.key;
+  a.net.send({type:'start',map:'snowpost'});
+  await until(()=>b2.state.room?.expedition==='snowpost','同步本局');
+  for(const [lost,other] of [[b2,a],[a,b2]]){
+    lost.close();
+    await until(()=>other.state.room?.away,'保留断线席位');
+    assert.equal(other.state.room.key,key);
+    lost.resume();
+    await until(()=>lost.state.online&&!other.state.room?.away,'重连原房间');
+    assert.equal(lost.state.room.key,key);
+    assert.equal(lost.state.room.expedition,'snowpost');
+    const seq=other.messages.length;
+    lost.net.send({type:'rejoined'});
+    await until(()=>other.messages[seq]?.type==='rejoined','重连后传输')
+  }
   b2.close();
-  await until(() => !a.state.room && !a.state.friends[0].online, '断线解散');
+  await until(()=>a.state.room?.away,'结算时访客离线');
+  const before=b2.messages.length;
+  a.net.send({type:'end',success:true});
+  await until(()=>!a.state.room.expedition,'结算已记录');
+  b2.resume();
+  await until(()=>b2.messages[before]?.type==='end','补发撤离结果');
+  assert.equal(b2.messages[before].success,true);
+  a.net.send({type:'start',map:'snowpost'});
+  await until(()=>b2.state.room?.expedition==='snowpost','再次出航');
+  b2.close();
+  await until(() => !a.state.room && !a.state.friends[0].online, '重连超时解散');
   await server.stop();
   await until(() => !a.state.online, '停服');
   await launch();
