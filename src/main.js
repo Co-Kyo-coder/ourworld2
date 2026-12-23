@@ -1,11 +1,71 @@
 (async()=>{
  'use strict';
- const $=id=>document.getElementById(id),canvas=$('scene'),g=Game.create(canvas,{resume:true});
- const missing=g.own.custom.some(s=>s.portraitId)&&await PortraitStore.restore(g.own.custom);
+ const $=id=>document.getElementById(id),canvas=$('scene');
+ const models=s=>Object.values(s.appearances);
+ function boot(title,detail='',actions=[]){
+   $('veil').hidden=false;
+   const panel=$('panel');
+   panel.innerHTML='<h2></h2><p></p><div class="row"></div>';
+   panel.querySelector('h2').textContent=title;
+   panel.querySelector('p').textContent=detail;
+   return new Promise(resolve=>actions.forEach((text,i)=>{
+     const button=document.createElement('button');
+     button.className='btn'+(i?'':' primary');button.textContent=text;
+     button.onclick=()=>resolve(i);
+     panel.querySelector('.row').append(button)
+   }))
+ }
+ let profile;
+ try{
+   boot('潮汐小岛','正在读取存档…');
+   const account=await Net.prepare();
+   if(account){
+     profile=await Cloud.open(account);
+     let local;
+     if(!profile.island)try{local=Game.decode(JSON.parse(localStorage.getItem(Game.SAVE)),true)}catch{}
+     if(local&&!local.expedition){
+       const start=await boot('第一次保存到此账号',account.label+' · 这台设备上有一座第 '+local.day+' 天的岛。可以复制进度和角色到服务器，游客原档会保留。',['复制这座岛','从新岛开始']);
+       if(!start){
+         boot('正在复制岛屿和角色…');
+         if(await PortraitStore.restore(models(local)))throw Error('本地角色附件缺失');
+         profile.island=local;
+         profile.save(local);
+         if(!await profile.flush())throw Error('无法同步旧岛')
+       }
+     }
+   }
+ }catch{
+   await boot('未能读取或同步存档','请检查网络和登录状态。为保护已有进度，游戏已暂停。',['重新读取']);
+   location.reload();return
+ }
+ $('veil').hidden=true;$('panel').replaceChildren();
+ const g=Game.create(canvas,{resume:true,profile});
+ const missing=!profile&&models(g.own).some(s=>s.portraitId)&&await PortraitStore.restore(models(g.own));
  const ui=Interface(g);
- if(missing)ui.notice('部分皮肤附件缺失，重新导入原文件可恢复');
+ if(profile){
+   let syncTimer;
+   profile.onStatus=(message,problem,saving)=>{
+     clearTimeout(syncTimer);
+     if($('saveStatus'))$('saveStatus').textContent=message;
+     const alert=$('syncAlert');
+     if(saving){
+       syncTimer=setTimeout(()=>{
+         alert.className='saving';alert.textContent='正在上传存档和角色，请先别关闭页面';alert.hidden=false
+       },750)
+     }else{
+       alert.className=problem?'':'saving';
+       alert.textContent=message;
+       if(problem)alert.hidden=false;
+       else if(!alert.hidden)syncTimer=setTimeout(()=>alert.hidden=true,1500)
+     }
+   };
+   Net.auth.flush=async()=>g.save()&&await profile.flush()
+ }
+ if(missing)ui.notice('部分外观附件缺失，请检查备份');
  const network=Coop(g);
- if(g.expiredRaid)ui.open('result');
+ if(!g.own.story&&!g.run)ui.open('arrival');
+ else if(g.expiredRaid)ui.open('result');
+ else if(Net.returning&&!g.run)ui.open('net');
  if(g.run)Sound.scene(g.w.theme);
  const relink=$('relink');
  function linkStatus(){
@@ -37,11 +97,11 @@
    turnAt=now
  }
  Sound.set(g.own.audio);
- const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyN:'net',KeyI:'friends',KeyV:'house',Tab:'map'};
+ const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyN:'net',KeyI:'friends',KeyV:'house',KeyL:'quests',KeyP:'phone',Tab:'map'};
  function clear(){cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
  function act(){if(!g.paused&&!g.view.counterLayout)g.useNearby()}
  document.addEventListener('keydown',e=>{
-   if(g.reconnect)return;
+   if(g.reconnect||g.restoring)return;
    if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
    if(e.target.tagName==='INPUT'&&e.code!=='Escape')return;
    Sound.unlock();
@@ -78,8 +138,11 @@
    held.delete(e.code)
  });
  addEventListener('blur',clear);
- addEventListener('pagehide',()=>g.save());
- document.addEventListener('visibilitychange',()=>{clear();last=performance.now();g.save()});
+ function saveBeforeLeaving(){
+   if(ui.page!=='arrival'||g.own.setup?.step>1||models(g.own).length)g.save(true)
+ }
+ addEventListener('pagehide',saveBeforeLeaving);
+ document.addEventListener('visibilitychange',()=>{clear();last=performance.now();if(document.hidden)saveBeforeLeaving()});
  document.addEventListener('pointerdown',()=>Sound.unlock(),{passive:true});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
  canvas.addEventListener('wheel',e=>{e.preventDefault();if(g.view.counterLayout||g.counter)return;g.view.zoom(e.deltaY<0?1.1:1/1.1)},{passive:false});

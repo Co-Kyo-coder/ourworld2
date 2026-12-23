@@ -397,6 +397,21 @@
       case "bush": bush(); break;
       case "ore": case "rock": rock(kind==="ore"); break;
       case "flowers": case "reed": case "grass": meadow(kind); break;
+      case "weeds":{
+        contour=0;
+        disk(0,1,7,2,leaf[1]);
+        const scale=.52+.096*variant;
+        for(let i=0;i<12+variant;i++){
+          const x=round(wiggle(4+variant%4)),y=round(wiggle(1)),u=x+round(x*.54+wiggle(2));
+          const h=round((4+rand()*8-Math.abs(x)*.38)*scale),dry=(variant+i)%4===0;
+          const dark=dry?bark[2]:orchard[1],light=dry?bark[5]:orchard[4+i%3];
+          line(x*.62,y,u,h,dark);line(x*.62-1,y+1,u-1,h-1,light);
+          if(variant%3&&i%5===0){
+            line(u,h,u+1,h+3,light);line(u+1,h+3,u+2,h+5,bark[4]);put(u+1,h+5,bark[6])
+          }else put(u-1,h,light)
+        }
+        break
+      }
       case "frostTwig": case "twig": case "sedge": case "caps":
       case "cones": case "shingle": case "shells": groundCover(kind); break;
       case "tuft":

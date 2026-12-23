@@ -207,15 +207,53 @@
     a.moving = abs(a.x - x) + abs(a.z - z) > .00001;
     if (a.moving) [a.dx, a.dz] = unit(a.x - x, a.z - z);
   }
-  function follow(c, f, p, solid, dt) {
+  function follow(c, f, p, solid, dt, gap=.83) {
     f.inv = max(0, (f.inv || 0) - dt);
     f.hurt = max(0, (f.hurt || 0) - dt * 4);
     f.moving = false;
     const d = dist(p, f);
-    if (d < .83 && clear(f, p, solid)) return;
+    if (d < gap && clear(f, p, solid)) return;
     const to = waypoint(c, f, p, solid, .17), step = min(dist(f, to), dt * min(5.8, 2.1 + d * 1.42));
     const [x, z] = unit(to.x - f.x, to.z - f.z);
     move(f, x * step, z * step, solid, .17);
+  }
+
+  // A follower navigates to the correct end of the stairs on its own floor,
+  // then uses the same slope and rail constraints as the person ahead.
+  const landings=new WeakMap();
+  function escort(c,f,p,env,dt){
+    const w=env.building;
+    if(!w||!p.y&&!f.y)return follow(c,f,p,env.solid,dt);
+    const {half,top}=World.flight;
+    const h=f.y?w.houseAt(f.x,f.z):w.houseAt(p.x,p.z);
+    if(!h?.loft&&!h?.decks)return follow(c,f,p,env.solid,dt);
+    const together=w.houseAt(p.x,p.z)===h;
+    const y=f.y||0,target=together?p.y||0:0,wall=y?(x,z)=>w.deckSolid(x,z,y):env.solid;
+    // Clear the last riser before switching back to the wider navigation
+    // probe. Otherwise the trailing corner can catch the edge of the well.
+    if(h.decks&&y%top===0&&f.z<h.z-h.d+2){
+      const at=h.flights.find((x,i)=>Math.abs(f.x-x)<half+.19&&
+        (y===(i-2)*top&&f.x<x&&target<=y||y===(i-1)*top&&f.x>x&&target>=y));
+      if(at!=null){
+        const dx=Math.sign(f.x-at),x=f.x+dx*min(.08,4.15*dt);
+        if(w.footing(f,x,f.z)===y){Object.assign(f,{x,dx,dz:0,moving:true});return}
+      }
+    }
+    if(y===target&&y%top===0)return follow(c,f,p,wall,dt);
+    if(!landings.has(h))landings.set(h,(h.flights||[h.x]).map(x=>
+      [-1,1].map(s=>({x:x+s*(half+.54),z:h.z-h.d+1.21}))));
+    const stair=y%top?Math.floor(y/top):y/top-(target<y?1:0);
+    const ends=landings.get(h)[stair+(h.decks?2:0)],start=ends[+(target<y)];
+    if(y%top===0&&dist(f,start)>.55)return follow(c,f,start,wall,dt,.1);
+    f.inv=max(0,(f.inv||0)-dt);f.hurt=max(0,(f.hurt||0)-dt*4);f.moving=false;
+    const to=target>stair*top&&target<(stair+1)*top?p:ends[+(target>y)];
+    if(to===p&&dist(f,p)<.76)return;
+    const [dx,dz]=unit(Math.abs(start.z-f.z)>.26?0:to.x-f.x,start.z-f.z);
+    for(let left=dt*4.15;left>0;left-=.065){
+      const d=min(.065,left),x=f.x+dx*d,z=f.z+dz*d,y=w.footing(f,x,z);
+      if(y==null)break;
+      Object.assign(f,{x,z,y,dx,dz,moving:true})
+    }
   }
 
   function effect(c, type, pos, life, attrs) {
@@ -586,13 +624,13 @@
       if(!owner||owner.player.hp<=0||(a.life-=dt)<=0)return false;
       if(a.kind==='slime'){
         // Follow the caster around walls using the same ground navigation as an escort.
-        follow(c,a,owner.player,env.solid,dt)
+        escort(c,a,owner.player,env,dt)
       }else if(a.kind==='wisp'){
         const {x,z}=owner.player,angle=c.clock*2.8;
         a.x=x+.62*cos(angle);a.z=z+.62*sin(angle);
         if(!clear(owner.player,a,env.solid)||env.solid(a.x,a.z)){a.x=x;a.z=z}
       }
-      if((a.cooldown-=dt)>0)return true;
+      if(a.y||a.kind==='wisp'&&owner.player.y||(a.cooldown-=dt)>0)return true;
       let target,range=a.kind==='sentinel'?7:5;
       for(const e of c.enemies){
         const d=dist(a,e);
@@ -640,7 +678,7 @@
     }
     c[slot ? 'weapon2' : 'weapon'] = weapon;
     if (!env.attack||previous!==weapon||(!empty&&spec?.branch!=='弓弩')) hand.warned=false;
-    if(p.hp<=0){
+    if(p.hp<=0||p.y&&env.building?.houseAt(p.x,p.z)){
       if(hand.swing||hand.buffered||hand.down||hand.charge||hand.lastSwing>=0)c.hands[slot]=attackState();
       p.attack=0;
       return
@@ -1120,14 +1158,17 @@
       if (fx.type === 'dismantle' && (fx.key === env.searchKey || fx.key === partner?.searchKey)) return true;
       return (fx.age += dt) < fx.life;
     });
-    const party = [p, partner?.player].filter(a => a && a.hp > 0);
+    const living = [p, partner?.player].filter(a => a && a.hp > 0);
     // Walk in single file through narrow doors and bridges.
-    let leader=party[0];
+    let leader=living[0];
     for (const f of allies) if (f.hp > 0 && leader) {
-      follow(c, f, leader, env.solid, dt);
-      party.push(f);
+      escort(c,f,leader,env,dt);
+      living.push(f);
       leader=f;
     }
+    // The encounter simulation occupies the ground floor. No projectiles,
+    // melee attacks or area damage can pass through a ceiling.
+    const party=env.building?living.filter(a=>!a.y||!env.building.houseAt(a.x,a.z)):living;
     attack(c, env, 0, dt,party);
     if (partner) attack(c, partner, 1, dt,party);
     if(c.summons.length)summons(c,env,dt);

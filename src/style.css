@@ -317,6 +317,18 @@ code{font-family:Consolas,monospace;color:var(--gold);font-size:17px;user-select
 .online h2:first-child{margin-top:0}
 .online input{width:160px}
 .online .row{gap:8px;overflow-wrap:anywhere}
+.login-panel{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #b8d6da55;overflow-wrap:anywhere}
+.login-panel .row{margin:0;justify-content:space-between}
+.login-panel strong{color:var(--foam)}
+.login-panel p{margin:6px 0 0;font-size:14px;line-height:1.6}
+.login-panel [role=status]:not(:empty){margin-top:6px;color:var(--gold)}
+.google-login{
+ display:inline-flex;gap:10px;align-items:center;justify-content:center;min-height:40px;
+ padding:0 12px;border:1px solid #747775;border-radius:5px;color:#1f1f1f;background:white;
+ font:500 14px/20px "Google Sans","Microsoft YaHei UI",sans-serif;text-shadow:none
+}
+.google-login::before{content:"";width:20px;height:20px;flex:none;background:center / contain no-repeat url("google-g.png")}
+.google-login:enabled:hover{box-shadow:0 0 0 2px var(--foam)}
 
 /* Keep the map at a stable size while changing destination or zoom. */
 #panel:is(.sailing,[data-page=map]){width:min(100%,1100px)}

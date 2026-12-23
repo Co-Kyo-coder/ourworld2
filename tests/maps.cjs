@@ -30,7 +30,10 @@ const obstacles = ['prop','pine', 'apple', 'bush', 'ore', 'rock', 'radar', 'fan'
 // bypasses, allow diagonals across corners and interaction from tile edges.
 function flood(map, locked, diagonals = false) {
   const blocked = new Set(map.objects.filter(o =>
-    obstacles.includes(o.kind) || (locked && o.kind === 'door')).map(o => String([o.x, o.z])));
+    !o.storey&&(obstacles.includes(o.kind) || fixedStorage(o) || (locked && o.kind === 'door'))).map(o => String([o.x, o.z])));
+  for(const {x,z,w,d} of map.vehicles||[])for(let j=z;j<z+d;j++)for(let i=x;i<x+w;i++)blocked.add([i,j].join());
+  for(const h of map.houses||[])for(const x of h.flights?.slice(1)||(h.loft?[h.x]:[]))
+    for(let i=-1;i<=1;i++)blocked.add([x+i,h.z-h.d+1].join());
   const queue = [map.spawn];
   const seen = new Set([String(map.spawn)]);
   const stairs=new Map(map.objects.filter(o=>o.kind==='stairs').map(o=>[[o.x,o.z].join(),o.to]));
@@ -40,15 +43,22 @@ function flood(map, locked, diagonals = false) {
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       if (dx && dz && !diagonals) continue;
       const next = [x + dx, z + dz], key = String(next);
-      if (seen.has(key) || blocked.has(key) || !['.', ':', '=','i'].includes(map.grid[z + dz]?.[x + dx])) continue;
+      if (seen.has(key) || blocked.has(key) || !['.', ':', '=','i','f','m'].includes(map.grid[z + dz]?.[x + dx])) continue;
       seen.add(key);
       queue.push(next);
     }
   }
   return {reaches: pos => seen.has(String(pos)), cells: queue};
 }
+function fixedStorage(o){
+  return o.kind==='container'&&!['pack','schoolbag','aid','case','creel'].includes(o.model)
+}
+function accessible(o,route){
+  if(o.kind!=='ore'&&!fixedStorage(o))return route.reaches([o.x,o.z]);
+  return [[1,0],[-1,0],[0,1],[0,-1]].some(([i,j])=>route.reaches([o.x+i,o.z+j]))
+}
 function reachableLoot(map, loot, reachable) {
-  return map.objects.filter(o => o.loot?.[loot] && reachable.reaches([o.x, o.z]));
+  return map.objects.filter(o => o.loot?.[loot] && accessible(o,reachable));
 }
 for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   const locked = flood(m, true);
@@ -68,12 +78,14 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
       }
       if(!game.solid(x,z)){
         assert.equal(game.floor(x,z),0);
-        assert.equal(game.floor(x+.49,z-.49),0);
+        const b=game.houseAt(x,z);
+        const stair=b&&(b.flights?.slice(1)||(b.loft?[b.x]:[])).some(a=>Math.abs(x+.49-a)<1.8)&&z-.49<b.z-b.d+2;
+        assert.equal(game.floor(x+.49,z-.49),stair?null:0);
       }
     }
     if(['snowpost','tideport'].includes(m.id))assert(peaks>0&&flat>peaks*9);
     for(const o of game.objects){
-      assert.equal(o.y,game.heightAt(o.x,o.z));
+      assert.equal(o.y,o.storey?(o.storey===2?1:o.storey)*simulation.World.flight.top:game.heightAt(o.x,o.z));
       if(o.kind==='station'){
         assert(open.reaches([o.x,o.z+4]),o.name+' 门前不可达');
         assert(open.reaches([o.x,o.z]),o.name+' 室内不可达');
@@ -129,14 +141,72 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   } else {
     assert(game.near(...m.spawn,20,'tiles').length < game.tiles.length/4);
     for(const o of game.objects) assert(game.near(o.x,o.z,2).includes(o));
+    assert(game.rails.length&&game.bridgeLights.length);
+    const road=['avenue','bridge','snowpath','gangway'];
+    for(const o of game.objects){
+      if(o.kind==='lamp'||o.roadside){
+        const t=game.tile(o.x,o.z);
+        assert(!road.includes(t.kind),m.name+' 路面有灯或街边陈设 '+[o.x,o.z]);
+        if(o.roadside)assert(!t.house&&!t.room&&!t.porch);
+      }
+      if(o.kind==='ore')assert(accessible(o,open),m.name+' 矿石被包围 '+[o.x,o.z])
+    }
+    for(const t of game.tiles){
+      if(t.cuts)assert(t.cuts.every(c=>c.d>.06),'桥栏切入可行走格中心 '+[t.x,t.z]);
+      if(t.road&&road.includes(t.kind)){
+        if(t.vehicle){
+          assert(t.kind==='avenue'&&t.road.r===2&&!t.road.walk&&!t.road.junction&&Math.abs(t.road.across)>=1,
+            '车辆占用主路中心、路口或人行横道 '+[t.x,t.z])
+        }else assert(!game.solid(t.x,t.z),m.name+' 道路被占用 '+[t.x,t.z])
+      }
+    }
+    if(m.id==='tideport'){
+      for(const [x,z,u,v,r] of m.roads){
+        assert(x===u||z===v,'斜向捷径应使用草地石径');
+        for(let i=Math.min(x,u)-r;i<=Math.max(x,u)+r;i++)for(let j=Math.min(z,v)-r;j<=Math.max(z,v)+r;j++){
+          const tile=game.tile(i,j);
+          assert(tile?.road&&!tile.house&&['bridge','avenue'].includes(tile.kind),'道路穿过建筑或中断 '+[i,j]);
+          if(!tile.vehicle)assert(locked.reaches([i,j]),'道路无法抵达 '+[i,j])
+        }
+      }
+      for(const [x,z,u,v] of m.footpaths){
+        const len=Math.hypot(u-x,v-z);
+        for(let i=0;i<=len;i+=.25){
+          const a=Math.round(x+(u-x)*i/len),b=Math.round(z+(v-z)*i/len);
+          const tile=game.tile(a,b);
+          assert(locked.reaches([a,b])&&(tile.footpath||tile.kind==='avenue'),'石径断开 '+[a,b])
+        }
+      }
+      for(const tile of game.tiles)if(tile.footpath&&Math.abs(tile.footpath.across)<1.7){
+        assert(!game.solid(tile.x,tile.z)&&!game.objects.some(o=>o.x===tile.x&&o.z===tile.z&&o.kind==='lamp'))
+      }
+      assert(m.vehicles.some(v=>v.model==='ambulance'&&v.z>=100&&v.z<106&&v.x>=30&&v.x<60));
+      assert(m.vehicles.some(v=>v.model==='boxTruck'&&v.x>185));
+      assert(m.vehicles.some(v=>v.model==='sedan'&&v.x<70&&v.z>115));
+      for(const {x,z,w,d} of m.vehicles){
+        const car=game.tile(x,z).vehicle;
+        for(let j=z;j<z+d;j++)for(let i=x;i<x+w;i++){
+          assert(car&&game.tile(i,j).vehicle===car&&game.solid(i,j)&&!game.houseAt(i,j),'车辆碰撞错误 '+[i,j])
+        }
+      }
+      for(const t of game.tiles)if(t.vehicle&&t.road){
+        const {dx,dz,across}=t.road,side=Math.sign(across);
+        for(let n=0;n<3;n++){
+          const offset=across+side*n;
+          assert(locked.reaches([t.x+offset*dz,t.z-offset*dx]),'车旁通道不足三格 '+[t.x,t.z])
+        }
+      }
+    }
   }
   for (const e of m.enemies) {
     assert(open.reaches([e.x, e.z]), m.name + ' 敌人被困');
     assert(Math.hypot(e.x - m.spawn[0], e.z - m.spawn[1]) >= 7, m.name + ' 出生点离怪物过近');
   }
   for (const o of m.objects) {
+    if(o.storey)continue;
     if (obstacles.includes(o.kind)) continue;
-    assert(open.reaches([o.x, o.z]), m.name + ' 无法抵达 ' + (o.name || o.kind));
+    assert(accessible(o,open), m.name + ' 无法抵达 ' + (o.name || o.kind));
+    if(o.kind==='container')assert.equal(game.solid(o.x,o.z),fixedStorage(o),o.name);
     if (o.kind === 'door') {
       assert(locked.cells.some(([x, z]) => Math.abs(x - o.x) + Math.abs(z - o.z) === 1), m.name + ' 门前不可通行');
     }
@@ -153,7 +223,7 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
     const door = m.objects.find(o => o.kind === 'door');
     assert.equal(door.key, m.id === 'snowpost' ? 'brassKey' : 'pass');
     if (m.id === 'snowpost') assert(reachableLoot(m, door.key, locked).length);
-    const chests = m.objects.filter(o => o.kind === 'crate' && vaultLoot.every(item => o.loot[item]));
+    const chests = m.objects.filter(o => o.kind === 'container' && vaultLoot.every(item => o.loot[item]));
     assert(chests.length, m.name + ' 库房奖励不完整');
     for (const chest of chests) {
       assert(!liberal.cells.some(([x, z]) => Math.hypot(
@@ -161,7 +231,7 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
         Math.max(0, Math.abs(z - chest.z) - 0.5)
       ) <= 1.5), m.name + ' 可绕过门锁取物');
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        assert.equal(m.grid[chest.z + dz][chest.x + dx], '.', m.name + ' 库房宝箱贴墙');
+        assert.equal(m.grid[chest.z + dz][chest.x + dx], '.', m.name + ' 库房容器贴墙');
       }
     }
   }
@@ -181,14 +251,18 @@ const surfaceBoss = structuredClone(raw[0]);
 surfaceBoss.enemies[0].kind='frostEye';
 assert.throws(()=>validate([surfaceBoss]), /霜眼/);
 assert.throws(() => validate([{...raw[0],elevation:[]}]), /高程/);
+const misplaced=structuredClone(raw.find(m=>m.id==='tideport'));
+const single=misplaced.houses.find(b=>b.debris&&!b.floors);
+single.debris.push(['papers',1,1,0,2]);
+assert.throws(()=>validate([misplaced]),/杂物位置/);
 const magicLoot=structuredClone(raw[0]);
-Object.assign(magicLoot.objects.find(o=>o.kind==='crate').loot,
+Object.assign(magicLoot.objects.find(o=>o.kind==='container').loot,
   Object.fromEntries([...simulation.World.magicLoot,'longbow','blastPlan','blueprint'].map(id=>[id,1])));
 assert.doesNotThrow(()=>validate([magicLoot]));
 const fixedDiagram=structuredClone(raw[0]);
-fixedDiagram.objects.find(o=>o.kind==='crate').loot.longbowPlan=1;
+fixedDiagram.objects.find(o=>o.kind==='container').loot.longbowPlan=1;
 assert.throws(()=>validate([fixedDiagram]),/奖励无效 longbowPlan/);
 const badLoot = structuredClone(raw[0]);
-badLoot.objects.find(o => o.kind === 'crate').loot.invalid = 3;
+badLoot.objects.find(o => o.kind === 'container').loot.invalid = 3;
 assert.throws(() => validate([badLoot]), /奖励无效/);
 console.log('地图与任务路线验证通过');

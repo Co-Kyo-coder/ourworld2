@@ -70,7 +70,7 @@ function clearSite(g) {
 function use(g,kind,match=()=>true) {
   const o=g.w.objects.find(o=>o.kind===kind && match(o));
   assert(o,kind);
-  const z=o.z+(kind==='door'?1:0);
+  const z=o.z+Number(kind==='door'||kind==='container'&&g.w.solid(o.x,o.z));
   place(g,o.x,z,g.w.floor(o.x,z));
   return loot.collectTarget(g,o,d=>place(g,d.x,d.z,d.y),()=>loot(g,Inventory));
 }
@@ -147,7 +147,7 @@ test('version 4 preserves paid buildings, expedition unlocks and learned steel b
 test('all five new facilities can be built, used, restored and dismantled',()=>{
   for(const kind of ['gym','alchemy','smithy','enchant','market']){
     const g=island(),s=g.own;
-    if(kind==='market')s.friends.push({skin:s.queue.pop(),job:'trade'});
+    if(kind==='market')s.friends.push({id:s.queue.pop(),job:'trade'});
     assert(g.award(World.recipes[kind]));
     const before={...s.bag};
     buildKnown(g,kind,-2,1);
@@ -456,7 +456,7 @@ test('extraction does not reveal spells until the player uses each scroll',()=>{
     assert(!g.bagOp({action:'spell',k}));
     for(const success of [false,true]){
       g.start({...snow,enemies:[]});
-      g.w.objects.find(o=>o.kind==='crate').loot={[k+'Scroll']:1};use(g,'crate');
+      g.w.objects.find(o=>o.kind==='container').loot={[k+'Scroll']:1};use(g,'container');
       assert(!study(g,k+'Scroll'));g.finish(success);
       if(!success){s.pack.type='canvas';assert(g.award({magicBook:1}));g.action('equip','magicBook')}
       assert(!World.visibleSkill(s,k));assert(!s.blueprints.includes(k+'Scroll'));
@@ -487,7 +487,7 @@ test('magic drops use independent rolls for monsters, ore and expeditions',()=>{
     assert.deepEqual(roll(id,chance-.001),{[id==='ore'?'magicCrystal':'castingCore']:1});
     assert.deepEqual(roll(id,chance),{})
   }
-  for(const [id,chance] of [['crate',.03],['locker',.06]]){
+  for(const [id,chance] of [['container',.03],['locker',.06]]){
     World.scrolls.forEach((key,i)=>assert.deepEqual(roll(id,chance-.001,(i+.5)/World.scrolls.length),{[key]:1}));
     assert.deepEqual(roll(id,chance),{})
   }
@@ -585,11 +585,12 @@ test('only a rescued 芽芽 working at the market can stock sulfur seeds, and on
   assert(Object.values(s.plots).every(p=>[null,'turnip','herb'].includes(p.plant)));
   buildKnown(g,'market',-2,1);
   s.coins=90;s.marketSeed=0;
-  g.action('skin',World.herbalist);
+  Characters.dress(g,World.herbalist,'lagoon');
+  Characters.dress(g,0,'bud');
   for(const failed of ['noRescue','abandoned','escortDied','success']){
     g.start({...snow,enemies:[]});
     const key=g.w.objects.find(o=>o.keyNpc);
-    assert.equal(key.skin,World.herbalist);
+    assert.equal(key.characterId,World.herbalist);
     assert.deepEqual([key.x,key.z],[217,170]);
     assert(!key.restraint);
     if(failed!=='noRescue')use(g,'friend');
@@ -626,8 +627,8 @@ test('the daily resident offer follows the assigned clerk without rerolling or r
   const g=island(),s=g.own;
   const [a,b,arms]=['market','market','armsMarket'].map((kind,i)=>({kind,x:-2+i*3,z:1,y:0,built:true}));
   s.objects.push(a,b,arms);s.coins=1000;s.marketSeed=0;
-  const clerk={skin:World.herbalist,job:'idle'};
-  s.friends.push(clerk,{skin:s.queue.shift(),job:'idle'});
+  const clerk={id:World.herbalist,job:'idle'};
+  s.friends.push(clerk,{id:s.queue.shift(),job:'idle'});
   World.markets(s);
   const seeds=o=>World.shelf(s,o).find(lot=>lot.k==='sulfurSeed');
   const post=o=>g.action('worker',0,'trade',o.stall);
@@ -819,9 +820,9 @@ test('neither recovered items, legacy discovery flags nor full prerequisites rev
     g.action('learn',k);assert(!World.knows(s,k));assert.deepEqual(s.bag,before);
     for(const success of [false,true]){
       g.start({...snow,enemies:[]});
-      const crate=g.w.objects.find(o=>o.kind==='crate');
+      const crate=g.w.objects.find(o=>o.kind==='container');
       crate.loot={[item]:1};
-      use(g,'crate');assert.equal(g.run.loot[item],1);
+      use(g,'container');assert.equal(g.run.loot[item],1);
       g.finish(success);
       if(!success)s.pack.type='canvas';
       assert(!World.visibleSkill(s,k));assert(!s.blueprints.includes(k));assert(!s.blueprints.includes(k+'Plan'));
@@ -931,7 +932,7 @@ test('trade needs a resident on duty for buying, selling and bulk sales, even af
     assert.match(g.interaction(g.w.obstacle(-2,1)).text,/无人管理/)
   };
   blocked();
-  s.friends.push({skin:s.queue.pop(),job:'farm'},{skin:s.queue.pop(),job:'craft'});
+  s.friends.push({id:s.queue.pop(),job:'farm'},{id:s.queue.pop(),job:'craft'});
   g.action('worker',7,'trade');g.action('worker',1,'wood');
   assert.equal(s.friends[1].job,'craft');blocked();
   g.action('worker',0,'trade');assert(World.hasTrader(Game.create().own));
@@ -941,7 +942,7 @@ test('trade needs a resident on duty for buying, selling and bulk sales, even af
 
 test('trade is home-only, pays once, and cannot charge for items that do not fit',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.pop(),job:'trade'});
+  s.friends.push({id:s.queue.pop(),job:'trade'});
   assert(g.award({scrap:3,watch:1}));
   g.action('sell','scrap');
   assert.equal(s.coins,0);
@@ -970,7 +971,7 @@ test('trade is home-only, pays once, and cannot charge for items that do not fit
 
 test('all inventory items have stable daily bids and the limited shelf changes at midnight',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.pop(),job:'trade'});
+  s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);s.coins=2000;wh.unload(g);
   const stock=World.shelf(s),lot=stock.find(o=>o.k==='iron');
   assert.deepEqual(Object.keys(World.sell).sort(),Object.keys(Inventory.spec).sort());
@@ -1004,7 +1005,7 @@ test('all inventory items have stable daily bids and the limited shelf changes a
 
 test('sales affect only the matching quote, with three declining days of impact after reload',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.pop(),job:'trade'});
+  s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);
   const bid=World.quote(s,'wood'),initial=s.bag.wood;
   g.action('sell','wood');g.action('sellAll','wood');
@@ -1026,7 +1027,7 @@ test('sales affect only the matching quote, with three declining days of impact 
 
 test('selling an entire type keeps equipped gear and the exact held weapon',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.pop(),job:'trade'});
+  s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);
   assert(g.award({sword:1,helmet:1}));
   const held=s.pack.items.filter(i=>i.k==='sword').at(-1);
@@ -1074,7 +1075,7 @@ test('craft workers change remaining work at every station without resetting pro
   buildKnown(g,'smithy',-2,1);s.learned.push('furnace','sword','elixir');
   s.objects.push({kind:'alchemy',x:5,z:4,y:0,built:true});
   wh.seed(s,{wood:45,iron:45,turnip:10,herb:8});
-  s.friends.push({skin:s.queue.pop(),job:'idle'},{skin:s.queue.pop(),job:'farm'});
+  s.friends.push({id:s.queue.pop(),job:'idle'},{id:s.queue.pop(),job:'farm'});
   assert(g.planCraft('sword',1));assert(g.planCraft('sword',2));assert(g.planCraft('elixir',4));
   t.mock.timers.tick(5625);
   const remaining=()=>s.orders.map(o=>o.end-Date.now());
@@ -1114,13 +1115,13 @@ test('queued orders survive a reload, reject early claims and leave unclaimed ba
 });
 
 test('old saves gain empty trade, crafting and rescue data and reject invalid new fields',()=>{
-  const data=World.initial();delete data.orders;delete data.trade;delete data.rescueModels;
+  const data=World.initial();delete data.orders;delete data.trade;
   const s=Game.decode(data);
-  assert.deepEqual(s.orders,[]);assert.deepEqual(s.rescueModels,[]);assert.deepEqual(s.trade,World.newTrade(1));
+  assert.deepEqual(s.orders,[]);assert.deepEqual(s.appearances,{});assert.deepEqual(s.trade,World.newTrade(1));
   assert.throws(()=>Game.decode({...s,orders:[{k:'iron',n:-1,end:123}]}));
   assert.throws(()=>Game.decode({...s,trade:{...s.trade,bought:{iron:-1}}}));
   assert.throws(()=>Game.decode({...s,trade:{...s.trade,sales:[{watch:1.1},{},{},{}]}}));
-  assert.throws(()=>Game.decode({...s,queue:[Game.rescueStart]}))
+  assert.throws(()=>Game.decode({...s,queue:[10000]}))
 });
 
 test('trade drops use independent expedition copies and include common and valuable items',()=>{
@@ -1130,7 +1131,7 @@ test('trade drops use independent expedition copies and include common and valua
   assert.deepEqual(sample(false,.01,.99),{watch:1});
   const g=island(),original=structuredClone(snow);
   g.start(snow);
-  const chest=use(g,'crate');
+  const chest=use(g,'container');
   const k=Object.keys(chest.loot).find(k=>World.tradeLoot.includes(k));
   assert(k&&g.run.loot[k]);
   g.interact();assert.equal(g.container.grid.items.length,0);
@@ -1249,7 +1250,7 @@ for(const kind of ['woodDoor','fenceGate'])test(kind+' closes a room, opens both
 
 test('old player classes are discarded and retired jobs become unassigned without losing residents',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:World.herbalist,job:'stone'},{skin:s.queue.shift(),job:'wood'},{skin:s.queue.shift(),job:'farm'});
+  s.friends.push({id:World.herbalist,job:'stone'},{id:s.queue.shift(),job:'wood'},{id:s.queue.shift(),job:'farm'});
   s.learned=['vitality'];
   s.job='warden';
   g.save();
@@ -1342,7 +1343,7 @@ test('failed run discards loot, successful return permits factory research, then
     use(g,'npc');
     assert.equal(g.run.loot.brassKey,1);
     assert(use(g,'door').open);
-    use(g,'crate',o=>o.loot.blueprint);
+    use(g,'container',o=>o.loot.blueprint);
     assert.equal(g.run.loot.blueprint,1);
     assert(!s.blueprints.includes('blueprint'));
     if(success) extract(g);
@@ -1394,7 +1395,7 @@ test('a recovered pass opens the port, lens enables greenhouse',()=>{
   assert(use(g,'door').open);
   // Keep random extra loot from changing the available backpack space for the bow.
   g.w.objects.find(o=>o.loot?.lens).loot={...port.objects.find(o=>o.loot?.lens).loot};
-  use(g,'crate',o=>o.loot.lens);
+  use(g,'container',o=>o.loot.lens);
   use(g,'npc');
   extract(g);
   clearSite(g);
@@ -1495,8 +1496,8 @@ function walkToPlot(g,goal){
 test('a farmer on the workshop side of the starting fence walks around its end',()=>{
   const g=island(),s=g.own,goal=s.plots['3,1'];
   s.plots={'3,1':goal};
-  s.friends.push({skin:1,job:'farm'});
-  g.locals=[{...g.actor(3,-1),skin:1,worker:0}];
+  s.friends.push({id:1,job:'farm'});
+  g.locals=[{...g.actor(3,-1),characterId:1,worker:0}];
   const trail=walkToPlot(g,goal);
   assert(trail.some(p=>Math.abs(p.z-.05)<.1&&(p.x<1.36||p.x>5.64)));
   assert.equal(g.p.x,0);assert.equal(g.p.z,1);
@@ -1505,8 +1506,8 @@ test('a farmer on the workshop side of the starting fence walks around its end',
 test('residents finish long detours around rotated fences and a newly dug hole',()=>{
   const g=island(),s=g.own,goal=s.plots['3,1'];
   s.plots={'3,1':goal};
-  s.friends.push({skin:1,job:'farm'});
-  g.locals=[{...g.actor(0,1),skin:1,worker:0}];
+  s.friends.push({id:1,job:'farm'});
+  g.locals=[{...g.actor(0,1),characterId:1,worker:0}];
   g.tick(.05,{});
   s.objects=Array.from({length:5},(_,i)=>({kind:'fence',x:1,z:i-2}));
   s.edits['1,3']=[];g.changed(true);
@@ -1519,7 +1520,7 @@ test('residents finish long detours around rotated fences and a newly dug hole',
 test('a sealed plot becomes reachable through an opened gate and closing it reroutes a walker',()=>{
   const g=island(),s=g.own,goal=s.plots['3,1'];
   s.plots={'3,1':goal};
-  s.friends.push({skin:1,job:'farm'});
+  s.friends.push({id:1,job:'farm'});
   const gate={kind:'fenceGate',x:2,z:1,open:false};
   s.objects=[gate];
   for(let x=2;x<=5;x++)for(let z=-1;z<=3;z++){
@@ -1541,7 +1542,7 @@ test('a sealed plot becomes reachable through an opened gate and closing it rero
 
 test('farmers sow only warehouse seeds, water, harvest and replant all four crop types',()=>{
   const g=island(),s=g.own,pack=structuredClone(g.pack());
-  s.friends.push({skin:World.herbalist,job:'idle'},{skin:s.queue.shift(),job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'},{id:s.queue.shift(),job:'idle'});
   const empty=Object.values(s.plots).filter(p=>!p.plant);
   const stock={seed:1,spore:1,wireSeed:1,sulfurSeed:1};
   wh.seed(s,stock);
@@ -1576,7 +1577,7 @@ test('farmers sow only warehouse seeds, water, harvest and replant all four crop
 
 test('farmers wait for warehouse stock and respect the sulfur planting unlock',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.pop(),job:'farm'});
+  s.friends.push({id:s.queue.pop(),job:'farm'});
   const plot=s.plots['4,1'];
   g.tick(1,{});
   assert(!plot.plant);assert.equal(s.crops,0);assert.equal(s.drops.length,0);
@@ -1584,7 +1585,7 @@ test('farmers wait for warehouse stock and respect the sulfur planting unlock',(
   g.tick(1,{});
   assert(!plot.plant);assert.equal(wh.count(s,'sulfurSeed'),1);
   assert.equal(wh.count(s,'turnip'),4);
-  s.friends.push({skin:World.herbalist,job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'});
   g.tick(1,{});
   assert.equal(plot.plant,'sulfur');assert(plot.water);
   assert.equal(wh.count(s,'sulfurSeed'),0);
@@ -1592,7 +1593,7 @@ test('farmers wait for warehouse stock and respect the sulfur planting unlock',(
 
 test('a harvest already started by the player cannot be collected by a farmer too',()=>{
   const g=island(),s=g.own;
-  s.friends.push({skin:s.queue.shift(),job:'farm'});
+  s.friends.push({id:s.queue.shift(),job:'farm'});
   wh.seed(s,{spore:1});
   const plot=s.plots['2,1'],seeds=s.bag.seed;
   g.select('hoe');g.beginWork(plot);
@@ -1605,7 +1606,7 @@ test('a harvest already started by the player cannot be collected by a farmer to
 
 test('a farmer leaves a ripe crop intact until the entire yield fits across warehouses',()=>{
   const g=island(),s=g.own,pack=structuredClone(g.pack());
-  s.friends.push({skin:s.queue.shift(),job:'farm'});
+  s.friends.push({id:s.queue.shift(),job:'farm'});
   const plot=s.plots['2,1'];s.plots={'2,1':plot};
   const a=wh.seed(s,{core:119,turnip:7});
   const b={...a,x:-5,grid:Inventory.insert(Inventory.storeGrid(),{core:119}).pack};
@@ -1784,9 +1785,10 @@ test('shoreline reclamation is contiguous and cannot bury a player',()=>{
   assert.equal(s.bag.block,stock-2);
 });
 
-test('key rescue migrates independently of the queue, retries until home, and stops after reload',()=>{
+test('key rescue stays independently of the queue, retries until home, and stops after reload',()=>{
   const g=island(),id=World.herbalist;
-  g.own.queue=[3,id,2];assert(g.renameResident(id,'青芽'));
+  assert.throws(()=>Game.decode({...g.own,queue:[3,id,2]}));
+  g.own.queue=[3,2];assert(g.renameResident(id,'青芽'));
   const h=Game.create(undefined,{rescueRandom:()=>.99});
   assert.deepEqual(h.own.queue,[3,2]);
   h.action('candidate',id);assert.deepEqual(h.own.queue,[3,2]);
@@ -1794,7 +1796,7 @@ test('key rescue migrates independently of the queue, retries until home, and st
   h.start(snow);use(h,'friend');h.finish(false);
   const retry=Game.create(undefined,{rescueRandom:()=>.99});
   retry.start({...snow,enemies:[]});
-  assert.equal(use(retry,'friend').skin,id);extract(retry);
+  assert.equal(use(retry,'friend').characterId,id);extract(retry);
   assert.equal(retry.own.log[0].friend,'青芽');assert(retry.own.log[0].herbalist);
   const home=Game.create(undefined,{rescueRandom:()=>.99});
   assert.deepEqual(home.own.queue,[3,2]);
@@ -1806,7 +1808,7 @@ test('two rescues travel together, block early extraction and settle only living
     const g=island({rescueRandom:()=>0});
     g.start({...snow,enemies:[]});
     use(g,'friend',o=>!o.keyNpc);use(g,'friend',o=>o.keyNpc);
-    assert.deepEqual(g.run.allies.map(a=>a.skin),[2,World.herbalist]);
+    assert.deepEqual(g.run.allies.map(a=>a.characterId),[2,World.herbalist]);
     use(g,'hatch');assert(!g.run.below);
     for(const a of g.run.allies)Object.assign(a,{x:g.w.hatch.x,z:g.w.hatch.z});
     use(g,'hatch');assert(g.run.below);
@@ -1819,13 +1821,13 @@ test('two rescues travel together, block early extraction and settle only living
     assert(g.w.objects.filter(o=>o.kind==='friend').every(o=>o.taken));
     Object.assign(g.run.allies[0],{x:g.w.exit.x,z:g.w.exit.z});
     use(g,'exit');assert(!g.run.exiting);
-    if(lost)g.run.allies.find(a=>a.skin===lost).hp=0;
+    if(lost)g.run.allies.find(a=>a.characterId===lost).hp=0;
     g.tick(.01,{});extract(g);
-    assert.deepEqual(g.own.friends.map(f=>f.skin),[1,2].filter(i=>i!==lost));
+    assert.deepEqual(g.own.friends.map(f=>f.id),[1,2].filter(i=>i!==lost));
     assert.equal(g.own.log[0].herbalist,lost!==World.herbalist);
     if(!lost)assert.equal(g.own.log[0].friend,'芽芽、星铃');
     g.start(snow);assert.equal(g.w.objects.some(o=>o.keyNpc),lost===World.herbalist);
-    assert.equal(g.w.objects.find(o=>o.restraint).skin,lost===2?2:3)
+    assert.equal(g.w.objects.find(o=>o.restraint).characterId,lost===2?2:3)
   }
 });
 
@@ -1847,31 +1849,31 @@ test('random rescue can be absent, move across the map and keep the queued name 
       rolls=[World.rescueChance-.001,(i+.5)/3];position=i/3;
       g.start(map);
       const o=g.w.objects.find(regular);
-      assert.equal(o.restraint,pose);assert.equal(o.skin,resident);
+      assert.equal(o.restraint,pose);assert.equal(o.characterId,resident);
       assert.equal(g.interaction(o).text,World.restraints[pose]+' · 岛风');
       distances.push(World.dist(o,g.w.exit));
       assert(!o.taken&&!g.w.solid(o.x,o.z)&&!g.w.roomAt(o.x,o.z));
       assert(g.w.near(o.x,o.z,1).includes(o));
       assert(map.enemies.every(e=>World.dist(o,e)>=6));
       locations.add(o.x+','+o.z);
-      use(g,'friend',regular);assert.equal(g.run.allies[0].skin,resident);
+      use(g,'friend',regular);assert.equal(g.run.allies[0].characterId,resident);
       assert(o.taken&&!g.run.allies[0].restraint&&g.find()!==o);
       g.finish(success);
     }
     assert.equal(locations.size,3);assert(Math.max(...distances)>55);
     assert.deepEqual(map.objects.find(o=>o.kind==='friend'),template);
     const h=Game.create();assert.equal(h.own.log[0].friend,'岛风');
-    assert.equal(h.residentName(h.own.friends[0].skin),'岛风');
+    assert.equal(h.residentName(h.own.friends[0].id),'岛风');
     assert(h.renameResident(resident,'云朵'));assert.equal(Game.create().residentName(resident),'云朵')
   }
 });
 
-test('skin index zero is a valid candidate and leaving the extraction circle cancels boarding',()=>{
+test('character ID zero is a valid candidate and leaving the extraction circle cancels boarding',()=>{
   const g=island({rescueRandom:()=>0});
   g.action('candidate',0);
   g.start({...snow,enemies:[]});
   use(g,'friend',o=>!o.keyNpc);
-  assert.equal(g.run.allies[0].skin,0);
+  assert.equal(g.run.allies[0].characterId,0);
   const [x,z]=snow.exit;
   Object.assign(g.run.allies[0],{x,z});
   use(g,'exit');
@@ -1880,21 +1882,19 @@ test('skin index zero is a valid candidate and leaving the extraction circle can
   g.tick(1/30,{});
   assert(!g.run.exiting);
   extract(g);
-  assert.equal(g.s.friends[0].skin,0);
+  assert.equal(g.s.friends[0].id,0);
 });
 
 test('custom friend must survive extraction, then waters crops without producing seeds',()=>{
   const g=island({rescueRandom:()=>0}),s=g.s;
-  const custom=Skins.parse(JSON.stringify({...Skins.builtins[0],name:'小潮'}));
-  const id=Skins.builtins.length;
-  s.custom.push(custom);
-  g.action('skin',id);
-  g.action('candidate',id);
+  const custom=structuredClone(Skins.builtins[0]);
+  custom.name='小潮';custom.palette.G='#345678';
+  const {id}=Characters.importLook(g,custom,true,custom.name);
   assert.equal(s.queue[0],id);
   for(const alive of [false,true]) {
     g.start({...snow,enemies:[]});
     use(g,'friend',o=>!o.keyNpc);
-    assert.equal(g.run.allies[0].skin,id);
+    assert.equal(g.run.allies[0].characterId,id);
     if(!alive) {
       g.run.allies[0].hp=0;
       g.tick(1/30,{});
@@ -1922,65 +1922,58 @@ test('custom friend must survive extraction, then waters crops without producing
   assert.equal(s.bag.seed,seeds);
   g.save();
   const restored=Game.create();
-  assert.equal(restored.mySkin.name,custom.name);
-  assert.equal(restored.skin(restored.s.friends[0].skin).name,custom.name);
+  assert.notEqual(restored.mySkin.name,custom.name);
+  assert.equal(restored.skin(restored.s.friends[0].id).name,custom.name);
   assert.equal(restored.s.friends[0].job,'farm');
   assert.deepEqual(restored.s.plots,s.plots);
 });
 
 test('removing a candidate keeps the outfit and permits an empty rescue list',()=>{
-  const g=island(),s=g.own,id=Skins.builtins.length;
-  s.custom.push({...Skins.builtins[1],name:'海盐'});
-  g.action('skin',id);
-  g.action('candidate',id);
+  const g=island(),s=g.own;
+  const {id}=Characters.importLook(g,Skins.alternates.peach,true,'海盐');
   g.action('removeCandidate',id);
   assert.deepEqual(s.queue,[2,3]);
-  assert.equal(g.mySkin.name,'海盐');
+  assert.equal(g.residentName(id),'海盐');
   g.action('candidate',id);
   assert.equal(s.queue[0],id);
   for(const i of [...s.queue])g.action('removeCandidate',i);
   const restored=Game.create();
-  assert.equal(restored.mySkin.name,'海盐');
+  assert.equal(restored.residentName(id),'海盐');
   restored.start(snow);
-  assert.deepEqual(restored.w.objects.filter(o=>o.kind==='friend').map(o=>o.skin),[World.herbalist]);
+  assert.deepEqual(restored.w.objects.filter(o=>o.kind==='friend').map(o=>o.characterId),[World.herbalist]);
   restored.finish(false);restored.start(port);
   assert(!restored.w.objects.some(o=>o.kind==='friend'));
 });
 
-test('skin deletion remaps the queue, outfit and workers without changing identities',()=>{
-  const g=island(),s=g.own,id=Skins.builtins.length;
-  for(const name of ['小潮','海盐','小岛','海星'])s.custom.push({...Skins.builtins[1],name});
-  s.friends.push({skin:id+2,job:'farm'});
-  s.queue=[id+1,3,id+3,id,0];
-  g.action('skin',id+3);
-  g.tick(1/60,{});
-  for(const bad of [0,id-1,id+.5,id+4,NaN])g.action('deleteSkin',bad);
-  assert.equal(s.custom.length,4);
-  g.action('deleteSkin',id+1);
-  assert.deepEqual(s.queue,[3,id+2,id,0]);
-  assert.equal(g.mySkin.name,'海星');
-  assert.equal(g.skin(g.locals[0].skin).name,'小岛');
-  g.action('deleteSkin',id+1);
-  assert.equal(g.skin(g.locals[0].skin).name,'小岛');
-  g.action('deleteSkin',id+1);
-  assert.equal(g.mySkin,Skins.builtins[0]);
-  assert.deepEqual(s.queue,[3,id,0]);
-  const restored=Game.create(),f=restored.own.friends[0];
-  assert.equal(restored.own.skin,0);
-  assert.deepEqual(restored.own.custom.map(m=>m.name),['小潮']);
-  assert.deepEqual(restored.own.queue,[3,id,0]);
-  assert.equal(f.job,'farm');
-  restored.own.custom.push({...Skins.builtins[2],name:'小岛'});
-  restored.action('skin',id+1);
-  assert.deepEqual(restored.mySkin.parts,Skins.builtins[2].parts);
-  assert.deepEqual(restored.skin(f.skin).parts,Skins.builtins[1].parts);
-  restored.action('candidate',f.skin);
-  assert(!restored.own.queue.includes(f.skin));
-  restored.start(snow);
-  restored.action('deleteSkin',id);
-  restored.action('removeCandidate',3);
-  assert.equal(restored.own.custom.length,2);
-  assert.equal(restored.own.queue[0],3);
+test('freeing outfits or removing an unused person never renumbers another character',()=>{
+  const g=island(),s=g.own;
+  const add=(name,color)=>{
+    const m=structuredClone(Skins.builtins[1]);m.palette.G=color;
+    return Characters.importLook(g,m,true,name)
+  };
+  const first=add('小潮','#345678'),second=add('小岛','#123456');
+  s.friends.push({id:s.queue.shift(),job:'farm'});
+  assert.throws(()=>Characters.removePerson(g,first.id));
+  g.action('removeCandidate',first.id);
+  assert.throws(()=>Characters.removeLook(g,first.look));
+  Characters.removePerson(g,first.id);
+  Characters.removeLook(g,first.look);
+  assert.throws(()=>Characters.removePerson(g,second.id));
+  assert.throws(()=>Characters.removeLook(g,second.look));
+  const h=Game.create();
+  assert.equal(h.own.friends[0].id,second.id);
+  assert.equal(h.own.friends[0].job,'farm');
+  assert.equal(h.residentName(second.id),'小岛');
+  assert.equal(h.skin(second.id).palette.G,'#123456');
+  assert(!h.own.appearances[first.look]);
+  assert.deepEqual(h.own.queue,[2,3]);
+  const next=add('海星','#987654');
+  assert(next.id>second.id);
+  g.start(snow);
+  assert.throws(()=>Characters.dress(g,second.id,'peach'));
+  assert.throws(()=>Characters.removeLook(g,next.look));
+  g.action('removeCandidate',next.id);
+  assert.equal(s.queue[0],next.id)
 });
 
 test('guest actions leave the island unchanged and malformed saves fall back to a fresh island',()=>{
@@ -2012,7 +2005,7 @@ test('researching a weapon shop requires general trade research, not a built sho
 test('staff and daily equipment purchases belong to individual stalls through saving, moving and demolition',()=>{
   const g=island(),s=g.own;s.marketSeed=532;s.coins=1000;
   const shops=[-2,3].map(x=>({kind:'armsMarket',built:true,x,z:1,y:0}));
-  s.objects.push(...shops);s.friends.push({skin:s.queue.shift(),job:'trade'},{skin:s.queue.shift(),job:'idle'});
+  s.objects.push(...shops);s.friends.push({id:s.queue.shift(),job:'trade'},{id:s.queue.shift(),job:'idle'});
   World.markets(s);
   const [a,b]=shops;
   assert(World.hasTrader(s,a));assert(!World.hasTrader(s,b));
@@ -2032,7 +2025,7 @@ test('staff and daily equipment purchases belong to individual stalls through sa
   assert.equal(g.locals[0].x,a.x);assert.equal(g.locals[0].z,a.z-.24);
   const h=Game.create(),o=World.markets(h.own)[0];
   assert.deepEqual(World.armsShelf(h.own,o),World.armsShelf(s,a));
-  assert.equal(World.trader(h.own,o).skin,s.friends[0].skin);
+  assert.equal(World.trader(h.own,o).id,s.friends[0].id);
   h.own.day++;assert(World.armsShelf(h.own,o).every(i=>i.left===10));
   h.tool='pick';h.work({o,x:o.x,z:o.z,y:o.y},false,true);
   assert(!h.own.objects.includes(o));assert.equal(h.own.friends[0].job,'idle');
@@ -2041,7 +2034,7 @@ test('staff and daily equipment purchases belong to individual stalls through sa
 test('a failed weapon purchase preserves money, stock and quality, then the same offer fits after re-equipping',()=>{
   const g=island(),s=g.own;s.marketSeed=532;
   const shop={kind:'armsMarket',x:-2,z:1,y:0};
-  s.objects.push(shop);s.friends.push({skin:s.queue.shift(),job:'trade'});
+  s.objects.push(shop);s.friends.push({id:s.queue.shift(),job:'trade'});
   s.coins=1000;
   const lots=World.armsShelf(s,shop),lot=lots[0];
   s.pack=Inventory.insert(Inventory.empty('none'),{sword:2}).pack;s.bag=Inventory.totals(s.pack);

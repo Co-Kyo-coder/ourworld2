@@ -2,7 +2,7 @@
 
 // Most suites use the real game in a fresh Node process. Tests that simulate
 // two players use these same defaults in separate VM contexts.
-const core=['raster','skins','attacks','world','inventory','vision','combat','game'];
+const core=['raster','skins','attacks','world','inventory','vision','combat','characters','quests','tutorial','phone','game'];
 function environment(storage){
   return {
     Sound:{play(){},scene(){}},

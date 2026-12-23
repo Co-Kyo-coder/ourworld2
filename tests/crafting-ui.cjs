@@ -8,6 +8,7 @@ global.Icons = {url:k=>k};
 global.addEventListener=()=>{};
 require('../src/buildings.js');
 require('../src/pack-ui.js');
+require('../src/roster.js');
 require('../src/ui.js');
 const workshopRecipes=['helmet','armor','med','pass','seed','spore','block'];
 
@@ -107,38 +108,77 @@ test('sailing shows a single chart and departs for the selected destination',t=>
   click('go:1');assert.deepEqual(starts,[Maps[1].id])
 });
 
-test('wardrobe portraits equip directly and rescue controls stay in the roster',()=>{
-  const {s,ui,button,click}=station('cabin');
-  ui.open('skins');
-  assert.match(button('skin:0'),/aria-pressed="true"/);
-  click('skin:1');assert.equal(s.skin,1);
-  assert.match(button('skin:1'),/aria-pressed="true"/);
-  assert(button('exportSkin')&&button('kit')&&button('import'));
-  assert(!button('friends')&&!button('importResident'));
-  ui.open('friends');
-  assert(!button('exportSkin')&&!button('kit')&&!button('import')&&button('importResident'));
-  assert(!button('skins'));assert.equal(s.skin,1)
+test('the journal, tutorial toggle and phone have separate controls, history and progress',t=>{
+  require('../src/story-ui.js');
+  require('../src/quest-ui.js');
+  require('../src/phone-ui.js');
+  t.after(()=>{delete global.StoryUI;delete global.QuestUI;delete global.PhoneUI});
+  const {g,s,ui,button,click,elements:{panel}}=station('cabin',t);
+  Characters.start(g,0,4,'杏仁','小满');
+  ui.open('quests');
+  assert(button('questSelect:first')&&button('questSelect:cargo')&&!button('questSelect:settle'));
+  assert(!button('phone')&&!button('dial:4'));
+  click('toggleTips');
+  assert.equal(s.tutorial.enabled,false);
+  assert.equal(Quests.tracked(s).completed,0);
+  click('questSelect:rescue');click('pinQuest:rescue');
+  assert.equal(s.quests.track,'rescue');
+  ui.open('phone');assert.equal(ui.page,'quests');
+  Phone.give(s);
+  const journal=structuredClone(s.quests);
+  ui.open('phone');assert(!button('quests')&&!button('pinQuest:rescue'));
+  click('quiet');assert(s.phone.quiet);
+  click('dial:4');click('say:help');assert.match(panel.innerHTML,/按 B/);
+  click('phone');click('phoneTab:recent');assert(button('redial:0'));
+  assert.deepEqual(s.quests,journal);
+  const phone=structuredClone(s.phone);
+  s.harvests=s.raids=s.returned=1;
+  ui.open('quests');click('questTab:reward');click('claimQuest:first');
+  assert.equal(s.coins,30);assert.deepEqual(s.phone,phone);
+  assert.equal(s.quests.track,'rescue');assert(!s.tutorial.enabled);
+  click('questTab:history');assert(button('questSelect:first')&&!button('claimQuest:first'))
 });
 
-test('rescue import is independent of the wardrobe, reloadable and reusable',async t=>{
-  const {g,s,ui,button,click,elements:{inResident}}=station('cabin',t);
+test('wardrobe previews before committing and blocks clothes assigned to any other character',t=>{
+  const {g,s,ui,button,click,fire}=station('cabin',t);
+  ui.open('skins');
+  assert.match(button('previewLook:almond'),/aria-pressed="true"/);
+  assert.match(button('previewLook:bud'),/disabled/);
+  fire('previewLook:bud');assert.match(button('wearLook'),/disabled/);
+  click('previewLook:lagoon');assert.equal(s.characters[0].look,'almond');
+  click('wearLook');assert.equal(s.characters[0].look,'lagoon');
+  assert(button('exportSkin')&&button('kit')&&button('import'));
+  ui.open('friends');
+  assert(!button('exportSkin')&&button('importResident'));
+  click('dress:1');click('previewLook:almond');click('wearLook');
+  assert.equal(g.residentName(1),'芽芽');
+  assert.equal(g.skin(1).name,'杏仁');
+  assert.match(button('previewLook:lagoon'),/disabled/);
+  assert.doesNotMatch(button('previewLook:bud'),/disabled/)
+});
+
+test('JSON import previews a new character or an existing owner without duplicating the model',async t=>{
+  const {g,s,ui,button,click,elements}=station('cabin',t);
   g.useNearby();click('manage:rescue');assert(button('importResident'));
-  await inResident.onchange({target:{files:[{text:async()=>JSON.stringify(Skins.builtins[2])}]}});
-  assert.deepEqual(s.queue,[2,3]);assert.equal(s.rescueModels.length,0);
-  await inResident.onchange({target:{files:[{text:async()=>JSON.stringify(Skins.builtins[1])}]}});
-  assert.deepEqual(s.queue,[2,3]);assert(button('renameResident:1'));
+  const load=model=>elements.inResident.onchange({target:{files:[{text:async()=>JSON.stringify(model)}]}});
+  await load({...Skins.builtins[1],name:'青叶'});
+  assert.deepEqual(s.queue,[2,3]);assert(button('dress:1'));assert(!button('createPerson'));
+  click('close');assert(button('renameResident:1'));
   assert(!button('candidate:1')&&!button('removeCandidate:1')&&!button('priority:1'));
-  const model={...Skins.builtins[1],name:'海风'};
-  const load=()=>inResident.onchange({target:{files:[{text:async()=>JSON.stringify(model)}]}});
-  await load();
-  const id=Game.rescueStart;
-  assert.equal(s.queue[0],id);assert.equal(g.skin(id).name,'海风');
-  assert.equal(s.custom.length,0);assert.equal(s.skin,0);
-  click('removeCandidate:'+id);assert(button('candidate:'+id));
-  ui.open('friends');await load();await load();
-  assert.equal(s.rescueModels.length,1);assert.equal(s.queue.filter(i=>i===id).length,1);
-  assert.equal(Game.decode(structuredClone(s)).rescueModels[0].name,'海风');
-  ui.open('skins');assert(!button('skin:'+id));g.action('skin',id);assert.equal(s.skin,0)
+  const model=structuredClone(Skins.builtins[1]);model.name='海风';model.palette.G='#123456';
+  await load(model);
+  assert(button('storeLook'));assert(button('createPerson'));
+  elements.newPersonName={value:'听潮'};
+  click('createPerson');
+  const id=s.queue[0];
+  assert.equal(g.skin(id).name,'海风');assert.equal(g.residentName(id),'听潮');
+  assert.equal(g.mySkin.name,'杏仁');
+  click('removeCandidate:'+id);click('listPeople:unused');assert(button('candidate:'+id));
+  click('candidate:'+id);
+  await load(model);assert(button('dress:'+id));assert(!button('createPerson'));
+  assert.equal(Object.keys(s.appearances).length,1);assert.equal(s.queue.filter(i=>i===id).length,1);
+  assert.equal(Game.decode(structuredClone(s)).appearances.u1.name,'海风');
+  click('close');ui.open('skins');assert.match(button('previewLook:u1'),/disabled/)
 });
 
 test('rename controls follow a rescue candidate into the work roster without changing the outfit',()=>{
@@ -148,7 +188,7 @@ test('rename controls follow a rescue candidate into the work roster without cha
   assert.match(elements.panel.innerHTML,/id="residentName"/);
   elements.residentName={value:'听潮',select(){}};
   click('saveName');assert.match(elements.panel.innerHTML,/听潮/);
-  s.friends.push({skin:s.queue.shift(),job:'craft'});click('manage:jobs');
+  s.friends.push({id:s.queue.shift(),job:'craft'});click('manage:jobs');
   assert.match(elements.panel.innerHTML,/听潮/);assert(button('worker:0:craft'));
   click('renameResident:'+id);elements.residentName.value='寒星';click('cancelName');
   assert.equal(g.residentName(id),'听潮');
@@ -158,7 +198,7 @@ test('rename controls follow a rescue candidate into the work roster without cha
 
 test('the cabin opens management and switches between jobs, rescue and island research',()=>{
   const {g,s,ui,click,fire,actions,button,elements:{panel}}=station('cabin');
-  s.friends.push({skin:World.herbalist,job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'});
   assert.match(g.interaction(g.find()).text,/管理.*科技树/);
   g.useNearby();
   assert.equal(ui.page,'house');
@@ -258,6 +298,26 @@ test('one warehouse scan updates both costs and remaining construction counts',(
   assert(buildBar.innerHTML.includes('椅子，可建 '+Math.floor((s.bag.wood+3)/3)+' 件'))
 });
 
+test('Xiaoyu at the clinic gives directions and drops medicine only after the last line',()=>{
+  const {g,ui,click,elements:{panel}}=station('smithy');
+  g.start(require('../maps/02-tideport.json'));
+  const npc=g.w.objects.find(o=>o.kind==='npc');
+  Object.assign(g.p,{x:npc.x,z:npc.z+1,y:npc.y});
+  assert.equal(Skins.speaker(npc).name,'小榆');
+  g.useNearby();assert.equal(ui.page,'talk');
+  assert.match(panel.innerHTML,/小榆.*心心草/s);
+  click('advance');assert.match(panel.innerHTML,/护士站/);
+  click('close');assert(!npc.used&&!g.run.drops.length);
+  g.useNearby();ui.advanceTalk();ui.advanceTalk();
+  assert.match(panel.innerHTML,/救护车.*车尾.*救生艇/);
+  click('advance');assert.match(panel.innerHTML,/药膏/);
+  assert(!g.run.drops.length);click('advance');
+  assert(npc.used&&!npc.grid&&!g.container);
+  assert.deepEqual(g.run.drops.map(d=>d.loot),[{herb:5},{med:2}]);
+  g.run.drops.length=0;g.useNearby();
+  for(let i=0;i<3;i++)ui.advanceTalk();
+  assert(!g.talk&&!g.run.drops.length)
+});
 test('the bridge keeper speaks before dropping two gifts, once per expedition',()=>{
   const {g,ui,click,elements:{panel}}=station('smithy');
   g.start(require('../maps/01-snowpost.json'));
@@ -399,7 +459,7 @@ test('short supplies allow inspection only, stock is rechecked on booking and ma
 
 test('crafting preview and queue use the current worker speed',t=>{
   const {g,s,click,elements:{panel}}=station('smithy',t);
-  s.friends.push({skin:s.queue.pop(),job:'craft'});s.learned.push('furnace');
+  s.friends.push({id:s.queue.pop(),job:'craft'});s.learned.push('furnace');
   wh.seed(s,{wood:10});g.useNearby();click('craft:charcoal');
   assert.match(panel.innerHTML,/1.08 秒 · 制作速度 \+25%/);
   click('make:charcoal');assert.equal(s.orders[0].end-Date.now(),1080);
@@ -410,7 +470,7 @@ test('crafting preview and queue use the current worker speed',t=>{
 test('resident effect status distinguishes an inactive job, a shipment, selling out and a missed day',()=>{
   const {g,s,ui,click,button,elements:{panel}}=station('market');
   s.marketSeed=0;s.coins=1000;
-  s.friends.push({skin:World.herbalist,job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'});
   g.useNearby();
   assert.match(panel.innerHTML,/草药商 · 未生效/);
   assert.match(panel.innerHTML,/50% 概率额外上架硝磺草种子/);
@@ -431,7 +491,7 @@ test('unattended markets lead to work assignments, then show the manager and liv
   const {g,s,ui,click,button,elements:{panel}}=station('market');
   g.useNearby();assert.equal(ui.page,'house');assert(!button('trade:quotes'));
   assert.match(panel.innerHTML,/还没有常住岛民/);ui.open('');
-  s.friends.push({skin:World.herbalist,job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'});
   g.useNearby();assert.equal(ui.page,'house');assert.match(panel.innerHTML,/贸易站无人管理/);
   click('worker:0:trade');assert.match(panel.innerHTML,/贸易站营业中/);ui.open('');
   g.useNearby();
@@ -802,7 +862,7 @@ test('owned casting tools and learned spells do not add loadout controls',()=>{
 
 test('trade station sells only the selected weapon quality',()=>{
   const {g,s,click,button,elements:{panel}}=station('market');
-  s.friends.push({skin:World.herbalist,job:'trade'});
+  s.friends.push({id:World.herbalist,job:'trade'});
   assert(g.award({gun:2}));
   assert(g.award({gun:1},{},false,4));
   g.useNearby();click('trade:sell');click('offer:gun');
@@ -983,7 +1043,7 @@ test('armoury counter follows its own resident and transfers the previewed quali
   const {g,s,ui,click,button,elements:{panel}}=station('armsMarket');
   const shop=s.objects.find(o=>o.kind==='armsMarket');
   s.marketSeed=532;s.coins=1000;
-  s.friends.push({skin:World.herbalist,job:'idle'},{skin:2,job:'idle'});
+  s.friends.push({id:World.herbalist,job:'idle'},{id:2,job:'idle'});
   const general={kind:'market',x:4,z:3,y:0,built:true};
   s.objects.push(general);
   World.markets(s);

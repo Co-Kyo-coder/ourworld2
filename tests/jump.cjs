@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 require('./game-fixture.cjs').install();
+require('../src/coop-sync.js');
 require('../src/coop.js');
 const snow={...require('../maps/01-snowpost.json'),enemies:[]};
 const dt=1/60;

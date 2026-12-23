@@ -23,7 +23,7 @@ function tab(storage=new Map(),{maps,seed,rescueRandom}={}){
     ctx.seed=seed;
     vm.runInContext('Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)',ctx)
   }
-  for(const name of [...core,...(maps?[]:['maps']),'coop'])script(name).runInContext(ctx);
+  for(const name of [...core,...(maps?[]:['maps']),'coop-sync','coop'])script(name).runInContext(ctx);
   const g=ctx.Game.create(undefined,{rescueRandom});
   g.placeContents=flush=>require('./loot-actions.cjs')(g,ctx.Inventory,flush);
   g.notice=text=>notices.push(text);

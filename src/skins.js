@@ -1,6 +1,8 @@
 // Tidehaven articulated block characters. Shared between the game and the offline modelling kit.
 (()=>{
 'use strict';
+// Shared with the account service. No canvas or browser state is needed to read models.
+function createModels(){
 // Legacy skin format has no attachments.
 const dimensions = {head:[21,20],body:[12,15],leftHand:[6,6],rightHand:[6,6]};
 const object=o=>o && typeof o==='object' && !Array.isArray(o);
@@ -248,6 +250,14 @@ const builtins=[
   make('星铃',{D:'#553c73',C:'#88619f',F:'#b084dc',G:'#dfbef9',H:'#fff0ff',J:'#cd72e8',I:'#7c3eb5',m:'#5e3250',n:'#be3956',o:'#fc6a80',p:'#ffba95',e:'#71569c',b:'#342e65'},'cat'),
   make('渡鸦',{D:'#4e343a',C:'#a04527',F:'#f18b32',G:'#f38f39',H:'#ffdb8e',T:'#bd7149',U:'#e19c6a',V:'#ffbf86',J:'#85e6ff',I:'#2698ce',m:'#163458',n:'#1271a5',o:'#28a5c4',e:'#526687',b:'#475970'},'pilot')
 ];
+const yu=make('小榆',{D:'#252e38',C:'#433339',F:'#67413c',G:'#995b40',H:'#c38755',o:'#77a445',m:'#235755',n:'#35806b',p:'#e0cb78',e:'#ffe5b1'},'sprout');
+const guide=make('小满',{D:'#263c53',C:'#295667',F:'#317983',G:'#49b6ab',H:'#96ead1',J:'#fff5ab',I:'#fd9177',m:'#753948',n:'#c95643',o:'#f58b4c',p:'#ffda78',e:'#256c73',b:'#273452'},'sprout');
+const alternates={
+  lagoon:make('潮汐蓝',{C:'#314564',F:'#357a99',G:'#52acc2',H:'#92e1ed',o:'#87dbe0',m:'#253757',n:'#305780',p:'#fff3ad'},'pilot'),
+  peach:make('桃花雨',{C:'#743b51',F:'#c35d70',G:'#fa9b91',H:'#ffd1b6',o:'#c78ad2',m:'#4a366c',n:'#764493',p:'#ffcd99'},'cat')
+};
+const bridge=make('阿岑',{D:'#343046',C:'#493751',F:'#764563',G:'#a96476',H:'#df9583',m:'#24483f',n:'#348269',o:'#5fbd80',p:'#f2eea3'},'pilot');
+const speaker=npc=>npc.portrait==='yu'?yu:bridge;
 // The skin templates include a decorative leather pouch. Replace only its
 // exact geometry when displaying a player's real equipment, including peers
 // whose skins have been serialized. Keep other custom body parts intact.
@@ -314,6 +324,21 @@ function parse(source){
   if(!legacy&&portrait!==undefined)skin.portrait=parsePortrait(portrait);
   return skin
 }
+
+// Neither the JSON name nor a portrait attachment changes the rendered model.
+function signature(m){
+  return JSON.stringify(partNames.map(part=>m.parts[part].map(box=>
+    JSON.stringify([...box.slice(0,6),m.palette[box[6]].toLowerCase()])).sort()))
+}
+const [almond,bud,bell,raven]=builtins;
+const presets={almond,bud,bell,raven,guide,...alternates};
+return {presets,signature,builtins,guide,alternates,speaker,parse,parsePortrait,modelOnly,readName,
+  validColor,maxModel,maxBoxes,maxFile,maxPNG,paint,partNames,underPack}
+}
+if(typeof module!=='undefined')module.exports=createModels;
+if(typeof window==='undefined')return;
+const {paint,partNames,underPack,...models}=createModels();
+const {builtins}=models;
 
 // Solid cuboid rasterizer. Project the six joint transforms into a small
 // local colour / depth / object buffer, then composite onto the scene canvas.
@@ -1176,5 +1201,5 @@ function draw(ctx,skin,x,y,opt={}){
     }
   }
 }
-window.Skins={builtins,parse,parsePortrait,modelOnly,readName,validColor,maxModel,maxBoxes,maxFile,maxPNG,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
+window.Skins={...models,draw,carryPoint,drawRig,weaponRig:()=>equipmentRig};
 })();

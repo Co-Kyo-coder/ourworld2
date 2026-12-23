@@ -27,8 +27,8 @@ function forge(g){
   assert(g.award({iron:36,wood:20}))
 }
 function chest(g){
-  const o=g.w.objects.find(a=>a.kind==='crate');
-  o.loot={gun:1};Object.assign(g.p,{x:o.x,z:o.z,y:g.w.floor(o.x,o.z)});
+  const o=g.w.objects.find(a=>a.kind==='container');
+  o.loot={gun:1};Object.assign(g.p,{x:o.x,z:o.z+1,y:g.w.floor(o.x,o.z+1)});
   g.interact();assert.equal(g.container.goods.gun,1)
 }
 function transfer(g,i,action){
@@ -144,7 +144,7 @@ test('shared knives use the selected quality on both islands',()=>{
   for(const g of [h,v])assert(g.award({knife:2}));
   a.ctx.Inventory.rollQuality=()=>4;
   const {flush,advance}=connect(a,b);
-  const o=h.w.objects.find(o=>o.kind==='crate');
+  const o=h.w.objects.find(o=>o.kind==='container');
   o.loot={knife:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
   h.interact();transfer(h,h.container.grid.items[0],'take');advance();
   const stacks=g=>items(g,'knife').map(i=>[i.quality,i.n]);
@@ -365,7 +365,7 @@ test('a guest can use carried and shared diagrams in the field, teaching only th
   const use=k=>{v.bagOp({action:'useDiagram',k,id:items(v,k)[0].id});flush()};
   use('riflePlan');use('riflePlan');
   assert.equal(v.own.bag.riflePlan,1);assert.equal(h.coop.bag.riflePlan,1);
-  const o=h.w.objects.find(o=>o.kind==='crate');
+  const o=h.w.objects.find(o=>o.kind==='container');
   o.loot={anchorPlan:1,tridentPlan:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
   h.interact();
   transfer(h,h.container.grid.items.find(i=>i.k==='tridentPlan'),'consume');
@@ -386,7 +386,7 @@ test('a guest can use carried and shared diagrams in the field, teaching only th
 test('guest throws a shared anchor once and recovers the same wear for both players',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   const {flush}=connect(a,b);
-  const o=h.w.objects.find(o=>o.kind==='crate');
+  const o=h.w.objects.find(o=>o.kind==='container');
   a.ctx.Inventory.rollQuality=()=>4;
   o.loot={anchor:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
   h.interact();transfer(h,h.container.grid.items[0],'take');
@@ -547,7 +547,7 @@ test('nearby panels reject a stale competing pickup and both close on the last u
 test('a guest can stack and transfer both ways in one request, even with both players viewing the chest',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   const {flush}=connect(a,b);
-  const o=h.w.objects.find(a=>a.kind==='crate');
+  const o=h.w.objects.find(a=>a.kind==='container');
   o.loot={wood:10,iron:2,gun:1};
   for(const p of [h.p,h.peer])Object.assign(p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
   h.interact();h.interact(null,true);flush();

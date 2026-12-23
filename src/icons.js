@@ -324,6 +324,14 @@
       rect(timber,8,15,8,4); rect(oak,8,15,6,3); rect(sand,8,15,7,1);
       rect(bark,11,16,2,2); rect(gold,11,16,2,1);
     },
+    phone() {
+      rect(ink,6,3,12,19);rect(ink,5,5,14,15);rect(ink,14,0,3,5);
+      rect(steel,15,1,1,3);rect(deep,6,5,12,15);rect(jade,7,4,10,15);
+      line(aqua,6,13,6,5,7,4,15,4);rect(ink,8,6,8,7);rect(aqua,9,7,6,5);
+      line(white,9,9,11,7);dot(white,10,10,11,9);rect(lime,8,14,3,1);rect(red,13,14,3,1);
+      for(let i=8;i<=14;i+=3){rect(cream,i,16,2,1);rect(cream,i,18,2,1)}
+      line(gold,20,5,21,6,21,9,20,10);line(honey,2,6,1,7,1,10,2,11);
+    },
     book() {
       poly(ink,4,5,6,4,18,2,20,3,20,19,7,21,4,19);
       poly(chestnut,4,6,7,5,7,20,4,18); line(oak,5,5,5,18);
@@ -1043,14 +1051,15 @@
     },
     portLog(){art.book()}, quarantineLog(){art.book()}, weatherLog() { art.book() },
     warehouse() {
-      art.chest();rect(pine,3,4,18,5);rect(teal,4,4,16,4);
+      rect(bark,3,7,18,13);rect(oak,4,9,16,9);rect(chestnut,5,13,14,5);
+      for(const x of [5,17])rect(honey,x,6,2,13);
+      rect(pine,3,4,18,5);rect(teal,4,4,16,4);
       rect(aqua,4,4,16,1);rect(honey,10,9,4,5);rect(ink,11,10,2,2)
     },
-    chest() {
-      rect(bark,3,7,18,13);rect(oak,4,9,16,9);rect(chestnut,5,13,14,5);
-      rect(amber,4,5,16,6);rect(gold,5,5,14,2);rect(bark,3,10,18,2);
-      for(const x of [5,17]){rect(honey,x,6,2,13);rect(cream,x,6,1,12)}
-      rect(ink,9,9,6,6);rect(gold,10,10,4,4);dot(bark,11,11,12,11,12,12)
+    search() {
+      for(let j=0;j<6;j++)rect(j<2?slate:honey,13+j,13+j,4,4);
+      oval(navy,9,9,8);oval(ice,9,9,7);oval(sea,9,9,5);
+      line(sky,6,10,10,6);line(white,6,8,8,6);dot(cream,17,17,18,18)
     },
     monitor() {
       rect(steel,9,16,6,4);rect(ice,6,20,12,1);
@@ -1126,5 +1135,14 @@
     cache.set(key,uri);
     return uri;
   }
-  window.Icons=Object.freeze({url});
+  // One pennant for a tracked destination on the terrain and both map scales.
+  function flag(box,x,y,scale=1){
+    const rect=(u,v,w,h,c)=>box(x+u*scale,y+v*scale,w*scale,h*scale,c);
+    rect(-1,-12,3,13,'#252137');rect(0,-11,1,11,'#ffe9b0');
+    rect(1,-11,9,7,'#252137');rect(1,-10,7,5,'#ef5141');
+    rect(1,-10,6,1,'#ff9d56');rect(7,-8,3,1,'#252137');
+    rect(3,-9,2,3,'#fff6cc');rect(2,-8,4,1,'#fff6cc');
+    rect(-1,-13,3,2,'#ffcd5c')
+  }
+  window.Icons=Object.freeze({url,flag});
 })();

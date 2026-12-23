@@ -13,14 +13,64 @@ const state=(role,away=false,generation=0)=>({online:true,requests:[],visits:[],
   room:role?{role,peer:{name:'Test'},generation,away,remaining:away?180000:0}:null});
 const offline={...state(null),online:false};
 function loot(g){
-  const o=g.w.objects.find(o=>o.kind==='crate');
+  const o=g.w.objects.find(o=>o.kind==='container');
   o.loot={gun:1};
-  Object.assign(g.p,{x:o.x,z:o.z,y:g.w.floor(o.x,o.z)});
+  Object.assign(g.p,{x:o.x,z:o.z+1,y:g.w.floor(o.x,o.z+1)});
   g.interact();
   const {grid,key,rev}=g.container;
   assert(g.takeLoot({action:'equip',k:'gun',id:grid.items[0].id,n:1,key,rev,quick:true}));
   return o
 }
+test('reloading midway down a companionway retains the exact tread and continues to the engine room',()=>{
+  const {g,storage}=client();
+  g.start(maps[1]);g.run.c.enemies=[];
+  Object.assign(g.p,{x:141.4,z:65.25,y:0});
+  for(let i=0;i<36;i++)g.tick(1/60,{x:-1});
+  assert(g.p.y<0&&g.p.y>-3);
+  g.save();
+  const h=client(storage).g;
+  assert.deepEqual([h.p.x,h.p.y,h.p.z],[g.p.x,g.p.y,g.p.z]);
+  for(let i=0;i<308;i++)h.tick(1/60,{x:-1});
+  assert.equal(h.p.y,-6);
+  assert.equal(h.w.houseAt(h.p.x,h.p.z).style,'liner')
+});
+test('vehicle cargo survives a partial take, reload and empty reopen without refilling',()=>{
+  const {g,storage}=client();
+  g.start(maps[1]);
+  const {x,z,loot}=g.w.vehicles[0].storage;
+  Object.assign(g.p,{x:x+.49,z,y:0});g.interact();
+  const op=g=>({...g.container.grid.items[0],key:g.container.key,rev:g.container.rev,quick:true});
+  const first=op(g);
+  g.p.x+=4;assert(!g.takeLoot(first));g.p.x-=4;
+  assert(g.takeLoot(first));g.save();
+  const h=client(storage).g;
+  assert.equal(h.find(),h.w.vehicles[0].storage);h.interact();
+  assert.deepEqual({...h.container.goods},{herb:loot.herb});
+  assert(h.takeLoot(op(h)));h.closeSearch();h.interact();
+  assert.equal(h.container.grid.items.length,0);
+  assert.deepEqual({...h.run.loot},{...loot});
+  h.finish(true);h.start(maps[1]);Object.assign(h.p,{x:x+.49,z,y:0});
+  h.interact();assert.deepEqual({...h.container.goods},{...loot})
+});
+test('legacy port checkpoints keep a rescued islander and do not duplicate old NPC loot',()=>{
+  const {g,ctx,storage}=client();
+  g.own.queue=[0];g.start(maps[1]);
+  const rescue=g.w.objects.at(-1);
+  assert.equal(rescue.kind,'friend');rescue.taken=true;
+  const npc=g.w.objects.find(o=>o.kind==='npc');
+  npc.grid=ctx.Inventory.insert(ctx.Inventory.empty('box'),{herb:1}).pack;
+  g.save();
+  const save=JSON.parse(storage.get(ctx.Game.SAVE)),floor=save.expedition.floors[0];
+  const start=g.w.objects.indexOf(g.w.vehicles[0].storage);
+  floor.layout=8;
+  floor.changes=floor.changes.filter(([i])=>i<start||i===g.w.objects.length-1);
+  floor.changes.at(-1)[0]=start;
+  storage.set(ctx.Game.SAVE,JSON.stringify(save));
+  const h=client(storage).g;
+  assert(h.w.objects.at(-1).taken&&!h.w.vehicles[0].storage.taken);
+  Object.assign(h.p,{x:npc.x,z:npc.z+1,y:0});h.interact();h.endTalk(true);
+  assert.equal(h.run.drops.length,1);assert.deepEqual({...h.run.drops[0].loot},{herb:1})
+});
 test('death clears pockets, worn armour, equipped bag and finds exactly once',()=>{
   const {g,ctx,storage}=client(),s=g.own;
   s.coins=101;s.learned.push('furnace');

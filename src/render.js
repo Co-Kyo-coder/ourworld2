@@ -8,7 +8,7 @@ window.View=(()=>{
    const sprites=layer.getContext('2d'),stampLayer=Iso.canv(170,195),stampCtx=stampLayer.getContext('2d');
    stampCtx.imageSmoothingEnabled=false;
    let holdKey,ground,source,slice=10,ox=0,oy=0,cx=0,cz=0,cy=0,zoom=1,shots=[],nearby=[],debris=[],lastSize='';
-   let carryOffset=0,station=null,reveal=0,focus=0;
+   let carryOffset=0,station=null,reveal=0,focus=0,houseFocus=0;
    const reducedMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
    let kickScene,impactStamp,trauma=0,kickAge=0,kickX=0,kickY=0,dirX=0,dirZ=0;
    function impulse(w,impact,dt,strength){
@@ -114,6 +114,7 @@ window.View=(()=>{
      let ctx=scene;
      const {p,w,s,t,run,peer}=g,under=w.home&&(p.y<0||w.roof(p.x,p.z,p.y));
      const cut=under?p.y+2:max(10,w.peak||0);
+     if(!w.map?.liner&&zoom<.55)zoom=.55;
      const scale=(under?1.32:1)*zoom;
      const ratio=innerWidth/innerHeight,side=min(760,max(377,363*ratio))/scale;
      const viewSize=lens?side+(lens.targetSize-side)*lens.mix:side;
@@ -136,6 +137,9 @@ window.View=(()=>{
      }
      carryOffset+=(extra-carryOffset)*(1-Math.exp(-dt*16));
      if(abs(carryOffset)<.1)carryOffset=0;
+     const address=w.houseAt?.(p.x,p.z);
+     const house=w.openHouse?.(p.x,p.z,run?.c.enemies)||null;
+     const ship=house?.decks?house:null;
      if(w!==source||slice!==cut||!ground||heldId!==holdKey){
        holdKey=heldId;
        ground=Ground.bake(w,s,cut,held);
@@ -158,11 +162,14 @@ window.View=(()=>{
      if(!near&&focus<.002){focus=0;station=null}
      // Magnify the persistent scene instead of reallocating the terrain
      // buffer on every frame of the transition. Pointer math uses its rect.
-     const magnify=1+focus*max(0,min(.88,width/290-1,height/214-1));
+     const small=address?.w<=6;
+     houseFocus+=((small?1:0)-houseFocus)*blend;
+     const magnify=1+focus*max(0,min(.88,width/290-1,height/214-1))+
+       houseFocus*max(0,min(.6,width/((address?.w||5)*54+80)-1,height/255-1));
      if(canvas.style)canvas.style.transform=magnify>1.001?'scale('+magnify.toFixed(4)+')':'';
      const lock=focus*.72;
-     cx+=(p.x+(station?station.x-p.x:0)*lock-cx)*blend;
-     cz+=(p.z+(station?station.z-p.z:0)*lock-cz)*blend;
+     cx+=(p.x+(station?station.x-p.x:0)*lock+(small?(address.x-p.x)*houseFocus*.68:0)-cx)*blend;
+     cz+=(p.z+(station?station.z-p.z:0)*lock+(small?(address.z-p.z)*houseFocus*.68:0)-cz)*blend;
      cy+=(feetY+focus*.63-cy)*(1-Math.exp(-dt*7));
      position();
      if(lens){
@@ -175,7 +182,7 @@ window.View=(()=>{
      const reduceFlash=g.own.reduceFlash||reducedMotion?.matches;
      impulse(w,run?.c.hands[g.guest?1:0]?.impact,dt,reducedMotion?.matches?0:(g.own.shake??100)/100);
      ox+=kickX;oy+=kickY;
-     ground.update(ox,oy,width,height);
+     ground.update(ox,oy,width,height,house,p);
      const hover=g.pointerEvent&&!run&&!g.guest&&!lens?pointer(g.pointerEvent,p.y,g.display?.level):null;
      const fill=(x,y,a,b,col)=>{ctx.fillStyle=col;ctx.fillRect(R(x),R(y),a,b)};
      fill(0,0,width,height,w.theme==='snow'?'#185582':'#138fad');
@@ -259,18 +266,29 @@ window.View=(()=>{
      }
      function stamp(o,k,z=0){
        if(!sight.inLayer(o))return;
+       const building=w.houseAt?.(o.x,o.z);
+       if(building&&building!==house&&k!=='door')return;
+       if(ship&&p.y<-.5&&building!==ship)return;
+       const layer=ship&&building===ship&&o!==p?ground.shipAlpha(o.x,o.y||0):1;
+       if(!layer)return;
+       const loft=building?.loft&&building===house;
+       const furniture=loft&&(k==='prop'||k==='container'||k==='lamp'||k==='radio'||k==='sign');
+       if(loft&&o!==p){
+         if(o.y===World.flight.top&&!ground.upstairs(o.z))return;
+         if(!furniture&&!(o.y>0)&&ground.deck===1)return
+       }
        const body=run&&(k==='player'||k==='peer'||k==='ally'||k==='enemy'||k==='drop'||k==='signal'||k==='arrow');
        const room=body?w.roomAt(o.x,o.z):o.room;
        if(room&&(room!==station||!reveal)&&k!=='player')return;
-       const feet=body?w.heightAt(o.x,o.z):o.y||0;
+       const feet=body?o.y??w.heightAt(o.x,o.z):o.y||0;
        const [x,y]=screen(o.x,o.z,feet);
        if(o.kind==='station'){
          if(x<-138||y<-82||x>width+138||y>height+199)return
        }else if(x<-85*mult||y<-40*mult||x>width+85*mult||y>height+155*mult)return;
-       const sort=project(o.x,o.z)[1]+z;
+       const sort=project(o.x,o.z)[1]+z+(loft&&feet>0?feet*30:0);
        // Cut away foreground objects only when they are between the lens
        // and the counter. The player and other residents keep their positions.
-       let opacity=1;
+       let opacity=loft&&o.storey===2?ground.upstairs(o.z):layer;
        if(lens&&o!==post&&sort>lens.depth){
          const reach=k==='apple'||k==='pine'?2.45:(World.size[k]?.[0]||.8)*.5+1.08;
          opacity=1-smooth((amount-.18)/.66)*smooth((reach+.25-abs(x-lens.x)/unit)*2);
@@ -280,6 +298,7 @@ window.View=(()=>{
      }
      shots=[];nearby=[];targetCount=0;
      for(const o of ground.objects){
+        if(o.embedded)continue;
         if(held&&held.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
         if(o.gone||o.y>cut||under&&o.y>p.y||o.kind==='friend'&&o.taken||o.kind==='door'&&o.open&&lab)continue;
         const k=o.kind;
@@ -408,6 +427,7 @@ window.View=(()=>{
        prop(kind,toX+(u-toX)*t,toY+(v-toY)*t-arc*13,variant)
      }
      const marks=[];
+     let pennant;
      craftSigns.length=0;
      const heads=w.home&&!under&&(g.guest?s.crafting:s.orders?.length?World.craftHeads(s):null);
      for(let {o,k,x,y,feet,opacity} of shots.sort((a,b)=>a.sort-b.sort)){
@@ -415,10 +435,16 @@ window.View=(()=>{
        const u=x-ox,v=y-oy;
        const paint=(r,h,d,draw,mesh,flat)=>ground.mask.paint(ctx,u,v,x,y,feet,r,h,d,draw,mesh,flat);
        const shadow=r=>paint(r+1,5,5,()=>ellipse(ctx,x,y,r,4,'#222d4461'),null,true);
+       if(k==='vehicle'){
+         // The car mesh already lives in the terrain depth buffer.
+         const top={sedan:1.46,ambulance:2.45,boxTruck:3.3,flatbed:2.12}[o.model];
+         if(!o.used)marks.push([o,x,y-R(top*Iso.Y)-7,o.searched?'#99ded6':'#ffe779']);
+         continue
+       }
        if(k==='inside'){
          const [vx,vz]=Iso.world(10/22,1);
          const mask=(vz>=-.06?1:0)|(vx<=.06?2:0)|(vz<=.06?4:0)|(vx>=-.06?8:0);
-         const name='stationCut'+mask+':'+(o.role||'weather'),m=Iso.model(name);
+         const name='stationCut'+mask+':'+(o.role||'weather')+':'+(o.kit||0),m=Iso.model(name);
          ctx.globalAlpha=reveal;
          paint(m.r,m.up,m.down,()=>Iso.draw(ctx,name,x,y),m);
          ctx.globalAlpha=1;
@@ -524,7 +550,7 @@ window.View=(()=>{
          continue
        }
        if(k==='enemy'){
-         shadow(o.kind==='frostEye'?22:o.kind==='guard'?14:o.kind==='drone'?8:10);
+         shadow(o.kind==='frostEye'?22:o.kind==='bear'?19:o.kind==='guard'?14:o.kind==='alpha'?13:o.kind==='drone'?8:10);
          const occlude=ground.mask.actor(u,v,feet,false);
          Combat.drawEnemy(ctx,o,x,y,run.c.clock??t,(pixels,depth,size,cx,cy,unit,tilt,flat)=>{
            occlude?.(pixels,depth,size,cx,cy,unit,tilt,flat);
@@ -536,7 +562,7 @@ window.View=(()=>{
          continue
        }
        if(['player','peer','worker','ally','npc','friend'].includes(k)){
-         const hero=k==='player',isActor=hero||k==='peer',skin=k==='npc'?Skins.builtins[3]:hero?g.mySkin:k==='peer'?g.peerSkin:g.skin(o.skin);
+         const hero=k==='player',isActor=hero||k==='peer',skin=k==='npc'?Skins.speaker(o):hero?g.mySkin:k==='peer'?g.peerSkin:g.skin(o.characterId);
          const lift=o.lift||0;
          shadow(max(5,11-R(lift*2)));
          if(lift)y=screen(o.x,o.z,feet+lift)[1];
@@ -564,7 +590,9 @@ window.View=(()=>{
            forward:isActor?forward:undefined,side:isActor?side:undefined,
            attack,impact,kick:handState?.kick||0,charge:handState?.charge,reduceFlash,
            stroke:swing?Combat.stroke(handState.combo,attack,swing.weapon,swing):null,
-           hurt:(o.hurt||0)*(reduceFlash ? .16 : 1),occlude:ground.mask.actor(u,y-oy,feet+lift,hero),
+           hurt:(o.hurt||0)*(reduceFlash ? .16 : 1),
+           occlude:ground.mask.actor(u,y-oy,feet+lift,hero,run&&feet%World.flight.top?
+             (Math.ceil(feet/World.flight.top)*World.flight.top-.3)*Iso.Y:Infinity),
            tool:weapon||tool==='carry'&&!held&&!release?null:tool,
            grip:owner&&held?({apple:5.6,pine:5.6,lamp:4.3,sign:4.3,ore:7,rock:7,bush:7})[held.kind]:undefined,
            work:motion&&motion.mode!=='take'?motion.progress:undefined,
@@ -577,6 +605,8 @@ window.View=(()=>{
          }
          ctx.globalAlpha=1;
          if(k==='npc'&&!o.used||k==='friend')marks.push([o,x,y-(pose.height||40)-8,k==='friend'?'#69ffe3':'#ffca4b']);
+         if(k==='worker'&&!g.guest&&o.characterId===g.own.story?.friend&&g.own.tutorial?.enabled&&!g.own.raids)
+           marks.push([o,x,y-(pose.height||40)-8,'#ffcc52']);
          if(k==='peer'||k==='ally'){
            fill(x-12,y-45,24,4,'#192b3d');fill(x-11,y-44,R(22*max(0,o.hp)/o.maxHp),2,k==='peer'?'#79ceff':'#78ee9c')
          }
@@ -587,14 +617,21 @@ window.View=(()=>{
        const [sx,sz]=World.size[k]||[1,1];
        let a=max(9,abs(project(sx/2,0)[0])+abs(project(0,sz/2)[0]));if(k==='pine'||k==='apple')a=24;if(o.site)a=k==='station'?102:51;
        const used=o.room&&o.used&&({locker:'emptyLocker',firstaid:'emptyAid',recorder:'recording',microscope:'analysed'})[k];
-       let name=k==='door'&&!lab?(o.open?'raisedGate':'gate'):k==='crate'&&(o.searched||o.used)?'opencrate':k==='radio'&&o.used?'radioUsed':
+       let name=k==='door'&&!lab?(o.open?'raisedGate':'gate'):k==='radio'&&o.used?'radioUsed':
          k==='console'&&o.used?'online':lab&&k==='lamp'?'labLamp':
          lab&&k==='radar'?(run.signals===2?'tracking':'forecast'):used||k;
        const side=o.room?Math.sign(o.room.x-o.x):0;
        if(World.isHomeDoor(k)||k==='fence')name=railModel(k,o.open,w.turned.has(o));
        if(k==='station')name=o.exterior;
-       if(k==='prop')name='prop:'+o.model;
-       if(run&&k==='lamp'&&(o.low||w.tile(o.x,o.z)?.kind==='planks'))name='guideLamp';
+       if(k==='prop')name='prop:'+o.model+(o.turn?':'+o.turn:'');
+       if(k==='lamp'&&o.roadside)name=o.broken?'prop:'+o.broken+':'+o.turn:snow?'prop:snowLamp':'prop:quayLamp';
+       if(k==='sign'&&o.lit)name='sign:lit';
+       if(k==='container')name='container:'+o.model+':0:'+(o.used?'empty':o.searched?'open':'closed');
+       if(o.model==='drill'&&w.minePower?.searched)name='prop:drillOn'+(reducedMotion?.matches?0:Math.floor(t*9)%4);
+       if(o===w.minePower)name=o.searched?'prop:powered':'prop:switchbox';
+       if(o.music)name='prop:piano';
+       if(w.minePower&&k==='lamp'&&w.tile(o.x,o.z)?.kind==='mine')name='prop:pitLight';
+       else if(run&&k==='lamp'&&(o.low||w.tile(o.x,o.z)?.kind==='planks'))name=o.park?'pathLamp':'guideLamp';
        if(k==='smithy')name=smithy;
        if(o.room){
          const facing=k==='bunk'||k==='bedfoot'||k==='shelf'&&o.z===o.room.z-2?0:side;
@@ -605,7 +642,7 @@ window.View=(()=>{
        if(tree)name=Nature.treeKey(snow&&k==='pine'?'snowpine':k,variant);
        const model=tree||!treeKinds.includes(k)?Iso.model(name):null;
        const sprite=!model?Nature.sprite(k,variant):null;
-       if(k==='prop'||tree||World.trees[k]||World.isMarket(k)||World.isHomeDoor(k)){h=model.up;a=model.r}
+       if(k==='prop'||k==='container'||o.music||tree||World.trees[k]||World.isMarket(k)||World.isHomeDoor(k)){h=model.up;a=model.r}
        nearby.push({o,px:x,py:y,w:a,h,model,sprite});
        // Use the visible model's projected roof so the HUD follows rotation,
        // zoom and elevation. Hidden or carried buildings never reach this pass.
@@ -618,7 +655,7 @@ window.View=(()=>{
        if(k==='station'&&o===station)ctx.globalAlpha=(1-reveal)*(hide?.32:1);
        else if(o.room)ctx.globalAlpha=reveal*(hide?.46:1);
        else if(roomCenter&&treeKinds.includes(k)&&abs(x-roomCenter[0])<116&&y>roomCenter[1]-20&&y-h<roomCenter[1]+61)ctx.globalAlpha=1-reveal*.85;
-       else if(lens)ctx.globalAlpha=opacity*(hide?.32+.68*amount:1);
+       else if(lens||opacity<1)ctx.globalAlpha=opacity*(hide?.32+.68*amount:1);
        else if(hide)ctx.globalAlpha=.32;
        const target=job&&job.kind===k&&job.x===o.x&&job.z===o.z;
        if(target&&!job.hit&&['chop','demolish','dig'].includes(job.mode)){
@@ -645,7 +682,7 @@ window.View=(()=>{
              const mask=ground.mask.actor(sx-ox,sy-oy,feet+rise,false);
              const age=shopView?.age||0;
              // Compare the clerk with the actual counter, posts and canopy at any yaw.
-             Skins.draw(ctx,g.skin(clerk.skin),sx,sy,{time:t,dx:dx+focus*(.1+.07*sin(age*1.5)),dy,
+             Skins.draw(ctx,g.skin(clerk.id),sx,sy,{time:t,dx:dx+focus*(.1+.07*sin(age*1.5)),dy,
                scale:mult*(1-.08*focus),pitch:lens?.pitch,wave:!!focus&&age-shopView.greet<1,occlude(pixels,depth,size,cx,cy,unit,tilt,flat){
                mask?.(pixels,depth,size,cx,cy,unit,tilt,flat);
                for(let n=0;n<pixels.length;n++)if(pixels[n]){
@@ -684,16 +721,22 @@ window.View=(()=>{
          }
        }
        ctx.globalAlpha=1;
+       if((ship||w.houseAt?.(o.x,o.z)?.loft)&&Math.abs(p.y-feet)>1)continue;
+       if(w.home&&o===g.questMark?.point)pennant=[o,x,y-(model?.up??h)-2];
        if(o.room&&o.loot&&!o.used&&reveal>.92)marks.push([o,x,y-model.up-7,k==='locker'||k==='firstaid'?'#ffe779':'#60ffdf']);
-       if(k==='crate'&&!o.used||k==='radio'&&!o.used){
+       if(k==='container'&&!o.used||k==='radio'&&!o.used){
          const locked=(o.loot?.weatherLog||o.loot?.quarantineLog)&&eye;
-         marks.push([o,x,y-(k==='crate'?23:31),locked||o.event==='alarm'?'#fc5742':o.event==='aid'?'#75ffcb':'#ffe779'])
+         marks.push([o,x,y-model.up-7,locked||o.event==='alarm'?'#fc5742':o.event==='aid'?'#75ffcb':'#ffe779'])
        }
        if(k==='stairs'||k==='hatch'||k==='lift'||k==='console'&&!o.used)marks.push([o,x,y-(k==='hatch'?16:45),k==='console'?'#ffb34b':'#64fff3']);
      }
+     if(pennant){
+       const [o,x,y]=pennant;
+       if(illuminate(o,x,y))Icons.flag(fill,x,y+R(sin(t*3)))
+     }
      for(let [o,x,y,c] of marks){illuminate(o,x,y);y+=R(sin(t*3)*1.6);for(let j=-4;j<=4;j++){let a=4-abs(j);fill(x-a,y+j,2*a+1,1,'#26415b');if(a)fill(x-a+1,y+j,2*a-1,1,c)}fill(x-1,y-1,2,2,'white')}
      if(ctx===stampCtx)flush();
-     if(run)Combat.drawFX(ctx,run.c,(x,z,h=0)=>screen(x,z,h+w.heightAt(x,z)),t,illuminate,w.solid,sight.visible,reduceFlash,true);
+     if(run&&!(ship&&p.y))Combat.drawFX(ctx,run.c,(x,z,h=0)=>screen(x,z,h+w.heightAt(x,z)),t,illuminate,w.solid,sight.visible,reduceFlash,true);
      else if(job&&illuminate(job))Impact.draw(ctx,job,screen,ground,ox,oy);
      debris=debris.filter(d=>{
        d.t+=dt;
@@ -705,7 +748,7 @@ window.View=(()=>{
        return d.t<.58
      });
      flush();ctx=scene;
-     if(sight.outdoors){
+     if(sight.outdoors&&!address&&!(w.map?.mine&&w.tile(R(p.x),R(p.z))?.kind==='mine')){
        const day=Vision.daylight(s.minute),weather=World.weather(s,w.theme);
        ctx.save();
        // Warm twilight gives way to blue moonlight. Keep combat warnings legible.
@@ -742,12 +785,36 @@ window.View=(()=>{
      }
      if(sight.sun<1&&!under){
        ctx.save();ctx.globalAlpha=1-sight.sun;
-       for(const o of ground.objects){
-         if(o.gone||o.kind!=='lamp'&&o.kind!=='tower')continue;
-         if(held?.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
-         const [x,y]=screen(o.x,o.z,o.y+(o.kind==='tower'?4.35:lab||o.low?.36:1.94));
-         if(x<-23||x>width+23||y<-23||y>height+23||!sight.visible(o))continue;
+       function glow(o,h){
+         const [x,y]=screen(o.x,o.z,h);
+         if(x<-23||x>width+23||y<-23||y>height+23||!sight.visible(o))return;
+         if(ground.mask.covers(x-ox,y-oy,y-oy,h+.26))return;
          for(let i=0;i<4;i++)ellipse(ctx,x,y,6+i*5,6+i*4,lab?'#68f5ff18':'#ffd36521')
+       }
+       for(const lamp of w.bridgeLights||[])if(lamp.y)glow(lamp,lamp.y+.1);
+       for(const o of ground.objects){
+         if(o.gone||o.broken||o.kind!=='lamp'&&o.kind!=='tower'&&!o.lit)continue;
+         const room=w.houseAt?.(o.x,o.z);
+         if(room&&room!==house||o.room&&o.room!==station)continue;
+         if(room?.decks&&(room!==ship||Math.abs(o.y-p.y)>1.5))continue;
+         if(room?.loft&&(o.storey===2&&!ground.upstairs(o.z)||Math.abs(o.y-p.y)>1.5))continue;
+         if(held?.kind===o.kind&&held.x===o.x&&held.z===o.z)continue;
+         glow(o,o.y+(o.kind==='tower'?4.35:o.roadside?2.28:o.park?.76:o.lit?1.22:w.map?.mine&&w.tile(o.x,o.z)?.kind==='mine'?1.1:lab||o.low?.36:1.94))
+       }
+       ctx.restore()
+     }
+     if(ship&&address===ship&&p.y%World.flight.top===0){
+       const floor=p.y/World.flight.top+2;
+       ctx.save();ctx.textAlign='center';ctx.font='bold 12px "Microsoft YaHei",sans-serif';
+       for(const [i,x] of ship.flights.entries()){
+         if(floor!==i&&floor!==i+1)continue;
+         const up=floor===i,z=ship.z-ship.d+1.25;
+         const [a,b]=screen(x,z,p.y+(up?3.8:2.4));
+         const u=R(a),v=R(b)-10;
+         if(abs(px-u)<47&&abs(py-v-16)<36)continue;
+         const text=(up?'↑ ':'↓ ')+ship.decks[up?i+1:i];
+         fill(u-32,v-12,64,19,'#102635df');
+         ctx.fillStyle=up?'#b2ffe5':'#ffe2a1';ctx.fillText?.(text,u,v+2)
        }
        ctx.restore()
      }
@@ -776,7 +843,7 @@ window.View=(()=>{
      if(!defer)draw(g,0)
    }
    return {pointer,look,draw,fx,screen,rotate,craftSigns,get counterLayout(){return counterLayout},get carryShift(){return carryOffset/canvas.height},
-     zoom:d=>zoom=max(.76,min(1.8,zoom*d)),invalidate:()=>ground=null}
+     zoom:d=>zoom=max(source?.map?.liner ? .28 : source?.map?.houses?.length ? .55 : .76,min(1.8,zoom*d)),invalidate:()=>ground=null}
  }
  return {create}
 })();

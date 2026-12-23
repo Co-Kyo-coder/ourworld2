@@ -151,12 +151,12 @@ window.Machines=(()=>{
   }};
   // Modular field rigs. Each asset includes both its live pose and a grounded salvage pose.
   const fauna=['wolf','alpha','boar','hound','bear','deer','hare'];
-  const flyers=['gull','owl','scanner','sniper'];
+  const flyers=['gull','scanner','sniper'];
   const haulers=['plow','fork','sled','sweeper','warden','carrier'];
-  const fieldScale={wolf:.88,alpha:1.11,bear:1.18,hare:.54,deer:.96,owl:.77,gull:.69,boar:.89,hound:.94,carrier:1.03,warden:1.36,rockcrab:1.1};
+  const fieldScale={wolf:.84,alpha:1.04,bear:1.32,hare:.54,deer:.96,owl:.77,gull:.69,boar:.89,hound:.94,carrier:1.03,warden:1.36,rockcrab:1.1};
   const material={
     wolf:['steel','snow'],alpha:['white','glacier'],bear:['bronze','ivory'],boar:['dark','bronze'],
-    hound:['cobalt','ice'],deer:['bronze','ivory'],hare:['snow','white'],gull:['white','steel'],owl:['snow','ivory'],
+    hound:['cobalt','ice'],deer:['bronze','ivory'],hare:['snow','white'],gull:['white','steel'],owl:['snow','edge'],
     scanner:['gold','lamp'],sniper:['snow','cobalt'],security:['teal','steel'],repair:['teal','ice'],
     carrier:['orange','gold'],medic:['white','ember'],sweeper:['teal','white'],fork:['gold','lemon'],
     fisher:['teal','gold'],sled:['glacier','cobalt'],plow:['orange','snow'],suppressor:['snow','teal'],
@@ -167,8 +167,57 @@ window.Machines=(()=>{
     const p={};
     const box=(name,x,y,z,w,h,d,c)=>{(p[name]??=[]).push([x,y,z,w,h,d,c])};
     const B=(...a)=>box('body',...a),H=(...a)=>box('face',...a),A=(...a)=>box('arm',...a);
-    const animal=fauna.includes(k),heavy=k==='bear'||k==='boar',dog=k==='hound';
-    if(animal){
+    const animal=fauna.includes(k),heavy=k==='boar',dog=k==='hound';
+    if(k==='bear'){
+      // Broad rump, high withers and a low neck. The tiny tail stays
+      // tucked against the rump even as the shoulders swing forward.
+      B(0,-1,-2,14,11.5,17,'umber');B(0,.1,-3,15.3,9.4,14,'fur');
+      B(0,8,-3,12,4,13,'fur');B(0,1,4.2,16.4,11.5,9,'fur');
+      B(0,9,3.6,13.6,5.4,8.2,'cocoa');B(0,12.5,3.2,10,2.9,6,'cocoa');
+      B(0,1.7,8,12,10,4,'umber');B(0,3,10,6,3,1,'wheat');
+      H(0,0,0,11.6,9,8.5,'cocoa');H(0,1,1,13,6.4,6,'fur');
+      H(0,7.9,-.35,9.4,2,7,'cocoa');
+      H(0,.5,4.7,7.1,4.6,3.9,'wheat');H(0,1.2,6.6,5.5,3.1,1.7,'ivory');
+      H(0,3,7.32,3.8,2,1.43,'black');H(0,1.44,7.55,2.4,.49,.38,'umber');
+      for(const s of [-1,1]){
+        H(s*5.52,7.3,1.1,3.95,4.44,2.58,'umber');
+        H(s*5.52,11.53,1.1,2.49,1.16,2.1,'umber');
+        H(s*5.52,9.28,2.35,2.06,2.13,.63,'wheat');
+        H(s*3.94,4.27,4.24,1.51,1.62,.85,'black');
+        H(s*3.94,6.12,4.17,2.28,.61,1,'wheat');
+        B(s*3.69,4.8,9.54,2.7,2.2,.91,'wheat')
+      }
+      box('paw',0,-4,0,5.7,11,6.3,'fur');
+      box('paw',0,-5.5,.8,5.8,3.3,6.7,'umber');
+      for(const i of [-1,0,1])box('paw',i*1.56,-5.36,4.32,1.01,1.09,1.28,'wheat');
+      box('tail',0,0,-.7,3.9,3.4,3.2,'cocoa')
+    }else if(k==='wolf'||k==='alpha'){
+      const king=k==='alpha',mane=king?'snow':'iron',bib=king?'glacier':'snow';
+      // Narrow waist and long hocks leave daylight under the belly.
+      B(0,.7,-2,6.5,6.2,13,base);B(0,.12,-5.6,7.6,6.44,5.4,base);
+      B(0,5.23,-.8,5.7,2.4,13.7,mane);
+      B(0,0,4,8.5,8.2,7,base);B(0,2.5,5,king?11:9,7.4,5,mane);
+      B(0,.15,7,6.2,7.6,3,bib);B(0,7.9,5,6.9,3.3,5,base);
+      H(0,.24,0,7.83,6.8,7.1,base);H(0,5.69,-.6,6.61,2.05,6.5,mane);
+      H(0,0,4.64,4.7,2.9,4.73,'snow');H(0,2.1,4.55,3.56,1.58,4,base);
+      H(0,2.28,6.96,2.99,1.64,1.53,'black');
+      for(const s of [-1,1]){
+        H(s*3.44,.76,1.82,2.19,3.1,4.3,bib);
+        H(s*2.41,3.54,3.52,1.64,1.67,.79,'black');
+        H(s*2.36,4.1,3.93,.91,.76,.27,king?'ice':'gold');
+        for(let i=0;i<3;i++)H(s*(2.73+.19*i),6.68+i*1.38,-.86,3.17-i*.97,1.52,2.52-i*.45,mane);
+        H(s*2.95,7.2,.43,1.46,1.91,.15,'rubber');
+        if(king)B(s*4,3.65,4,3.38,5.61,6.98,'white')
+      }
+      box('paw',0,-3,0,2.51,5.6,3.45,base);
+      box('hind',0,-2.02,.31,3.4,6,4.2,base);
+      box('hind',0,-4.4,-.6,2.12,3.1,2.3,mane);
+      box('foot',0,-3.8,0,1.97,4.36,2.03,bib);
+      box('foot',0,-4.12,.65,2.58,1.75,3.27,mane);
+      box('tail',0,-1.64,-2,2.8,3,5.2,mane);
+      box('tail',0,-2.1,-5.5,4.12,4.1,5.2,base);
+      box('tail',0,-1.68,-8.56,3.06,3.18,2.9,'snow')
+    }else if(animal){
       const w=heavy?13:9;
       B(0,0,-1,w,8,16,base);B(0,1,4,w+.8,8,7,base);B(0,.6,7,w-2,6,3,trim);
       H(0,0,0,9,8,8,base);H(0,.2,4.4,5,3,4,k==='boar'?'rust':trim);
@@ -180,18 +229,67 @@ window.Machines=(()=>{
           H(s*3.9,8,1,1,8,1,'bronze');H(s*5,12,1,3,1,1,'bronze');H(s*6.4,12,1,1,2,1,'bronze')
         }
         if(k==='boar')H(s*3,1,5,1.1,3,1.1,'white');
-        if(k==='alpha')H(s*4,-1,-1,3,8,7,'white')
       }
       if(dog){B(0,7,1,7,3,8,'iron');B(0,10,2,6,.6,2,'ice');H(0,3,4.5,8,1,1,'ember')}
       box('paw',0,-5,0,heavy?4:2.8,7,3.5,base);box('paw',0,-6,1,3.1,2.4,4,dog?'iron':'black');
       box('tail',0,-1,-3,3,3,7,base);box('tail',0,-1,-7,3,3,2,trim)
+    }else if(k==='owl'){
+      // Low shoulders, deep breast and a barred fan of tail feathers.
+      B(0,-2.8,-1.1,8.6,6.7,12,base);B(0,-3.7,2,6.6,6.2,7,'white');
+      B(0,2.7,-.7,7,2.4,10,trim);B(0,4,-.9,5.5,1.43,8,base);
+      B(0,-1.6,-6,6.2,4.4,5,trim);
+      for(const s of [-1,1]){
+        B(s*2.5,4.94,-2,1.8,.63,1.46,'steel');
+        B(s*1.36,5.33,1,1.57,.4,1.34,'iron');
+        box('talons',s*2,-2,0,2.48,3.3,3.2,base);
+        box('talons',s*2,-2.45,1.55,2.02,1.21,1.52,'rubber')
+      }
+      for(const i of [-1,0,1]){
+        const z=abs(i)*1.23;
+        box('fan',i*2.62,0,z-3.7,2.72,1.43,8,base);
+        box('fan',i*2.62,-.1,z-6,2.7,1.72,1.38,'steel')
+      }
+      // Rounded crown without ear tufts. Frame the eyes in white and
+      // leave a narrow bridge of feathers above the hooked bill.
+      H(0,-3.5,-.4,9.8,7.5,7.8,base);H(0,-2.22,0,11.7,5.08,5.7,base);
+      H(0,3.43,-.3,7.2,1.53,6.4,base);
+      H(0,-3.98,2.1,7.46,1.9,3.02,'white');
+      for(const s of [-1,1]){
+        H(s*2.65,-2.64,3.09,5.37,5.91,1.89,'white');
+        H(s*3.04,-.59,4.06,3.83,2.96,.75,'rubber');
+        H(s*2.97,-.31,4.47,2.88,2.28,.45,'gold');
+        H(s*2.66,.22,4.72,1.15,1.75,.25,'black');
+        H(s*1.77,1.6,4.23,2.16,1.54,1.14,'snow');
+        H(s*4.76,1.19,-1.17,2.53,1.17,2.21,'steel');
+        H(s*2.46,4.76,-1.37,1.36,.37,1.61,'steel')
+      }
+      H(0,-1.98,4.35,1.7,1.5,1.53,'black');H(0,-2.71,4.74,1.09,1.31,.93,'rubber');
+      // Mirror in local X, keeping the leading edge at +Z on both wings.
+      for(const s of [-1,1]){
+        const inner=(x,...args)=>box(s+'Wing',s*x,...args);
+        const outer=(x,...args)=>box(s+'Tips',s*x,...args);
+        inner(4.53,-1.31,.17,10.4,2.48,9.3,base);
+        inner(4.33,.56,1.41,9.2,1.57,4.42,base);
+        for(let i=0;i<4;i++){
+          const x=1.08+i*2.5;
+          inner(x,-1.57,-3.17,2.57,2,7.24-i*.55,trim);
+          inner(x,.31,-4.81+i*.32,2.57,.35,1.2,'steel');
+          inner(x,1.1,i%2?-.1:1.33,1.48,1.25,1.07,'iron')
+        }
+        outer(2.17,-1,.1,5.42,2.3,8.83,base);
+        for(const [i,len] of [7.4,10.2,10.7,9.69,7.42,4.92].entries()){
+          const z=3.92-i*1.79;
+          outer(len/2,-1.16,z,len,1.67,1.81,i<3?base:trim);
+          outer(len-2.2,-1.28,z,1.56,1.94,1.8,'steel');
+          outer(len-4.83,.44,z,1.32,.97,1.7,'iron')
+        }
+      }
     }else if(flyers.includes(k)){
-      const bird=k==='gull'||k==='owl';
       B(0,0,0,9,7,10,base);B(0,1,-6,6,2,4,trim);
       H(0,0,0,8,6,6,base);
-      for(const s of [-1,1])H(s*2,3,3,1.5,1.6,1,k==='owl'?'gold':'black');
-      if(bird){
-        H(0,1.1,3,2,2,k==='gull'?6:3,'gold');
+      for(const s of [-1,1])H(s*2,3,3,1.5,1.6,1,'black');
+      if(k==='gull'){
+        H(0,1.1,3,2,2,6,'gold');
         A(6,0,0,12,2,7,base);A(13,-1,-2,5,2,6,trim);A(16,-1,-3,2,1.8,5,'iron')
       }else{
         H(0,0,4,6,5,3,'black');H(0,1,6,4,3,1,k==='scanner'?'lamp':'ember');
@@ -237,7 +335,9 @@ window.Machines=(()=>{
       if(k==='suppressor')for(const s of [-1,1])B(s*7,10,1,5,6,14,'iron');
       if(k==='riot'){box('shield',0,0,0,15,18,2,'iron');box('shield',0,12,1,13,3,1,'ice');box('shield',0,2,1,14,2,1,'gold')}
     }
-    field[k]={live:{parts:{...parts,...p},palette},dead:{parts:{...parts,...p},palette:wreck.palette}}
+    const coat=k==='bear'?{...palette,umber:'#442d33',fur:'#754234',cocoa:'#9f5e3c',wheat:'#e3ae72'}:palette;
+    const faded=k==='bear'?{...wreck.palette,umber:'#3d3a41',fur:'#665f60',cocoa:'#827877',wheat:'#bfb4a3'}:wreck.palette;
+    field[k]={live:{parts:{...parts,...p},palette:coat},dead:{parts:{...parts,...p},palette:faded}}
   }
   function fieldRig(ctx,e,x,y,time,occlude,reduce,fall,progress=0){
     const k=e.kind,model=field[k],scale=fieldScale[k]||.86;
@@ -247,18 +347,58 @@ window.Machines=(()=>{
     const opt={time,occlude,scale,measure:!fall,flash:(reduce?.15:1)*(e.hurt||0)};
     if(e.hitReact&&!fall){react(e,opt);if(reduce)opt.flash*=.14}
     return Skins.drawRig(ctx,down>=.92?model.dead:model.live,x,y,opt,yaw,114,.65,joint=>{
-      const a=down*1.53,c=cos(a),s=sin(a),sink=down*(fauna.includes(k)?5:7);
+      const a=down*1.53,c=cos(a),s=sin(a),sink=down*(k==='bear'?8:fauna.includes(k)?5:7);
       let n=0;
       function put(part,u,h,v,roll=0,pitch=0,turn=0){
         const drift=progress*(++n%2?1:-1)*9;
         joint(part,u*c+h*s-6*down+drift,h*c-u*s+sink+sin(PI*down)*3,v,yaw+turn,pitch,roll-a,1-progress)
       }
-      if(fauna.includes(k)){
+      if(k==='bear'){
+        const sway=e.moving?sin(e.stride*.62):0,rise=e.charge?.skill==='maul'?wind:0;
+        const h=5.5+.25*beat+.32*abs(sway);
+        put('body',0,h,0,sway*.052,rise*.38-hit*.09);
+        put('face',sway*.47,h+2.56+4.5*rise+beat*.25-hit,10+hit*2.1,0,rise*.32-.13*hit);
+        put('tail',0,h+5,-10);
+        for(const side of [-1,1])for(const d of [-1,1]){
+          const swing=side*d*sway,fore=d>0?rise:0;
+          put('paw',side*5.34,5.5+max(0,swing)*.8+fore*5.2,d*5.8+fore*2,0,swing*.26-fore*.8)
+        }
+      }else if(k==='wolf'||k==='alpha'){
+        const h=7.25+.19*beat+abs(step)*.64-wind*.91;
+        const howl=e.charge?.skill==='howl'?wind:0;
+        put('body',0,h,0,0,-wind*.08);
+        put('face',0,h+3.94-wind+howl*2,9+hit*2,0,.55*howl-.15*hit-.07);
+        put('tail',0,h+4.55,-7,0,.47+beat*.12-.38*abs(step),beat*.18);
+        for(const side of [-1,1])for(const d of [-1,1]){
+          const swing=step*side*d,angle=swing*.57;
+          put(d>0?'paw':'hind',side*2.72,h,d*5.47,0,angle);
+          put('foot',side*2.72,4.1+abs(swing)*.63,d*5.47+3.27*sin(angle)-(d<0?.75:0),0,angle*.56)
+        }
+      }else if(fauna.includes(k)){
         const h=6+.35*beat+abs(step)*1.2-wind;
         put('body',0,h,0,0,wind*.14);
         put('face',0,h+4-wind*2,7+hit*3,0,-hit*.27);
         put('tail',0,h+4,-7,0,-.28,beat*.27);
         for(const side of [-1,1])for(const d of [-1,1])put('paw',side*3,h,d*5,0,step*side*d*.56)
+      }else if(k==='owl'){
+        const phase=time*8.1+(e.id||0)*1.31,flap=sin(phase);
+        const flying=1-down,dive=flying*(e.rush?min(1,e.rush.left/1.2,1.6-1.6*(e.attack||0)):0);
+        const lift=flying*wind,stroke=flying*(1-dive)*(1-lift);
+        const h=4+flying*(11.7-.93*flap+.28*beat)+lift*1.8-dive*7.2;
+        put('body',0,h,0,0,.1*lift-.24*dive);
+        put('face',0,h+2.48-dive*1.51,6.18,0,.37-.23*dive,.04*beat*stroke);
+        put('fan',0,h+.2,-5.84,0,-.17+.11*flap*stroke-dive*.28);
+        put('talons',0,h-2-dive*1.85,1.63+3.52*dive,0,-.64*dive);
+        // The wrists follow the shoulder arc. Primaries trail the stroke
+        // on the way up and sweep back during the dive.
+        const arm=(.18+.44*flap)*stroke+.72*lift-.16*dive;
+        const tip=(.64*sin(phase-.82)-.15)*stroke+.42*lift-.3*dive;
+        const sweep=.33*dive+1.29*down,reach=9.1*cos(arm);
+        for(const side of [-1,1]){
+          put(side+'Wing',side*3.36,h+2.2,0,side*arm,0,side*sweep);
+          put(side+'Tips',side*(3.36+reach*cos(sweep)),h+2.2+9.1*sin(arm),-reach*sin(sweep),
+            side*tip,0,side*(sweep+.22*flying+.6*dive))
+        }
       }else if(flyers.includes(k)){
         const h=(15+beat*1.7-7*hit)*(1-down)+down*3;
         put('body',0,h,0);put('face',0,h+2,5);

@@ -76,7 +76,53 @@ function silhouette(rgba) {
     count++;
     if (rgba[i] === 255 && rgba[i+1] === 255 && rgba[i+2] === 255) white++;
   }
-  return {x:x/count, white:white/count};
+  return {x:x/count, white:white/count,count};
+}
+
+// Compare the painted silhouettes at the same heading and camera scale.
+// Test the charging and fallen poses against the buffer edges as well.
+for(let i=0;i<12;i++){
+  const angle=i*Math.PI/6;
+  const areas=['wolf','alpha','bear'].map(kind=>{
+    const e=Combat.spawn(Combat.create({w:8,h:8}),3,4,kind);
+    Object.assign(e,{dx:Math.sin(angle),dz:Math.cos(angle)});
+    const idle=silhouette(frame(e)).count;
+    frame({...e,moving:true,stride:1.19,attack:.72});
+    frame({...e,charge:{left:.02,total:.8,skill:kind==='bear'?'maul':'dash'}});
+    frame(e,'inspect',true);
+    return idle
+  });
+  assert(areas[1]>1.3*areas[0]&&areas[2]>2*areas[1]&&areas[2]>3*areas[0],String(areas))
+}
+
+// The two wings of a head-on owl must rise together. A half-turn of one
+// wing instead of a reflection would make its tip move in the opposite direction.
+{
+  const owl=Combat.spawn(Combat.create({w:8,h:8}),3,4,'owl');
+  Object.assign(owl,{dx:10/Math.hypot(10,22),dz:22/Math.hypot(10,22)});
+  const poses=[];
+  for(let id=1;id<=10;id++){
+    const rgba=frame({...owl,id}),width=Math.sqrt(rgba.length/4);
+    const tips=[[],[]];
+    for(let i=0;i<rgba.length;i+=4){
+      const x=i/4%width-width/2+.5;
+      if(rgba[i+3]&&Math.abs(x)>15)tips[+(x>0)].push(Math.floor(i/4/width))
+    }
+    const [left,right]=tips.map(ys=>ys.reduce((a,b)=>a+b,0)/ys.length);
+    assert(Math.abs(left-right)<.65,'asymmetric owl wing stroke');
+    poses.push(left)
+  }
+  assert(Math.max(...poses)-Math.min(...poses)>8,'owl wings did not flap');
+  const dive={...owl,attack:.16,rush:{left:2.4}};
+  assert(!frame(owl).equals(frame(dive)));
+  assert(!frame(dive,'hide').some(Boolean));
+  for(let i=0;i<16;i++){
+    Iso.rotate(.25);
+    frame(dive);
+    frame({...owl,charge:{left:.04,total:.6,skill:'dash'}});
+    frame(owl,'inspect',true);
+    frame(owl,'inspect',true,{age:.19,contact:.36,at:.5,target:owl.id,pose:{}})
+  }
 }
 
 const models = [], motion = {};
@@ -187,4 +233,4 @@ for (const kind of ['crawler', 'drone', 'guard', 'frostEye']) {
   }
 }
 assert(motion.drone > motion.crawler && motion.crawler > motion.guard && motion.guard > motion.frostEye);
-console.log('Four enemy models, camera rotation, poses, depth and occlusion passed.');
+console.log('Predator silhouettes, machine poses, camera rotation, depth and occlusion passed.');

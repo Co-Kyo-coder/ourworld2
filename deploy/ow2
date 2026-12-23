@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Run as the SSH user. Install dependencies and smoke-test the ZIP without sudo.
+set -euo pipefail
+umask 077
+site=ourworld2.atapcb.com
+unit=ourworld2.service
+root=/srv/ourworld2
+current=$root/current
+envfile=/etc/ourworld2/ourworld2.env
+data=/var/lib/ourworld2
+name=OurWorld2-EC2.zip
+bundle=$(cd "$(dirname "$0")" && pwd)
+action=${1:-help}
+fail() { echo "更新中止。$*" >&2; exit 1; }
+case "$action" in
+  prepare|check|update|restart) ;;
+  *) printf '%s\n' 'bash ~/ow2 prepare   首次安装前解压、安装依赖并试运行' \
+       'bash ~/ow2 check     更新前预检，不重启' 'bash ~/ow2 update    更新并重启 OurWorld2' \
+       'bash ~/ow2 restart   仅重启当前版本，不读取 ZIP'; exit 2 ;;
+esac
+((EUID != 0)) || fail "请直接以 ec2-user 执行，不要对整个脚本使用 sudo"
+if [[ -x /opt/ourworld-node24/bin/node ]]; then export PATH="/opt/ourworld-node24/bin:$PATH"; fi
+for cmd in flock sha256sum unzip node npm curl sudo cmp; do
+  command -v "$cmd" >/dev/null || fail "缺少 $cmd"
+done
+exec 9>>"$HOME/.ourworld2-update.lock"
+flock -n 9 || fail "另一个 OurWorld2 更新正在进行"
+work=
+backup=
+recover=0
+liveURL=http://127.0.0.1:8787
+health() {
+  local base=$1
+  curl --noproxy '*' --max-time 5 -fsS --resolve "$site:443:127.0.0.1" -H "Host: $site" "$base/api/auth/session" |
+    node -e 'const data=JSON.parse(require("node:fs").readFileSync(0,"utf8")); if(data.google!==true||data.account!==null)process.exit(1)' 2>/dev/null
+}
+ready() {
+  local attempt
+  for attempt in {1..15}; do
+    if sudo systemctl is-active --quiet "$unit" && health "$liveURL" 2>/dev/null; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+restore() {
+  echo "新版本未通过检查，正在恢复原程序。"
+  if sudo test -d "$backup/previous"; then
+    sudo systemctl stop "$unit" || return 1
+    if sudo test -e "$current"; then sudo mv -T "$current" "$backup/failed" || return 1; fi
+    sudo mv -T "$backup/previous" "$current" || return 1
+  fi
+  sudo systemctl start "$unit" && ready && health "https://$site"
+}
+cleanup() {
+  local status=$?
+  trap - EXIT
+  trap '' INT TERM HUP
+  set +e
+  if ((recover)); then
+    if restore; then
+      echo "原程序已重新启动。账号数据和环境文件未回滚。"
+    else
+      echo "自动恢复未完成，请检查 $unit 和 $backup，勿覆盖账号数据。" >&2
+    fi
+    status=1
+  fi
+  if [[ -n "$work" ]]; then rm -rf -- "$work"; fi
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
+
+if [[ "$action" != prepare ]]; then
+  sudo test -f "$envfile" && sudo test -d "$data" && sudo test -f "$current/server.cjs" &&
+    sudo test ! -L "$current" &&
+    [[ $(sudo systemctl show "$unit" --property=WorkingDirectory --value) == "$current" ]] ||
+    fail "未找到已安装的 OurWorld2，首次安装请先用 bash ~/ow2 prepare"
+  if [[ "$action" == restart ]]; then
+    sudo systemctl restart "$unit"
+    ready && health "https://$site" || fail "重启后检查失败，请检查 ourworld2.service 和 Nginx"
+    echo "OurWorld2 已重启，登录接口及 HTTPS 检查通过。"
+    exit 0
+  fi
+  sudo systemctl is-active --quiet "$unit" && health "$liveURL" && health "https://$site" ||
+    fail "当前站点的登录服务或 HTTPS 异常，尚未切换"
+fi
+
+echo "[1/5] 检查发布包"
+[[ -f "$bundle/$name" ]] || fail "请将 $name 与 ow2 放在同一目录"
+work=$(mktemp -d)
+cp -- "$bundle/$name" "$work/$name"
+cd "$work"
+sha256sum "$name"
+unzip -tq "$name" || fail "ZIP 不完整，请等待上传完成后重试"
+
+echo "[2/5] 在临时目录安装依赖并试启动"
+files=(index.html server.cjs auth.cjs package.json package-lock.json)
+for file in "${files[@]}"; do
+  unzip -p "$name" "$file" > "$file"
+  [[ -s "$file" ]] || fail "文件为空 $file"
+done
+if unzip -Z1 "$name" | grep -Fx 'deploy/runtime.sha256' >/dev/null; then
+  unzip -p "$name" deploy/runtime.sha256 > expected.sha256
+  sha256sum -b "${files[@]}" > actual.sha256
+  cmp -s expected.sha256 actual.sha256 || fail "程序文件与包内清单不一致"
+else
+  # First release predates embedded checksums. Never use a stale sidecar from a previous upload.
+  printf '%s  %s\n' '1138aa3af16c80e0fef5b8049b2d5be55c13ea6842798aeec0c4be1f68f68746' "$name" |
+    sha256sum -c - || fail "此包缺少文件清单，请使用新版打包命令"
+fi
+node -e 'if(require("./package.json").name!=="tidehaven")throw Error("不是 OurWorld2 发布包")'
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline
+node --check server.cjs
+node --check auth.cjs
+node - <<'NODE'
+const {once} = require('node:events');
+const server = require('./server.cjs').createServer({
+  dataDir:'./smoke', env:{REQUIRE_GOOGLE:'1', AUTH_ORIGIN:'https://ourworld2.atapcb.com',
+    AUTH_SECRET:'x'.repeat(64), GOOGLE_CLIENT_ID:'test', GOOGLE_CLIENT_SECRET:'test'}
+});
+(async () => {
+  try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const res = await fetch('http://127.0.0.1:' + server.address().port + '/', {signal:AbortSignal.timeout(5000)});
+    if (!server.googleOrigin || !res.ok || !(await res.text()).includes('使用 Google 账号登录'))
+      throw Error('首页或登录模块加载失败');
+  } finally { await server.stop(); }
+})().catch(err => { console.error(err); process.exitCode = 1; });
+NODE
+if [[ "$action" == prepare ]]; then
+  mkdir deploy
+  for file in http-only.conf ourworld2.conf ourworld2.service ourworld2.env.example; do
+    unzip -p "$name" "deploy/$file" > "deploy/$file"
+    [[ -s "deploy/$file" ]] || fail "部署文件缺失 $file"
+  done
+  echo "首次安装预检通过，未改动现有服务。请在当前终端执行下面一行继续："
+  printf 'stage=%q && cd "$stage" && export PATH=%q:"$PATH" && node_bin=%q\n' "$work" "$(dirname "$(command -v node)")" "$(node -p 'process.execPath')"
+  work=
+  exit 0
+fi
+if [[ "$action" == check ]]; then echo "预检通过，未切换版本。"; exit 0; fi
+
+echo "[3/5] 准备新版本"
+sudo install -d -o root -g root -m 0700 "$root/backups"
+backup=$(sudo mktemp -d "$root/backups/$(date -u +%Y%m%d-%H%M%S)-XXXXXXXX")
+echo "备份位置 $backup"
+sudo mkdir "$backup/next"
+sudo cp -R -- "${files[@]}" node_modules "$backup/next/"
+sudo chown -R root:ourworld2 "$backup/next"
+sudo chmod -R u=rwX,g=rX,o= "$backup/next"
+
+echo "[4/5] 暂停联机，备份配置和数据，切换程序"
+recover=1
+sudo systemctl stop "$unit"
+sudo cp -a -- "$envfile" "$data" "$backup/"
+sudo mv -T "$current" "$backup/previous"
+sudo mv -T "$backup/next" "$current"
+sudo systemctl start "$unit"
+
+echo "[5/5] 验证登录接口、HTTPS 和新首页"
+ready && health "https://$site" || fail "新版本登录接口异常"
+curl --noproxy '*' -fsS --max-time 12 --resolve "$site:443:127.0.0.1" "https://$site/" -o served.html
+cmp -s index.html served.html || fail "站点返回的首页与发布包不同"
+recover=0
+echo "OurWorld2 已更新。https://$site/  备份位于 $backup"

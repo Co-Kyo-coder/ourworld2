@@ -4,6 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const gzip = require('node:util').promisify(require('node:zlib').gzip);
+const {createAuth} = require('./auth.cjs');
 const secret = () => crypto.randomBytes(32).toString('base64url');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const limit = 128 * 1024;
@@ -13,11 +15,53 @@ class Rejected extends Error {
   constructor(message, code = 400) { super(message); this.code = code; }
 }
 
-function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs = 5000, graceMs = 180000} = {}) {
+// Only the standalone page is cacheable. Share one read and compression
+// across concurrent visits, and pick up local rebuilds without a restart.
+function gamePage(file) {
+  let stamp, pending;
+  async function load() {
+    const html = await fs.promises.readFile(file);
+    return {html, compressed:await gzip(html), etag:'W/"' + digest(html) + '"'};
+  }
+  return async (req, res) => {
+    try {
+      const {mtimeNs, size} = await fs.promises.stat(file, {bigint:true});
+      const version = mtimeNs + '-' + size;
+      if (stamp !== version) {
+        stamp = version;
+        pending = load();
+      }
+      const {html, compressed, etag} = await pending;
+      const headers = {'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-cache',
+        Vary:'Accept-Encoding', ETag:etag};
+      const tags = req.headers['if-none-match']?.split(/\s*,\s*/);
+      if (tags?.includes(etag) || tags?.includes('*')) return res.writeHead(304, headers).end();
+      const acceptsGzip = req.headers['accept-encoding']?.toLowerCase().split(',').some(option => {
+        const [encoding, quality = '1'] = option.trim().split(/\s*;\s*q\s*=\s*/);
+        return encoding === 'gzip' && Number(quality) > 0;
+      });
+      const body = acceptsGzip ? compressed : html;
+      if (acceptsGzip) headers['Content-Encoding'] = 'gzip';
+      headers['Content-Length'] = body.length;
+      res.writeHead(200, headers).end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      stamp = undefined;
+      res.writeHead(503, {'Content-Type':'text/plain; charset=utf-8'}).end('请先生成 index.html');
+    }
+  };
+}
+
+function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__dirname, '.tide-server'),
+  pulseMs = 5000, graceMs = 180000, fetchGoogle} = {}) {
+  const serveGame = gamePage(path.join(__dirname, 'index.html'));
   fs.mkdirSync(dataDir, {recursive: true, mode: 0o700});
   const file = path.join(dataDir, 'users.json');
   let users = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  const byOwner = new Map(Object.values(users).filter(u => u.owner).map(u => [u.owner, u.id]));
   const live = new Map(), sessions = new Map(), reserved = new Map();
+  const auth = createAuth({env, dataDir, request:fetchGoogle, onRevoke(id) {
+    for (const s of live.values()) if (s.login?.id === id) signOut(s);
+  }});
   // A vacant seat retains only room membership. The returning browser gets a fresh connection.
   function release(s){
     reserved.delete(s.id);
@@ -94,13 +138,33 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     s.res.end();
     refresh();
   }
-  function connect(auth, res) {
-    let {id, token} = auth;
-    if (!id && !token) {
-      do { id = String(crypto.randomInt(1000000, 10000000)); } while (users[id]);
+  function signOut(s) {
+    publish(s, {type:'signedOut'});
+    disconnect(s, false);
+  }
+  function newPlayer(credentials) {
+    let id;
+    do { id = String(crypto.randomInt(1000000, 10000000)); } while (users[id]);
+    commit({id, name:'岛民' + id.slice(-4), friends:[], requests:[], ...credentials});
+    return id;
+  }
+  function connect(req, res, data) {
+    const login = auth.session(req);
+    let {id, token} = data;
+    if (login) {
+      if (req.headers.origin !== auth.origin) throw new Rejected('需要同源请求', 403);
+      // A Google player has no permanent browser token. Only the server chooses the friend code.
+      id = byOwner.get(login.owner);
+      if (!id) {
+        id = newPlayer({owner:login.owner});
+        byOwner.set(login.owner, id);
+      }
+    } else if (auth.required || data.google) {
+      throw new Rejected('请先登录 Google 账号', 401);
+    } else if (!id && !token) {
       token = secret();
-      commit({id, name: '岛民' + id.slice(-4), digest: digest(token), friends: [], requests: []});
-    } else if (!known(id) || !users[id] || typeof token !== 'string' ||
+      id = newPlayer({digest:digest(token)});
+    } else if (!known(id) || !users[id]?.digest || typeof token !== 'string' ||
                !crypto.timingSafeEqual(Buffer.from(users[id].digest), Buffer.from(digest(token)))) {
       throw new Rejected('无法登录，请确认连接的是原来的服务器', 401);
     }
@@ -110,7 +174,7 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
       disconnect(old,!!old.group?.start);
     }
     res.writeHead(200, {'Content-Type':'text/event-stream; charset=utf-8', 'X-Accel-Buffering':'no'});
-    const s = {id, token:secret(), res, last:Date.now(), visits:new Set(), room:''};
+    const s = {id, login, token:secret(), res, last:Date.now(), visits:new Set(), room:''};
     const seat=reserved.get(id);
     if(seat&&seat.until<=Date.now())dissolve(seat,'等待重连超时，房间已解散');
     if(seat?.peer){
@@ -124,7 +188,7 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     live.set(id, s);
     sessions.set(s.token, s);
     res.on('close', () => disconnect(s));
-    publish(s, {type:'ready', auth:{id, token}, session:s.token});
+    publish(s, {type:'ready', auth:login ? null : {id, token}, session:s.token});
     refresh();
     if(s.role==='guest'&&s.group?.result){
       publish(s,{type:'message',room:s.room,data:s.group.result});
@@ -202,9 +266,11 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     catch { throw new Rejected('消息格式无效'); }
     if (url !== '/net/send' && (!data || typeof data !== 'object' || Array.isArray(data)))
       throw new Rejected('请求格式无效');
-    if (url === '/net/connect') return connect(data, res);
+    if (url === '/net/connect') return connect(req, res, data);
     const s = sessions.get(req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1]);
     if (!s) throw new Rejected('当前连接已失效', 401);
+    if (s.login && (req.headers.origin !== auth.origin || auth.session(req)?.id !== s.login.id))
+      throw new Rejected('登录已失效', 401);
     s.last = Date.now();
     if (url === '/net/act') act(s, data);
     if (url === '/net/send') {
@@ -227,13 +293,15 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
     const url = req.url.split('?')[0];
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    if ((req.method === 'GET' || req.method === 'HEAD') && (url === '/' || url === '/index.html')) {
-      fs.readFile(path.join(__dirname, 'index.html'), (err, html) => {
-        if (err) return res.writeHead(503, {'Content-Type':'text/plain; charset=utf-8'}).end('请先生成 index.html');
-        res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(html);
+    if (url.startsWith('/api/auth/')) {
+      auth.handle(req, res, url).catch(() => {
+        if (res.headersSent) return res.destroy();
+        res.writeHead(500, {'Content-Type':'application/json; charset=utf-8'}).end('{"error":"登录服务暂时不可用"}');
       });
       return;
     }
+    if ((req.method === 'GET' || req.method === 'HEAD') && (url === '/' || url === '/index.html'))
+      return serveGame(req, res);
     if (req.method !== 'POST' || !['/net/connect','/net/act','/net/send','/net/pong'].includes(url))
       return res.writeHead(404).end();
     if (req.headers.origin && !['http://','https://'].some(p => req.headers.origin === p + req.headers.host))
@@ -261,12 +329,14 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
   });
   const ticker = setInterval(() => {
     for (const s of live.values()) {
-      if (Date.now() - s.last > pulseMs * 5) disconnect(s);
+      if (s.login && !auth.active(s.login)) signOut(s);
+      else if (Date.now() - s.last > pulseMs * 5) disconnect(s);
       else publish(s, {type:'ping'});
     }
   }, pulseMs);
   ticker.unref();
-  server.on('close', () => clearInterval(ticker));
+  server.on('close', () => { clearInterval(ticker); auth.close(); });
+  server.googleOrigin = auth.enabled ? auth.origin : null;
   server.stop = () => new Promise(resolve => {
     server.close(resolve);
     for (const s of live.values()) disconnect(s,false);
@@ -278,11 +348,16 @@ function createServer({dataDir = path.join(__dirname, '.tide-server'), pulseMs =
 
 module.exports = {createServer};
 if (require.main === module) {
+  const envFile = path.join(__dirname, '.env');
+  if (process.env.NODE_ENV !== 'production' && fs.existsSync(envFile)) process.loadEnvFile(envFile);
   const host = process.env.HOST || '0.0.0.0', port = Number(process.env.PORT || 8787);
   const server = createServer();
   server.listen(port, host, () => {
     const local = host === '0.0.0.0' ? '127.0.0.1' : host.includes(':') ? '[' + host + ']' : host;
     console.log('潮汐小岛已启动  http://' + local + ':' + server.address().port + '/');
+    if (server.googleOrigin) console.log('Google 登录入口  ' + server.googleOrigin + '/  按 N 登录');
+    else if (process.env.AUTH_ORIGIN || process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_CLIENT_SECRET)
+      console.log('Google 登录未启用，请检查 AUTH_ORIGIN、AUTH_SECRET 和 Google 客户端配置。');
     if(host==='0.0.0.0'){
       const addresses=Object.values(require('node:os').networkInterfaces()).flat();
       for(const a of addresses)if(a&&!a.internal&&a.family==='IPv4')

@@ -126,9 +126,12 @@ test('a loaded ground bag must fit both loads and can consolidate split stacks',
   assert(!plan.outgoing.items.length);assert(I.valid(plan.pack));
   assert.equal(I.totals(other).med,3);assert.equal(I.totals(pack).med,2)
 });
-function at(g,o){Object.assign(g.p,{x:o.x,z:o.z,y:g.w.floor(o.x,o.z)})}
+function at(g,o){
+  const z=o.z+Number(o.kind==='container'&&g.w.solid(o.x,o.z));
+  Object.assign(g.p,{x:o.x,z,y:g.w.floor(o.x,z)})
+}
 function chest(g,loot){
-  const box=g.w.objects.find(o=>o.kind==='crate');
+  const box=g.w.objects.find(o=>o.kind==='container');
   box.loot=loot;at(g,box);assert.equal(g.find(),box);return box
 }
 function bulk(g,put,stack=false){
@@ -520,7 +523,7 @@ test('a replacement from the market can be worn with only pockets, and the last 
   const g=island(),s=g.own;
   assert(g.bagOp({action:'wear',slot:'back'}));
   s.objects.push({kind:'market',x:-2,z:1,y:0});
-  s.friends.push({skin:s.queue.shift(),job:'trade'});
+  s.friends.push({id:s.queue.shift(),job:'trade'});
   s.coins=World.quote(s,'surveyPack').price;
   g.action('buy','surveyPack');assert.equal(s.coins,0);assert.equal(g.pack().type,'survey');
   assert(g.bagOp({...item(g,'med'),action:'move',pocket:false,x:7,y:5}));
@@ -969,7 +972,7 @@ test('no room keeps the entire chest and can be retried after putting down loot'
   g.start(map);
   const first=chest(g,{pass:26});
   g.interact();placeContents(g);assert(first.used);check(g);
-  const next=g.w.objects.find(o=>o.kind==='crate'&&!o.used);
+  const next=g.w.objects.find(o=>o.kind==='container'&&!o.used);
   next.loot={med:1,wood:1,iron:1,lens:1};at(g,next);
   g.interact();assert(!next.used);assert.deepEqual(g.run.loot,{pass:26});check(g);
   assert(!g.takeLoot(request(g,'lens',1,2,4)));
@@ -1001,7 +1004,7 @@ test('medicine follows the chosen stack and belt shortcuts never duplicate its c
 
 test('farmers tend plots and deliver to warehouses during expeditions without changing the travelling load',()=>{
   const g=island();
-  g.own.friends.push({skin:g.own.queue.shift(),job:'farm'});
+  g.own.friends.push({id:g.own.queue.shift(),job:'farm'});
   const plot=g.own.plots['3,1'];
   plot.water=false;g.own.minute=384;
   wh.seed(g.own,{spore:1});g.start(map);

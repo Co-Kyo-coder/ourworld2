@@ -1,6 +1,9 @@
 window.World = (()=>{
   'use strict';
   const {hash}=Iso, key=(x,z)=>x+','+z, dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+  // Shared dimensions for the stair mesh and its walkable incline. Both
+  // landings are in the same building, with a rise of a quarter tile per tread.
+  const flight={half:1.8,top:3,count:12,front:2};
   const size={cabin:[3.7,2.9],tower:[1.8,1.8],workshop:[2.6,1.8],factory:[3.4,2.6],greenhouse:[3.2,2.5],sofa:[1.9,.96],chair:[.76,.78],bench:[1.6,.7],fence:[1,.45],lamp:[.45,.45],sign:[.6,.5],pine:[.78,.78],apple:[.85,.85],rock:[.86,.86],ore:[.9,.9],bush:[.6,.6],dock:[2,4],boat:[3.1,1.5]};
   Object.assign(size,{warehouse:[1,1],gym:[2.4,1.6],alchemy:[1.8,.94],smithy:[2.4,1.8],enchant:[1.4,1.4],market:[2.2,1.4],armsMarket:[2.2,1.4],supplyMarket:[2.2,1.4],woodDoor:[1,1],fenceGate:[1,1]});
   size.blastFurnace=[2,2];
@@ -57,8 +60,8 @@ window.World = (()=>{
       market:[{wood:2,stone:1},'每座站需单独指派一名居民值守，可出售战利品、购买补给。'],
       armsMarket:[{wood:3,iron:2},'每天随机出售当前阶段的武器、护具和背包。需要单独指派一名店员。'],
       supplyMarket:[{wood:3,iron:1},'指派一名居民担任远行物资商人，出售特殊弹药、药品与野外装备。'],
-      factory:[{blueprint:1},'研究和制作火药、弹药与枪械。','这本方案书收在雪松哨站军械库的保管箱里。'],
-      blastFurnace:[{blastPlan:1},'用 2 铁矿和 1 木炭炼成 1 精钢，可用于研究和制作简易采集装置。','搜查物资箱、补给柜和重装守卫残骸有机会找到这本书。'],
+      factory:[{blueprint:1},'研究和制作火药、弹药与枪械。','这本方案书收在雪松哨站军械库的保险柜里。'],
+      blastFurnace:[{blastPlan:1},'用 2 铁矿和 1 木炭炼成 1 精钢，可用于研究和制作简易采集装置。','搜查普通容器、补给柜和重装守卫残骸有机会找到这本书。'],
       woodDoor:[{wood:2},'装在围墙的空位，关门可以遮光。'],
       fenceGate:[{wood:1},'可以透光的门，靠近按 F 开关。']
     }},
@@ -96,7 +99,7 @@ window.World = (()=>{
   const restraints={suspended:'放下并解绳',caged:'开笼并解绳',seated:'解开绳索'};
   const poses=Object.keys(restraints);
   const herbalist=1; // 芽芽, a built-in resident. Player outfits don't count.
-  const hasHerbalist=s=>s.friends.some(f=>f.skin===herbalist);
+  const hasHerbalist=s=>s.friends.some(f=>f.id===herbalist);
   const cartridges=['ammo','shell'];
   const seedFor=Object.fromEntries(Object.entries(crops).map(([k,v])=>[v,k]));
   const count={knife:6,stoneArrow:12,ironArrow:12,ammo:24,shell:8};
@@ -231,7 +234,7 @@ window.World = (()=>{
       fiber:{name:db.fiber,icon:'fiber',requires:null,anyOf:['bow','crossbow'],discovery:'softWire',hint:'带回钢丝棉种子，用播种工具切换种子，浇水后收获细软钢丝',effect:'将细软钢丝编成坚韧的弓弦材料。',cost:{softWire:1}}
     }},
     factory:{name:'火器',icon:'gun',nodes:{
-      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:s=>'护送'+(s.residentNames?.[herbalist]||'芽芽')+'回岛，安排她值守普通贸易站，有机会买到硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
+      powder:{name:db.powder,icon:'powder',requires:null,discovery:'sulfur',hint:s=>'护送'+(s.characters?.[herbalist]?.name||'芽芽')+'回岛，安排她值守普通贸易站，有机会买到硝磺草种子。播种浇水后收获硝磺。',effect:'用收获的硝磺研究并制作火药。',cost:{sulfur:1}},
       ammo:{name:db.ammo,icon:'ammo',requires:['powder','furnace'],effect:'制作基础弹药，开启左轮与卡宾枪图纸。',cost:{powder:1,iron:1}},
       shell:{name:db.shell,icon:'shell',requires:'ammo',effect:'制作霰弹。每发可同时射出 5 颗弹丸。',cost:{ammo:3,iron:1}}
     }},
@@ -409,10 +412,10 @@ window.World = (()=>{
   const effectsByResident={
     [herbalist]:[{name:'草药商',job:'trade',station:'market',type:'stock',item:'sulfurSeed',chance:.5,salt:947}]
   };
-  const residentEffects=skin=>effectsByResident[skin]||[];
+  const residentEffects=id=>effectsByResident[id]||[];
   function activeEffects(s,f,station){
     if(!f||!s.friends.includes(f))return [];
-    return residentEffects(f.skin).filter(e=>f.job===e.job&&(!e.station||
+    return residentEffects(f.id).filter(e=>f.job===e.job&&(!e.station||
       station?.kind===e.station&&s.objects.includes(station)&&trader(s,station)===f))
   }
   function shelf(s,station){
@@ -564,7 +567,7 @@ window.World = (()=>{
   }
   function magicDrop(source,random=Math.random){
     if(source==='ore')return random()<.30?{magicCrystal:1}:{};
-    if(source==='crate'||source==='locker'){
+    if(source==='container'||source==='locker'){
       if(random()<(source==='locker' ? .06 : .03))return {[scrolls[Math.floor(random()*scrolls.length)]]:1}
     }else if(['crawler','drone','guard'].includes(source)&&random()<(source==='guard' ? .4 : .18))return {castingCore:1};
     return {}
@@ -621,7 +624,7 @@ window.World = (()=>{
       let plant=x===2?'turnip':x===3?'herb':null;
       plots[key(x,z)]={x,z,y:0,plant,water:!!plant,age:x===2?cropTime:x===3?cropTime/3:0};
     }
-    return {version:1,forgeVersion:7,forgeLevels:{},coins:0,trade:newTrade(1),orders:[],rescueModels:[],learned:[],spell:'pulse',bookSpell:'pulse',day:1,minute:480,level:0,objects,plots,cropTime,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[2,3],skin:0,custom:[],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,harvests:0,log:[],cleared:[]};
+    return {version:2,...Characters.initial(),forgeVersion:7,forgeLevels:{},coins:0,trade:newTrade(1),orders:[],learned:[],spell:'pulse',bookSpell:'pulse',day:1,minute:480,level:0,objects,plots,cropTime,edits:{},drops:[],displays:[],bag:{wood:14,stone:10,iron:3,block:12,med:3,seed:6,spore:5,ammo:12},weapon:'unarmed',blueprints:[],friends:[],queue:[2,3],audio:true,shake:100,reduceFlash:false,raids:0,returned:0,crops:0,harvests:0,log:[],cleared:[]};
   }
   // Integer cells are indexed by the height of their top face. Gaps remain air.
   const bottom=-5;
@@ -723,9 +726,9 @@ window.World = (()=>{
     const selected=[supply,danger];
     const objects=map.objects.map(o=>{
       const event=selected.find(e=>e.x===o.x&&e.z===o.z);
-      if(!event||o.kind!=='crate')return o;
+      if(!event||o.kind!=='container')return o;
       const loot={...o.loot};add(loot,event.loot);
-      return {...o,loot,event:event.hot?'alarm':'aid',name:(event.hot?'警戒货箱 · ':'增援物资 · ')+o.name}
+      return {...o,loot,event:event.hot?'alarm':'aid',name:(event.hot?'警戒物资 · ':'增援物资 · ')+o.name}
     });
     const snow=map.theme==='snow';
     const groups=snow?[['wolf','boar','owl'],['hound','security','drone'],['sled','sniper']]:
@@ -744,14 +747,13 @@ window.World = (()=>{
     }
     // Only overlay open water. No permanent route, lock or authored encounter is removed.
     const [west,z,east,name]=pick(map.crossings),grid=map.grid.slice();
-    const crossing={x:Math.round((west+east)/2),z,name,event:true};
+    const crossing={x:Math.round((west+east)/2),z,name,event:true,west,east};
     for(let j=z-1;j<=z+1;j++){
       const row=grid[j];
       grid[j]=row.slice(0,west)+row.slice(west,east+1).replaceAll('~','=')+row.slice(east+1)
     }
-    for(let x=west+3;x<east-1;x+=6)if(map.grid[z+1][x]==='~')objects.push({kind:'lamp',low:true,x,z:z+1});
     const report=name+'开放　补给 · '+supply.name+'　警戒 · '+danger.name;
-    return {...map,grid,objects,enemies,report,crossing,places:[crossing,...map.places,...selected.map(e=>({x:e.x,z:e.z,name:e.hot?'⚠ 警戒货箱':'＋ 增援物资',event:e.hot?'alarm':'aid'}))]}
+    return {...map,grid,objects,enemies,report,crossing,places:[crossing,...map.places,...selected.map(e=>({x:e.x,z:e.z,name:e.hot?'⚠ 警戒物资':'＋ 增援物资',event:e.hot?'alarm':'aid'}))]}
   }
   function raid(map,rollLoot=true,includeKey=true){
     const {theme,w:width,h:height}=map,lab=theme==='lab',span=12;
@@ -769,7 +771,8 @@ window.World = (()=>{
       return out
     }
     const cells=new Array(width*height),blocked=new Array(width*height),walls=new Uint8Array(width*height);
-    const terrain={'#':'wall','^':theme==='snow'?'glacier':'crag','H':'foundation','i':'planks','=':'bridge',':':lab?'guide':theme==='snow'?'snowpath':'path','.':lab?'steel':theme==='snow'?'snow':'grass'};
+    const terrain={'#':'wall','^':theme==='snow'?'glacier':'crag','H':'foundation','i':'planks','f':'iceLake','F':'iceLake','=':'bridge',':':lab?'guide':theme==='snow'?'snowpath':'path','.':lab?'steel':theme==='snow'?'snow':'grass'};
+    terrain.m='mine';
     const levels=map.elevation?new Uint8Array(width*height):null;
     let peak=0;
     const index=(x,z)=>x<0||z<0||x>=width||z>=height?-1:z*width+x;
@@ -781,22 +784,24 @@ window.World = (()=>{
       peak=Math.max(peak,t.y);
       tiles.push(t);cells[z*width+x]=t;chunk(x,z).tiles.push(t);
       if(map.ice&&x>=map.ice[0]&&x<=map.ice[2]&&z>=map.ice[1]&&z<=map.ice[3]&&c===':')t.kind='iceLake';
-      if(map.crossing&&theme==='snow'&&c==='='&&map.crossing.z-1<=z&&z<=map.crossing.z+1&&Math.abs(x-map.crossing.x)<19)t.kind='iceLake';
+      if(map.crossing&&c==='='&&Math.abs(z-map.crossing.z)<=1&&x>=map.crossing.west&&x<=map.crossing.east){
+        if(theme==='snow')t.kind='iceLake';
+        else t.pontoon=true
+      }
       if(map.id==='tideport'){
         if(c===':'){
           t.kind='quaypath';
           if(z>=193&&x>=122&&x<=130)t.kind='bridge';
-          else if((Math.abs(x-126)===3&&z>126&&z<176)||(z===107&&x>180&&x<225)||((z===112||z===132)&&x>=186&&x<226))t.kind='curb'
         }
         if(c==='i'){
           if(x>=30&&x<=64&&z>=79&&z<=99)t.kind=Math.abs(x-47)===2?'clinicEdge':'clinicTile';
           if(z>=103&&z<=125&&x>=107&&x<=145)t.kind=Math.abs(x-126)===3?'curb':'hallTile';
-          if(z>57&&z<81&&x>76&&x<175&&Math.abs(z-69)<=3)t.kind='carpet';
+          if(map.liner&&Math.abs(z-map.liner.z)<=8&&Math.abs(x-map.liner.x)<=42)t.kind='promenade';
           if(z<26||z>190||x>=185)t.kind='steel'
         }
       }
       if(c==='#'||c==='H')walls[n]=1;
-      if(c==='^')blocked[n]=t
+      if(c==='^'||c==='F')blocked[n]=t
     }
     const heightAt=(x,z)=>cells[index(Math.round(x),Math.round(z))]?.y??0;
     const exit={x:map.exit[0],z:map.exit[1],y:0,kind:lab?'lift':'exit',name:lab?'乘升降机返回地面':map.id==='tideport'?'北部防波堤':'撤离点'};
@@ -805,7 +810,157 @@ window.World = (()=>{
     // Interiors are part of the same terrain, combat space and object list.
     // Only the viewer's roof cutaway changes when crossing the threshold.
     const cellAt=(x,z)=>cells[index(Math.round(x),Math.round(z))];
+    // Bridge planks and street markings follow the local road direction.
+    for(const [x,z,u,v,r,...walks] of map.roads||[]){
+      const len=Math.hypot(u-x,v-z),dx=(u-x)/len,dz=(v-z)/len;
+      const pad=theme==='snow'?r+1:r;
+      for(let i=Math.min(x,u)-pad;i<=Math.max(x,u)+pad;i++)for(let j=Math.min(z,v)-pad;j<=Math.max(z,v)+pad;j++){
+        const t=cellAt(i,j);
+        if(!t||!['snowpath','quaypath','avenue','bridge'].includes(t.kind))continue;
+        const along=(i-x)*dx+(j-z)*dz,across=(j-z)*dx-(i-x)*dz;
+        const cap=theme==='snow'?.5:r;
+        const rim=theme==='snow'&&t.kind==='bridge'?1:.5;
+        if(along< -cap||along>len+cap||Math.abs(across)>r+rim)continue;
+        const junction=!!t.road;
+        if(junction&&Math.abs(t.road.across)<Math.abs(across)){t.road.junction=true;continue}
+        t.road={dx,dz,r,across,along,junction,walk:walks.includes(dx?i:j)};
+        if(t.kind==='quaypath')t.kind='avenue'
+      }
+    }
+    // The park shortcuts use a continuous local basis for grass, gravel
+    // and stepping stones. The verge extends through the whole edge tile.
+    for(const [x,z,u,v] of map.footpaths||[]){
+      const len=Math.hypot(u-x,v-z),dx=(u-x)/len,dz=(v-z)/len;
+      for(let j=Math.min(z,v);j<=Math.max(z,v);j++)for(let i=Math.min(x,u)-5;i<=Math.max(x,u)+5;i++){
+        const t=cellAt(i,j),across=(j-z)*dx-(i-x)*dz;
+        if(t?.kind==='grass'&&Math.abs(across)<3.4)t.footpath={dx,dz,across,along:(i-x)*dx+(j-z)*dz}
+      }
+    }
+    // Put the search point just outside the rear bumper. The body stays
+    // solid even when the cargo is empty. Only storage goes into raid saves.
+    const vehicles=[];
+    const holds={sedan:'小轿车 · 后备箱',ambulance:'救护车 · 医疗舱',boxTruck:'厢式货车 · 货厢',flatbed:'平板货车 · 车斗'};
+    for(const v of map.vehicles||[]){
+      const {x,z,w,d,model,heading,paint,damage}=v;
+      const car={x:x+(w-1)/2,z:z+(d-1)/2,w,d,key:['vehicle',model,heading,paint,damage].join(':')};
+      const dx=[1,0,-1,0][heading],dz=[0,1,0,-1][heading];
+      car.storage={kind:'vehicle',model,name:holds[model],loot:{...v.loot},
+        x:car.x-dx*(w/2+.01),z:car.z-dz*(d/2+.01)};
+      objects.push(car.storage);
+      vehicles.push(car);
+      for(let j=z;j<z+d;j++)for(let i=x;i<x+w;i++){
+        blocked[index(i,j)]=car;
+        cellAt(i,j).vehicle=car
+      }
+    }
+    const spans=[...(map.spans||[])],bridgeLights=[];
+    if(map.crossing){
+      const {west,east,z}=map.crossing;
+      for(const side of [-1,1]){
+        let a=west;
+        while(a<=east){
+          const b=z+side;
+          if(map.grid[b][a]!=='='||map.grid[b+side][a]!=='~'){a++;continue}
+          const start=a++;
+          while(a<=east&&map.grid[b][a]==='='&&map.grid[b+side][a]==='~')a++;
+          spans.push([theme==='snow'?'ice':'pontoon',start-.5,b+side*.5,a-.5,b+side*.5])
+        }
+      }
+    }
+    // Short sections can be culled individually. Lanterns belong to the
+    // parapet, with no solid object or post in a walkable lane.
+    const rails=[];
+    for(const [style,x,z,u,v,inside] of spans){
+      const len=Math.hypot(u-x,v-z);
+      const n=style==='suspension'?8:style==='arch'?4:Math.max(1,Math.round(len/(style==='ice'?5:3)));
+      const dx=(u-x)/n,dz=(v-z)/n;
+      // Clip the exposed ends of diagonal boards at the inside face of
+      // the beam. Cache the signed distance and normal only on edge tiles.
+      if(inside){
+        const nx=-inside*(v-z)/len,nz=inside*(u-x)/len;
+        for(let i=Math.floor(Math.min(x,u))-1;i<=Math.max(x,u)+1;i++)
+          for(let j=Math.floor(Math.min(z,v))-1;j<=Math.max(z,v)+1;j++){
+            const tile=cellAt(i,j);
+            if(tile?.kind!=='bridge')continue;
+            const d=(i-x)*nx+(j-z)*nz,s=((i-x)*(u-x)+(j-z)*(v-z))/len;
+            if(Math.abs(d)<1&&s>=0&&s<=len)(tile.cuts??=[]).push({nx,nz,d})
+          }
+      }
+      for(let i=0;i<=n;i++){
+        const a=x+i*dx,b=z+i*dz;
+        const end=i===0||i===n,light=end||i%2===0;
+        if(light){
+          const tall=end&&!['timber','pier','quay','pontoon'].includes(style);
+          bridgeLights.push({x:a,z:b,radius:6.8,y:style==='ice'?1.47:tall?1.87:1.34})
+        }
+        const post=style==='suspension'&&(i===1||i===n-1)?'tower':end?'end':light?'lit':'plain';
+        rails.push({key:'post:'+style+':'+post,x:a,z:b});
+        if(i===n||style==='ice')continue;
+        const k=inside||style==='suspension'||style==='arch'?i:0;
+        rails.push({key:['span',style,dx.toFixed(3),dz.toFixed(3),k,inside||0].join(':'),x:a+dx/2,z:b+dz/2})
+      }
+    }
+    if(map.liner)for(const [dx,side,width,len] of map.liner.gangways){
+      for(const s of [-1,1])bridgeLights.push({x:map.liner.x+dx+s*width/2,z:map.liner.z+side*(8+len/2),radius:5.5})
+    }
+    // Index the track centre lines once. Sleepers keep their phase around
+    // bends and rendering a tile never scans the rest of the mine.
+    for(const route of map.mine?.tracks||[]){
+      let offset=0;
+      for(let i=1;i<route.length;i++){
+        const [x,z]=route[i-1],[u,v]=route[i],len=Math.hypot(u-x,v-z);
+        if(!len)continue;
+        const seg={x,z,dx:(u-x)/len,dz:(v-z)/len,len,offset};
+        for(let a=Math.min(x,u)-1;a<=Math.max(x,u)+1;a++)for(let b=Math.min(z,v)-1;b<=Math.max(z,v)+1;b++){
+          const t=cellAt(a,b);
+          if(t?.kind==='mine')(t.rails??=[]).push(seg)
+        }
+        offset+=len
+      }
+    }
+    if(map.mine){
+      const portals=map.mine.frames.filter(p=>p[3]);
+      for(const t of tiles){
+        if(t.kind==='glacier'&&[[1,0],[-1,0],[0,1],[0,-1]].some(([a,b])=>cellAt(t.x+a,t.z+b)?.kind==='mine'))
+          t.kind='seam';
+        if(t.kind==='mine')t.cover=Math.max(0,Math.min(1,...portals.map(([x,z,side])=>.48+(side?t.x-x:z-t.z)/7)))
+      }
+    }
     const roomAt=(x,z)=>cellAt(x,z)?.room;
+    // Street buildings use walkable furniture aisles and the map's existing
+    // walls. Keep the station-specific equipment and search rules separate.
+    const houses=map.houses||[],houseAt=(x,z)=>cellAt(x,z)?.house;
+    for(const house of houses){
+      const {x,z,w,d,style}=house;
+      for(let j=-d;j<=d;j++)for(let i=-w;i<=w;i++){
+        const t=cellAt(x+i,z+j);
+        if(!t)continue;
+        t.house=house;
+        if(t.kind==='wall'){t.kind='foundation';t.y=0;continue}
+        if(style==='liner'){
+          t.kind=Math.abs(i)<=2||Math.abs(j)<=1?'saloon':'promenade';
+          continue
+        }
+        if(w>6){
+          if(style==='polar')t.kind=Math.abs(i)<=2||Math.abs(j)<=1?'guide':i<0?'clinicTile':'steel';
+          if(style==='books')t.kind=Math.abs(i)<=2||Math.abs(j)<=1?'carpet':'planks';
+          if(style==='seats'&&Math.abs(i)<=3&&Math.abs(j)<=3)t.kind='compass';
+          continue
+        }
+        const aisle=Math.abs(i)<=1&&j>=-1&&j<d;
+        t.kind=style==='clinic'?'clinicTile':style==='engine'?'steel':
+          aisle?(style==='lodge'?'carpet':'rug'):'planks'
+      }
+    }
+    if(map.liner){
+      const {x,z,gangways}=map.liner;
+      for(const [dx,side,width,length] of gangways){
+        for(let j=1;j<=length;j++)for(let i=-(width-1)/2;i<width/2;i++){
+          const t=cellAt(x+dx+i,z+side*(8+j));
+          t.kind='gangway';t.stripe=Math.abs(i)===(width-1)/2?Math.sign(i):0
+        }
+      }
+    }
     for(const o of objects)if(o.kind==='station'){
       o.exterior='station:'+(o.role||'weather')+':'+(o.kit||0);
       for(let j=-2;j<=5;j++)for(let i=-2;i<=2;i++){
@@ -823,15 +978,15 @@ window.World = (()=>{
     const nearbyStation=(x,z)=>{const t=cellAt(x,z);return t?.room||t?.porch};
     const flags=[],fixtures=[];
     for(const [i,o] of objects.entries()){
-      if(o.keyNpc==='herbalist')o.skin=herbalist;
+      if(o.keyNpc==='herbalist')o.characterId=herbalist;
       // Roll once per expedition on the host's copy, never on a reopened box or a manual drop.
-      if(rollLoot&&o.loot&&['crate','locker','firstaid'].includes(o.kind)){
+      if(rollLoot&&o.loot&&['container','locker','firstaid'].includes(o.kind)){
         o.loot={...o.loot};add(o.loot,valuables());
         if(o.kind!=='firstaid'){
           add(o.loot,smithDrop(o.kind==='locker'));add(o.loot,magicDrop(o.kind))
         }
       }
-      o.y=heightAt(o.x,o.z);
+      o.y=o.storey?flight.top*(o.storey===2?1:o.storey):heightAt(o.x,o.z);
       chunk(o.x,o.z).objects.push(o);
       if(['station','boathouse','watchpost','dome'].includes(o.kind)){
         o.site=true;
@@ -842,23 +997,94 @@ window.World = (()=>{
         blocked[index(o.x,o.z)]=o;
         if(o.loot)flags.push(i)
       }
-      if(['rock','ore','pine','apple','bush','tank','radar','fan','door','prop'].includes(o.kind))blocked[index(o.x,o.z)]=o;
-      if(['stairs','exit','door','lamp','console','lift','hatch','recorder','friend','npc'].includes(o.kind))fixtures.push(o);
-      if(['crate','door','sign','radio','npc','console','friend'].includes(o.kind))flags.push(i)
+      const fixture=o.kind==='container'&&!['pack','schoolbag','aid','case','creel'].includes(o.model);
+      if(o.storey){
+        if(o.kind==='prop'||fixture)(cellAt(o.x,o.z).blockedFloors??=new Set()).add(o.y)
+      }else if(fixture||['rock','ore','pine','apple','bush','tank','radar','fan','door','prop'].includes(o.kind))blocked[index(o.x,o.z)]=o;
+      if(!o.broken&&(o.lit||['stairs','exit','door','lamp','console','lift','hatch','recorder','friend','npc'].includes(o.kind)))fixtures.push(o);
+      if(['container','vehicle','door','sign','radio','npc','console','friend'].includes(o.kind))flags.push(i)
+    }
+    const tile=(x,z)=>cells[index(x,z)];
+    const {half,top,front}=flight;
+    // A run joins two specific levels. Ships have more than one opening on
+    // the same floor, and lower decks use signed heights below the waterline.
+    const runs=new Map();
+    for(const h of houses){
+      if(h.decks)runs.set(h,h.flights.map((x,i)=>({x,base:(i-2)*top})));
+      else if(h.floors===2)runs.set(h,[{x:h.x,base:0}])
+    }
+    function flightAt(h,x,z,y){
+      if(!h||z>=h.z-h.d+front)return;
+      return runs.get(h)?.find(r=>y>=r.base&&y<=r.base+top&&Math.abs(x-r.x)<half)
     }
     function solid(x,z){
       const i=index(Math.round(x),Math.round(z)),o=blocked[i];
-      return !cells[i]||!!walls[i]||!!o&&!o.open&&!o.gone
+      return !cells[i]||!!walls[i]||!!o&&!o.open&&!o.gone||!!flightAt(cells[i].house,x,z,0)
     }
-    const tile=(x,z)=>cells[index(x,z)];
+    function deckSolid(x,z,y){
+      if(!y)return solid(x,z);
+      const t=cellAt(x,z),h=t?.house;
+      return !runs.has(h)||y%top!==0||y>top||y<(h.decks?-2*top:top)||Math.abs(x-h.x)>=h.w-.5||Math.abs(z-h.z)>=h.d-.5||
+        !!t.blockedFloors?.has(y)||!!flightAt(h,x,z,y)
+    }
+    const upperSolid=(x,z)=>deckSolid(x,z,top);
+    // Check the actor's centre against both rails before testing the four
+    // corners against furniture. Only the two open ends connect the floors.
+    function footing(p,x,z){
+      const h=houseAt(x,z),r=.18,feet=p.y||0;
+      if(runs.has(h)){
+        const v=z-h.z+h.d;
+        const run=flightAt(h,x,z-r,feet);
+        if(run){
+          if(v<.5+r||v>front-r)return null;
+          if(feet%top===0&&Math.abs(p.x-run.x)<half)return null;
+          const y=run.base+(x-run.x+half)*top/(2*half);
+          return Math.abs(y-feet)<.32?y:null
+        }
+        if(feet%top!==0){
+          const old=flightAt(h,p.x,p.z,feet);
+          if(!old||v>front-r||v<.5+r||Math.abs(x-old.x)<half)return null;
+          const landing=old.base+(x<old.x?0:top);
+          return Math.abs(landing-feet)<.32?landing:null
+        }
+      }
+      for(const i of [-r,r])for(const j of [-r,r]){
+        // Don't let a corner catch on the first or last riser.
+        const edge=flightAt(h,x+i,z+j,feet);
+        if(edge&&Math.abs(x-edge.x)>=half)continue;
+        if(deckSolid(x+i,z+j,feet))return null
+      }
+      return feet||heightAt(x,z)
+    }
+    function openHouse(x,z,enemies){
+      const room=houseAt(x,z);
+      if(room)return room;
+      for(const [dx,dz] of [[0,-1],[0,1],[1,0],[-1,0]]){
+        const b=houseAt(x+dx*1.8,z+dz*1.8);
+        if(!b)continue;
+        const i=dx?b.x-dx*b.w:Math.round(x),j=dz?b.z-dz*b.d:Math.round(z);
+        if(!solid(i,j))return b
+      }
+      // Let the viewer see a sentry firing out of an open doorway, even
+      // from beyond the porch. A closed shutter still blocks that line.
+      for(const e of enemies||[]){
+        if(!(e.alert||e.charge||e.attack)||e.hp<=0)continue;
+        const b=houseAt(e.x,e.z);
+        if(!b||Math.abs(x-e.x)>10||Math.abs(z-e.z)>10)continue;
+        const n=Math.ceil(Math.hypot(x-e.x,z-e.z)*7);
+        let j=1;
+        while(j<n&&!solid(e.x+(x-e.x)*j/n,e.z+(z-e.z)*j/n))j++;
+        if(j===n)return b
+      }
+    }
     const hatch=fixtures.find(o=>o.kind==='hatch');
     // Append the host's roll in the same slot on both clients. Never move the fixed NPC.
     function placeRescue(point){
       if(!point||lab)return;
-      const {x,z,skin,restraint}=point;
-      if(!Number.isInteger(skin)||skin<0||skin===herbalist||!poses.includes(restraint)||
+      const {x,z,characterId,restraint}=point;
+      if(!Number.isInteger(characterId)||characterId<0||characterId===herbalist||!poses.includes(restraint)||
          !Number.isInteger(x)||!Number.isInteger(z)||solid(x,z)||roomAt(x,z))return;
-      const o={kind:'friend',x,z,y:heightAt(x,z),skin,restraint};
+      const o={kind:'friend',x,z,y:heightAt(x,z),characterId,restraint};
       flags.push(objects.length);objects.push(o);fixtures.push(o);chunk(x,z).objects.push(o);
       return o
     }
@@ -882,14 +1108,15 @@ window.World = (()=>{
       const first=Math.floor(random()*queue.length);
       for(let n=0;n<queue.length;n++){
         const t=queue[(first+n)%queue.length],{x,z}=t;
-        if(dist(t,exit)<8||t.room||t.porch||t.y!==0||t.kind==='bridge'||Math.hypot(x-map.spawn[0],z-map.spawn[1])<8)continue;
+        if(dist(t,exit)<8||t.room||t.porch||t.house||t.y!==0||t.kind==='bridge'||Math.hypot(x-map.spawn[0],z-map.spawn[1])<8)continue;
         if(solid(x-1,z)||solid(x+1,z)||solid(x,z-1)||solid(x,z+1))continue;
         if(near(x,z,2).some(o=>dist(t,o)<2)||map.enemies?.some(e=>dist(t,e)<6))continue;
         return {x,z,restraint}
       }
       return null
     }
-    return {theme,tiles,tile,objects,solid,home:false,map,near,exit,hatch,flags,fixtures,walls,levels,heightAt,peak,roomAt,nearbyStation,placeRescue,rescueSpot,
+    const minePower=map.mine&&objects.find(o=>o.kind==='radio'&&cellAt(o.x,o.z)?.kind==='mine');
+    return {theme,tiles,tile,objects,solid,upperSolid,deckSolid,footing,home:false,map,near,exit,hatch,flags,fixtures,walls,levels,heightAt,peak,roomAt,nearbyStation,houses,houseAt,openHouse,placeRescue,rescueSpot,minePower,rails,bridgeLights,vehicles,
       floor:(x,z)=>solid(x,z)?null:heightAt(x,z),visible:(x,z)=>tile(x,z)?.y??null}
   }
   function overlaps(x,z,kind,o){
@@ -926,7 +1153,7 @@ window.World = (()=>{
     if(!afford(s,recipes[kind]))return '材料不足';
     return ''
   }
-  return {home,raid,voyage,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
+  return {home,raid,flight,voyage,restraints,bounds,initial,variant,bottom,coast,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
     stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,marketOffers,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,
     jobs,jobCount,residentEffects,activeEffects,hasTrader,trader,markets,isMarket,armsShelf,currentStage,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,partSources,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
     productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,swordDamage,scaledDamage,weaponEffect,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,collectibles,placeables,valuables};

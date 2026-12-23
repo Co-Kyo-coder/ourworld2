@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 require('./game-fixture.cjs').install();
+require('../src/buildings.js');
 require('../src/ground.js');
 require('../src/minimap.js');
 
@@ -306,7 +307,7 @@ test('night lighting reaches the landings and interaction points on both islands
     g.s.minute=0;g.start(map);
     assert(g.sight().visible(g.p),map.name+' landing');
     for(const o of g.w.objects){
-      if(!['door','stairs','hatch','npc','sign','radio','friend','crate','console','exit','lift'].includes(o.kind))continue;
+      if(!['door','stairs','hatch','npc','sign','radio','friend','container','console','exit','lift'].includes(o.kind))continue;
       g.p.x=o.x;g.p.z=o.z+(o.kind==='door'?1:0);
       assert(g.sight().visible(o),map.name+' '+o.kind+' '+[o.x,o.z]);
     }
@@ -358,6 +359,80 @@ test('snow and dirt roads blend across a shared edge without changing the picked
     center(76);center(12);
     assert(original.equals(Buffer.from(ground.canvas.img.data)),theme+' repeatable terrain after leaving the area')
   }
+});
+
+test('fishing pier boards overlap the quay without moving the picked shoreline',()=>{
+  mockCanvas();
+  const w=World.raid(require('../maps/02-tideport.json'),false);
+  const ground=Ground.bake(w,island().s,10),start=Iso.turn;
+  function seam(angle){
+    Iso.rotate(angle-Iso.turn);
+    const [u,v]=Iso.project(118,195);
+    ground.update(200-Math.round(u),160-Math.round(v),400,320);
+    const hit=(x,z)=>ground.at(...Iso.project(x,z));
+    // Check both the plank ends and the long side by the fishing shop.
+    return [true,false].map(end=>{
+      const edge=[],inland=[];
+      for(let i=0;i<5;i++){
+        const shore=end?hit(112,193+i):hit(114+i,192);
+        const deck=end?hit(113,193+i):hit(114+i,193);
+        assert.equal(shore.kind,'quaypath');assert.equal(deck.kind,'bridge');
+        const n=Math.sqrt(shore.tex.length);
+        for(let j=0;j<n;j++){
+          const sample=k=>shore.tex[end?j*n+k:k*n+j];
+          edge.push(sample(n-2));inland.push(sample(2))
+        }
+      }
+      // Timber is warmer than the grey-green paving. The stone side
+      // should pick up some boards, without becoming a solid wood strip.
+      const warm=p=>(p&255)-(p>>16&255)>62;
+      const count=edge.filter(warm).length;
+      assert(count>inland.filter(warm).length+edge.length*.1&&count<edge.length*.85);
+      return edge
+    })
+  }
+  try{assert.deepEqual(seam(.41),seam(1.74))}finally{Iso.rotate(start-Iso.turn)}
+});
+
+test('snow crosses deck and doorstep edges without changing their picking or the crossing',()=>{
+  mockCanvas();
+  const map=require('../maps/01-snowpost.json'),w=World.raid(map,false);
+  const ground=Ground.bake(w,island().s,10),start=Iso.turn;
+  const samples=[[88,66,'bridge',1,0],[109,101,'guide',0,1],[91,124,'planks',0,1],[123,183,'bridge',0,-1]];
+  function edges(angle){
+    Iso.rotate(angle-Iso.turn);
+    return samples.map(([x,z,kind,dx,dz])=>{
+      const [u,v]=Iso.project(x,z);
+      ground.update(160-Math.round(u),160-Math.round(v),320,320);
+      const top=ground.at(u,v),bank=ground.at(...Iso.project(x+dx,z+dz));
+      assert.equal(top.kind,kind);
+      assert(['snow','snowpath'].includes(bank.kind));
+      const n=Math.sqrt(top.tex.length);
+      const lip=Array.from({length:n},(_,j)=>top.tex[dx?j*n+n-1:dz<0?j:(n-1)*n+j]);
+      assert(lip.every(p=>(p&255)<(p>>16&255)),kind+' snow cover');
+      if(bank.kind==='snowpath')assert(lip.reduce((s,p)=>s+(p&255),0)/n<210,'packed snow at landing');
+      if(kind!=='guide')assert(top.tex.some(p=>(p&255)-(p>>16&255)>30),'exposed boards');
+      return lip
+    })
+  }
+  try{assert.deepEqual(edges(.17),edges(1.62))}finally{Iso.rotate(start-Iso.turn)}
+  for(const [x,z] of [[146,29],[90,79],[92,88],[197,143]])assert.equal(w.tile(x,z).kind,'snowpath');
+  for(const [x,z,u,v] of map.landings)for(let j=z;j<=v;j++)for(let i=x;i<=u;i++){
+    assert.equal(w.tile(i,j).kind,'bridge');assert(!w.solid(i,j))
+  }
+});
+
+test('packed snow has no tyre marks along an authored road centreline',()=>{
+  mockCanvas();
+  const g=island(),grid=Array.from({length:32},(_,j)=>(Math.abs(j-16)<=2?':':'.').repeat(48));
+  function frame(roads){
+    const w=World.raid({theme:'snow',w:48,h:32,grid,objects:[],exit:[0,0],roads});
+    const ground=Ground.bake(w,g.s,10),[u,v]=Iso.project(24,16);
+    ground.update(144-Math.round(u),96-Math.round(v),288,192);
+    return Buffer.from(ground.canvas.img.data)
+  }
+  const snow=frame([]);
+  for(const radius of [1,2])assert(frame([[1,16,46,16,radius]]).equals(snow))
 });
 
 test('crossing chunk boundaries and rotating preserves the terrain underfoot and nearby props',()=>{

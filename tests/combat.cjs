@@ -779,16 +779,17 @@ for(const weapon of ['sword','unarmed',...Object.keys(World.armory)]) {
 }
 
 // On both static maps, the friend can travel through the open one-cell door
-// to the locked crate, through the same door again, and on to extraction.
+// to the front of the locked cabinet, back out again and on to extraction.
 for(const map of [require('../maps/01-snowpost.json'),require('../maps/02-tideport.json')]) {
   const world=World.raid(map), friend=world.rescueSpot(()=>0);
-  const box=world.objects.find(o=>o.kind==='crate' && (o.loot.lens || o.loot.blueprint));
-  const c=Combat.create({...map,enemies:[]}), host=user(box.x,box.z);
+  const box=world.objects.find(o=>o.kind==='container' && (o.loot.lens || o.loot.blueprint));
+  assert(world.solid(box.x,box.z)&&!world.solid(box.x,box.z+1));
+  const c=Combat.create({...map,enemies:[]}), host=user(box.x,box.z+1);
   host.solid=world.solid; host.allies=[actor(friend.x,friend.z)];
   run(c,host,90);
   assert(World.dist(host.allies[0],host.player)>1);
   world.objects.find(o=>o.kind==='door').open=true;
-  for(const [x,z] of [[box.x,box.z],map.spawn,map.exit]) {
+  for(const [x,z] of [[box.x,box.z+1],map.spawn,map.exit]) {
     Object.assign(host.player,{x,z});
     // Scale the travel budget with the expedition dimensions. Keep the
     // same final distance requirement at all three waypoints.

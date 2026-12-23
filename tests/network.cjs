@@ -13,7 +13,7 @@ const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tide-test-'));
 const tabs = [];
 let server, base, port = 0;
 async function launch() {
-  server = createServer({dataDir, pulseMs:300, graceMs:1100});
+  server = createServer({env:{}, dataDir, pulseMs:300, graceMs:1100});
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   port = server.address().port;
@@ -53,15 +53,34 @@ async function run() {
   assert.equal(offline.requests, 0);
   await launch();
   if (fs.existsSync(path.join(__dirname, '../index.html'))) {
-    const home = await fetch(base + '/');
+    const html = fs.readFileSync(path.join(__dirname, '../index.html'));
+    const home = await fetch(base + '/', {headers:{'Accept-Encoding':'gzip'}});
     assert.equal(home.status, 200);
     assert.match(home.headers.get('content-type'), /html/);
-    await home.arrayBuffer();
+    assert.equal(home.headers.get('content-encoding'), 'gzip');
+    assert.equal(home.headers.get('vary'), 'Accept-Encoding');
+    assert.equal(home.headers.get('cache-control'), 'no-cache');
+    assert(Number(home.headers.get('content-length')) < html.length / 2);
+    assert.deepEqual(Buffer.from(await home.arrayBuffer()), html);
+    const tag = home.headers.get('etag');
+    assert(tag);
+    const unchanged = await fetch(base + '/index.html', {headers:{'If-None-Match':tag}});
+    assert.equal(unchanged.status, 304);
+    assert.equal(await unchanged.text(), '');
+    const head = await fetch(base + '/', {method:'HEAD', headers:{'Accept-Encoding':'gzip;q=0'}});
+    assert.equal(head.headers.get('content-encoding'), null);
+    assert.equal(Number(head.headers.get('content-length')), html.length);
+    assert.equal(await head.text(), '');
+    const plain = await fetch(base + '/', {headers:{'Accept-Encoding':'identity','If-None-Match':'"old"'}});
+    assert.equal(plain.status, 200);
+    assert.equal(plain.headers.get('content-encoding'), null);
+    assert.deepEqual(Buffer.from(await plain.arrayBuffer()), html);
   }
   // Exercise both event types together, including previously pending requests.
   const applicant=tab(),recipient=tab(),another=tab(),alerts=[],sounds=[];
   const app={window:{},Net:recipient.net,Sound:{play:s=>sounds.push(s)}};
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/coop.js'),'utf8'),app);
+  for (const name of ['coop-sync','coop'])
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../src/'+name+'.js'),'utf8'),app);
   app.window.Coop({own:{},notice:text=>alerts.push(text),dirty(){}});
   await until(()=>[applicant,recipient,another].every(p=>p.state.online),'申请测试上线');
   applicant.net.act('add',recipient.state.id);
@@ -138,7 +157,9 @@ async function run() {
     a.net.send({seq:i, text:'潮汐'.repeat(600)});
     b.net.send({seq:i, text:'按键'.repeat(220)});
   }
-  await until(() => a.messages.length === 24 && b.messages.length === 24, '双向连续发送');
+  assert(a.net.backlogged && b.net.backlogged);
+  await until(() => a.messages.length === 24 && b.messages.length === 24 &&
+    !a.net.backlogged && !b.net.backlogged, '双向连续发送');
   for (let i = 0; i < 24; i++) {
     assert.equal(a.messages[i].seq, i);
     assert.equal(b.messages[i].seq, i);
@@ -147,7 +168,7 @@ async function run() {
   const full = 'a'.repeat(128 * 1024 - 2);
   a.net.send(full);
   await until(() => b.messages[24] === full, '128 KiB 消息');
-  a.net.send(full + 'a');
+  assert.equal(a.net.send(full + 'a'), false);
   assert(a.notices.at(-1).includes('大小限制'));
   b.net.act('leave');
   await until(() => !a.state.room && !b.state.room, '访客离开');

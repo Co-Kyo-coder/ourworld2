@@ -24,6 +24,17 @@
   <div id="bossCast"></div>
  </div>
  <div id="target"></div>
+ <div id="storyTools">
+  <button id="tracker" data-go="quests" aria-label="任务册 L"><img data-icon="book" alt=""><span>任务</span><kbd>L</kbd></button>
+  <button id="telephone" data-go="phone" aria-label="海岛电话 P" hidden><img data-icon="phone" alt=""><kbd>P</kbd></button>
+ </div>
+ <div id="mentorTip" role="status" hidden>
+  <strong></strong><span></span><button data-go="dismissTip" aria-label="收起提示">×</button>
+ </div>
+ <div id="incoming" class="frame" role="status" hidden>
+  <img data-icon="phone" alt=""><strong></strong>
+  <button data-go="answer">接听</button><button data-go="miss">稍后</button>
+ </div>
  <div id="clock"><img data-icon="sun" alt=""><div><time></time><b></b></div></div>
  <button id="mini" data-go="map" aria-label="区域地图 Tab"><canvas width="112" height="112"></canvas><span></span></button>
  <div id="tools">
@@ -45,6 +56,7 @@
 </div>
 <div id="veil" hidden><section id="panel" data-texture="piling" role="dialog" aria-modal="true" tabindex="-1" aria-label="岛屿手册"></section></div>
 <div id="toasts" role="status"></div>
+<div id="syncAlert" role="status" hidden></div>
 <div id="relink" hidden role="status" aria-live="polite"><section class="frame">
  <h2 id="linkTitle"></h2><strong id="linkTime"></strong><p id="linkHint"></p>
 </section></div>

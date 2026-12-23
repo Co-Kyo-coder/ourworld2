@@ -2,9 +2,11 @@
 (() => {
   'use strict';
   const sites = ['dome','boathouse','watchpost'];
+  const storage=new Set('gear closet files mail safe meds work trolley seeds samples pantry pack schoolbag aid case washer fuel creel pod sled'.split(' '));
+  const spills=new Set('papers books laundry dishes toys tools meds tins planks winterKit coreTray'.split(' '));
   const equipment = ['recorder','microscope','receiver','freezer','monitor','dynamo','locker','firstaid'];
   const furniture = [...equipment,'bunk','bedfoot','heater','shelf'];
-  const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'crate', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console','prop','stairs','exit']);
+  const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'container', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console','prop','stairs','exit']);
   const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye',...'security repair wolf boar owl hound sled sniper bear plow suppressor alpha hare deer sweeper scanner fork hermit gull fisher riot carrier medic rockcrab warden'.split(' ')]);
   for(const kind of ['station',...furniture])objects.add(kind);
   const items = window.MapRewards = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog','portLog','quarantineLog','scrap','lacquer','wire','watch','turnip',
@@ -25,28 +27,134 @@
     check(['name', 'hint', 'subtitle'].every(k => typeof map[k] === 'string' && map[k].trim()), '请填写地图名称、简介和提示');
     check(underground ? theme === 'lab' : theme === 'snow' || theme === 'forest', '未知地貌');
     check(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && Array.isArray(grid) && grid.length === h, '地图尺寸无效');
-    grid.forEach((row, z) => check(typeof row === 'string' && row.length === w && /^[.:=~#Hi^]+$/.test(row), `第 ${z + 1} 行地形或长度错误`));
+    grid.forEach((row, z) => check(typeof row === 'string' && row.length === w && /^[.:=~#Hi^fFm]+$/.test(row), `第 ${z + 1} 行地形或长度错误`));
+    if(map.liner){
+      const {x,z,sections,gangways}=map.liner;
+      const ship=map.houses?.find(h=>h.style==='liner');
+      check(ship&&ship.x===x&&ship.z===z&&ship.w===26&&ship.d===5&&ship.decks?.length===4&&
+        ship.flights?.length===3&&ship.flights.every(i=>Number.isInteger(i)&&Math.abs(i-x)<23),'客轮与宴会厅错位');
+      check(sections?.length>=3&&sections.every(([a,r,y],i)=>[a,r,y].every(Number.isFinite)&&
+        Math.abs(a)<=42&&r>=0&&r<=8.5&&y>=0&&y<=2&&(!i||sections[i-1][0]<a)),'客轮轮廓无效');
+      check(gangways?.length&&gangways.every(([dx,s,width,len])=>{
+        if(!Number.isInteger(dx)||![-1,1].includes(s)||![3,5].includes(width)||!Number.isInteger(len)||len<1||len>h)return false;
+        for(let j=1;j<=len;j++)for(let i=-(width-1)/2;i<width/2;i++)
+          if(grid[z+s*(8+j)]?.[x+dx+i]!=='=')return false;
+        return true
+      }),'舷梯与码头错位')
+    }
+    const within=(x,z)=>Number.isFinite(x)&&Number.isFinite(z)&&x>=0&&x<w&&z>=0&&z<h;
+    for(const [x,z,u,v,r,...walks] of map.roads||[]){
+      check([x,z,u,v,...walks].every(Number.isInteger)&&within(x,z)&&within(u,v)&&
+        (x!==u||z!==v)&&[1,2].includes(r),'道路坐标或宽度无效');
+      if(id==='tideport'){
+        check(x===u||z===v,'旧港公路只允许横向或纵向');
+        for(let i=Math.min(x,u)-r;i<=Math.max(x,u)+r;i++)for(let j=Math.min(z,v)-r;j<=Math.max(z,v)+r;j++)
+          check([':','='].includes(grid[j]?.[i])&&!map.houses.some(b=>Math.abs(i-b.x)<=b.w&&Math.abs(j-b.z)<=b.d),
+            '旧港道路穿过建筑或离开铺装区 '+[i,j])
+      }
+      check(walks.every(t=>x===u?t>=Math.min(z,v)&&t<=Math.max(z,v):
+        z===v&&t>=Math.min(x,u)&&t<=Math.max(x,u)),'人行横道超出路段')
+    }
+    for(const [x,z,u,v] of map.footpaths||[]){
+      check([x,z,u,v].every(Number.isInteger)&&within(x,z)&&within(u,v)&&x<u&&z!==v,'石径坐标无效')
+    }
+    for(const [x,z,u,v] of map.landings||[]){
+      check([x,z,u,v].every(Number.isInteger)&&within(x,z)&&within(u,v)&&x<=u&&z<=v,'岸边木台范围无效');
+      for(let j=z;j<=v;j++)for(let i=x;i<=u;i++)check(grid[j][i]==='=','岸边木台缺少桥面')
+    }
+    for(const [style,x,z,u,v,inside] of map.spans||[]){
+      check(['pier','arch','girder','quay','timber','alpine','suspension'].includes(style)&&
+        within(x,z)&&within(u,v)&&Math.hypot(u-x,v-z)>=1&&[undefined,1,-1].includes(inside),'桥栏样式或坐标无效')
+    }
+    if(map.mine){
+      const floor=([x,z])=>grid[z]?.[x]==='m';
+      check(map.mine.tracks?.every(path=>path.length>=2&&path.every(floor)),'矿轨脱离巷道');
+      check(map.mine.frames?.every(p=>floor(p)&&[0,1].includes(p[2])),'坑道支架位置无效')
+    }
     if(map.elevation!=null||grid.some(row=>row.includes('^'))){
       check(Array.isArray(map.elevation)&&map.elevation.length===h&&map.elevation.every(row=>
         typeof row==='string'&&row.length===w&&/^[0-9a-c]+$/.test(row)),'高程数据无效');
     }
 
+    for(const {x,z,w:rx,d,name,style,loft,floors,gates,northOffset=0,wear,debris} of map.houses||[]){
+      check([x,z,rx,d].every(Number.isInteger)&&rx>=4&&d>=3&&x>=rx&&z>=d&&x+rx<w&&z+d<h&&
+        (rx>6||d===rx-1)&&name&&/^[a-z]+$/.test(style),'房屋尺寸或样式无效');
+      if(floors!=null)check(floors===2&&typeof loft==='string'&&loft.trim(),'二楼信息无效');
+      if(wear!=null)check(id==='tideport'&&style!=='liner'&&['salt','ivy','boards','storm','ruin'].includes(wear)||
+        id==='snowpost'&&['frost','blizzard','collapse'].includes(wear),'房屋破损类型无效');
+      if(debris!=null){
+        check(wear&&Array.isArray(debris),name+' 室内杂物列表无效');
+        for(const entry of debris){
+          check(Array.isArray(entry),name+' 杂物记录无效');
+          const [model,dx,dz,turn=0,floor=1]=entry;
+          check(spills.has(model)&&[-1,0,1].includes(turn)&&[dx,dz].every(Number.isFinite)&&
+            Math.abs(dx)<rx-.5&&Math.abs(dz)<d-.5&&(floor===1||floor===2&&floors===2),name+' 杂物位置或类型无效')
+        }
+      }
+      if(gates){
+        check(gates.length===4&&Number.isInteger(northOffset),'门厅方向无效');
+        gates.forEach((span,k)=>{
+          const r=k%2?d:rx,mid=k===0?northOffset:0;
+          check(Number.isInteger(span)&&span>=0&&(!span||span%2===1)&&Math.abs(mid)+span/2<r,'门厅跨度无效');
+          for(let u=-r;u<=r;u++){
+            const a=x+[u,rx,u,-rx][k],b=z+[-d,u,d,u][k];
+            check((grid[b][a]===':')===(Math.abs(u-mid)<span/2),name+' 入口与门廊错位')
+          }
+        })
+      }
+      for(let j=-d;j<=d;j++)for(let i=-rx;i<=rx;i++){
+        const edge=Math.abs(i)===rx||Math.abs(j)===d;
+        check(edge?'#:'.includes(grid[z+j][x+i]):grid[z+j][x+i]==='i',name+' 墙体或地板不完整')
+      }
+    }
     const used = new Set();
     function mark(pos, name, indoor=false) {
       check(Array.isArray(pos) && pos.length === 2 && pos.every(Number.isInteger), `${name} 缺少整数坐标`);
       const [x, z] = pos;
-      check(indoor?grid[z]?.[x]==='i':['.', ':', '=','i'].includes(grid[z]?.[x]), `${name} 位于不可通行处 (${pos})`);
+      check(indoor?grid[z]?.[x]==='i':['.', ':', '=','i','f','m'].includes(grid[z]?.[x]), `${name} 位于不可通行处 (${pos})`);
       check(!used.has(String(pos)), `${name} 与其他标记重叠 (${pos})`);
       used.add(String(pos));
     }
     mark(map.spawn, '入口');
     mark(map.exit, '撤离点');
+    function rewards(loot,name){
+      check(loot && typeof loot === 'object' && !Array.isArray(loot), name+' 缺少奖励表');
+      for(const [item,count] of Object.entries(loot)){
+        check(items.has(item) && Number.isInteger(count) && count > 0, name+' 奖励无效 '+item);
+      }
+    }
+    for(const {model,x,z,w,d,heading,paint,damage,loot} of map.vehicles||[]){
+      const length={sedan:4,ambulance:5,boxTruck:7,flatbed:7}[model];
+      check(id==='tideport'&&[0,1,2,3].includes(heading)&&(heading%2?d:w)===length&&
+        (heading%2?w:d)===(length===7?3:2)&&['white','ivory','saffron','ocean','brick','plum'].includes(paint)&&
+        ['engine','glass','rust'].includes(damage),'废弃车辆的型号、朝向或尺寸无效');
+      rewards(loot,'废弃车辆 '+[x,z]);
+      check(Object.keys(loot).length,'废弃车辆没有物资 '+[x,z]);
+      for(let j=z;j<z+d;j++)for(let i=x;i<x+w;i++){
+        check(grid[j]?.[i]===':','车辆需要停在铺装路面 '+[i,j]);
+        mark([i,j],'废弃车辆')
+      }
+    }
     check(Array.isArray(map.objects) && Array.isArray(map.enemies), '缺少物件或敌人列表');
     for (const o of map.objects) {
       const {kind, x, z, loot} = o;
       check(objects.has(kind), `未知物件 ${kind}`);
+      if(kind==='container')check(storage.has(o.model),'容器缺少场景模型 '+[x,z]);
+      if(o.broken)check(kind==='lamp'&&o.roadside&&id==='tideport'&&['snappedLamp','bentLamp'].includes(o.broken)&&[-1,0,1].includes(o.turn),'断灯位置或朝向无效');
+      if(o.berth){
+        const [u,v,turn,boat]=o.berth;
+        check(kind==='prop'&&o.model==='mooring'&&[-1,0,1].includes(turn)&&['skiff','trawler','rescue'].includes(boat)&&
+          Math.hypot(u-x,v-z)<=5&&grid[Math.round(v)]?.[Math.round(u)]==='~','小船泊位无效 '+[x,z])
+      }
       if(kind==='friend'||o.keyNpc!=null)check(kind==='friend'&&o.keyNpc==='herbalist'&&id==='snowpost'&&!underground,'关键 NPC 的角色或地图无效');
-      mark([x, z], kind,kind==='station'||furniture.includes(kind));
+      if(o.storey!=null){
+        const h=map.houses?.find(b=>Math.abs(x-b.x)<b.w&&Math.abs(z-b.z)<b.d);
+        const valid=h?.decks?[2,-1,-2].includes(o.storey):h?.floors===2&&o.storey===2;
+        check(valid&&Number.isInteger(x)&&Number.isInteger(z)&&['lamp','prop','container'].includes(kind),'分层物件位置或类型无效');
+        const key=o.storey+':'+x+','+z;
+        check(!used.has(key),'同层物件重叠');
+        used.add(key)
+      }else mark([x, z], kind,kind==='station'||furniture.includes(kind));
       if(kind==='station'){
         check(!o.role||['weather','relay','ice','rescue','wind'].includes(o.role),'科考站类型无效');
         check(o.kit==null||[0,1,2].includes(o.kit),'科考站屋顶配件无效');
@@ -61,17 +169,14 @@
         if(i===x&&j===z)continue;
         check(grid[j]?.[i]==='H'&&map.elevation?.[j][i]===map.elevation?.[z][x],kind+' 需要平整的三格宽地基')
       }
-      if (equipment.includes(kind)||['crate', 'npc', 'radio', 'door', 'hatch', 'console','stairs','exit'].includes(kind)) check(typeof o.name === 'string' && o.name.trim(), `${kind} 缺少名称`);
+      if (equipment.includes(kind)||['container', 'npc', 'radio', 'door', 'hatch', 'console','stairs','exit'].includes(kind)) check(typeof o.name === 'string' && o.name.trim(), `${kind} 缺少名称`);
       if (['npc', 'radio', 'sign', 'console'].includes(kind)) check(typeof o.text === 'string' && o.text.trim(), `${kind} 缺少文本`);
       if (o.giftText != null) check(kind === 'npc' && typeof o.giftText === 'string' && o.giftText.trim(), '赠礼对话无效');
       if (kind === 'door') {
         check((underground ? o.key === 'signal' : ['brassKey', 'pass'].includes(o.key)) && typeof o.hint === 'string' && o.hint.trim(), `${o.name} 缺少钥匙或提示`);
       }
-      if (equipment.includes(kind)||['crate', 'npc', 'radio'].includes(kind)) {
-        check(loot && typeof loot === 'object' && !Array.isArray(loot), `${o.name} 缺少奖励表`);
-        for (const [item, count] of Object.entries(loot)) {
-          check(items.has(item) && Number.isInteger(count) && count > 0, `${o.name} 奖励无效 ${item}`);
-        }
+      if (equipment.includes(kind)||['container', 'npc', 'radio'].includes(kind)) {
+        rewards(loot,o.name);
       }
       if(kind==='stairs')check(o.name&&o.to?.length===2&&'i:='.includes(grid[o.to[1]]?.[o.to[0]]),'楼梯出口无效');
       if(kind==='prop')check(typeof o.model==='string','陈设缺少模型');
@@ -83,7 +188,7 @@
     if(map.events){
       check(map.events.some(e=>e.hot)&&map.events.some(e=>!e.hot),'缺少补给或警戒事件');
       for(const event of map.events){
-        check(map.objects.some(o=>o.kind==='crate'&&o.x===event.x&&o.z===event.z),'事件箱位置错误');
+        check(map.objects.some(o=>o.kind==='container'&&o.x===event.x&&o.z===event.z),'事件容器位置错误');
         for(const [k,n] of Object.entries(event.loot))check(items.has(k)&&Number.isInteger(n)&&n>0,'事件奖励无效 '+k);
       }
       check(map.crossings?.every(([x,z,end])=>x>=0&&end<w&&x<end&&z>0&&z<h-1&&grid[z].slice(x,end).includes('~')),'临时通路需横跨海面')

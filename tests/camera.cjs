@@ -246,7 +246,7 @@ for(let turn=0;turn<4;turn++){
     assert(closed.up>0&&open.up>0);
     assert.notDeepEqual(open.elevation,closed.elevation);
   }
-  for(const k of ['crate','door','radio','radioUsed','gym','alchemy','smithy','enchant','market']){
+  for(const k of ['container:files:0:closed','door','radio','radioUsed','gym','alchemy','smithy','enchant','market']){
     const mesh=Iso.model(k);
     assert(mesh.up>0&&mesh.r>0&&mesh.elevation.some(v=>v>0));
   }

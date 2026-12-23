@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {test}=require('node:test');
 global.window=global;
-for(const m of ['raster','skins','portraits','portrait-store','attacks','world','inventory','game','coop'])require('../src/'+m+'.js');
+for(const m of ['raster','skins','portraits','portrait-store','attacks','world','inventory','characters','quests','tutorial','phone','game','coop-sync','coop'])require('../src/'+m+'.js');
 const original=require('../examples/柚巴-动态立绘.json');
 const parse=data=>Skins.parse(JSON.stringify(data));
 test('portrait attachment survives model, wardrobe, and portable save round trips',()=>{
@@ -12,13 +12,13 @@ test('portrait attachment survives model, wardrobe, and portable save round trip
   const save=Inventory.prepare(World.initial());
   assert.equal(Object.hasOwn(save,'showPortrait'),false);
   assert.equal(Game.decode(save).showPortrait,undefined);
-  save.showPortrait=true;save.custom.push(skin);save.skin=Skins.builtins.length;
+  save.showPortrait=true;save.appearances.u1=skin;save.nextLook=2;
   const restored=Game.decode(JSON.parse(JSON.stringify(save)));
-  assert.deepEqual(restored.custom[0],skin);
+  assert.deepEqual(restored.appearances.u1,skin);
   assert.equal(Object.hasOwn(restored,'showPortrait'),false);
   const local={...Skins.modelOnly(skin),portraitId:1};
-  assert.equal(Game.decode({...save,custom:[local]}).custom[0].portraitId,undefined);
-  assert.equal(Game.decode({...save,custom:[local]},true).custom[0].portraitId,1)
+  assert.equal(Game.decode({...save,appearances:{u1:local}}).appearances.u1.portraitId,undefined);
+  assert.equal(Game.decode({...save,appearances:{u1:local}},true).appearances.u1.portraitId,1)
 });
 test('PNG, geometry, and face anchors are validated separately',()=>{
   const image=original.portrait.image;

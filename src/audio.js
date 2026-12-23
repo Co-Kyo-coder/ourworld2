@@ -231,6 +231,8 @@ window.Sound = (() => {
       case 'fail': tune([67,64,59,52],.21,.74,.1); break;
       case 'craft': blip(328,225,.12,.11); tune([76,83],.115,.38,.082); break;
       case 'friend': tune([71,74,69],.088,.34,.08); break;
+      case 'ring': tune([76,81,85],.092,.29); tune([76,81,85],.092,.29,.43); break;
+      case 'dial': tune([69,76],.095,.18); break;
       case 'punch': hiss(900,180,.12,.12); blip(170,65,.09,.06,.06); break;
       case 'slash': hiss(2200,280,.24,.21); blip(375,113,.13,.063); break;
       case 'cleave': hiss(3200,160,.28,.23); blip(510,86,.17,.09,.07); break;

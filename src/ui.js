@@ -4,9 +4,11 @@ window.Interface=(g)=>{
  const ico=k=>`<img draggable="false" src="${Icons.url(k)}">`;
  const btn=(text,go,cls='',disabled=false)=>`<button class="btn ${cls}" data-go="${go}" ${disabled?'disabled':''}>${text}</button>`;
  const tab=id=>`<button class="tab ${page===id?'selected':''}" aria-pressed="${page===id}" data-go="${id}">${ico(icon[id])}${title[id]}</button>`;
- const title={search:'搜刮物资',bag:'个人装备',house:'岛屿管理',craft:'制作',skins:'角色衣橱',friends:'岛民与救援',sail:'选择航线',map:'区域地图',journal:'行动记录',help:'航行手册',net:'联机好友',result:'航行记录',leave:'放弃本次行动',settings:'设置与存档',restore:'恢复岛屿存档'};
- const icon={search:'chest',bag:'bag',house:'house',craft:'hammer',skins:'shirt',friends:'people',sail:'ship',map:'map',journal:'book',help:'book',net:'people',result:'map',leave:'ship',settings:'gear',restore:'house'};
+ const title={search:'搜刮物资',bag:'个人装备',house:'岛屿管理',craft:'制作',skins:'外观管理',friends:'角色库',newLook:'导入角色',sail:'选择航线',map:'区域地图',journal:'行动记录',help:'航行手册',net:'联机好友',result:'航行记录',leave:'放弃本次行动',settings:'设置与存档',restore:'恢复岛屿存档'};
+ const icon={search:'search',bag:'bag',house:'house',craft:'hammer',skins:'shirt',friends:'people',newLook:'shirt',sail:'ship',map:'map',journal:'book',help:'book',net:'people',result:'map',leave:'ship',settings:'gear',restore:'house'};
  const {trees,skills,productionTrees}=World;
+ Object.assign(title,{arrival:'潮生岛',guide:'挚友',gift:'出发之前',quests:'任务册',phone:'海岛电话',calling:'海岛电话'});
+ Object.assign(icon,{arrival:'ship',guide:'heart',gift:'phone',quests:'book',phone:'phone',calling:'phone'});
  title.market=db.market;icon.market='coin';
  icon.blastFurnace='blastFurnace';
  title.talk='交谈';
@@ -33,21 +35,20 @@ window.Interface=(g)=>{
  }).replaceAll('</span><span','</span> · <span');
  const jobIcons={farm:'seed',craft:'hammer',trade:'coin'};
  const farmHelp='种地的居民会从仓库取出种子，自动播种、浇水，收获后把作物存回仓库。';
- const canvasName=(i,name=g.originalSkin(i).name)=>`<canvas width="40" height="40" data-skin="${i}"></canvas>${esc(name)}`;
+ const canvasName=(i,name=g.skin(i).name)=>`<canvas width="40" height="40" data-skin="${i}"></canvas>${esc(name)}`;
  let page='',saved=null,bar='',avatar=-1,refresh=0,miniTurn=-1,localMap=false,destination=0;
- let deletingSkin=null,wardrobeScroll=0;
  document.querySelectorAll('[data-icon]').forEach(n=>n.src=Icons.url(n.dataset.icon));
  document.querySelectorAll('[data-texture]').forEach(n=>n.style.setProperty('--texture','url('+Icons.url(n.dataset.texture)+')'));
  const touch=window.matchMedia?.('(pointer:coarse)');
  const steady=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  const fitting={yaw:.39,pitch:.31,pose:'idle',elapsed:0};
- function wardrobe(){
-   return '<div class="wardrobe"><div class="fitting">'+
+ function wardrobe(actions){
+   return '<div class="fitting">'+
      '<canvas id="modelViewer" width="140" height="118" aria-label="拖动旋转角色模型"></canvas>'+
-     '<b>'+esc(g.mySkin.name)+'</b>'+
+     '<b>'+esc(roster.outfit().name)+'</b>'+
      '<small>拖动旋转 · 双击复位</small>'+
      row([['idle','站立'],['walk','行走'],['sword','挥剑']].map(([key,label])=>btn(label,'pose:'+key,fitting.pose===key?'primary':'')).join(''))+
-     '</div>'
+     row(actions)+'</div>'
  }
  function drawModel(){
    const c=$('modelViewer');if(!c)return;
@@ -62,7 +63,7 @@ window.Interface=(g)=>{
    Iso.ellipse(ctx,70,base+1,radius,depth,'#426a7d');
    Iso.ellipse(ctx,70,base,radius-3,depth-1,'#2f5267');
    Iso.ellipse(ctx,70,base,swing?14:23,swing?4:6,'#1d3549');
-   Skins.draw(ctx,g.mySkin,70,base,{scale,dx:Math.sin(yaw),dy:Math.cos(yaw),pitch,time:t,
+   Skins.draw(ctx,roster.outfit(),70,base,{scale,dx:Math.sin(yaw),dy:Math.cos(yaw),pitch,time:t,
      moving:pose==='walk',weapon:swing?'sword':null,...(swing?Combat.preview(t):{})})
  }
  function initModel(){
@@ -111,6 +112,9 @@ window.Interface=(g)=>{
    setTimeout(()=>el.remove(),cue.thermometer!=null?3900:2200)
  }
  const packUI=PackUI(g,ui,{ico,btn,render,notice,esc,openIsland});
+ const tools={btn,ico,esc,open,render,notice,page:()=>page};
+ const story=window.StoryUI?.(g,{...tools,depart:()=>g.start(Maps[destination])});
+ const journal=window.QuestUI?.(g,tools),telephone=window.PhoneUI?.(g,tools);
  let management='jobs',jobFocus;
  let editingName=null;
  const herbalistName=()=>esc(g.residentName(World.herbalist));
@@ -119,7 +123,7 @@ window.Interface=(g)=>{
  const herbalistEffect=World.residentEffects(World.herbalist).map(effectDescription).join('');
  function jobEffects(f,post){
    const active=World.activeEffects(s,f,post);
-   return World.residentEffects(f.skin).map(e=>{
+   return World.residentEffects(f.id).map(e=>{
      const on=active.includes(e);
      return `<div class="resident-effect${on?' enabled':''}">${ico(e.item)}<div><strong>${e.name} · ${on?'已生效':'未生效'}</strong><br>${effectDescription(e)}</div></div>`
    }).join('')
@@ -131,33 +135,19 @@ window.Interface=(g)=>{
      e.preventDefault();e.stopPropagation();go(e.key==='Enter'?'saveName':'cancelName')
    }
  });
- function characters(people,section='all'){
-   const models=[...Skins.builtins,...s.custom];
+ function editor(c,status=''){
+   return editingName===c.id?`<div class="resident-edit">
+     <input id="residentName" aria-label="角色名字" value="${esc(c.name)}" maxlength="12" autocomplete="off">
+     ${btn('保存','saveName')}${btn('取消','cancelName','muted')}</div>`:
+     `<div class="resident-name">${esc(c.name)}${btn('改名','renameResident:'+c.id,'muted')}${status?'<small>'+status+'</small>':''}</div>`
+ }
+ const roster=Roster(g,{esc,ico,btn,row,open,page:()=>page,render,notice,wardrobe,download,editor});
+ function characters(section){
    const card=(i,buttons,active=false,status='',effects='')=>{
-     const name=g.residentName(i);
-     const label=editingName===i?`<div class="resident-edit">
-       <input id="residentName" aria-label="居民名字" value="${esc(name)}" maxlength="12" autocomplete="off">
-       ${btn('保存','saveName')}${btn('取消','cancelName','muted')}</div>`:
-       `<div class="resident-name">${esc(name)}${btn('改名','renameResident:'+i,'muted')}${status?'<small>'+status+'</small>':''}</div>`;
+     const label=editor(s.characters[i],status);
      return `<div class="avatar ${active?'active':''}">${canvasName(i,'')}${label}<div>${buttons}</div>${effects}</div>`
    };
    const group=items=>'<div class="avatars">'+items.join('')+'</div>';
-   if(!people){
-     if(deletingSkin){
-       const i=models.indexOf(deletingSkin);
-       return '<div class="inset skin-confirm">'+canvasName(i)+'<h2>从衣橱删除这款皮肤？</h2><p>'+
-         (s.skin===i?'你会换回默认皮肤「'+esc(Skins.builtins[0].name)+'」。':'')+
-         (s.queue.includes(i)?'该角色也会从待救名单中移除。':'')+
-         (s.friends.some(f=>f.skin===i)?'已入住的岛民会保留原来的外观和工作。':'')+
-         '删除后需要重新导入才能穿戴。</p>'+row(btn('取消','cancelDelete')+btn('确认删除','deleteSkin','warn'))+'</div>'
-     }
-     return wardrobe()+'<div class="collection"><h2>选择外观</h2>'+group(models.map((v,i)=>{
-       const worn=s.skin===i;
-       return `<div class="avatar ${worn?'active':''}">
-         <button class="outfit" data-go="skin:${i}" aria-pressed="${worn}" aria-label="${worn?'已穿戴':'穿戴'}${esc(v.name)}">${canvasName(i)}</button>
-         ${i>=Skins.builtins.length?btn('删除皮肤','askDelete:'+i,'remove-skin'):''}</div>`
-     }))+'<div class="skin-files">'+btn('导入皮肤','import')+btn('导出当前皮肤','exportSkin')+btn('开发包','kit')+'</div></div></div>'
-   }
    const shops=World.markets(s),staffed=shops.filter(o=>World.trader(s,o)).length,farmers=World.jobCount(s,'farm');
    const shopName=o=>db[o.kind]+(shops.length>1?' #'+o.stall:'');
    const residents=s.friends.map((f,j)=>{
@@ -169,11 +159,12 @@ window.Interface=(g)=>{
          const code=shops.length>1?'trade:'+o.stall:'trade';
          return `<button class="post${o===jobFocus?' focus-post':''}" data-go="worker:${j}:${code}" aria-pressed="${keeper===f}" ${keeper&&keeper!==f?'disabled':''}>${ico('coin')}${shopName(o)}</button>`
        }).join('');
-     return card(f.skin,`<div class="job-choices" role="group" aria-label="${esc(g.residentName(f.skin))}的工作">${choices}</div>`,false,post?shopName(post):f.job==='trade'?'等候空岗':World.jobs[f.job]||'待安排',jobEffects(f,post))
+     const status=post?shopName(post):f.job==='trade'?'等候空岗':World.jobs[f.job]||'待安排';
+     return card(f.id,`<div class="job-choices" role="group" aria-label="${esc(g.residentName(f.id))}的工作">${choices}</div>`,false,(f.id===s.story?.friend?'挚友 · ':'')+status,jobEffects(f,post))
    });
    const roster=shops.map(o=>{
      const f=World.trader(s,o);
-     return '<span class="'+(f?'':'vacant')+'">'+shopName(o)+'（'+o.x+'，'+o.z+'）· '+(f?esc(g.residentName(f.skin)):'空岗')+'</span>'
+     return '<span class="'+(f?'':'vacant')+'">'+shopName(o)+'（'+o.x+'，'+o.z+'）· '+(f?esc(g.residentName(f.id)):'空岗')+'</span>'
    }).join('');
    const waiting=!World.hasHerbalist(s);
    const jobs=residents.length?`<div class="work-list">
@@ -189,21 +180,19 @@ window.Interface=(g)=>{
    const queue=s.queue.map((i,q)=>card(i,
      '<small class="sub">'+(q?'排队 '+(q+1):'优先救援')+'</small>'+
      (q?btn('优先','priority:'+i):'')+btn('移出待救','removeCandidate:'+i,'muted'),!q));
-   const choices=models.map((v,i)=>i).concat(s.rescueModels.map((v,i)=>Game.rescueStart+i));
-   const available=choices.flatMap(i=>i===World.herbalist||s.queue.includes(i)||s.friends.some(f=>f.skin===i)?[]:
+   const choices=Characters.list(s).map(c=>c.id);
+   const available=choices.flatMap(i=>!Characters.available(s,i)||s.queue.includes(i)?[]:
      [card(i,btn('加入待救','candidate:'+i))]);
    const herbalist=herbalistName();
    const key=waiting?'<div class="key-rescue">'+card(World.herbalist,'',true)+
      '<div><strong>关键 NPC · 雪松哨站</strong><br>成功护送回岛前，每次都在曙光港西侧等候。<br>'+herbalistEffect+'</div></div>':
      '<p>关键 NPC · '+herbalist+'已入住。'+herbalistEffect+'</p>';
-   return '<div class="rescue">'+key+'<div class="row spread"><h2>通常 NPC · 待救 '+queue.length+'</h2>'+(section==='all'?'':btn('选择航线','sail'))+btn('导入角色','importResident','primary')+'</div>'+
-     '<small class="sub">导入角色 JSON 后优先救援，主角外观不变。</small>'+
+   return '<div class="rescue">'+key+'<div class="row spread"><h2>通常 NPC · 待救 '+queue.length+'</h2>'+btn('选择航线','sail')+btn('导入角色','importResident','primary')+'</div>'+
+     '<small class="sub">导入 JSON 后可选择仅保存外观，或创建新角色并优先救援。</small>'+
      (queue.length?group(queue):'<p>暂无待救居民。可从下方选择角色加入。</p>')+
-     (section==='all'?'':'<p>'+rescueTip+'</p>')+'</div><div class="candidates">'+
-     (available.length?'<h2>可加入待救名单</h2>'+group(available):'')+
-     (section==='all'&&residents.length?'<h2>常住岛民</h2>'+jobs:'')+'</div>'
+     '<p>'+rescueTip+'</p></div><div class="candidates">'+
+     (available.length?'<h2>可加入待救名单</h2>'+group(available):'')+'</div>'
  }
- const rescueGuide='<p>'+rescueTip+'联机时，只要有一方尚未救回关键 NPC，她就会在原地等候。救回通常 NPC 后，双方各自名单的第一人入住。</p>';
  function manageIsland(){
    const jobs=management==='jobs';
    return `<div class="homestead"><section class="island-home">${miniature('cabin')}
@@ -212,7 +201,7 @@ window.Interface=(g)=>{
      </section><section><div class="tabs">
        <button class="tab" aria-pressed="${jobs}" data-go="manage:jobs">安排工作　${s.friends.length}</button>
        <button class="tab" aria-pressed="${!jobs}" data-go="manage:rescue">居民救援　${s.queue.length+Number(!World.hasHerbalist(s))}</button>
-     </div>${characters(true,management)}</section></div>`+
+     </div>${characters(management)}</section></div>`+
      (g.has('cabin')?'':'<p>按 '+keyFor('hammer')+' 在「建筑」中重建木屋，即可继续研究岛屿科技。</p>')
  }
  // Locations are in sixths of the board. Only discovered nodes contribute edges and rows.
@@ -635,7 +624,7 @@ window.Interface=(g)=>{
        <div class="lots">${items}</div>
        ${buying?'<small>'+(stockNote||(arms||field?'每日零点换货 · 每种限购 '+World.stockMultiplier+' 组 · '+World.planChance*100+'% 概率上架图纸':herbalistName()+herbalistEffect))+'</small>':''}
      </section><div class="counter-pins">
-       <button class="clerk-name" data-go="manageClerk" title="安排工作">值守　${esc(g.residentName(clerk.skin))}</button>
+       <button class="clerk-name" data-go="manageClerk" title="安排工作">值守　${esc(g.residentName(clerk.id))}</button>
        ${selected?'<span class="price-tag">'+(buying&&!selected.left?'售罄':(buying?selected.price:selected.unit)+' 金')+'</span>':''}
      </div><div class="offer-pane">${detail()}</div></div>`
  }
@@ -687,15 +676,21 @@ window.Interface=(g)=>{
      </section></div>`
  }
  function atlas(r){
+   const mark=Quests.target(g);
    const controls=r?row(btn('全图','chart:all',localMap?'':'chosen')+btn('周边','chart:local',localMap?'chosen':'')+'<span id="coords"></span>'):'';
    return `<div class="chart-room"><section class="chart">${controls}<canvas id="atlas" width="520" height="396"></canvas></section>
      <section class="briefing"><h2>${r?esc(g.w.map.name):'潮生岛'}</h2>
-     <ul class="legend"><li>白箭头　我的位置</li>${g.peer?'<li>蓝点　队友</li>':''}
-     ${r?'<li>金箱　可搜刮物资</li><li>红点　敌人</li><li>'+(r.below?'青色标记　升降机':'绿箭头　撤离点')+'</li>'+(!r.below&&r.found?'<li>青色标记　'+(g.w.map.id==='tideport'?'隔离中心':'检修井')+'</li>':''):''}</ul>
-     ${r?'<p>'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>打开警戒货箱会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':!g.guest?row(btn('选择航线','sail','primary')+btn('岛屿管理','house')):''}
+     <ul class="legend">${mark?'<li>红旗　'+esc(mark.label)+'（'+Math.round(mark.x)+'，'+Math.round(mark.z)+'）</li>':''}<li>白箭头　我的位置</li>${g.peer?'<li>蓝点　队友</li>':''}
+     ${r?'<li>金色菱形　可搜刮物资</li><li>红点　敌人</li><li>'+(r.below?'青色标记　升降机':'绿箭头　撤离点')+'</li>'+(!r.below&&r.found?'<li>青色标记　'+(g.w.map.id==='tideport'?'隔离中心':'检修井')+'</li>':''):''}</ul>
+     ${r?'<p>'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>搜查警戒物资会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':!g.guest?row(btn('选择航线','sail','primary')+btn('岛屿管理','house')):''}
      </section></div>`
  }
  function content(){
+   if(page==='quests')return journal.content();
+   if(page==='phone')return telephone.screen();
+   if(page==='calling')return telephone.conversation();
+   const scene=story?.content(page);
+   if(scene!==undefined)return scene;
    if(Object.hasOwn(trees,page))return research();
    const r=g.run,locked=g.guest||!!r;
    switch(page){
@@ -704,23 +699,23 @@ window.Interface=(g)=>{
      case 'bag':return packUI.view();
      case 'house':return manageIsland();
      case 'craft':return production();
-     case 'skins':return characters(false);
-     case 'friends':return '<div class="roster">'+characters(true)+'</div>'+rescueGuide;
+     case 'skins':case 'friends':case 'newLook':return roster.content(page);
      case 'sail':return voyage();
      case 'map':return atlas(r);
      case 'journal':return (s.log.length?'<h2>最近航行</h2>'+s.log.slice(0,4).map(a=>'<p>'+esc(a.map)+' · '+esc(a.reason)+(!a.success?' · 遗失 '+Object.values(a.loot).reduce((n,x)=>n+x,0)+' 件':'')+(a.friend?' · '+esc(a.friend)+' 成为岛民':'')+'</p>').join(''):'')+
        '<h2>行动记录</h2>'+(recent.map(t=>'<p>'+esc(t)+'</p>').join('')||'<p>还没有行动记录。收获、建造或出航后可以在这里回看。</p>');
-     case 'help':return (r?'<p><strong>'+esc(g.w.map.name)+'</strong>　'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>打开警戒货箱会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':'')+
+     case 'help':return (r?'<p><strong>'+esc(g.w.map.name)+'</strong>　'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>搜查警戒物资会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':'')+
        `<h2>常用操作</h2>
        <div class="guide-keys"><span><kbd>WASD</kbd> 移动</span><span><kbd>Shift</kbd> 翻滚</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>F</kbd> 互动</span></div>
        <div class="guide"><details name="guide"><summary>${ico('map')}移动、视角与导航</summary>
        <p><strong>视角</strong>　移动鼠标让角色转向，WASD 可横移、后退。按住 Q 向左、E 向右缓慢旋转，松开即停。滚轮缩放。联机时各自控制视角。</p>
+       <p><strong>任务和教学</strong>　按 L 打开任务册，追踪目标或领取奖励。地图上的红旗指向当前目标。「教学提示」可随时关闭。按 P 使用挚友送的电话，接听和回拨都不影响任务进度。</p>
        <p><strong>导航</strong>　远征时按 Tab 查看北朝上的全图或周边。沿路灯可走过山口，科考站可直接从南门走入，靠近仪器和物资按 F。被山峰挡住时，按 Q 或 E 转动镜头。</p>
        <p><strong>科考站</strong>　红顶测气象，碟形天线接收短波，蓝色拱顶存放冰芯，十字屋顶提供医疗物资，风机下能找到零件。温度、风速和气压分别以 °C、m/s 和 hPa 计。打开行动记录可回看观测值、物资和电台线索。</p>
        <p><strong>移动</strong>　按任一 Shift 沿移动方向翻滚，原地时向面朝的方向翻滚。每次消耗 32 体力，翻滚期间短暂无敌。按空格跳上家园的一格台阶。</p>
        </details><details name="guide"><summary>${ico('bag')}背包与快捷栏</summary>
        <p><strong>背包</strong>　B 或头像打开个人页。点物品查看详情，再点空格放下。点「移动」可收起浮窗，也可以直接拖动。R 旋转，拆分后选空格，拖到同类物品上可合并。负重上限 30 kg，换包时物品自动转入新包，放不下或超重时无法更换。旧空包优先收入新包，空间或剩余负重不足时留在脚边。空包占 4～8 格，可放进背包、仓库或其他容器。装有物品时须先清空才能收纳。卸下后保留六格随身栏，背包和包内物资留在脚边。靠近按 F 存取、捡起或换上。头盔和盔甲卸下时若放不下，也会掉在脚边。</p>
-       <p><strong>装备</strong>　点击模型可转身。左侧可穿戴头盔、盔甲和背包，饰品位暂未开放。回岛后点击「衣橱」换装。</p>
+       <p><strong>装备</strong>　点击模型可转身。左侧可穿戴头盔、盔甲和背包，饰品位暂未开放。回岛后点击「外观」换装。</p>
        <p><strong>出征物品</strong>　按 B，将任意道具或武器拖入出征格，也可先选物品再点格子。右键或连点同格清除。点「清空」或按空格对应的快捷键可切换空手，靠近敌人用左键或 J 出拳。岛上点「全部出征格」可提前配置。</p>
        <p>出征格初始为空，1、2、3、4 在家园和远征时共用。快捷栏用一个拳头代表空位，按任一空位对应的键都能切换空手。每种物品只能绑定一格，重新绑定会清空原格。${keyFor('hammer')} 建造，V 管理岛屿，C 换装，N 联机，Tab 查看区域。</p>
        <p><strong>快速转移</strong>　容器和仓库两侧都有「一键转移」和「一键堆叠」。在「取到背包」或「存入容器」下选择操作。转移会先合并同类物品，再用空格。堆叠只补对面已有的物品堆。批量存入包括随身栏，保留手持武器和穿戴装备。空间或负重不足时，剩余物品留在原处。</p>
@@ -731,7 +726,7 @@ window.Interface=(g)=>{
        <p><strong>仓库</strong>　在木屋科技树中解锁后，按 ${keyFor('hammer')} 建造，每座 120 格。同高度共边的仓库相连，靠近任一座按 F 打开整组。可直接换上仓库中的空包。按 ${keyFor('carry')} 搬迁时物品随仓库移动，清空后可拆除。建造、种植和制作会从已建仓库补足材料。</p>
        <p><strong>道具</strong>　白色普通、绿色优良、蓝色稀有、紫色史诗、金色传说。在背包中选中物品查看模型，选择数量后可丢下。靠近一组地面物品按 F 直接拾取，多组时打开「附近物资」，取走最后一组后自动关闭。地上的背包和残骸可单独打开。</p>
        <p><strong>工艺品</strong>　把描金瓷瓶、翡翠鲸雕或鎏金怀表放进出征格，按对应快捷键或点快捷栏选中。在自己的岛上，左键点空地摆放，按 ${keyFor('carry')} 搬运，靠近按 F 收回。也可在背包中点「放置」。远征时只能丢下，左键仍可攻击。选中后右键丢下 1 件。家园中可连续放置同类物品，直到用完、按 Esc 或切换工具。触屏点空地摆放，点快捷栏上方的「丢下 ×1」或「取消」操作。</p>
-       </details><details name="guide"><summary>${ico('chest')}搜刮、贸易与科技</summary>
+       </details><details name="guide"><summary>${ico('search')}搜刮、贸易与科技</summary>
        <p><strong>搜刮</strong>　按 F 打开容器，物品依次显现，已显现的可以立即拿走。点选容器里的物品，可直接穿戴护具、换包、使用药品或取出并手持武器。容器、随身栏和背包可双向拖动，放到同类物品上可堆叠，也可以先选数量再点目标格。未取走的物品留在原处。</p>
        <p><strong>科技与制作</strong>　按 ${keyFor('hammer')} 选择建造，靠近铁匠铺、枪械厂、炼药桌或附魔台按 F。「科技树」显示已学和下一步可研究的节点。选中配方，用「−」「＋」或「最大」设定批数，按「制作」扣料排队。同类设施共用队列，离开后继续制作。未完成可取消退料，完成后点「收取」或「全部收取」，背包装不下的成品会保留。</p>
        <p><strong>贸易站</strong>　每座站各需一名居民值守。靠近空岗按 F 安排工作，营业时按 F 查看柜台，点击姓名牌可以换岗。普通贸易站每天零点轮换 4～6 种限量商品。背包详情和「全部报价」显示单件收购价，涨跌幅以基准价为参照。当天价格固定，卖出的数量会影响接下来三天的行情。手持和穿戴中的装备需先卸下。</p>
@@ -748,7 +743,7 @@ window.Interface=(g)=>{
        <p><strong>${db.anchor}</strong>　${skills.anchor.effect}每次掷出消耗 1 点耐久，撤离前记得捡回。</p>
        <p><strong>弓弩蓄力</strong>　按住左键、J 或触屏攻击键蓄力，松手发射。蓄力越久，箭飞得越快。蓄满时武器闪光并轻颤，继续按住可以等待时机。翻滚或换武器可取消蓄力。</p>
        </details><details name="guide"><summary>${ico('house')}岛屿生活与建造</summary>
-       <p><strong>居民救援</strong>　关键 NPC ${herbalistName()} 在雪松哨站的曙光港西侧等候，成功护送回岛前每次都会出现。${rescueTip}按 I 或从木屋「居民救援」导入角色 JSON，导入后排在首位。未遇到或护送失败时，名单保留。在「居民救援」和「安排工作」中可点「改名」。按 C 打开独立的角色衣橱更换主角外观。</p>
+       <p><strong>居民救援</strong>　关键 NPC ${herbalistName()} 在雪松哨站的曙光港西侧等候，成功护送回岛前每次都会出现。${rescueTip}按 I 或从木屋「居民救援」导入角色 JSON，选择创建角色后排在首位。未遇到或护送失败时，名单保留。按 I 可为任意角色改名、换外观，按 C 可直接为自己换装。每套外观只能由一个人使用。</p>
        <p><strong>搬运</strong>　X，左键拿起工艺品、树木、设施或地表方块，再点一次放下。蓝绿色可放，红色不可放。放下前原位保留，右键、Esc 或换工具取消。物件保留原尺寸，码头和船固定。</p>
        <p><strong>特殊设施</strong>　在木屋科技树中，解锁枪械厂需要《${db.blueprint}》，解锁高炉需要《${db.blastPlan}》，解锁温室需要聚光镜片。材料可放在背包或仓库中。</p>
        <p><strong>高炉与采集</strong>　岛屿 1 级后可研究高炉。按 ${keyFor('hammer')} 单独建造高炉，靠近按 F 冶炼精钢。学会短剑后，可用 1 精钢和 1 木材研究精钢长刀。简易采集装置是铁匠铺的起始工艺，消耗 1 精钢即可解锁。制作后随身携带，远征时靠近资源按 F 开始采集。灌木需 1.2 秒，树木 1.6 秒，石块 2 秒，矿石 2.4 秒。完成一次消耗 1 点耐久，耗尽后装置损坏。移动、攻击、受击或再按 F 会中断采集。</p>
@@ -759,9 +754,9 @@ window.Interface=(g)=>{
        <p><strong>地形</strong>　${keyFor('pick')} 持镐左键下挖，地下右键横挖。选中草土块，像工艺品一样从背包点「放置」或使用快捷格。左键堆高或沿岸填海，点「改为补平」可按脚下高度铺设。地下自动剖开顶层，按 R 回岛心。</p>
        </details></div>`;
      case 'settings':return '<h2>画面与声音</h2>'+combatSettings()+
-       '<h2>岛屿存档</h2><p>本机自动保存。离线版与联机版可通过存档迁移进度，不含好友码和联机账户。</p>'+
+       '<h2>岛屿存档</h2><p>'+(g.profile?'岛屿和导入角色保存在当前账号。<strong id="saveStatus">'+esc(g.profile.message)+'</strong>':'游客自动保存到本机。')+' 导出的存档不含好友码和联机账户。</p>'+
        row(btn('导出存档','save')+btn('导入存档','load','',locked||g.peer));
-     case 'restore':return '<p>用导入的岛屿覆盖本机存档？当前存档会先下载备份。</p>'+row(btn('取消','settings')+btn('备份并恢复','confirmRestore','warn'));
+     case 'restore':return '<p>用导入的岛屿覆盖'+(g.profile?'此账号的服务器':'本机')+'存档？当前存档会先下载备份。</p>'+row(btn('取消','settings')+btn('备份并恢复','confirmRestore','warn'));
      case 'net':return online();
      case 'result':{
        const a=s.log[0];return `<div class="return-log">
@@ -773,13 +768,28 @@ window.Interface=(g)=>{
    }
    return ''
  }
+ function loginPanel(){
+   const auth=Net.auth;
+   if(!auth?.google)return '';
+   const locked=!!(g.run||g.peer||Net.state.room);
+   const hint=locked?'结束联机和远征后可切换账号。':auth.account?'换设备登录可找回好友、岛屿进度和导入角色。'+(g.profile?.message||''):
+     '登录后岛屿和导入的角色保存到服务器。游客有独立的本机存档。';
+   const button=auth.account?btn('退出登录','googleAuth','',auth.busy||locked):
+     '<button class="google-login" data-go="googleAuth" '+(auth.busy||locked?'disabled':'')+'>使用 Google 账号登录</button>';
+   return '<div class="login-panel"><div class="row"><strong>'+esc(auth.account?.label||(auth.required?'联机账号':'游客'))+'</strong>'+button+'</div>'+
+     '<p>'+hint+'</p><div role="status">'+esc(auth.busy?'请稍候…':auth.message)+'</div></div>'
+ }
  function online(){
-   const n=Net.state;if(!n.online)return `<div class="offline">
+   const n=Net.state;
+   if(!n.online&&Net.auth?.google)return '<div class="offline"><div>'+ico('ship')+
+     '<h2>'+(Net.auth.required&&!Net.auth.account?'登录后开启联机':'连接联机服务')+'</h2></div><section>'+
+     loginPanel()+row(btn('返回游戏','close','primary'))+'</section></div>';
+   if(!n.online)return `<div class="offline">
      <div>${ico('ship')}<h2>${location.protocol==='file:'?'当前是离线版':'尚未连接联机服务'}</h2></div>
      <section><h2>邀请好友出航</h2><p>在完整项目目录双击「联机启动.cmd」或运行 <code>node server.cjs</code>。两位玩家在同一局域网打开服务窗口显示的同一个网址。</p>
      <p>互加好友后，申请拜访。岛主同意后就能一起出航。可在存档设置中迁移单机进度。</p>
      ${row(btn('返回游戏','close','primary')+btn('存档设置','settings'))}</section></div>`;
-   let html=`<div class="online"><section><strong>我的好友码</strong><code>${esc(n.id)}</code>${row('<input id="nick" aria-label="昵称" maxlength="12" value="'+esc(n.name)+'" placeholder="昵称">'+btn('改名','rename'))}`;
+   let html=`<div class="online"><section>${loginPanel()}<strong>我的好友码</strong><code>${esc(n.id)}</code>${row('<input id="nick" aria-label="昵称" maxlength="12" value="'+esc(n.name)+'" placeholder="昵称">'+btn('改名','rename'))}`;
    if(n.room)html+='<h2>'+esc(n.room.peer.name)+(g.guest?' 的岛屿':' 正在做客')+'</h2><p>岛主可按 M 选择双人航线。做客期间可自由参观，家园设施由岛主操作。联机打开菜单时游戏继续运行。</p>'+row(btn('回到游戏','close','primary')+btn(g.run?'放弃行动':'结束联机',g.run?'leave':'net-leave','warn')+(!g.guest&&!g.run?btn('双人出航','sail'):''));
    if(!n.room)html+=row('<input id="code" aria-label="好友码" maxlength="7" inputmode="numeric" placeholder="对方的 7 位好友码">'+btn('添加好友','add','primary'));
    html+='</section><section>';
@@ -800,7 +810,8 @@ window.Interface=(g)=>{
    const r=g.run;
    return `<div class="handbook"><nav aria-label="游戏菜单">
      ${btn('继续游戏','close','primary')}${tab('help')}${tab('journal')}${tab('settings')}
-     ${!r&&!g.guest?btn(ico('house')+'岛屿管理','house'):''}
+     ${s.story?tab('quests')+(Phone.ready(s)?tab('phone'):''):''}
+     ${!r&&!g.guest?btn(ico('house')+'岛屿管理','house')+tab('friends'):''}
      ${btn(ico('people')+'联机好友','net')}
      ${r?btn('放弃行动','leave','warn'):''}
      </nav><section>${body}</section></div>`
@@ -823,7 +834,7 @@ window.Interface=(g)=>{
        <div aria-live="polite">${esc(lines[line])}</div>
        <button class="reply" data-go="advance"><kbd>F</kbd> ${last?'结束交谈':'继续'} ▸</button></div>`;
      for(const face of ui.querySelectorAll('[data-speaker]'))
-       Skins.draw(face.getContext('2d'),Skins.builtins[3],24,59,{scale:1.37,pitch:.12,dx:.27,dy:1});
+       Skins.draw(face.getContext('2d'),Skins.speaker(g.talk),24,59,{scale:1.37,pitch:.12,dx:.27,dy:1});
      return
    }
    ui.classList.toggle('packing',page==='bag'||page==='search');
@@ -841,8 +852,9 @@ window.Interface=(g)=>{
    const book=['help','settings','journal'].includes(page);
    const controls=page==='bag'?packUI.header():paired?stationTabs(kind):'';
    const topic=`<div class="topic">${ico(book?'book':techIcon(icon[kind]||icon[page]))}<h1>${book?'潮汐小岛':heading}</h1></div>`;
-   ui.innerHTML=`<header>${topic}${controls}<button class="close" data-go="close" aria-label="关闭">×</button></header>`+(book?handbook(body):body);
-   for(const c of ui.querySelectorAll('[data-skin]'))Skins.draw(c.getContext('2d'),g.originalSkin(+c.dataset.skin),20,35,{time:1,scale:.8,pitch:.29,dx:.38,dy:1});
+   ui.innerHTML=(page==='arrival'?'':`<header>${topic}${controls}<button class="close" data-go="close" aria-label="关闭">×</button></header>`)+(book?handbook(body):body);
+   story?.draw(ui);roster.draw(ui);
+   for(const c of ui.querySelectorAll('[data-skin]'))Skins.draw(c.getContext('2d'),g.skin(+c.dataset.skin),20,35,{time:1,scale:.8,pitch:.29,dx:.38,dy:1});
    for(const c of ui.querySelectorAll('[data-loadout]'))packUI.drawHero(c);
    for(const c of ui.querySelectorAll('[data-preview]')){
      const map=Maps[+c.dataset.preview],p={x:map.spawn[0],z:map.spawn[1],dx:1,dz:0};
@@ -850,6 +862,13 @@ window.Interface=(g)=>{
      Mini.draw(c,{w,p,t:0},true)
    }
    if($('atlas'))drawAtlas();
+   if(page==='quests'){
+     const selected=ui.querySelector('.quest-row[aria-pressed=true]');
+     if(selected){
+       const nav=selected.parentElement;
+       if(nav.scrollWidth>nav.clientWidth)nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.offsetWidth)/2
+     }
+   }
    if(page==='skins')initModel();
    if(ui.querySelector('canvas[data-mini]'))drawMiniatures(ui);
    if(boards[page])drawPattern();
@@ -861,16 +880,41 @@ window.Interface=(g)=>{
  }
  function drawAtlas(){
    Mini.draw($('atlas'),g,true,localMap);
-   if($('coords'))$('coords').textContent='北朝上　'+g.w.map.name+'　('+Math.round(g.p.x)+', '+Math.round(g.p.z)+')'
+   const room=g.w.houseAt?.(g.p.x,g.p.z);
+   const {x,z}=g.p;
+   if($('coords'))$('coords').textContent='北朝上　'+(room?floorName(room):g.w.map.name)+'　('+Math.round(x)+', '+Math.round(z)+')'
+ }
+ function floorName(h){
+   if(h.decks){
+     const tier=g.p.y/World.flight.top+2;
+     return h.name+' · '+(Number.isInteger(tier)?h.decks[tier]:
+       h.decks[Math.floor(tier)]+' ↔ '+h.decks[Math.ceil(tier)]+' 楼梯')
+   }
+   if(!h.loft)return h.name;
+   return h.name+(g.p.y<.01?' · 一楼':g.p.y<World.flight.top-.01?' · 楼梯':' · 二楼 '+h.loft)
  }
  let returnFocus,fromEquipment=false;
  function open(next,facility){
+   if(page==='arrival'&&!s.story&&next!=='arrival')return;
+   if(next==='arrival'&&s.story)return;
+   if(['quests','guide','gift','phone','calling'].includes(next)&&!s.story)return;
+   if(next==='calling'&&!telephone?.connected())return;
+   if(next==='sail'&&facility?.route){
+     const i=Maps.findIndex(m=>m.id===facility.route);if(i>=0)destination=i
+   }
+   if(next==='phone'&&!Phone.ready(s))return notice('第一次出航前，挚友会送你一部电话',{phone:null},'出航前获得电话');
+   if((next==='guide'||next==='gift')&&(g.run||g.guest))return;
    if(next==='build'){
      if(g.run||g.guest)return;
      if(page)open('');
      return g.select('hammer')
    }
    if(next&&!Object.hasOwn(title,next)&&next!=='close')return;
+   if(page==='newLook'&&(!next||next==='close')){
+     next=roster.back();
+     if(next==='skins')facility=roster.selection()
+   }
+   if(next==='newLook'&&!roster.hasPending())return;
    if(page==='skins'&&fromEquipment&&(!next||next==='close'))next='bag';
    if(World.isMarket(next))next='market';
    if(Object.hasOwn(trees,next)&&(facility?.kind!==next||!g.w.objects.includes(facility)))return;
@@ -881,7 +925,7 @@ window.Interface=(g)=>{
    jobFocus=next==='house'&&World.isMarket(facility?.kind)?facility:null;
    if(next==='craft'&&(!facility||!g.w.objects.includes(facility)||
      !productionTrees.includes(facility.kind)&&facility.kind!=='blastFurnace'))return;
-   deletingSkin=null;editingName=null;
+   editingName=null;
    if(next==='search'&&!g.container)return;
    if(next==='talk'){
      if(!g.talk||!g.run)return;
@@ -904,13 +948,13 @@ window.Interface=(g)=>{
    if(facility!==workstation)selectedPlan='';
    packUI.reset();ui.classList.remove('packing','searching','storing');
    if(!next||next==='close'){
-     page='';veil.hidden=true;g.paused=false;ui.innerHTML='';
+     page='';telephone?.onOpen(page);veil.hidden=true;g.paused=false;ui.innerHTML='';
      returnFocus?.focus({preventScroll:true});returnFocus=null;return
    }
    if(!page)returnFocus=document.activeElement;
    if(!g.display||g.run)g.cancelWork();
-   if((g.run||g.guest)&&['house','craft','skins','friends','sail','market',...Object.keys(trees)].includes(next))next=g.run?'map':'net';
-   if(next==='house'&&page!=='cabin'&&page!=='house')management='jobs';
+   if((g.run||g.guest)&&['house','craft','skins','friends','newLook','sail','market',...Object.keys(trees)].includes(next))next=g.run?'map':'net';
+   if(next==='house'&&page!=='cabin'&&page!=='house'&&page!=='newLook')management='jobs';
    if(next==='market'){
      marketTab='shelf';marketItem=marketFilter='';marketRank=undefined;
      g.counter={station:facility,clerk:World.trader(s,facility)};
@@ -923,7 +967,9 @@ window.Interface=(g)=>{
    if(next==='cabin'&&islandSelection==null)islandSelection=s.level;
    workstation=next==='craft'||productionTrees.includes(next)?facility:null;
    fromEquipment=page==='bag'&&next==='skins';
-   localMap=false;page=next;veil.hidden=!!g.counter;g.paused=true;$('toasts').replaceChildren();ui.scrollTop=0;render();
+   localMap=false;page=next;roster.enter(page,facility);story?.onOpen(page);telephone?.onOpen(page);
+   if(page==='quests')journal?.onOpen();
+   veil.hidden=!!g.counter;g.paused=true;$('toasts').replaceChildren();ui.scrollTop=0;render();
    ui.focus?.({preventScroll:true});Sound.play('click')
  }
  function download(name,data){
@@ -931,6 +977,7 @@ window.Interface=(g)=>{
  }
  function go(code){
    let [a,k,tool,postId]=code.split(':');
+   if(story?.action(a,k)||telephone?.action(a,k)||journal?.action(a,k)||roster.action(a,k))return;
    if((k===undefined&&Object.hasOwn(title,a))||a==='close')return open(a);
    if(a.startsWith('net-')){Net.act(a.slice(4),k);return}
    switch(a){
@@ -961,7 +1008,7 @@ window.Interface=(g)=>{
        render();return
      }
      case 'renameResident':
-       if(!['house','friends'].includes(page))return;
+       if(!['house','friends','skins'].includes(page))return;
        editingName=+k;render();$('residentName')?.select();return;
      case 'saveName':
        if(editingName===null||!g.renameResident(editingName,$('residentName').value))return;
@@ -1025,6 +1072,9 @@ window.Interface=(g)=>{
        if(page==='sail'&&Maps[+k]){destination=+k;render()}
        return;
      case 'pose':fitting.pose=k;fitting.elapsed=0;render();return;
+     case 'googleAuth':
+       if(['net','arrival'].includes(page)&&!g.run&&!g.peer&&(Net.auth.account||page==='arrival'||g.save()))Net.changeLogin();
+       return;
      case 'rename':Net.act('rename',$('nick').value.trim());return;
      case 'add':Net.act('add',$('code').value.trim());return;
      case 'slot':slot(k);return;
@@ -1033,18 +1083,9 @@ window.Interface=(g)=>{
        return;
      case 'dropCollectible':g.dropCollectible();return;
      case 'cancelDisplay':g.cancelDisplay();return;
-     case 'import':if(page==='skins')$('inSkin').click();return;
+     case 'import':if(page==='skins'||page==='arrival')$('inSkin').click();return;
      case 'importResident':if(rescuePage())$('inResident').click();return;
-     case 'askDelete':
-       wardrobeScroll=ui.scrollTop;
-       deletingSkin=s.custom[Number(k)-Skins.builtins.length];
-       render();ui.scrollTop=0;return;
-     case 'cancelDelete':case 'deleteSkin':{
-       const index=s.custom.indexOf(deletingSkin);
-       if(a==='deleteSkin'&&index>=0)g.action('deleteSkin',Skins.builtins.length+index);
-       deletingSkin=null;render();ui.scrollTop=wardrobeScroll;return}
      case 'kit':download('Tidehaven-SkinKit.zip',window.SKIN_KIT);return;
-     case 'exportSkin':download('Tidehaven-'+g.mySkin.name+'.json',g.mySkin);return;
      case 'save':download('Tidehaven-save.json',s);return;
      case 'load':$('inSave').click();return;
      case 'confirmRestore':
@@ -1069,71 +1110,62 @@ window.Interface=(g)=>{
      default:
        if(a==='learn'&&(skills[k]?.building!==page||!revealed(k)))return;
        if(a==='learn'&&k==='furnace')pattern=k;
-       g.action(a,['skin','priority','candidate','removeCandidate'].includes(a)?Number(k):k);
-       if(a==='skin'&&fromEquipment)open('bag');
-       else if(a==='home'||a==='sleep')open('');else render()
+       g.action(a,['priority','candidate','removeCandidate'].includes(a)?Number(k):k);
+       if(a==='home'||a==='sleep')open('');else render()
    }
    bar=''
  }
  async function restoreSave(data){
+   if(g.restoring)return;
    try{
-     for(const skin of data.custom)await PortraitStore.prepare(skin.portrait);
+     for(const skin of Object.values(data.appearances))await PortraitStore.prepare(skin.portrait,!g.profile);
      if(saved!==data||page!=='restore'||g.peer||g.run)return;
-     download('Tidehaven-backup.json',s);Game.persist(data);g.restoring=true;
-     for(const skin of s.custom)PortraitStore.discard(skin.portrait);
+     download('Tidehaven-backup.json',s);
+     if(g.profile){
+       g.restoring=true;ui.inert=true;
+       if(!await g.profile.replace(data)){
+         g.restoring=false;ui.inert=false;
+         notice('未能确认云存档，请刷新检查');return
+       }
+     }else{
+       Game.persist(data);g.restoring=true;
+       for(const skin of Object.values(s.appearances))PortraitStore.discard(skin.portrait)
+     }
      location.reload()
-   }catch{notice('未能恢复，请检查存档文件和本机空间')}
+   }catch{g.restoring=false;ui.inert=false;notice('未能恢复，请检查存档文件和可用空间')}
  }
  const rescuePage=()=>page==='friends'||page==='house'&&management==='rescue';
- $('inResident').onchange=async e=>{
-   const file=e.target.files[0];if(!file)return;e.target.value='';
+ $('inResident').onchange=$('inSkin').onchange=async e=>{
+   const file=e.target.files[0],source=page,step=s.setup?.step;
+   if(!file)return;
+   e.target.value='';
+   let added;
    try{
      if(file.size>Skins.maxFile)throw Error('角色文件不能超过 3 MiB');
-     const model=Skins.modelOnly(Skins.parse(await file.text()));
-     if(!rescuePage()||g.run||g.guest)return;
-     const signature=JSON.stringify(model);
-     const same=m=>JSON.stringify(Skins.modelOnly(m))===signature;
-     const existing=s.rescueModels.findIndex(same);
-     const id=existing>=0?Game.rescueStart+existing:Skins.builtins.findIndex(same);
-     if(id>=0){
-       if(s.friends.some(f=>f.skin===id))return notice('该角色已入住');
-       if(id===World.herbalist)return notice('关键 NPC 在雪松哨站等候',{people:null});
-       g.action(s.queue.includes(id)?'priority':'candidate',id)
-     }else{
-       if(s.rescueModels.length>=Game.maxCustom)throw Error('已导入 '+Game.maxCustom+' 位救援角色');
-       s.queue.unshift(Game.rescueStart+s.rescueModels.length);s.rescueModels.push(model);
-       g.changed();
-       if(g.failed){s.rescueModels.pop();s.queue.shift();throw Error('存档空间不足，角色未导入')}
-     }
-     render();ui.scrollTop=0;notice(model.name+' 已排在待救首位',{people:null})
-   }catch(err){notice(err.message)}
- };
- $('inSkin').onchange=async e=>{
-   const f=e.target.files[0];if(!f)return;e.target.value='';
-   try{
-     if(f.size>Skins.maxFile)throw Error('皮肤文件不能超过 3 MiB');
-     if(s.custom.length>=Game.maxCustom)throw Error('本机已存 '+Game.maxCustom+' 个自定义角色');
-     const skin=Skins.parse(await f.text());
-     await PortraitStore.prepare(skin.portrait);
-     if(s.custom.length>=Game.maxCustom||g.run||g.guest||page!=='skins'){
-       PortraitStore.discard(skin.portrait);throw Error('衣橱不可用或已满')
-     }
-     const previous=s.skin;
-     s.custom.push(skin);const id=s.custom.length+Skins.builtins.length-1;
-     g.action('skin',id);
-     if(g.failed){
-       s.custom.pop();PortraitStore.discard(skin.portrait);
-       g.action('skin',previous);
-       throw Error('存档空间不足，皮肤未导入')
-     }
-     render();notice('已导入 '+skin.name,{shirt:null,check:null})
-   }catch(err){notice(err.message)}
+     const model=Skins.parse(await file.text());
+     if(page!==source||g.run||g.guest)return;
+     if(source==='arrival'){
+       if(s.setup?.step!==step||step===3)return;
+       const known=Characters.findLook(s,model),actor=known&&Characters.owner(s,known);
+       if(known&&!Characters.starters(s,step===2).includes(actor?.id??known))throw Error('该外观已使用或属于不可选角色');
+       if(!known&&model.portrait){
+         await PortraitStore.prepare(model.portrait,!g.profile);
+         added=model.portrait;
+         if(page!==source||s.setup?.step!==step){PortraitStore.discard(added);return}
+       }
+       const {look}=Characters.importLook(g,model,false);
+       added=null;
+       story.imported(actor?.id??look)
+     }else if(rescuePage()||source==='skins')roster.beginImport(model)
+   }catch(err){if(added)PortraitStore.discard(added);notice(err.message)}
  };
  $('inSave').onchange=async e=>{
    const f=e.target.files[0];if(!f)return;e.target.value='';
    try{
-     if(f.size>3500000+Game.maxCustom*Skins.maxFile)throw Error();
-     const data=Game.decode(JSON.parse(await f.text()));World.home(data);
+     if(f.size>8*1024*1024+Characters.limit*Skins.maxFile)throw Error();
+     const raw=JSON.parse(await f.text());
+     if(raw?.version!==2)return notice('旧版岛屿存档已停用，请选择新版存档');
+     const data=Game.decode(raw);World.home(data);
      saved=data;open('restore')
    }catch{notice('无法读取这份岛屿存档')}
  };
@@ -1283,6 +1315,8 @@ window.Interface=(g)=>{
      return
    }
    miniTurn=Iso.turn;refresh=.09;
+   if(!s.story&&!page&&!g.run&&!g.guest&&story)open('arrival');
+   story?.update();journal?.update();telephone?.update();
    if(page==='craft'&&craftTimer!==null){
      const now=Date.now();
      for(const t of ui.querySelectorAll('[data-deadline]'))setText(t,Math.max(0,Math.ceil((t.dataset.deadline-now)/1000))+' 秒')
@@ -1300,11 +1334,11 @@ window.Interface=(g)=>{
    if(light.src!==src)light.src=src;
    clock.title=weather.visibility===1?weather.name:w.home?(weather.rain>=.1?'雨水自动浇灌已播种的农田':weather.fog?'浓雾降低室外能见度':weather.name):
      '室外远程辅助瞄准和敌人警戒距离为平时的 '+Math.round(weather.visibility*100)+'%';
-   const station=w.roomAt?.(p.x,p.z);
-   setText($('mini').querySelector('span'),station?station.name:r?w.map.name:p.y<0?'地下 '+(-p.y)+' 层':g.guest?'好友小岛':'潮生岛');
+   const station=w.roomAt?.(p.x,p.z)||w.houseAt?.(p.x,p.z);
+   setText($('mini').querySelector('span'),station?floorName(station):r?w.map.name:p.y<0?'地下 '+(-p.y)+' 层':g.guest?'好友小岛':'潮生岛');
    Mini.draw($('mini').querySelector('canvas'),g);
    if(page==='map'&&$('atlas'))drawAtlas();
-   if(avatar!==s.skin){let c=$('portrait').querySelector('canvas'),ctx=c.getContext('2d');ctx.clearRect(0,0,36,36);Skins.draw(ctx,g.mySkin,18,38,{time:1,scale:.88,pitch:.27,dx:.27,dy:1});avatar=s.skin}
+   if(avatar!==g.mySkin){let c=$('portrait').querySelector('canvas'),ctx=c.getContext('2d');ctx.clearRect(0,0,36,36);Skins.draw(ctx,g.mySkin,18,38,{time:1,scale:.88,pitch:.27,dx:.27,dy:1});avatar=g.mySkin}
    const supplies=!r&&!g.guest&&World.materials(s);
    updateHotbar(supplies);
    $('sail').hidden=!!r||g.guest;$('tools').querySelector('i').className=Net.state.requests.length||Net.state.visits.length?'on':'';
@@ -1335,7 +1369,7 @@ window.Interface=(g)=>{
    }
    else if(!buildBar.hidden)label=g.build?'点击地面建造'+db[g.build]:'选择建造项目';
    else if(carrying){if(offset<=.16)hint=chip(g.carry?.kind==='display'?g.carry.o.k:'carry',g.carry?'放下':'拿起')}
-   else if(boss&&o?.kind==='crate'&&(o.loot?.weatherLog||o.loot?.quarantineLog)){
+   else if(boss&&o?.kind==='container'&&(o.loot?.weatherLog||o.loot?.quarantineLog)){
      label=boss.kind==='warden'?'先击败典狱长':'先击败霜眼';hint=chip('lock',label)
    }else if(o&&(r||!g.guest||World.isHomeDoor(o.kind))){
      const cue=g.interaction(o);
@@ -1384,7 +1418,7 @@ window.Interface=(g)=>{
        else if(!boss)status+=chip('weatherLog','取走风暴档案');
        else if($('boss').hidden)status+=chip('weatherLog','北侧档案库')
      }
-     else if(r.allies.length)for(const a of r.allies)status+=chip('heart',g.residentName(a.skin),Math.ceil(a.hp));
+     else if(r.allies.length)for(const a of r.allies)status+=chip('heart',g.residentName(a.characterId),Math.ceil(a.hp));
      else if(!station)status+=chip('exit','绿圈撤离')
    }
    if(g.peer)status+=chip('people','队友',r?Math.max(0,Math.ceil(g.peer.hp)):null);
@@ -1395,6 +1429,18 @@ window.Interface=(g)=>{
    if(next==='house'&&facility?.kind==='tower'&&g.has('cabin'))return openIsland();
    open(next==='cabin'?'house':productionTrees.includes(next)?'craft':next,facility)
  };
- g.notice=notice;g.dirty=(network)=>{bar='';if(network&&page==='net')render()};
+ g.notice=notice;g.dirty=network=>{
+   bar='';
+   if(!network)return;
+   if(page==='net')render();
+   if(page==='arrival'){
+     const input=$('castName'),focused=input&&document.activeElement===input;
+     render();
+     if(input&&$('castName')){
+       const current=$('castName');current.value=input.value;
+       if(focused){current.focus();current.setSelectionRange(input.selectionStart,input.selectionEnd)}
+     }
+   }
+ };
  return {open,slot,update,updateHotbar,notice,advanceTalk,rotate:packUI.rotate,get page(){return page}}
 };

@@ -146,7 +146,8 @@ window.Iso = (() => {
     else Buildings.make(kind,{box,face});
     const ox=Math.ceil(radius)+3,oy=Math.ceil(above)+3;
     const w=ox*2,h=oy+Math.ceil(below)+3,buf=buffer(w,h);
-    const sprite={canvas:buf.canvas,ox,oy,r:0,up:0,down:0,elevation:new Int8Array(w*h)};
+    const sprite={canvas:buf.canvas,pixels:buf.pixels,ox,oy,r:0,up:0,down:0,
+      elevation:above>=127?new Int16Array(w*h):new Int8Array(w*h)};
     return {faces,vertices,buf,sprite,tree,angle:NaN}
   }
   const models=new Map();

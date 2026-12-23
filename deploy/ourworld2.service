@@ -1,0 +1,22 @@
+[Unit]
+Description=OurWorld2 Tidehaven
+After=network.target
+
+[Service]
+User=ourworld2
+Group=ourworld2
+WorkingDirectory=/srv/ourworld2/current
+EnvironmentFile=/etc/ourworld2/ourworld2.env
+ExecStart=/usr/bin/node server.cjs
+Restart=on-failure
+RestartSec=5
+StateDirectory=ourworld2
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

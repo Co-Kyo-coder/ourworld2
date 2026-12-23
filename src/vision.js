@@ -103,10 +103,12 @@ window.Vision=(()=>{
       }
       else if(World.isMarket(o.kind))lights.push({x:o.x,z:o.z,radius:4});
       else if(o.kind==='friend'||o.kind==='npc')lights.push({x:o.x,z:o.z,radius:3,source:o});
+      else if(o.lit)lights.push({x:o.x,z:o.z,radius:3.5});
       else if(o.kind==='recorder')lights.push({x:o.x,z:o.z+1,radius:6});
-      else if(range(o.kind))lights.push({x:o.x,z:o.z,radius:range(o.kind)})
+      else if(range(o.kind))lights.push({x:o.x,z:o.z,radius:o.roadside?6.8:range(o.kind)})
       else if(['lift','hatch','console'].includes(o.kind))lights.push({x:o.x,z:o.z,radius:4})
     }
+    if(w.bridgeLights)lights.push(...w.bridgeLights);
     if(boundary)markOutside(boundary,width,height);
     const enclosed=(x,z)=>!!boundary&&inBounds(x,z)&&boundary[index(x,z)]===0;
     // Index a source into every eight-tile square touched by its radius.
@@ -207,10 +209,11 @@ window.Vision=(()=>{
       }
       const held=g.guest?g.remoteHand?.held:g.carry;
       let data=cache.get(p);
-      if(!data||data.w!==w||data.feet!==p.y||data.under!==under||
+      const feet=w.home?p.y:0;
+      if(!data||data.w!==w||data.feet!==feet||data.under!==under||
          data.held?.kind!==held?.kind||data.held?.x!==held?.x||data.held?.z!==held?.z||data.held?.y!==held?.y||
          data.doors.some(d=>!!d.o.open!==d.open)){
-        data=layer(w,p.y,under,held);
+        data=layer(w,feet,under,held);
         cache.set(p,data)
       }
       const inside=room||data.enclosed(round(p.x),round(p.z));
@@ -218,7 +221,9 @@ window.Vision=(()=>{
       // darkness remain separate, including when entering a roofed tunnel.
       const outdoors=!enabled&&!inside&&!lab&&!roof;
       const day=daylight(g.s.minute);
-      const sun=lab?0:round(outdoors?(138+117*day)*World.weather(g.s,w.theme).light:day*(inside?85:255))/255;
+      const cover=w.map?.mine?w.tile(round(p.x),round(p.z))?.cover||0:0;
+      const sky=outdoors?(138+117*day)*World.weather(g.s,w.theme).light:day*(inside?85:255);
+      const sun=lab?0:round(sky*(1-cover)+(70+60*day)*cover)/255;
       if(outdoors&&sun===1)return outside;
       const owner=g.guest?g.peer:g.p;
       const carrier=range(held?.kind)&&owner&&data.inLayer(owner)?owner:null;

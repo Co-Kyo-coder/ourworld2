@@ -18,20 +18,22 @@ window.PortraitStore=(()=>{
       tx.oncomplete=()=>resolve(req.result)
     })
   }
-  async function prepare(art){
+  async function prepare(art,local=true){
     if(!art||keys.has(art))return;
     for(const src of [art.image,art.faces].filter(Boolean)){
       const image=new Image();image.src=src;
       try{await image.decode()}catch{throw Error('立绘 PNG 无法解码')}
     }
+    if(!local)return;
     try{keys.set(art,await transaction('readwrite',store=>store.add(art)))}
     catch{ /* Private browsing may only allow inline localStorage saves. */ }
   }
   function snapshot(data){
-    return {...data,custom:data.custom.map(skin=>{
+    const compact=skin=>{
       const portraitId=keys.get(skin.portrait);
       return portraitId?{...Skins.modelOnly(skin),portraitId}:skin
-    })}
+    };
+    return {...data,appearances:Object.fromEntries(Object.entries(data.appearances).map(([k,m])=>[k,compact(m)]))}
   }
   async function restore(skins){
     let missing=false;

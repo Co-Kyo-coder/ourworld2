@@ -28,8 +28,18 @@ window.Mini = (()=>{
         c==='#'?(lab?0x253549:0x455975):c==='='?0xdb9959:c===':'?(lab?paint.guide:snow?0x809fb9:0xe8be74):
         lab?paint.steel:edge?(snow?0xecfdff:0xffdf94):snow?(light<.3?0xc5d8e9:0xd6e7f1):(light<.25?0x75ac6c:0x85b972);
       if(map.crossing&&Math.abs(z-map.crossing.z)<=1&&Math.abs(x-map.crossing.x)<18&&c==='=')col=0x5ff3d6;
-      if(c===':'&&map.id==='tideport')col=0x9baba4;
-      if(map.ice&&x>=map.ice[0]&&x<=map.ice[2]&&z>=map.ice[1]&&z<=map.ice[3])col=0x74ccec;
+      if(c===':'&&map.id==='tideport')col=0xbac0ae;
+      if(map.liner&&c!=='~'){
+        const a=x-map.liner.x,b=Math.abs(z-map.liner.z);
+        if(Math.abs(a)<=42&&b<=8&&c!=='='){
+          col=edge?0x263955:c==='#'?0x347484:c===':'?0xf4c37d:
+            b<2&&(Math.abs(a+10)<2||Math.abs(a-5)<2)?0xc54a35:
+            Math.abs(a)<26&&b<5?0xfff6d5:0xd49a64
+        }
+      }
+      if(c==='f'||map.ice&&x>=map.ice[0]&&x<=map.ice[2]&&z>=map.ice[1]&&z<=map.ice[3])col=0x74ccec;
+      if(c==='F')col=0x99553f;
+      if(c==='m')col=0xb7a386;
       if(map.elevation&&(c==='.'||c==='^'))col=Iso.shade(col,c==='^'?1+slope*.12:.92+height*.009+slope*.026,0);
       // The HUD paints solid sea underneath. On an open chart let deep
       // water fall away so the island silhouette is the edge of the map.
@@ -40,6 +50,17 @@ window.Mini = (()=>{
       }
     }
     ctx.putImageData(img,0,0);
+    if(map.id==='tideport'){
+      for(const [x,z,u,v] of map.footpaths||[]){
+        ctx.strokeStyle='#d8bd80';ctx.lineWidth=2*unit;ctx.beginPath();
+        ctx.moveTo((x+.5)*unit,(z+.5)*unit);ctx.lineTo((u+.5)*unit,(v+.5)*unit);ctx.stroke()
+      }
+      ctx.fillStyle='#657784';
+      for(const [x,z,u,v,r] of map.roads||[]){
+        for(let i=Math.min(x,u)-r;i<=Math.max(x,u)+r;i++)for(let j=Math.min(z,v)-r;j<=Math.max(z,v)+r;j++)
+          if(map.grid[j]?.[i]===':')ctx.fillRect(i*unit,j*unit,unit,unit)
+      }
+    }
     return {canvas,unit,x0:unit/2,y0:unit/2,cx:(map.w-1)/2,cz:(map.h-1)/2}
   }
 
@@ -111,8 +132,8 @@ window.Mini = (()=>{
     hut:['...k...','..ksk..','.kssrk.','kssrrrk','krrbbrk','.kwcck.','.kwdbk.','.kkkkk.'],
     tower:['..r..','.krk.','kcyck','kkkkk','.kwk.','.krk.','kwrwk','kkkkk'],
     boat:['...k...','..kwk..','..kwrk.','.kwkrwk','kwwkwwk','kkkkkkk','.kccbk.','..kkk..'],
-    crate:['kkkkkkk','kcyyyok','koooobk','kkkykkk','kookobk','kkkkkkk'],
-    empty:['kkkkkkk','khhhddk','kkkkkkk','khddhdk','kkkkkkk'],
+    container:['...k...','..kyk..','.kywyk.','kywwwyk','.kywyk.','..kyk..','...k...'],
+    empty:['..k..','.khk.','khkhk','.khk.','..k..'],
     door:['.kkk.','koook','kokok','kkkkk','kyyyk','kykyk','kkkkk'],
     open:['..kkk','..khk','..k..','kkkkk','khhhk','kkkkk'],
     radio:['.k...k.','..k.k..','kkkkkkk','kqqqdhk','kqqqdhk','kkkkkkk'],
@@ -125,17 +146,26 @@ window.Mini = (()=>{
   };
   const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket','boat']);
   function draw(canvas,g,large=false,zoomIn=false){
-    const {w,p,run}=g,W=canvas.width,H=canvas.height;
+    const {w,p:actor,run}=g,W=canvas.width,H=canvas.height;
+    const opened=w.openHouse?.(actor.x,actor.z,run?.c.enemies);
+    const p=actor;
     // The sailing menu is a static route preview. Live maps keep the chart
     // and the return route but never reveal unseen actors and loot.
-    const sight=g.sight?.(),seen=o=>!sight||sight.inLayer(o)&&sight.visible(o);
+    const sight=g.sight?.(),seen=o=>{
+      const house=w.houseAt?.(o.x,o.z);
+      if(house&&house!==opened&&o.kind!=='door')return false;
+      if((house?.loft||house?.decks)&&Math.abs((o.y||0)-p.y)>World.flight.top/2)return false;
+      return !sight||sight.inLayer(o)&&sight.visible(o)
+    };
     const key=w.map||w,atlas=large&&!!w.map,overview=atlas&&!zoomIn;
     let data=cache.get(key);
     if(!data){data=w.map?chart(w.map):terrain(w);cache.set(key,data)}
     const ctx=canvas.getContext('2d'),[C,S]=atlas?[1,0]:Iso.heading(1,0),{unit}=data;
     const k=atlas?(zoomIn?Math.max(9,W/54):Math.min((W-26)/w.map.w,(H-26)/w.map.h)):large?Math.min(W-34,H-32)/(2*data.reach):5.15;
     const cx=large&&!zoomIn?data.cx:p.x,cz=large&&!zoomIn?data.cz:p.z;
-    const pos=o=>[R(W/2+(C*(o.x-cx)-S*(o.z-cz))*k),R(H/2+(S*(o.x-cx)+C*(o.z-cz))*k)];
+    const pos=o=>{
+      return [R(W/2+(C*(o.x-cx)-S*(o.z-cz))*k),R(H/2+(S*(o.x-cx)+C*(o.z-cz))*k)]
+    };
     const box=(x,y,a,b,c)=>{ctx.fillStyle=c;ctx.fillRect(R(x),R(y),a,b)};
     ctx.save();ctx.imageSmoothingEnabled=false;
     if(large&&w.theme!=='lab')ctx.clearRect?.(0,0,W,H);
@@ -163,10 +193,10 @@ window.Mini = (()=>{
       box(x-r,y-r,r*2,r*2,'#ac7647');
       if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
     }
-    const visible=w.near?w.near(p.x,p.z,large?36:16):w.objects;
+    const visible=w.near?w.near(actor.x,actor.z,large?36:16):w.objects;
     const room=w.roomAt?.(p.x,p.z);
     const contacts=visible.filter(o=>!o.gone&&o!==w.exit&&o.kind!=='hatch'&&(!o.room||o.room===room)&&
-      (!w.near||Math.abs(o.x-p.x)<(large?29:16)&&Math.abs(o.z-p.z)<(large?23:16))&&
+      (!w.near||Math.abs(o.x-actor.x)<(large?29:16)&&Math.abs(o.z-actor.z)<(large?23:16))&&
       (o.kind!=='friend'||!o.taken)&&(o.kind==='boat'||seen(o)));
     if(w.exit)contacts.push(w.exit);
     for(const o of w.map?.objects||[])if(o.kind==='exit'&&!contacts.includes(o)&&!contacts.some(v=>v.kind==='exit'&&o.x===v.x&&o.z===v.z))contacts.push(o);
@@ -197,6 +227,17 @@ window.Mini = (()=>{
       if(!large||!text||annotated.has(text))return;
       annotated.add(text);labels.push({x,y,text,priority});
     }
+    if(atlas&&!overview)for(const b of w.map.houses||[]){
+      label(...pos(b),b.name+(b.floors===2?' · 二层':''),b.floors===2?1:3)
+    }
+    if(opened?.decks&&!overview){
+      const floor=R(p.y/World.flight.top)+2;
+      for(const [i,x] of opened.flights.entries()){
+        if(floor!==i&&floor!==i+1)continue;
+        const up=floor===i,[u,v]=pos({x,z:opened.z-opened.d+1.25});
+        sprite('hatch',u,v);label(u,v,(up?'上行 · ':'下行 · ')+opened.decks[up?i+1:i],0)
+      }
+    }
     if(atlas)for(const place of w.map.places||[]){
       const [x,y]=pos(place);
       if(x<0||x>W||y<0||y>H)continue;
@@ -209,7 +250,7 @@ window.Mini = (()=>{
       let [x,y]=pos(o), id=o.kind, used=o.used||o.open;
       if(o.room){
         if(!o.loot||overview||!large)continue;
-        id=used?'empty':id==='firstaid'||id==='locker'?'crate':'radio'
+        id=used?'empty':id==='firstaid'||id==='locker'?'container':'radio'
       }else if(o.site){
         if(o===room)continue;
         if(overview)continue;
@@ -218,9 +259,9 @@ window.Mini = (()=>{
       }else if(buildings.has(id)){
         label(x,y,id==='boat'?'出航':World.db[id],id==='boat'?0:2); if(!['tower','boat'].includes(id))id='hut';
       }else if(id==='npc'){label(x,y,o.name.split(' · ')[0],1)}
-      else if(id==='friend'){label(x,y,o.keyNpc?g.residentName(o.skin):'待救援',1)}
+      else if(id==='friend'){label(x,y,o.keyNpc?g.residentName(o.characterId):'待救援',1)}
       else if(id==='radio'){label(x,y,o.name,3);if(used)id='empty'}
-      else if(id==='crate'){if(used)id='empty'}
+      else if(id==='container'){if(used)id='empty'}
       else if(id==='door'){label(x,y,o.name,1);if(used)id='open'}
       else if(id==='console'){id=used?'empty':'radio';label(x,y,used?'已启动':'仪器',1)}
       else if(id==='stairs'){label(x,y,o.name,1);id='hatch'}
@@ -258,6 +299,17 @@ window.Mini = (()=>{
     for(const e of g.locals||[])if(seen(e))sprite('friend',...pos(e));
     if(g.peer&&g.peer.hp!==0&&seen(g.peer))dot(...pos(g.peer),colors.u,large?4:2);
     for(const ally of run?.allies||[])if(ally.hp>0&&seen(ally))sprite('friend',...pos(ally),zoom);
+    const task=g.own?.quests&&(large?Quests.target(g):g.questMark);
+    if(task){
+      let [x,y]=pos(task);
+      if(!large){
+        const dx=x-W/2,dy=y-H/2,ratio=Math.min(1,(radius-15)/Math.max(1,Math.hypot(dx,dy)));
+        x=R(W/2+dx*ratio);y=R(H/2+dy*ratio)
+      }
+      Icons.flag(box,x,y,large?2:1);
+      reserve.push([x-2,y-(large?26:13),large?22:12,large?27:14]);
+      label(x,y,task.label,0)
+    }
     const [px,py]=pos(p);
     if(large){
       reserve.push([px-10,py-10,21,21]);

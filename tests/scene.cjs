@@ -109,16 +109,29 @@ for(const restraint of Object.keys(World.restraints)){
   test.interact();assert(captive.taken);
   renders.length=0;test.view.draw(test,1/60);
   assert(!renders.some(o=>o.restraint));
-  assert.equal(test.run.allies[0].skin,captive.skin)
+  assert.equal(test.run.allies[0].characterId,captive.characterId)
 }
 console.log('Placement, camera turns, enemy picking, impact, steady aim, motion options and floor reset passed.');
+
+// Both sprite-based resources and buildings can carry a tracked pennant.
+{
+  const home=Game.create(document.createElement('canvas'));
+  Characters.start(home,0,4,'杏仁','小满');
+  home.questMark=Quests.target(home);
+  assert(home.questMark.point.resource);
+  home.view.draw(home,1/60);
+  home.own.harvests=1;
+  home.questMark=Quests.target(home);
+  assert.equal(home.questMark.label,'出航码头');
+  home.view.draw(home,1/60)
+}
 
 // The live counter uses the island camera, including when the player reverses mid-pan.
 {
   const canvas=document.createElement('canvas'),home=Game.create(canvas),view=home.view;
   const post={kind:'market',x:-2,z:1,y:0,built:true};
   home.s.objects.push(post);
-  home.s.friends.push({skin:World.herbalist,job:'trade'});
+  home.s.friends.push({id:World.herbalist,job:'trade'});
   World.markets(home.s);
   home.changed(true);
   view.rotate(home,.45,true);view.zoom(1.25);

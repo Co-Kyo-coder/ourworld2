@@ -370,7 +370,7 @@ test('a missed click, a cave ceiling or a stale hit cannot destroy a surface fac
 
 test('carrying a staffed weapon shop moves the keeper without rerolling the shelf',()=>{
   const g=island(),s=g.s,o={kind:'armsMarket',x:-3,z:0,built:true};
-  s.objects=[o];s.plots={};s.friends.push({skin:s.queue.shift(),job:'idle'});s.coins=10000;
+  s.objects=[o];s.plots={};s.friends.push({id:s.queue.shift(),job:'idle'});s.coins=10000;
   g.changed(true);move(g,0,1);g.action('worker',0,'trade');
   g.tick(.01,{});
   const first=World.armsShelf(s,o)[0];g.action('buy',first.k,undefined,o);
@@ -380,6 +380,6 @@ test('carrying a staffed weapon shop moves the keeper without rerolling the shel
   assert.equal(g.locals[0].x,3);
   assert.deepEqual(World.armsShelf(s,o),shelf);
   const saved=Game.create().own,shop=World.markets(saved)[0];
-  assert.equal(World.trader(saved,shop).skin,s.friends[0].skin);
+  assert.equal(World.trader(saved,shop).id,s.friends[0].id);
   assert.deepEqual(World.armsShelf(saved,shop),shelf)
 });

@@ -296,11 +296,11 @@ window.PackUI=(g,ui,helpers)=>{
          title="${bag.name} · 背包管理"><span>${ico(bag.icon)}</span><small>背包</small></button>
      </div>
      <div class="hero-stage">
-       ${home()?'<button class="wardrobe-link" data-go="skins">'+ico('shirt')+'衣橱</button>':''}
+       ${home()?'<button class="wardrobe-link" data-go="skins">'+ico('shirt')+'外观</button>':''}
        <button class="loadout-face" data-go="pack:turnHero" title="点击转身" aria-label="查看${rear?'正面':'背面'}">
          <canvas width="128" height="128" data-loadout="${rear?'back':'front'}"></canvas>
        </button>
-       <strong>${esc(g.mySkin.name)}</strong>
+       <strong>${esc(s.characters?.[s.playerId]?.name||g.mySkin.name)}</strong>
      </div>
      <div class="hero-stats">
        ${stat('heart','生命',Math.max(0,Math.ceil(g.p.hp))+' / '+(g.p.maxHp||World.health(s)))}
@@ -505,7 +505,7 @@ window.PackUI=(g,ui,helpers)=>{
  }
  function containerContents(box,actions){
    return `<section class="loot-source${box.packKey?' ground-pack':''}${s.reduceFlash?' dim-finds':''}">${actions}
-     <div class="cargo"><strong>${ico(box.nearby?'bag':box.packKey||'chest')}${box.nearby?'地面物品':esc(box.name)}</strong><b data-progress>${progress()}</b></div>
+     <div class="cargo"><strong>${ico(box.nearby?'bag':box.packKey||'search')}${box.nearby?'地面物品':esc(box.name)}</strong><b data-progress>${progress()}</b></div>
      ${box.nearby?'<div class="nearby-list">'+grid('box')+'</div>':grid('box')}
      ${box.packKey?bagControls(box):box.nearby?'':'<div class="last-find" role="status" aria-live="polite"></div>'}
      <small class="loot-note">${hint()}</small>

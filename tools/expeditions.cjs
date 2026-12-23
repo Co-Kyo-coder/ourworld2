@@ -5,10 +5,10 @@ const fs=require('node:fs'),path=require('node:path');
 const {abs,min,max,hypot,sin,cos,round}=Math;
 function plan(info,seed){
   const {w,h,spawn,exit}=info,grid=Array.from({length:h},()=>Array(w).fill('~'));
-  const objects=[],enemies=[],places=[],used=new Set([String(spawn),String(exit)]);
+  const objects=[],enemies=[],places=[],houses=[],used=new Set([String(spawn),String(exit)]);
   const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
   const inside=(x,z)=>x>0&&z>0&&x<w-1&&z<h-1;
-  const empty=(x,z)=>inside(x,z)&&'.:=i'.includes(grid[z][x])&&!used.has(x+','+z);
+  const empty=(x,z)=>inside(x,z)&&'.:=ifm'.includes(grid[z][x])&&!used.has(x+','+z);
   function put(kind,x,z,extra={}){
     if(!empty(x,z))throw Error([info.id,kind,x,z]);
     used.add(x+','+z);objects.push({kind,x,z,...extra});
@@ -30,7 +30,7 @@ function plan(info,seed){
       if(((u-cx)/a)**2+((v-cz)/b)**2<1)grid[z][x]=c
     }
   }
-  const peaks=[],lamps=[],reserved=[];
+  const peaks=[],roads=[],reserved=[];
   const shapes=(list,c)=>list.forEach(p=>{
     island(...p,c);
     if(c==='^')peaks.push(p)
@@ -111,23 +111,22 @@ function plan(info,seed){
         const dx=(x-u+sin(z*.71)*.75)/a,dz=(z-v+cos(x*.83)*.75)/b;
         crown=max(crown,1-hypot(dx,dz),.79-hypot(dx+.53,dz-.25),.65-hypot(dx-.46,dz+.53))
       }
-      const height=1+round(crown*(peak+2)+.37*sin(x*2+z));
+      const quarry=info.mine&&x>=109&&x<=143&&z>=45&&z<=70;
+      const height=quarry?3+round(1.2*sin(x*.45+z*.3)+1.3*cos(z*.75-x*.13)):1+round(crown*(peak+2)+.37*sin(x*2+z));
       const d=depth[z*w+x];
-      return min(peak,d===1?1:d*2,height).toString(36)
+      return max(1,min(peak,d===1?1:d*2,height)).toString(36)
     }).join(''))
   }
   function trail(points,r=1){
-    let distance=0;
     for(let i=1;i<points.length;i++){
       const [x,z]=points[i-1],[u,v]=points[i],length=hypot(u-x,v-z),n=Math.ceil(length);
+      if(info.theme==='snow')roads.push([x,z,u,v,r]);
       for(let j=0;j<=n;j++){
         const a=round(x+(u-x)*j/n),b=round(z+(v-z)*j/n);
         for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){
           const row=grid[b+dz],k=a+dx;
           row[k]='~='.includes(row[k])?'=':':'
         }
-        if(distance<=0){lamps.push([a,b]);distance=7}
-        distance-=length/n
       }
     }
   }
@@ -141,27 +140,132 @@ function plan(info,seed){
     reserved.push([x,z]);
     rect(x-7,z-12,x+7,z,'#');rect(x-6,z-11,x+6,z-1,'.');
     grid[z][x]=':';put('door',x,z,{key,name,hint});
-    put('crate',info.theme==='snow'?x-2:x,z-6,{name:box,loot});
+    put('container',info.theme==='snow'?x-2:x,z-6,{model:info.theme==='snow'?'safe':'work',name:box,loot});
     site(x-6,z-1,'watchpost');
     if(info.theme==='snow')site(x+4,z-6);
     else site(x+5,z-9,'boathouse');
     for(const [dx,dz] of [[2,1],[-2,-3],[info.theme==='snow'?-2:2,-8]])put('lamp',x+dx,z+dz);
     enemy('guard',x-4,z-7)
   }
-  function finish(){
-    if(info.theme!=='lab'){
-      // Light main routes without obstructing them. Reserve all landing
-      // pads, objective cells and alarm spawns before placing any foliage.
-      const lights=objects.filter(o=>o.kind==='lamp');
-      for(const [x,z] of lamps){
-        if(lights.some(o=>hypot(o.x-x,o.z-z)<5))continue;
-        for(const [dx,dz] of [[1,1],[-1,1],[1,-1],[-1,-1],[0,0]]){
-          if(!empty(x+dx,z+dz)||grid[z+dz][x+dx]==='i')continue;
-          put('lamp',x+dx,z+dz);lights.push(objects.at(-1));break
+  function finish(crossings=[]){
+    const snow=info.theme==='snow',port=!!info.liner;
+    // The wharves are paved all the way to the walls. Trace narrower streets
+    // through those aprons, leaving room around the shops and freight stacks.
+    // Each record holds endpoints, half width and optional crosswalk stations.
+    if(port)roads.push(
+      [19,106,103,106,2,39,49,61,94],[149,106,234,106,2,159,186,197,209],
+      [26,134,87,134,1,39,49,59],[87,133,165,133,1,96,121,131,156],
+      [165,134,227,134,1,198,211],
+      [28,158,75,158,1,39,49,63],[76,157,87,157,1],
+      [165,157,182,157,1],[182,157,182,165,1],[182,165,206,165,1],
+      [44,106,44,164,2,116,129,139,152],[126,129,126,192,2,138,154,175,184],
+      [206,44,206,75,2,64,71],[206,75,202,75,1],[202,75,202,106,1,102],
+      [206,134,206,165,2,139,153],[183,106,183,134,1],
+      [183,121,227,121,1],[227,121,227,134,1],
+      [27,112,67,112,1],[63,113,63,154,1],
+      [88,149,165,149,1,104,148],[87,165,165,165,1,99,156],
+      [87,106,87,165,1,129,139],[165,106,165,165,1,129,139],
+      [27,79,27,108,1],[67,87,67,106,1],[190,70,190,105,1],
+      [126,87,126,100,1],[126,15,126,27,1],[144,44,206,44,1],
+      [188,69,206,69,1],[80,167,80,180,1],[177,167,177,180,1],
+      [80,180,177,180,1,116,136]
+    );
+    const lane=new Set();
+    function alongside([x,z,u,v,r],fn){
+      const len=hypot(u-x,v-z),dx=(u-x)/len,dz=(v-z)/len;
+      for(let j=0;j<=len;j+=.5){
+        const a=x+dx*j,b=z+dz*j;
+        fn((side=0,along=0)=>[round(a-side*dz+along*dx),round(b+side*dx+along*dz)],r,j)
+      }
+    }
+    if(snow)for(const route of roads)alongside(route,(at,r)=>{
+      for(let i=-r;i<=r;i+=.5)lane.add(String(at(i)))
+    });
+    // Reserve the whole junction including the outside corner of each turn.
+    if(port)for(const [x,z,u,v,r] of roads){
+      for(let i=min(x,u)-r-1;i<=max(x,u)+r+1;i++)for(let j=min(z,v)-r-1;j<=max(z,v)+r+1;j++){
+        if(i>=min(x,u)-r&&i<=max(x,u)+r&&j>=min(z,v)-r&&j<=max(z,v)+r)lane.add(i+','+j);
+        if(grid[j][i]==='.')grid[j][i]=':'
+      }
+    }
+    // Cut the footpaths through the grass up to both pavement edges.
+    if(port)for(const [x,z,u,v] of footpaths){
+      const len=hypot(u-x,v-z),dx=(u-x)/len,dz=(v-z)/len;
+      const markers=[.2,.5,.8].map(f=>({s:f*len,side:Math.sign((.4-f)*dz),score:Infinity}));
+      for(let i=x-5;i<=u+5;i++)for(let j=min(z,v)+2;j<=max(z,v)-2;j++){
+        const offset=(j-z)*dx-(i-x)*dz,s=(i-x)*dx+(j-z)*dz;
+        if(abs(offset)>2.4)continue;
+        const key=i+','+j;
+        if(!'.:'.includes(grid[j][i])||used.has(key))throw Error('占用石径 '+key);
+        grid[j][i]='.';lane.add(key);used.add(key);
+        if(abs(offset)<1.85)continue;
+        for(const p of markers){
+          const score=hypot(offset-p.side*2.1,s-p.s);
+          if(score<p.score)Object.assign(p,{i,j,score})
         }
       }
+      for(const {i,j} of markers){
+        used.delete(i+','+j);
+        put('lamp',i,j,{park:true,low:true})
+      }
+    }
+    const shoulder=(x,z)=>!lane.has(x+','+z)&&(grid[z]?.[x]==='.'||port&&grid[z]?.[x]===':')&&
+      !crossings.some(([a,b,c])=>x>=a-1&&x<=c+1&&abs(b-z)<=1)&&
+      !houses.some(b=>abs(x-b.x)<=b.w&&abs(z-b.z)<=b.d||abs(x-b.x)<=2&&abs(abs(z-b.z)-b.d)<=2||
+        abs(abs(x-b.x)-b.w)<=2&&abs(z-b.z)<=1);
+    if(info.theme!=='lab'){
+      // Alternate shoulders. Check against the whole network so that a post
+      // on the verge of one street never ends up in a crossing street.
+      const lights=objects.filter(o=>o.kind==='lamp');
+      const sites=objects.filter(o=>o.kind==='station'||o.kind==='door');
+      const pedestrians=objects.filter(o=>o.kind==='npc'||o.kind==='friend');
+      const free=(x,z)=>empty(x,z)&&shoulder(x,z)&&!sites.some(o=>abs(o.x-x)<=2&&abs(o.z-z)<=5)&&
+        !pedestrians.some(o=>hypot(o.x-x,o.z-z)<1.8);
+      const furnish=(x,z,model,turn=0)=>{
+        if(free(x,z))put('prop',x,z,{model,turn,roadside:true})
+      };
+      let count=0;
+      for(const route of roads)alongside(route,(at,r,j)=>{
+        if(j%8!==3)return;
+        const [a,b]=at();
+        if(grid[b]?.[a]!==':')return;
+        const side=++count%2?1:-1;
+        for(const s of [side,-side])for(const shift of [0,1,-1,2,-2]){
+          const [x,z]=at(s*(r+1),shift);
+          if(!free(x,z)||lights.some(o=>hypot(o.x-x,o.z-z)<5.8))continue;
+          put('lamp',x,z,{roadside:true});lights.push(objects.at(-1));return
+        }
+      });
+      // Small clusters leave gaps between trees and sight lines into shops.
+      let group=0;
+      for(const route of roads)alongside(route,(at,r,j)=>{
+        if(j%10!==5)return;
+        const [a,b]=at(),turn=abs(route[2]-route[0])<abs(route[3]-route[1])?1:0;
+        if(grid[b]?.[a]!==':')return;
+        const s=++group%2?1:-1;
+        if(snow){
+          const [x,z]=at(s*(r+1));
+          if(grid[z]?.[x]==='.'&&grid[z-1][x]!== '~'&&grid[z+1][x]!=='~'&&grid[z][x-1]!=='~'&&grid[z][x+1]!=='~')
+            furnish(x,z,['snowFence','waymark','logPile','waymark'][group%4],turn);
+          return
+        }
+        for(const side of [-1,1]){
+          const edge=side*(r+1),[x,z]=at(edge);
+          if(!free(x,z))continue;
+          const cargo=x>=184&&z<135;
+          const model=cargo?'bollards':side===s?(group%5?'streetTree':'maple'):['bench','cycle','news','bench','bloom','postbox'][group%6];
+          furnish(x,z,model,turn);
+          if(side===s&&!cargo)furnish(...at(edge,1),group%3?'bloom':'bench',turn)
+        }
+      });
+      if(port)for(const [x,z,turn] of [[35,102,0],[54,102,0],[56,110,0],[33,110,0],[38,120,1],[50,125,1],
+        [38,141,1],[49,152,1],[96,116,0],[96,126,0],[155,116,0],[155,126,0],[115,129,0],[137,129,0],
+        [119,172,0],[133,172,0],[103,30,1],[148,49,0],[197,89,1],[218,99,0],[217,151,0],[116,97,0],[136,97,0]]){
+        for(const [d,model] of [[-2,'streetTree'],[-1,'bloom'],[0,'bench'],[2,(x+z)%3?'streetTree':'maple']])
+          furnish(x+(turn?0:d),z+(turn?d:0),model,turn)
+      }
       const [sx,sz]=spawn;
-      const safe=objects.filter(o=>['hatch','door','friend','npc','radio','crate','station'].includes(o.kind));
+      const safe=objects.filter(o=>['hatch','door','friend','npc','radio','container','station'].includes(o.kind));
       for(let z=1;z<h-1;z++)for(let x=1;x<w-1;x++){
         if(grid[z][x]!=='.'||!empty(x,z)||hypot(sx-x,sz-z)<6||hypot(exit[0]-x,exit[1]-z)<6)continue;
         const ridge=sin(.13*x+.081*z)+cos(.28*z-.17*x)+sin(.37*x+.29*z);
@@ -169,30 +273,202 @@ function plan(info,seed){
         if(safe.some(o=>max(abs(o.x-x),abs(o.z-z))<(o.kind==='station'?6:3)))continue;
         if(reserved.some(([u,v])=>abs(x-u)<8&&z>=v-12&&z<=v))continue;
         const v=random();
+        if(houses.some(b=>!b.upper&&abs(x-b.x)<=2&&z>b.z+b.d&&z<=b.z+b.d+3))continue;
+        if(houses.some(b=>b.w>6&&abs(x-b.x)<=b.w+2&&abs(z-b.z)<=b.d+3))continue;
+        if(info.mine&&((abs(x-122)<=4&&z>=68&&z<=76)||(x>=104&&x<111&&abs(z-57)<=3)))continue;
+        // Leave a gap in the thickets around ore spawns after the seeded
+        // rolls, so a clearing doesn't reshuffle the rest of the island.
+        if((snow?[[47,117],[156,148]]:[[244,168],[182,187]]).some(([a,b])=>a===x&&b===z))continue;
+        if(crossings.some(([a,b,c])=>x>=a-1&&x<=c+1&&abs(z-b)<=1))continue;
         put(v<.08?'ore':v<.28?'rock':info.theme==='snow'?'pine':v<.44?'bush':v<.71?'apple':'pine',x,z)
       }
     }
     // Place a reading light on the same side of a wall as each interaction.
     {
       for(const o of [...objects,{kind:'exit',x:exit[0],z:exit[1]}]){
-        if(!['door','stairs','hatch','npc','sign','radio','friend','crate','console','exit','lift'].includes(o.kind))continue;
+        if(!['door','stairs','hatch','npc','sign','radio','friend','container','console','exit','lift'].includes(o.kind))continue;
         const {x,z}=o;
-        if(objects.some(l=>l.kind==='lamp'&&hypot(l.x-x,l.z-z)<2.25))continue;
-        for(const [a,b] of [[1,0],[-1,0],[0,-1],[0,1],[1,1],[-1,1],[1,-1],[-1,-1],[0,2]]){
-          if(empty(x+a,z+b)){put('lamp',x+a,z+b,{low:true});break}
+        if(info.theme!=='lab'&&o.kind==='sign'&&grid[z][x]!=='i'){o.lit=true;continue}
+        if(o.storey||objects.some(l=>l.kind==='lamp'&&!l.storey&&hypot(l.x-x,l.z-z)<2.25))continue;
+        for(const [a,b] of [[1,0],[-1,0],[0,-1],[0,1],[1,1],[-1,1],[1,-1],[-1,-1],[0,2],
+          ...info.theme==='lab'?[]:[[2,0],[-2,0],[0,-2],[3,0],[-3,0],[0,-3],[0,3],[1,2],[-1,2],[1,-2],[-1,-2]]]){
+          const c=grid[z+b]?.[x+a];
+          if(empty(x+a,z+b)&&(info.theme==='lab'||c==='i'&&grid[z][x]==='i'||c==='m'||c==='f'||shoulder(x+a,z+b))){
+            put('lamp',x+a,z+b,{low:true});break
+          }
         }
       }
     }
-    const terrain=info.theme==='lab'?{}:{elevation:elevation()};
-    return {...info,layout:2,grid:grid.map(r=>r.join('')),...terrain,places,objects,enemies}
+    if(port){
+      // Weather the existing fixtures in place, after placing the reading
+      // lights. A broken pole lies along a free shoulder, never into a lane.
+      const keep=objects.filter(o=>o.loot||['door','hatch','exit','sign','stairs'].includes(o.kind));
+      for(const o of objects){
+        if(!o.roadside||o.kind!=='lamp')continue;
+        const {x,z}=o,n=(x*31+z*71+x*z*13)%101;
+        if(n>52||keep.some(p=>hypot(p.x-x,p.z-z)<3.5))continue;
+        for(const [dx,dz,turn] of [[1,0,0],[0,1,-1],[0,-1,1]]){
+          if(!empty(x+dx,z+dz)||!shoulder(x+dx,z+dz))continue;
+          o.broken=n%2?'snappedLamp':'bentLamp';o.turn=turn;break
+        }
+      }
+    }
+    const terrain=info.theme==='lab'?{}:{elevation:elevation(),roads,crossings};
+    return {...info,layout:port?9:houses.length?6:3,grid:grid.map(r=>r.join('')),...terrain,places,
+      ...(houses.length?{houses}:{}),objects,enemies}
   }
   // Free-standing interiors use the expedition collision grid, including windows and doors.
-  function room(x,z,w,d,name,style='shop',floor='i'){
+  function room(x,z,w,d,name,style){
     rect(x-w,z-d,x+w,z+d,'#');
-    rect(x-w+1,z-d+1,x+w-1,z+d-1,floor);
-    for(const s of [-1,1])put('prop',x+s*(w-1),z-d+1,{model:style});
+    rect(x-w+1,z-d+1,x+w-1,z+d-1,'i');
     rect(x-1,z+d,x+1,z+d,':');
-    put('sign',x+2,z+d+1,{name,text:'入口在左侧。'});
+    const title=name.split(' · ')[0],house={x,z,w,d,name:title,style};
+    houses.push(house);
+    const arrange=(cx,cz,items)=>{
+      for(const [dx,dz,model] of items)put('prop',cx+dx,cz+dz,{model})
+    };
+    const lofts={
+      越冬宿舍:['夜班寝室','lodge',{med:2,herb:3}],
+      科考队食堂:['烘焙间','cafe',{turnip:4,seed:2}],
+      驻军营房:['值班室','barracks',{ammo:10,wire:2}],
+      旅馆:['海景套间','lodge',{lacquer:2,med:1}],
+      旧公寓:['阁楼书房','books',{wire:3,herb:2}],
+      旧银行:['档案室','books',{wire:3,core:1}],
+      面包房:['面粉库','cafe',{turnip:4,seed:3}]
+    };
+    const loft=lofts[title];
+    const guide={
+      极光科考中心:'一楼西翼分析冰芯，东翼调度救援。沿北墙楼梯上二楼看极光观测台，出东门沿路北行去白岩矿井。',
+      临时医疗中心:'西翼护士站有备用通行证。东翼是药房，东门外有隔离井。沿北墙楼梯上楼是康复病区。',
+      候船大厅:'正前方通往远洋号，北侧两边是售票窗。广播室在左前方，行李寄存在东侧。',
+      港务大楼:'西厅可调阅监控，东厅可查封港记录。北门通往防波堤撤离点。'
+    };
+    put('sign',x+2,z+d+1,{name:title,text:guide[title]|| (loft?'进门后走到北墙左端，沿楼梯往东上楼。楼上是'+loft[0]+'。':
+      title+'的入口在左侧。')});
+    if(w>6){
+      // Door spans are shared by collision, facade bays and the camera.
+      house.gates=style==='polar'?[0,3,3,3]:style==='clinic'?[0,3,3,0]:[5,0,3,0];
+      if(style==='books')house.northOffset=2;
+      house.gates.forEach((width,side)=>{
+        const mid=side===0?house.northOffset||0:0;
+        for(let i=0;i<width;i++){
+          const u=mid+i-(width-1)/2;
+          grid[z+[-d,u,d,u][side]][x+[u,w,u,-w][side]]=':'
+        }
+      });
+      const publicRooms={
+        '极光科考中心':[[-4,6,'reception'],[4,6,'reception'],[-3,3,'plant'],[3,3,'plant'],
+          [-11,-8,'iceLab'],[-8,-8,'iceLab'],[-10,-5,'benchwork'],[-7,-4,'tools'],[-12,-1,'barrel'],
+          [-10,4,'iceLab'],[-8,7,'displayCase'],[-12,7,'displayCase'],[-4,-5,'charts'],
+          [9,-8,'charts'],[12,-8,'books'],[10,-5,'desk'],[8,-4,'desk'],[7,-7,'plant'],
+          [8,4,'barracks'],[11,4,'barracks'],[12,8,'wardrobe'],[9,8,'benchwork'],[4,-5,'consoleDesk']],
+        '临时医疗中心':[[-4,5,'reception'],[4,5,'reception'],[-4,-5,'clinic'],[4,-5,'clinic'],
+          [-13,-8,'clinic'],[-9,-8,'desk'],[10,-8,'clinic'],[15,-8,'pantry'],[7,-5,'plant'],
+          [-13,7,'reception'],[13,7,'clinic'],[-8,8,'plant'],[6,8,'seats'],
+          ...[-14,-6,6,14].flatMap(a=>[-3,3].map(b=>[a,b,'screen']))],
+        '候船大厅':[[-7,-8,'tickets'],[7,-8,'tickets'],[-4,9,'planter'],[4,9,'planter'],
+          [-10,-8,'tickets'],[10,-8,'tickets'],[-4,-5,'departures'],[4,-5,'departures'],
+          [-4,3,'plant'],[4,3,'plant'],[-15,9,'reception'],[14,9,'reception'],[-14,-9,'charts'],
+          [16,-8,'wardrobe'],[13,-8,'wardrobe'],[10,9,'bags'],[-11,9,'planter'],
+          ...[-16,-9,9,16].flatMap(a=>[-2,4].map(b=>[a,b,'bags']))],
+        '港务大楼':[[-6,6,'reception'],[6,6,'reception'],[-9,-6,'charts'],[8,-6,'charts'],
+          [-13,-7,'books'],[-6,-7,'books'],[-10,-3,'desk'],[-12,5,'desk'],[13,-7,'books'],
+          [9,-3,'consoleDesk'],[13,-3,'consoleDesk'],[-4,-6,'plant'],[5,-7,'plant'],[11,4,'table'],
+          [-5,8,'seats'],[5,8,'seats'],[-1,2,'plant'],[2,2,'plant'],[-2,-4,'charts'],
+          [-5,-2,'desk'],[5,-2,'desk'],[-12,6,'planter'],[12,6,'planter']]
+      };
+      arrange(x,z,publicRooms[title]);
+      const lab=style==='polar',clinic=style==='clinic',terminal=style==='seats';
+      // Interrupted banks of glazed partitions retain cross-aisles and sightlines.
+      for(const s of [-1,1]){
+        if(terminal){
+          for(const j of [-6,-5,-4,-3,-2,2,3,4,5,6])arrange(x,z,[[s*12,j,'railDivider']]);
+          for(const j of [-6,0,6])arrange(x,z,[[s*6,j,'pier']])
+        }else{
+          const a=lab?6:clinic?5:7;
+          for(const j of [-8,-7,-4,-3,-2,2,3,4,7,8])arrange(x,z,[[s*a,j,'glassDivider']]);
+          if(lab)for(const i of [7,8,11,12,13])arrange(x,z,[[s*i,-2,'glassPanel']])
+        }
+        for(const j of [-6,0,6])put('lamp',x+s*(w-2),z+j,{low:true});
+        for(const j of [-4,4])if(empty(x+s*2,z+j))put('lamp',x+s*2,z+j,{low:true})
+      }
+      if(!lab&&!clinic)return;
+      house.floors=2;house.loft=lab?'极光观测台':'康复病区';
+      put('lamp',x-3,z-d+1,{low:true});
+      const upper=(kind,i,j,extra)=>objects.push({kind,x:x+i,z:z+j,storey:2,...extra});
+      const furnishing=(i,j,model)=>upper('prop',i,j,{model});
+      for(const s of [-1,1]){
+        for(const j of [-8,-7,-4,-3,-2,2,3,4,7,8])furnishing(s*5,j,'glassDivider');
+        for(const j of [-6,0,6]){
+          upper('lamp',s*3,j,{low:true});upper('lamp',s*(w-2),j,{low:true})
+        }
+        furnishing(s*3,4,'seats');furnishing(s*3,8,'plant');
+        furnishing(s*3,-4,lab?'consoleDesk':'reception');
+        furnishing(s*8,8,lab?'charts':'books');
+        for(const j of [-7,-2,4]){
+          furnishing(s*(w-3),j,lab?(s<0?'books':'consoleDesk'):'cot');
+          furnishing(s*8,j,lab?(s<0?'desk':'scope'):'cot');
+          if(clinic)furnishing(s*11,j,'screen')
+        }
+        furnishing(s*(w-4),8,lab?'plant':'clinic');
+        upper('container',s*(w-5),s*5,{model:lab?(s<0?'files':'work'):(s<0?'meds':'trolley'),
+          name:lab?(s<0?'观测日志柜':'光学维修台'):(s<0?'康复药柜':'护理推车'),
+          loot:lab?(s<0?{wire:3,core:1}:{iron:3,core:1}):(s<0?{med:2}:{herb:4})})
+      }
+      return
+    }
+    // Keep the route between the south door, storage and stairs open. Props
+    // occupy real cells so patrols and arrows respect the furniture.
+    const a=w-1,b=d-1;
+    const plans={
+      lodge:[[-a,-b,'wardrobe'],[a,-b,'lodge'],[a,1,'desk'],[-a,b,'plant']],
+      cafe:[[-a,-b,'oven'],[a,-b,'pantry'],[2,1,'cafe'],[-a,b,'barrel']],
+      books:[[-a,-b,'books'],[a,-b,'books'],[2,1,'desk'],[-a,b,'plant']],
+      clinic:[[-a,-b,'clinic'],[a,-b,'cot'],[a,1,'clinic'],[-a,b,'screen']],
+      timber:[[-a,-b,'timber'],[a,-b,'tools'],[2,1,'benchwork'],[-a,b,'timber']],
+      shop:[[-a,-b,'shop'],[a,-b,'shop'],[2,1,'reception'],[-a,b,'planter']],
+      nets:[[-a,-b,'nets'],[a,-b,'tools'],[2,1,'benchwork'],[-a,b,'barrel']],
+      engine:[[-a,-b,'engine'],[a,-b,'tools'],[2,1,'benchwork'],[-a,b,'engine']],
+      barracks:[[-a,-b,'barracks'],[a,-b,'lodge'],[a,1,'barracks'],[-a,b,'bags']]
+    };
+    // The active cabinet occupies the west bay of compact two-storey
+    // rooms. Leave the adjoining square free for the stair approach.
+    arrange(x,z,plans[style].filter(([i,j])=>!(loft&&w===4&&i===-a&&j===-b))
+      .map(([i,j,id])=>[i,j,loft&&w===4&&i===-a&&style==='cafe'?'oven':id]));
+    if(!loft)arrange(x,z,[[0,-b,style==='cafe'?'pantry':style==='lodge'?'charts':style==='clinic'?'screen':'tools']]);
+    if(w>=5)arrange(x,z,[[loft?-4:-2,-b,style==='cafe'?'oven':'books'],[loft?4:2,-b,style==='shop'?'planter':'wardrobe'],[a,b,'plant'],[-2,b,'seats']]);
+    const details={
+      花店:[[-3,-2,'planter'],[3,-2,'planter'],[-3,2,'plant'],[3,3,'planter']],
+      小花店:[[-2,1,'planter'],[2,-1,'plant']],
+      旧银行:[[-2,1,'reception'],[4,-2,'barracks'],[-4,-2,'barracks'],[4,2,'plant']],
+      珠宝行:[[-2,1,'displayCase'],[-3,-2,'displayCase'],[3,-2,'displayCase'],[4,2,'screen']],
+      便利店:[[-3,-2,'pantry'],[3,-2,'shop'],[-2,1,'shop']],
+      玩具店:[[-3,-2,'shop'],[3,-2,'shop'],[4,2,'table'],[-2,1,'bags']],
+      五金行:[[-2,-1,'benchwork'],[4,2,'barrel'],[3,-2,'engine']],
+      药房:[[-2,1,'reception'],[2,1,'reception'],[-3,-2,'clinic'],[3,-2,'screen']],
+      面包房:[[-2,1,'cafe'],[4,1,'pantry'],[3,-2,'barrel']],
+      海鲜餐厅:[[-2,1,'cafe'],[3,-1,'barrel']],科考队食堂:[[-2,1,'cafe']],
+      货运办公室:[[2,-1,'charts'],[-3,2,'bags']],
+      雪松锯木场:[[-2,1,'barrel']],旧图书室:[[-2,1,'seats']],
+      驻军营房:[[-2,1,'bags']],靶场器械库:[[1,1,'tools']]
+    };
+    arrange(x,z,details[title]||[]);
+    if(!loft)return house;
+    // Store the upper room at the same address. Keep both ends of the
+    // west-to-east flight clear of props on their respective levels.
+    const [label,upStyle,loot]=loft;
+    house.floors=2;house.loft=label;
+    const above=(kind,i,j,props)=>objects.push({kind,x:x+i,z:z+j,storey:2,...props});
+    const [model,cabinet]={lodge:['closet','衣橱'],books:['files','档案柜'],cafe:['pantry','原料架'],barracks:['gear','装备柜']}[upStyle];
+    above('container',-2,1,{model,name:label+' · '+cabinet,loot});
+    above('lamp',-1,1,{low:true});
+    put('lamp',x-3,z-b,{low:true});
+    const ends={lodge:['lodge','wardrobe','lodge','desk'],books:['books','books','desk','charts'],
+      barracks:['barracks','charts','desk','bags'],cafe:['oven','pantry','cafe','barrel']}[upStyle];
+    const upper=[[-a,-b,ends[0]],[a,w===4?b:-b,ends[1]],[w===4?2:a,1,ends[2]],[-a,b,ends[3]],[1,b,'plant']];
+    if(w>4)upper.push([-4,-b,ends[1]],[4,-b,ends[0]],[2,0,ends[2]],[-a,0,ends[3]]);
+    for(const [i,j,model] of upper)above('prop',i,j,{model});
+    return house
   }
   function scatter(kind,x,z,range=6){
     for(let r=0;r<=range;r++)for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){
@@ -202,7 +478,7 @@ function plan(info,seed){
     }
     throw Error('No spot for '+kind+' '+x+' '+z)
   }
-  return {grid,shapes,rect,trail,base,put,enemy,vault,site,finish,places,room,scatter,objects,used,empty}
+  return {grid,shapes,rect,trail,base,put,enemy,vault,site,finish,places,houses,room,scatter,objects,used,empty,info}
 
 }
 
@@ -232,10 +508,10 @@ function institute(){
   put('door',30,14,{name:'双路联锁门',key:'signal',hint:'两翼的仪器都上线后才能解除联锁。'});
   put('console',8,12,{name:'西翼 · 风洞控制台',text:'风速计恢复，北墙的联锁灯亮起。',alarm:[[12,18],[8,20]]});
   put('console',52,12,{name:'东翼 · 气压记录器',text:'压力曲线出现第二个风眼。档案库守卫「霜眼」进入待命状态。',alarm:[[47,18],[53,20]]});
-  // Keep the archive chest clear of the guardian's wreck and search radius.
-  put('crate',30,4,{name:'封存的风暴档案',text:'最后一张等压线图，标出了风暴中唯一的安全航道。',loot:{weatherLog:1,core:5,iron:14,ammo:36}});
-  put('crate',7,37,{name:'低温药品箱',loot:{med:5,herb:6}});
-  put('crate',53,37,{name:'工程工具箱',loot:{iron:8,ammo:18}});
+  // Keep the archive cabinet clear of the guardian's wreck and search radius.
+  put('container',30,4,{model:'files',name:'风暴档案柜',text:'最后一张等压线图，标出了风暴中唯一的安全航道。',loot:{weatherLog:1,core:5,iron:14,ammo:36}});
+  put('container',7,37,{model:'meds',name:'低温药柜',loot:{med:5,herb:6}});
+  put('container',53,37,{model:'work',name:'工程工具车',loot:{iron:8,ammo:18}});
   put('sign',32,43,{name:'疏散图',text:'西翼测风，东翼测压。先恢复两路信号，再去北侧档案库。'});
   put('radar',30,24);put('fan',8,10);put('fan',12,10);
   put('radio',30,27,{name:'预报大厅 · 最后一班',text:'地面听得见吗？气压还在下降。把图带出去，别让船队穿过第二个风眼。',loot:{med:2,core:1}});
@@ -249,6 +525,75 @@ function institute(){
   return m.finish()
 }
 
+function whiteRock(m){
+  const {grid,put,trail}=m;
+  trail([[108,57],[103,43]]);trail([[122,73],[132,86],[145,91]]);
+  const mine=m.info.mine={
+    tracks:[
+      [[107,57],[118,57],[120,58],[122,60],[122,73]],
+      [[122,64],[123,63],[125,62],[131,62],[134,59],[134,55]],
+      [[116,57],[119,54],[121,51],[126,51]]
+    ],
+    frames:[[122,68,0,true],[122,65,0],[110,57,1,true],[113,57,1],[128,62,1],[134,57,0]]
+  };
+  // Three connected seams around two intact rock pillars. Only the
+  // southern haul road and western service tunnel breach the rim.
+  for(let z=43;z<=72;z++)for(let x=108;x<=145;x++){
+    const u=x+.74*sin(z*1.32)+.57*cos(x*.88+z*.4),v=z+sin(x*.64)+.49*sin(x*.55+z*1.31);
+    if(((u-125)/17.8)**2+((v-56)/14.2)**2<1||((u-116)/8)**2+((v-55)/10)**2<1)grid[z][x]='^'
+  }
+  const carve=(x,z,a,b)=>{
+    for(let j=Math.floor(z-b);j<=z+b;j++)for(let i=Math.floor(x-a);i<=x+a;i++)
+      if(((i-x)/a)**2+((j-z)/b)**2<=1)grid[j][i]='m'
+  };
+  for(const route of [...mine.tracks,[[125,51],[130,52],[134,54]],[[115,57],[114,61],[116,64],[122,64]]]){
+    for(let i=1;i<route.length;i++){
+      const [x,z]=route[i-1],[u,v]=route[i],n=Math.ceil(hypot(u-x,v-z)*2);
+      for(let j=0;j<=n;j++)carve(x+(u-x)*j/n,z+(v-z)*j/n,1.82,1.82)
+    }
+  }
+  for(const args of [[116,56,4.6,4.2],[121,51,3.3,3.2],[125,50,4.6,2.4],[134,54,4.7,4.3],
+    [135,58,3.2,2.3],[130,62,4.7,3.6],[122,63,4.5,3],[116,63,4,3.1]])carve(...args);
+  for(const [x,z,across] of mine.frames)for(const s of [-1,1]){
+    const i=x+(across?0:2*s),j=z+(across?2*s:0);
+    grid[j][i]='m';put('prop',i,j,{model:across?'pitPostX':'pitPost'})
+  }
+  for(const [x,z] of [[112,55],[114,53],[116,53],[119,50],[121,48],[124,48],[127,49],[131,52],
+    [136,51],[137,52],[138,55],[136,58],[132,65],[130,65],[127,64],[117,65],[114,64],[113,61],[119,61]]){
+    grid[z][x]='m';put('ore',x,z)
+  }
+  for(const [x,z,model] of [[124,50,'drill'],[134,61,'mineCart'],[117,57,'mineCart'],[121,71,'mineCart'],
+    [116,62,'winch'],[116,64,'barrel'],[115,64,'tools'],[130,60,'winch'],[132,60,'barrel'],
+    [114,56,'barracks'],[135,53,'benchwork'],[126,51,'oreStop'],[119,65,'timber']]){
+    grid[z][x]='m';put('prop',x,z,{model})
+  }
+  for(const [x,z] of [[111,56],[118,54],[121,50],[125,49],[130,53],[135,57],[129,63],[123,61],[117,63],[123,68]]){
+    grid[z][x]='m';put('lamp',x,z,{low:true})
+  }
+  grid[57][131]='m';
+  m.rect(124,70,130,71,'.');
+  m.rect(127,69,129,69,'.');
+  grid[71][124]=grid[59][109]=':';
+  put('radio',115,57,{name:'矿井配电柜',text:'北巷的钻机重新运转。东采场传来了金属刮擦声。',loot:{wire:4,ironOre:8},alarm:[[131,57],[130,63]]});
+  put('container',134,54,{model:'samples',name:'深层矿样架',loot:{ironOre:15,core:2}});
+  put('sign',124,71,{name:'白岩矿井',text:'沿轨道往北，左转到配电房，右转到东采场。西侧检修口通往风蚀岭。'});
+  put('sign',109,59,{name:'西检修口',text:'顺主轨向东是南口，走北支线可到钻机和矿样库。'});
+  put('sign',123,64,{name:'调车牌',text:'东线存放深层矿样。西边的绞盘后有一条返回配电房的检修道。'})
+}
+// Only tip existing props. Containers, quest equipment and object indices
+// stay put, and loose objects on the floor don't occupy a collision cell.
+function distressRoom(m,b,wear,entries){
+  b.wear=wear;
+  b.debris=[];
+  for(const entry of entries){
+    const [model,dx,dz,turn=0,floor=1]=entry;
+    if(!model.startsWith('fallen')){b.debris.push(entry);continue}
+    const prop=m.objects.find(o=>o.kind==='prop'&&o.x===b.x+dx&&o.z===b.z+dz&&(o.storey||1)===floor);
+    if(!prop)throw Error(b.name+' 找不到可翻倒的家具 '+entry);
+    prop.model=model;
+    if(turn)prop.turn=turn
+  }
+}
 function snow(){
   const m=plan({id:'snowpost',name:'雪松哨站',theme:'snow',w:256,h:208,
     subtitle:'沿极光海峡穿过雪松林。北方的气象台还在发出求救信号。',
@@ -274,9 +619,9 @@ function snow(){
   m.site(37,76,'dome');
   put('sign',35,78,{name:'雪线站',text:'穿过山口，沿北侧灯带找到旧气象台。'});
   m.places.push({x:37,z:76,name:'雪线站'});
-  vault(201,57,'brassKey','哨站军械库','向守桥人阿岑领取黄铜钥匙。','哨长的保管箱',{blueprint:1,core:1,pass:1,iron:4,spore:3});
-  put('crate',34,163,{name:'登岸补给',loot:{med:3,iron:2,ammo:12}});
-  put('crate',37,78,{name:'高山观测站 · 救援物资',loot:{med:3,core:2,ammo:16}});
+  vault(201,57,'brassKey','哨站军械库','向守桥人阿岑领取黄铜钥匙。','哨长的保险柜',{blueprint:1,core:1,pass:1,iron:4,spore:3});
+  put('container',34,163,{model:'pack',name:'登岸补给包',loot:{med:3,iron:2,ammo:12}});
+  put('container',37,78,{model:'aid',name:'高山观测站 · 救援背包',loot:{med:3,core:2,ammo:16}});
   put('sign',34,167,{text:'东行沿南栈桥去曙光港。北上穿过林场找阿岑，向东过桥可到宿舍。'});
   put('npc',72,112,{name:'守桥人 · 阿岑',text:'昨晚旧气象台又在重播那段求救录音。十二年了，里面还说着明早就来换班。\n要去调查，先到东北的军械库补给。黄铜钥匙能开那扇门。',giftText:'我得留下来守桥。钥匙和两份药膏，我放在你脚边了。',loot:{brassKey:1,med:2}});
   put('radio',42,53,{name:'旧气象台',grant:'well',text:'旧录音：风蚀岭的雷达还在转。雷达东南有一块带黄黑条纹的井盖。把最后一张图带出去。',loot:{core:1,iron:3},alarm:[[48,55],[39,50]]});
@@ -285,14 +630,15 @@ function snow(){
   put('friend',217,170,{keyNpc:'herbalist'});
   m.site(28,158);m.site(44,51);m.site(74,110);m.site(148,36);m.site(215,182);
   put('sign',26,160,{name:'白帆湾地面站',text:'红屋顶朝南开门。按 F 取用药品和弹药。'});
-  put('lamp',32,160);put('lamp',35,166);
   const {rect,room,scatter}=m;
   const cabin=(x,z,name,style,loot)=>{
-    rect(x-5,z-5,x+5,z+5,'.');room(x,z,4,3,name,style);
-    put('crate',x-2,z,{name,loot});put('prop',x+2,z,{model:style});
+    rect(x-5,z-5,x+5,z+5,'.');const house=room(x,z,4,3,name,style);
+    const [model,label]={lodge:['closet','衣柜'],timber:['work','木工台'],cafe:['pantry','食品架'],
+      books:['files','借阅卡柜'],barracks:['gear','装备柜'],clinic:['meds','药柜']}[style];
+    put('container',x-(house.loft?3:2),z,{model,name:name.includes(' · ')?name:name+' · '+label,loot});
     put('lamp',x-3,z+4)
   };
-  cabin(26,128,'猎人木屋 · 猎具箱','lodge',{herb:5,stoneArrow:12});
+  cabin(26,128,'猎人木屋 · 猎具柜','lodge',{herb:5,stoneArrow:12});
   cabin(61,137,'雪松锯木场','timber',{wood:18,wire:2});
   cabin(92,121,'越冬宿舍 · 私人衣柜','lodge',{med:2,seed:4});
   cabin(105,117,'科考队食堂','cafe',{turnip:5,herb:3});
@@ -300,26 +646,48 @@ function snow(){
   cabin(177,42,'驻军营房','barracks',{ammo:16,shell:6});
   cabin(163,58,'靶场器械库','barracks',{iron:6,stoneArrow:15});
   cabin(207,151,'安置点 · 救济物资','clinic',{med:3,herb:6});
-  put('sign',94,119,{name:'宿舍便签',text:'蛋糕藏在食堂第二层柜子里。等最后一个观测员回来再点蜡烛。'});
-  // A snowy shelf cuts into the cliff. Two entrances connect the adit to the road.
-  rect(111,50,139,69,'^');
-  rect(114,52,136,66,'i');rect(120,61,123,73,':');rect(108,56,116,59,':');
-  rect(125,55,128,60,'^');rect(117,61,118,63,'^');
-  m.trail([[108,57],[103,43]]);m.trail([[122,73],[132,86],[145,91]]);
-  for(const x of [116,121,127,133])for(const z of [53,65])put('lamp',x,z);
-  for(let i=0;i<14;i++)put('ore',115+i*1, i%2?52:66);
-  for(const z of [54,56,58,60,62])put('ore',136,z);
-  put('radio',115,57,{name:'矿井配电柜',text:'电力恢复，北壁的钻机重新转动。',loot:{wire:4,ironOre:8},alarm:[[131,57],[130,63]]});
-  put('crate',134,54,{name:'深层矿样',loot:{ironOre:15,core:2}});
-  put('sign',121,71,{text:'白岩矿井 · 南巷通往断冰峡，西口通往风蚀岭。'});
-  // A downed turboprop on fractured lake ice. Walk between the broken fuselage sections.
-  rect(101,141,131,160,':');
-
-  for(const [x,z,model] of [[110,149,'cockpit'],[114,149,'wing'],[122,149,'tail'],[111,155,'debris'],[125,155,'debris']])
+  put('sign',94,121,{name:'宿舍便签',text:'蛋糕藏在食堂第二层柜子里。等最后一个观测员回来再点蜡烛。'});
+  trail([[105,110],[109,106],[109,101]],2);trail([[94,91],[132,91],[136,87]]);
+  trail([[125,91],[126,81],[122,74]]);
+  whiteRock(m);
+  room(109,91,14,10,'极光科考中心','polar');
+  m.places.push({x:109,z:91,name:'极光科考中心'});
+  put('container',98,85,{model:'samples',name:'冰芯样品架',loot:{ironOre:6,wire:2}});
+  put('container',120,97,{model:'gear',name:'搜救队装备柜',loot:{med:2,ammo:8}});
+  put('radio',118,85,{name:'矿井调度台',text:'白岩矿井运矿车停在南口，失电后改用西侧检修道。出东门沿路北上，跟着轨道找配电柜。',loot:{wire:1}});
+  put('sign',105,83,{name:'楼层索引',text:'沿木梯向东上楼。档案室在二层西翼，观测台在东翼。'});
+  // Two bays joined by a narrow spit of snow. Keep the north-south route
+  // and the spur to the east on the same level as the frozen surface.
+  for(let z=136;z<=163;z++)for(let x=97;x<=137;x++){
+    const u=x+.65*sin(z*.84)+1.18*cos(x*.45+z*.24);
+    const v=z+.61*sin(x*.93)+1.21*cos(x*.42-z*.17);
+    const basin=(a,b,w,h)=>((u-a)/w)**2+((v-b)/h)**2<1;
+    if(basin(110,148,12.4,8.9)||basin(122,152,12.7,9.1)||basin(107,155,6.2,4.6)||basin(125,144,5,4.8))
+      m.grid[z][x]='f'
+  }
+  // Occupy the actual fuselage, engine and wing cells. A two-tile aisle
+  // at the open cargo hold links the two shores even with the wreck in place.
+  function wreck(x,z,model,rows){
+    put('prop',x,z,{model,embedded:true});
+    for(const [j,left,right] of rows)for(let i=left;i<=right;i++){
+      if(i===x&&j===z)continue;
+      if(m.grid[j][i]!=='f'||m.used.has([i,j].join()))throw Error('残骸位置冲突 '+[i,j]);
+      m.grid[j][i]='F'
+    }
+  }
+  wreck(112,149,'airframe',[[142,111,112],[143,111,112],[144,111,112],[145,111,113],[146,110,113],
+    [147,111,113],[148,109,116],[149,107,116],[150,107,115],[151,111,113],[152,110,113],[153,111,113]]);
+  wreck(122,148,'tail',[[146,123,123],[147,120,123],[148,120,125],[149,120,124],[150,122,124],[151,123,123]]);
+  wreck(115,155,'wingtip',[[154,114,115],[155,114,115],[156,115,116]]);
+  for(const [x,z,model] of [[120,152,'debris'],[128,147,'freight'],[108,154,'iceFloes'],[103,146,'iceSlab'],
+    [127,156,'iceSlab'],[119,143,'iceSlab'],[131,152,'iceFloes'],[107,147,'iceFloes']])
     put('prop',x,z,{model});
-  put('crate',118,149,{name:'运输机 · 空投舱',loot:{ammo:22,core:2,med:2}});
+  for(const [x,z] of [[107,139],[104,140],[100,143],[103,159],[104,160],[111,160],[123,162],[130,141],[132,143]]){
+    if(m.grid[z][x]==='.')put('pine',x,z)
+  }
+  put('container',117,149,{model:'pod',name:'运输机 · 空投舱',loot:{ammo:22,core:2,med:2}});
   put('sign',108,151,{name:'飞行记录',text:'最后一次通话：别往第二个风眼飞。重复，立刻返航！'});
-  put('crate',126,151,{name:'飞行员的随身包',loot:{wire:3,iron:4}});
+  put('container',126,151,{model:'pack',name:'飞行员的随身包',loot:{wire:3,iron:4}});
   for(const [x,z,name] of [[38,128,'雪松林场'],[100,114,'科考生活区'],[121,58,'白岩矿井'],[115,149,'冰湖残骸'],[169,48,'驻军营地']])m.places.push({x,z,name});
   // The approach from the southern bridge stays open below the lake.
   const packs={
@@ -333,27 +701,80 @@ function snow(){
     hound:[[170,51],[185,51],[197,66],[200,63],[227,96],[168,82]],
     sled:[[84,117],[155,87],[222,119],[137,155]],
     sniper:[[150,34],[81,43],[211,53],[178,70]],
-    bear:[[148,95],[130,71]],plow:[[106,58],[182,115]],suppressor:[[176,52],[211,61]],
+    bear:[[148,95],[129,70]],plow:[[106,58],[182,115]],suppressor:[[176,52],[211,61]],
     alpha:[[120,145]],hare:[[48,160],[62,131],[54,113]],deer:[[83,134],[51,124],[96,149]]
   };
   for(const [kind,spots] of Object.entries(packs))for(const [x,z] of spots)scatter(kind,x,z,14);
-  put('crate',195,145,{name:'雪橇补给',loot:{med:2,ammo:8}});
-  put('crate',166,86,{name:'峡谷搜救箱',loot:{iron:3,herb:5}});
-  put('crate',137,92,{name:'登山队营地',loot:{ammo:14,wire:4}});
+  put('container',195,142,{model:'sled',name:'运货雪橇',loot:{med:2,ammo:8}});
+  put('container',166,86,{model:'aid',name:'峡谷搜救包',loot:{iron:3,herb:5}});
+  put('container',137,92,{model:'pack',name:'登山队 · 远足背包',loot:{ammo:14,wire:4}});
   for(const [x,z] of [[84,41],[225,173]])for(let i=-1;i<=1;i++)m.used.add([x+i,z].join());
   m.trail([[74,35],[68,23],[68,20]],1);m.trail([[116,166],[123,183]],1);
   put('exit',68,20,{name:'北岸救援艇'});put('exit',123,183,{name:'南湾浮桥'});
-  const map=m.finish();
+  // The south rail starts east of the snowy lip of the western landing.
+  m.grid[92][59]=m.grid[92][60]=':';
+  const map=m.finish([[58,88,93,'雪线冰桥'],[184,108,206,'白桦浮冰'],[143,134,161,'南峡冰桥']]);
+  // A wide trail can graze the water without crossing it. Keep those
+  // slivers as packed bank, and give each rescue landing a full deck
+  // after the seeded placement pass, preserving saved object indices.
+  for(const [x,z,u,v] of [[146,29,148,30],[90,79,91,80],[92,88,92,88],[197,143,199,145],[150,160,154,163]]){
+    for(let j=z;j<=v;j++)for(let i=x;i<=u;i++)if(m.grid[j][i]==='=')m.grid[j][i]=':'
+  }
+  map.landings=[[67,19,69,20],[122,183,124,184],[152,160,154,162]];
+  for(const [x,z,u,v] of map.landings)rect(x,z,u,v,'=');
+  map.grid=m.grid.map(row=>row.join(''));
+  // Rail coordinates follow the outside edges, including the dog-leg at
+  // the keeper's cabin. The two southern cables share the road gradient.
+  map.spans=[
+    ['suspension',79.5,159.1,103.5,161.8,1],['suspension',79.5,164.7,103.5,167.4,-1],
+    ['timber',58.5,88.1,74.5,95.38,1],['timber',74.5,95.38,74.5,102.5,1],
+    ['timber',60.5,93.1,71.5,98.45,-1],['timber',71.5,98.45,71.5,104.5,-1],
+    ['timber',85.12,62.5,87.4,73.5,-1],['timber',169.4,63.5,167.5,75.5,-1],
+    ['timber',172.9,63.5,171.7,72.5,1],['timber',142,126.5,147,120.5,1],
+    ['timber',144.8,129.7,150.8,122.7,-1],['timber',151.5,159.5,154.5,159.5,1],
+    ['alpine',184.8,113.35,203,131.85,1],['alpine',203,131.85,205.5,138.5,1],
+    ['alpine',182.5,116.7,198.65,133.7,-1],['alpine',198.65,133.7,202.14,140.5,-1],
+    ['timber',121.5,182,121.5,184.5],['timber',124.5,182,124.5,184.5]
+  ];
   map.events=[
     {x:24,z:128,name:'猎人木屋',loot:{herb:6,med:2}},
-    {x:90,z:121,name:'越冬宿舍',loot:{seed:8,med:3}},
+    {x:89,z:121,name:'越冬宿舍',loot:{seed:8,med:3}},
     {x:205,z:151,name:'安置点',loot:{core:2,wire:4}},
-    {x:175,z:42,name:'驻军营房',hot:true,loot:{ammo:24,core:3}},
+    {x:174,z:42,name:'驻军营房',hot:true,loot:{ammo:24,core:3}},
     {x:134,z:54,name:'白岩矿井',hot:true,loot:{ironOre:16,core:3}},
-    {x:118,z:149,name:'冰湖残骸',hot:true,loot:{med:4,core:3}}
+    {x:117,z:149,name:'冰湖残骸',hot:true,loot:{med:4,core:3}}
   ];
-  map.crossings=[[58,88,93,'雪线冰桥'],[184,108,206,'白桦浮冰'],[143,134,161,'南峡冰桥']];
-  map.ice=[101,141,131,160];
+  const interiors={
+    猎人木屋:['blizzard',['fallenChair',3,1,-1],['fallenPlant',-3,2],
+      ['winterKit',1.86,-.87],['papers',1.55,1.21,1],['planks',-1.69,1.35]],
+    雪松锯木场:['collapse',['fallenTable',2,1],['tools',2.01,-.35],
+      ['planks',-1.57,-1.32],['planks',1.83,1.98],['tins',-1.71,1.86]],
+    越冬宿舍:['blizzard',['fallenPlant',-3,2],['laundry',2.24,-.41],['papers',-1.72,1.35],
+      ['fallenChair',-3,2,0,2],['winterKit',1.99,-.14,0,2],['books',-1.89,-.12,0,2]],
+    科考队食堂:['frost',['fallenTable',2,1],['dishes',1.69,-.31],['tins',-1.76,1.89],
+      ['tins',2.08,-.19,0,2],['dishes',-1.73,-.13,0,2]],
+    旧图书室:['collapse',['fallenShelf',-3,-2],['fallenBench',-2,1],
+      ['books',-1.82,-1.32],['books',1.84,-.43],['papers',1.6,1.76],['planks',-1.43,1.98]],
+    驻军营房:['blizzard',['fallenShelf',3,1,-1],['tools',1.76,.59,1],['laundry',-1.98,1.93],
+      ['fallenChair',2,1,1,2],['papers',2.03,-.12,0,2],['winterKit',-2.21,-.13,0,2]],
+    靶场器械库:['collapse',['fallenShelf',-3,-2],['fallenChair',1,1],
+      ['tools',-1.65,-1.13],['planks',2.21,-.61],['tins',-1.37,1.46]],
+    安置点:['frost',['fallenCart',-3,2],['meds',-1.64,1.61],['laundry',2.03,-.87],['papers',1.83,.89,1]],
+    极光科考中心:['blizzard',
+      ['fallenTable',-10,-5],['fallenPlant',3,3,-1],['fallenShelf',12,-8],['fallenChair',8,-4,1],
+      ['tools',-10.02,-3.72],['coreTray',-8.51,-6.5,1],['coreTray',-10.98,2.44],['planks',-7.95,5.64],
+      ['papers',-3.31,4.71],['tins',-11.72,.48],['books',11.33,-6.71],['papers',9.77,-3.62],
+      ['tools',9.21,6.47],['winterKit',7.69,2.69],['papers',3.77,-3.58],['papers',4.23,7.32],
+      ['fallenShelf',-11,-2,0,2],['fallenChair',-8,4,1,2],['fallenBench',3,4,0,2],['fallenPlant',10,8,0,2],
+      ['books',-10.45,-.59,0,2],['papers',-7.87,-3.42,0,2],['planks',-9.32,-7.14,1,2],
+      ['books',-10.61,2.51,0,2],['papers',-8.42,5.72,0,2],['papers',-3.11,-2.43,0,2],
+      ['tools',9.61,-6.83,1,2],['papers',10.54,-.58,0,2],['planks',8.1,2.37,0,2],
+      ['tools',11.45,5.67,0,2],['papers',3.42,5.49,0,2]]
+  };
+  for(const b of map.houses){
+    const [wear,...entries]=interiors[b.name];
+    distressRoom(map,b,wear,entries)
+  }
   return {...map,returnAt:[84,41],basement:institute()}
 }
 function quarantine(){
@@ -372,15 +793,24 @@ function quarantine(){
   for(const z of [5,19,27,38,47])for(const x of [26,42])put('lamp',x,z);
   for(const x of [28,40])for(const z of [9,16])put('tank',x,z);
   put('exit',43,6,{name:'应急逃生舱',requires:'clear'});
-  put('crate',34,5,{name:'隔离记录与纪念怀表',text:'交班日志：西门反锁，记录缺了七页。',loot:{quarantineLog:1,core:4,watch:1,iron:9}});
-  put('crate',8,51,{name:'无菌柜',loot:{med:5,herb:6}});
-  put('crate',58,50,{name:'维修工作台',loot:{ammo:12,iron:8}});
+  put('container',34,5,{model:'files',name:'隔离记录柜 · 交班档案',text:'交班日志：西门反锁，记录缺了七页。',loot:{quarantineLog:1,core:4,watch:1,iron:9}});
+  put('container',8,51,{model:'meds',name:'无菌柜',loot:{med:5,herb:6}});
+  put('container',58,50,{model:'work',name:'维修工作台',loot:{ammo:12,iron:8}});
   put('sign',36,52,{text:'分别启动两翼终端，再走中央通道。南侧电梯可随时返回医院。'});
   for(const [x,z,k] of [[30,42,'security'],[38,42,'crawler'],[9,33,'medic'],[56,39,'fork'],[59,34,'repair'],[13,46,'sweeper'],[34,12,'warden']])enemy(k,x,z);
   return m.finish()
 }
+// Stations along the keel store the half-beam and the rise of the sheer.
+// Use the same profile for the walkable deck and the curved steel plating.
+const liner={x:126,z:69,sections:[
+  [-41.5,0,.46],[-41.1,3,.42],[-39.8,5.5,.34],[-37.4,7.35,.19],[-34,8.28,.09],
+  [-31,8.5,0],[-29.5,8.5,0],[-26.5,8.5,0],[-2.5,8.5,0],[2.5,8.5,0],
+  [17.5,8.5,0],[20.5,8.5,0],[25,8.05,.13],[30,6.95,.36],[34.5,5.05,.66],[38,2.62,.97],[41,0,1.33]
+],gangways:[[0,1,5,8],[0,-1,5,5],[-28,-1,3,2],[19,-1,3,2]]};
+// Only the two walking shortcuts cut across the park.
+const footpaths=[[96,165,119,180],[133,180,159,165]];
 function port(){
-  const m=plan({id:'tideport',name:'青苔旧港',theme:'forest',w:256,h:224,
+  const m=plan({id:'tideport',name:'青苔旧港',theme:'forest',w:256,h:224,liner,
     subtitle:'旧客轮横卧在内港。沿西岸寻找小榆，或去东侧货场搜集工业物资。',
     hint:'北上穿过候船厅，登远洋号去港务楼。医院与港务楼均可授权进入隔离中心。西岸、北堤可直接撤离。',spawn:[126,201],exit:[127,16]},33772);
   const {shapes,rect,trail,put,places,room,scatter,grid}=m;
@@ -394,42 +824,57 @@ function port(){
   rect(151,80,164,103,'~');
   for(const path of [
     [[126,208],[126,178],[126,104],[126,15]],
-    [[44,84],[44,157],[83,157],[126,183],[173,157],[206,157],[206,44],[126,44]],
+    [[44,84],[44,157],[87,157]],[[165,157],[184,157]],[[206,157],[206,44],[126,44]],
     [[19,106],[235,106]],[[37,134],[206,134]],[[45,86],[45,69],[206,69]],
-    [[62,69],[62,92]],[[191,69],[191,94]],[[80,157],[80,179],[126,193],[177,179],[177,157]]
+    [[62,69],[62,92]],[[191,69],[191,94]],[[80,157],[80,180],[177,180],[177,157]]
   ])trail(path,2);
+  rect(85,109,86,115,':');rect(181,160,184,166,':');
   const spot=(x,z,name)=>places.push({x,z,name});
-  const bin=(x,z,name,loot)=>put('crate',x,z,{name,loot});
+  const bin=(x,z,model,name,loot)=>put('container',x,z,{model,name,loot});
   const note=(x,z,name,text)=>put('sign',x,z,{name,text});
   const prop=(x,z,model)=>put('prop',x,z,{model});
+  const moor=(x,z,u,v,turn,boat)=>put('prop',x,z,{model:'mooring',berth:[u,v,turn,boat]});
   const stash=(x,z,name,model,loot,w=5,d=4)=>{
-    room(x,z,w,d,name,model);bin(x-w+2,z,name+' · 储物箱',loot);prop(x+2,z+1,model);
+    const house=room(x,z,w,d,name,model);
+    const [fixture,label]={
+      潮声渔具店:['creel','渔篓'],海鲜餐厅:['pantry','备餐架'],旅馆:['case','住客行李'],旧公寓:['closet','衣橱'],
+      洗衣店:['washer','洗衣机'],幼儿园:['schoolbag','儿童书包'],社区厨房:['pantry','碗柜'],海员住宅:['gear','船员更衣柜'],
+      邮局:['mail','分信柜'],活动室:['files','资料柜'],杂货铺:['pantry','杂货架'],裁缝铺:['closet','布料橱'],
+      旧钟表店:['work','修表台'],小花店:['seeds','育苗架'],便利店:['pantry','零食架'],药房:['meds','药柜'],
+      五金行:['work','工具车'],旧银行:['safe','金库保险柜'],花店:['seeds','育苗架'],玩具店:['schoolbag','玩具背包'],
+      珠宝行:['safe','珠宝保险柜'],面包房:['pantry','烘焙架'],修理厂:['work','零件台'],发电站:['gear','电工柜'],
+      货运办公室:['files','货单柜']
+    }[name];
+    bin(x-w+(w===4&&house.loft?1:2),z,fixture,name+' · '+label,loot);
   };
-  m.vault(212,92,'pass','维修船坞','到东南货运办公室或西侧护士站找港区通行证。','灯塔维修箱',{lens:1,core:2,iron:6,spore:4});
+  m.vault(212,92,'pass','维修船坞','到东南货运办公室或西侧护士站找港区通行证。','灯塔维修台',{lens:1,core:2,iron:6,spore:4});
   // A narrow landing pier, in sight of the fishing fleet.
   rect(94,200,156,218,'~');rect(115,194,137,201,'~');rect(123,193,129,208,'=');
   rect(118,195,135,197,'=');
   for(const [x,z] of [[118,196],[121,204],[132,194],[114,198],[139,197],[123,199],[129,201]])grid[z][x]='=';
   rect(113,193,119,198,'=');rect(132,193,140,198,'=');rect(121,203,123,205,'=');
-  prop(118,194,'dinghy');prop(135,197,'dinghy');prop(128,206,'dinghy');
+  moor(116,198,117,200.4,0,'skiff');
+  moor(134,198,135,200.5,0,'trawler');
+  moor(129,206,131.6,206,1,'rescue');
   spot(126,201,'南部渔港');
-  bin(129,201,'水手行囊',{med:3,ammo:10,seed:3});
+  bin(129,201,'pack','水手行囊',{med:3,ammo:10,seed:3});
   note(123,199,'港区导览','西路通民居和医院，直行去候船厅，东路通工业区。西岸救生艇与北堤可直接撤离。');
   for(const [x,z] of [[121,204],[132,194],[114,198],[139,197]])prop(x,z,'nets');
   stash(111,187,'潮声渔具店','nets',{wire:4,iron:3});
   stash(141,187,'海鲜餐厅','cafe',{herb:4,turnip:5});
-  bin(118,196,'系绳渔篓',{herb:3,seed:4});
+  bin(118,196,'creel','系绳渔篓',{herb:3,seed:4});
   spot(48,142,'居民街区');
   for(const [i,name] of ['旅馆','旧公寓','洗衣店','幼儿园','社区厨房','海员住宅','邮局','活动室','杂货铺','裁缝铺','旧钟表店','小花店'].entries()){
     const x=[30,56,70][i%3],z=[119,128,142,152][Math.floor(i/3)];
-    stash(x,z,name,['lodge','books','cafe'][i%3],i%3===0?{med:1,herb:3}:i%3===1?{wire:2,seed:3}:{wood:4,turnip:2},4,3);
+    const style=['lodge','lodge','engine','books','cafe','lodge','books','cafe','shop','shop','timber','shop'][i];
+    stash(x,z,name,style,i%3===0?{med:1,herb:3}:i%3===1?{wire:2,seed:3}:{wood:4,turnip:2},4,3);
   }
   note(42,137,'门框上的字','我们在港口等你。记得把窗台上那盆花也带来。');
   spot(126,146,'商业街');
   for(const [i,[name,style,loot]] of [
     ['便利店','cafe',{turnip:4,seed:4}],['药房','clinic',{herb:5,med:3}],
     ['五金行','timber',{iron:7,wire:3}],['旧银行','books',{core:1,wire:4}],
-    ['花店','shop',{seed:7,herb:3}],['玩具店','lodge',{lacquer:5,wood:6}],
+    ['花店','shop',{seed:7,herb:3}],['玩具店','shop',{lacquer:5,wood:6}],
     ['珠宝行','shop',{lacquer:4,core:2}],['面包房','cafe',{turnip:6,herb:3}]
   ].entries())stash([96,113,139,156][i%4],i<4?141:157,name,style,loot,6,5);
   put('radio',156,139,{name:'银行保管室',text:'珠宝行保险柜的钥匙仍在押运袋里。警报已触发。',loot:{brassKey:1},alarm:[[153,149],[163,146]]});
@@ -437,78 +882,113 @@ function port(){
   grid[162][138]=grid[162][140]='#';
   spot(47,92,'临时医疗中心');
   room(47,89,17,10,'临时医疗中心','clinic');
-  put('npc',43,103,{name:'采药人 · 小榆',text:'我要找还没被污染的药品。病床边的水杯堆成了山，可他们还在喊渴。\n护士站能查到封锁记录，西边码头那艘救生艇还能用。',loot:{herb:5,med:2}});
+  put('npc',43,103,{name:'采药人 · 小榆',portrait:'yu',
+    text:'小心脚下！这丛心心草是从柏油缝里长出来的。我头一回来时，它才两片叶子。\n那天夜里，十七张病床一齐空了。你要找封锁那晚的记录，去楼里的护士站看看。\n门口那两辆救护车，后门的锁早锈掉了。缺药就去车尾翻翻。要是天黑了，沿着这条路往西走，码头还有艘救生艇。',
+    giftText:'这五株心心草和两份药膏，放你脚边了。替我留着缝里那一株吧，明年还能结籽。',loot:{herb:5,med:2}});
   for(const x of [35,40,53,58])for(const z of [84,90,95])prop(x,z,'cot');
-  bin(32,94,'护士站 · 备用通行证',{pass:1,med:2});
-  bin(59,83,'密封药柜',{med:5,herb:6});
+  bin(32,94,'trolley','护士站 · 护理推车',{pass:1,med:2});
+  bin(59,83,'meds','密封药柜',{med:5,herb:6});
   note(43,83,'值班笔记','凌晨三点，十七张床都空了。谁替他们办的出院？');
   put('radio',49,83,{name:'医生办公室 · 隔离权限',text:'已取得隔离中心权限。升降机在医院东侧。',loot:{med:2,wire:2},grant:'isolation'});
   put('hatch',67,96,{name:'进入隔离中心'});
   put('exit',19,106,{name:'西岸救生艇'});
-  prop(18,103,'dinghy');
+  moor(16,103,12.8,103,-1,'rescue');
   spot(126,113,'中央候船厅');
   room(126,114,19,11,'候船大厅','seats');
-  rect(124,103,128,103,':');
   for(const x of [111,118,132,139])for(const z of [109,115,121]){
-    prop(x,z,'seats');bin(x+2,z,['旅客背包','遗落行李箱','儿童书包'][(z-109)/6],z===109?{wire:2}:z===115?{lacquer:3}:{seed:4});
+    prop(x,z,'seats');
+    const [model,name]=[['pack','旅客背包'],['case','遗落行李箱'],['schoolbag','儿童书包']][(z-109)/6];
+    bin(x+2,z,model,name,z===109?{wire:2}:z===115?{lacquer:3}:{seed:4});
   }
   put('radio',121,106,{name:'候船厅广播',text:'请勿拥挤。所有居民均会得到妥善安置……请勿拥挤。',loot:{core:1},alarm:[[126,118],[127,108]]});
-  // The ferry is a traversable hull. Individual decks have their own stair links.
-  spot(126,69,'远洋号');
-  for(let z=58;z<=80;z++){
-    const trim=round(abs(69-z)*.83);
-    rect(77+trim,z,174-trim,z,'#');rect(78+trim,z,173-trim,z,'i')
-  }
-  rect(76,68,83,70,'=');rect(168,68,175,70,'=');
-  rect(124,57,128,59,'=');rect(124,79,128,81,'=');
-  for(const x of [95,110,142,157]){
-    prop(x,61,'funnel');prop(x,76,'lifeboat');
-    for(const z of [65,72]){prop(x-3,z,'table');prop(x+3,z,'table')}
-  }
-  note(123,72,'宴会厅','开船后第一支舞，请留给我。——十二年前的节目单');
-  put('radio',93,69,{name:'自动钢琴',text:'发条缓缓转动。十二年后，宴会厅再次响起第一支舞曲。',loot:{lacquer:3},music:true});
-  for(const x of [85,103,147,166])bin(x,70,'远洋号 · 客舱行李',{wire:3,med:1});
-  // Decks along the chart margins are enclosed; paired companionways are the only entrance.
-  for(const [n,x,z,name,style,loot] of [
-    [0,43,23,'上甲板 · 船长室','books',{core:2,wire:5}],
-    [1,212,20,'负一层 · 客舱','cot',{lacquer:7,herb:6}],
-    [2,45,202,'负二层 · 动力舱','engine',{iron:10,core:2}]
-  ]){
-    rect(x-20,z-9,x+20,z+9,'~');rect(x-18,z-7,x+18,z+7,'#');rect(x-17,z-6,x+17,z+6,'i');
-    for(const dx of [-12,-6,6,12]){
-      prop(x+dx,z-3,style);prop(x+dx,z+3,style);
-      bin(x+dx+2,z,name+'储物柜',dx===12?loot:{scrap:3,wire:2})
+  // Bring both outer piers alongside. Leave water ahead of the stem and astern.
+  spot(liner.x,liner.z,'远洋号');
+  rect(65,56,183,85,'~');
+  for(const [x,u] of [[62,99],[144,186]])rect(x,56,u,58,'=');
+  for(const x of [62,186])rect(x-1,56,x+1,71,'=');
+  for(const [i,[a,r]] of liner.sections.entries()){
+    if(!i)continue;
+    const [b,s]=liner.sections[i-1];
+    for(let u=Math.ceil(b);u<a;u++){
+      const d=Math.floor(s+(r-s)*(u-b)/(a-b));
+      rect(liner.x+u,liner.z-d,liner.x+u,liner.z+d,'i')
     }
-    const u=[101,126,151][n],v=[68,65,68][n];
-    put('stairs',u,v,{name:'前往'+name,to:[x,z+2]});
-    put('stairs',x,z+4,{name:'返回远洋号宴会厅',to:[u,v+2]});spot(x,z,name);
-    scatter(['security','hermit','repair'][n],x+9,z);
-    scatter(['guard','security','carrier'][n],x-9,z)
   }
+  for(const [dx,side,width,length] of liner.gangways){
+    const x=liner.x+dx,w=(width-1)/2;
+    for(let j=1;j<=length;j++){
+      const z=liner.z+side*(8+j);
+      rect(x-w,z,x+w,z,'=')
+    }
+  }
+  // Through doors lead to both promenades and to the forecastle and stern.
+  m.houses.push({x:126,z:69,w:26,d:5,name:'远洋号',style:'liner',gates:[5,5,5,5],
+    decks:['动力舱','客舱','宴会厅','船长室'],flights:[121,139,112]});
+  for(let x=100;x<=152;x++)for(let z=64;z<=74;z++){
+    const a=abs(x-126),b=abs(z-69);
+    if(a===26||b===5)grid[z][x]=min(a,b)<=2?':':'#'
+  }
+  for(const x of [107,117,122,131,135,145]){
+    for(const z of [66,72])prop(x,z,'dining')
+  }
+  for(const x of [104,121,131,148])for(const z of [65,73])prop(x,z,'salonPost');
+  for(const x of [90,96,155,160])for(const s of [-1,1])prop(x,69+s*(x===160?3:5),'capstan');
+  for(const x of [94,158])prop(x,69,'mastFoot');
+  for(const x of [92,117,135,157])for(const z of [63,75])put('lamp',x,z,{low:true});
+  note(123,72,'宴会厅','北侧西梯向东上船长室，东梯向西下客舱。客舱北侧再向西下到动力舱。\n开船后第一支舞，请留给我。——十二年前的节目单');
+  put('radio',114,68,{name:'自动钢琴',text:'发条缓缓转动。十二年后，宴会厅再次响起第一支舞曲。',loot:{lacquer:3},music:true});
+  for(const x of [91,105,147,159])bin(x,70,x<147?'case':'pack','远洋号 · 客舱行李',{wire:3,med:1});
+  // All four decks occupy the same footprint. Keep the fore-and-aft aisle
+  // and the two landings at either end of each companionway clear.
+  for(const [storey,name,style,loot] of [
+    [2,'船长室','charts',{core:2,wire:5}],
+    [-1,'客舱','berth',{lacquer:7,herb:6}],
+    [-2,'动力舱','engine',{iron:10,core:2}]
+  ]){
+    const place=(kind,x,z,extra)=>m.objects.push({kind,storey,x,z,...extra});
+    const item=(x,z,model)=>place('prop',x,z,{model});
+    for(const x of [105,118,132,146]){
+      item(x,67,style);item(x,72,style);
+      if(storey===-1){
+        for(const j of [67,72]){item(x+3,j,'cabinDivider');item(x-2,j,'cot')}
+      }else{
+        item(x+3,72,storey===2?'books':'tools');item(x-2,67,storey===2?'desk':'barrel')
+      }
+      const [model,label]=storey===2?['files','航海档案柜']:storey===-1?['closet','衣柜']:['work','维修台'];
+      place('container',x+2,70,{model,name:name+' · '+label,loot:x===146?loot:{scrap:3,wire:2}})
+    }
+    for(const x of [104,111,118,125,132,139,146])place('lamp',x,71,{low:true});
+    item(126,67,storey===2?'helm':storey===-1?'seats':'turbine');
+    item(126,72,storey===2?'consoleDesk':storey===-1?'plant':'tools')
+  }
+  // Keep sentries in the combat area on the weather deck and beside the piers.
+  for(const [kind,x,z] of [['security',98,75],['guard',157,68],['hermit',101,62],
+    ['security',149,76],['repair',81,57],['carrier',164,57]])scatter(kind,x,z);
   spot(206,158,'工业区');
   stash(190,157,'修理厂','engine',{scrap:6,iron:8});
   stash(216,158,'发电站','engine',{core:1,wire:5});
   stash(196,143,'货运办公室','books',{pass:1,wire:3});
-  bin(219,143,'维修船燃料柜',{wire:2,iron:3});
+  bin(219,143,'fuel','维修船油桶',{wire:2,iron:3});
   put('radio',213,143,{name:'泵站 · 远程加油',text:'东堤维修船供油完成，启动时会触发警报。',grant:'fuel',loot:{scrap:2}});
   spot(203,119,'集装箱堆场');
   for(let i=0;i<6;i++)for(const z of [115,126]){
     const x=187+i*7;
     for(let j=-2;j<=2;j++)prop(x+j,z,'cargo'+i);
-    bin(x,z+2,['钢材箱','生活补给','种子箱','医疗箱','电子设备','封存货箱'][i],[{iron:4},{wood:6},{seed:5},{med:2},{wire:5},{core:1}][i])
+    bin(x,z+2,['work','pack','seeds','aid','gear','safe'][i],['装配台','补给背包','育苗架','医疗背包','电子设备柜','封存保险柜'][i],
+      [{iron:4},{wood:6},{seed:5},{med:2},{wire:5},{core:1}][i])
   }
   note(210,111,'烧焦的货单','货号 M-07。低温、避光。收货单位一栏已被刮去。');
-  put('exit',234,106,{name:'东堤维修船',requires:'fuel'});prop(233,104,'dinghy');
+  put('exit',234,106,{name:'东堤维修船',requires:'fuel'});moor(237,107,240.6,107,1,'trawler');
   spot(199,67,'货运码头');
-  for(const x of [193,212]){prop(x,63,'crane');bin(x,67,'吊机工具柜',{scrap:5,iron:4})}
+  for(const x of [193,212]){prop(x,63,'crane');bin(x,67,'gear','吊机工具柜',{scrap:5,iron:4})}
   spot(125,39,'港务大楼');
-  room(125,40,16,10,'港务大楼','books');rect(125,30,129,30,':');
+  room(125,40,16,10,'港务大楼','books');
   note(114,39,'白鸥号维修单','三年前。左舷修补完成，更换主帆。船员提到去林场采购木材。');
   put('radio',136,37,{name:'封港记录 · 隔离权限',text:'最后一艘船已离港。不要再派船过来。重复……〔杂音〕　已取得地下通行权限。',grant:'isolation',loot:{core:2},alarm:[[129,47],[132,40]]});
   put('radio',117,44,{name:'凌晨三点 · 监控回放',text:'只有 03:17 的码头录像还读得出来。远处有人影，画面到这里就断了。',loot:{wire:2},film:true});
-  bin(125,34,'封存航线图',{portLog:1,core:1});
+  bin(125,34,'files','航线图档案柜',{portLog:1,core:1});
   for(const x of [112,121,130,138])prop(x,42,'books');
-  spot(127,16,'北部防波堤');prop(131,20,'dinghy');
+  spot(127,16,'北部防波堤');moor(128,11,128,7,0,'rescue');
   const groups={
     crawler:[[135,192],[120,184],[53,141],[110,135],[66,109],[167,104],[205,125],[221,114],[190,84],[114,49],[106,65]],
     drone:[[125,166],[63,139],[128,123],[199,145],[199,73],[94,70],[112,25]],
@@ -519,28 +999,158 @@ function port(){
     scanner:[[47,153],[128,133],[200,129],[125,86],[95,106],[185,69]],
     fork:[[195,135],[203,96],[218,148],[210,69],[191,120]],
     hermit:[[111,193],[148,181],[36,109],[29,148],[82,157],[146,95],[201,77]],
-    gull:[[141,193],[119,181],[96,173],[88,70],[118,70],[168,69],[135,21]],
+    gull:[[141,193],[119,181],[96,173],[88,70],[118,70],[163,69],[135,21]],
     fisher:[[180,165],[190,103],[59,78],[208,52],[78,107]],
     riot:[[128,115],[156,150],[122,37],[153,73]],
-    carrier:[[194,111],[224,134],[193,64]],medic:[[43,93],[65,109],[61,81]],rockcrab:[[23,113],[131,22],[178,76]]
+    carrier:[[194,111],[224,134],[193,64]],medic:[[43,93],[65,109],[61,81]],rockcrab:[[23,113],[131,22],[178,57]]
   };
   for(const [kind,points] of Object.entries(groups))for(const [x,z] of points)scatter(kind,x,z,10);
   const events=[
-    {x:28,z:119,name:'旅馆',loot:{med:3,herb:4}},
+    {x:27,z:119,name:'旅馆',loot:{med:3,herb:4}},
     {x:59,z:83,name:'密封药柜',loot:{med:5,herb:8}},
     {x:92,z:141,name:'便利店',loot:{turnip:7,seed:8}},
     {x:147,z:70,name:'远洋号',hot:true,loot:{core:3,wire:9}},
-    {x:222,z:117,name:'黑色货箱',hot:true,loot:{core:3,iron:8}},
+    {x:222,z:117,name:'黑色保险柜',hot:true,loot:{core:3,iron:8}},
     {x:113,z:109,name:'候船大厅',hot:true,loot:{core:2,lacquer:8}}
   ];
   const crossings=[[73,99,87,'医院浮桥'],[167,113,182,'货场浮桥'],[73,147,82,'商街浮桥']];
-  return {...m.finish(),crossings,events,returnAt:[67,98],basement:quarantine()}
+  const spans=[];
+  for(const [a,b] of [[73.5,86.5],[167.5,181.5]]){
+    for(const side of [-1,1])spans.push(['girder',a,106+2.5*side,b,106+2.5*side])
+  }
+  for(const x of [73.5,173.5]){
+    const west=x<100;
+    for(const side of [-1,1])spans.push(['arch',x,134+2.5*side,x+8,134+2.5*side]);
+    // On the southern T, leave both turns onto the fishing pier open.
+    spans.push(['quay',x+(west?1:0),154.5,x+8,154.5],['quay',x,159.5,x+(west?4:1),159.5],
+      ['quay',x+(west?4:1),159.5,x+(west?4:1),166.5],['quay',x+(west?8:6),159.5,x+(west?8:6),166.5]);
+    if(!west)spans.push(['quay',x+6,159.5,x+8,159.5])
+  }
+  spans.push(['pier',122.5,198.5,122.5,202.5],['pier',129.5,198.5,129.5,204.5],
+    ['pier',60.5,55.5,99.5,55.5],['pier',63.5,58.5,96.5,58.5],
+    ['pier',143.5,55.5,187.5,55.5],['pier',146.5,58.5,184.5,58.5],
+    ['pier',60.5,55.5,60.5,66.5],['pier',63.5,58.5,63.5,66.5],
+    ['pier',184.5,58.5,184.5,66.5],['pier',187.5,55.5,187.5,66.5]);
+  // The north-west corner and cardinal heading define each parking space.
+  // Keep the emergency entrance, pedestrian crossings and loading aisles clear.
+  const vehicles=[
+    ['ambulance',51,104,2,'ivory','glass',{med:3,herb:4}],
+    ['ambulance',34,100,0,'white','engine',{med:2,herb:5}],
+    // Repair yard, container wharf and dock approaches.
+    ['boxTruck',194,96,0,'saffron','glass',{scrap:3,wire:2,iron:2}],
+    ['flatbed',196,110,2,'ocean','engine',{iron:4,scrap:2}],
+    ['boxTruck',197,153,1,'brick','rust',{iron:3,wire:1,lacquer:2}],
+    ['flatbed',214,139,0,'saffron','glass',{ironOre:4,iron:2,scrap:1}],
+    ['boxTruck',193,76,2,'ocean','rust',{wire:3,scrap:2}],
+    ['flatbed',215,103,0,'brick','rust',{scrap:4,iron:2,wire:1}],
+    // Residential streets, terminal and market.
+    ['sedan',42,118,3,'ocean','engine',{wire:1,scrap:1}],
+    ['sedan',37,125,0,'brick','glass',{seed:3,herb:2}],
+    ['sedan',45,141,1,'saffron','rust',{wood:3,seed:1}],
+    ['sedan',50,137,2,'ocean','glass',{med:1,herb:1}],
+    ['sedan',35,160,0,'ivory','engine',{iron:1,scrap:2}],
+    ['sedan',51,160,2,'brick','rust',{spore:1,seed:2}],
+    ['sedan',30,114,2,'plum','rust',{herb:2,wire:1}],
+    ['sedan',127,141,1,'brick','engine',{scrap:1,ammo:4}],
+    ['sedan',120,155,3,'ivory','glass',{wood:2,wire:1}],
+    ['sedan',98,130,0,'saffron','rust',{seed:2,lacquer:1}],
+    ['sedan',145,129,2,'plum','glass',{med:1,ammo:3}],
+    ['sedan',152,107,0,'ivory','rust',{scrap:1,iron:1}],
+    ['sedan',124,186,3,'ocean','glass',{med:1,seed:2}],
+    ['sedan',90,117,1,'plum','engine',{scrap:2,wood:2}],
+  ].map(([model,x,z,heading,paint,damage,loot])=>{
+    const length=model==='sedan'?4:model==='ambulance'?5:7,width=length===7?3:2;
+    const w=heading%2?width:length,d=heading%2?length:width;
+    for(let j=z;j<z+d;j++)for(let i=x;i<x+w;i++)m.used.add(i+','+j);
+    return {model,x,z,heading,paint,damage,w,d,loot}
+  });
+  // Salt spray, storm damage, shuttered shops and the overgrown back
+  // streets persist across visits. Never roll on the expedition RNG here.
+  const wear={
+    salt:['海鲜餐厅','幼儿园','社区厨房','药房','面包房'],
+    ivy:['旅馆','活动室','小花店','花店','旧银行','临时医疗中心'],
+    boards:['邮局','杂货铺','珠宝行','旧钟表店','发电站','货运办公室'],
+    storm:['潮声渔具店','洗衣店','裁缝铺','便利店','五金行','候船大厅'],
+    ruin:['旧公寓','海员住宅','玩具店','修理厂','港务大楼']
+  };
+  // Local offsets, quarter turn, optional storey. Tip existing fixtures
+  // in place so the indices used by saved searches and co-op stay stable.
+  // Small spills are floor art and do not occupy an interaction square.
+  const interiors={
+    潮声渔具店:[['fallenBench',-2,3],['tools',2,-.23],['planks',-1.86,1.54],['tins',-1.67,-1.73]],
+    海鲜餐厅:[['fallenTable',2,1],['dishes',2.51,-.2],['tins',-1.46,-1.76]],
+    旅馆:[['fallenPlant',-3,2],['papers',2.12,-.16],['laundry',1.96,-.04,0,2],['papers',-2.05,-.32,0,2]],
+    旧公寓:[['fallenChair',3,1,-1],['fallenPlant',-3,2],['laundry',2.3,-.19],['planks',-1.86,1.28],
+      ['fallenShelf',3,2,0,2],['books',2.21,-.1,0,2],['papers',.99,1.12,-1,2],['books',-2.25,-.42,0,2]],
+    洗衣店:[['fallenShelf',2,1,1],['laundry',1.53,-.46],['laundry',-1.62,1.6],['tools',-1.37,-1.04]],
+    幼儿园:[['toys',1.91,-.53],['books',-1.88,1.43]],
+    社区厨房:[['dishes',1.93,-.27],['tins',-1.76,1.44]],
+    海员住宅:[['fallenTable',3,1,1],['fallenPlant',-3,2],['papers',1.64,.81,1],['laundry',1.94,-1.45],['planks',-1.43,-1.32]],
+    邮局:[['fallenShelf',3,-2],['papers',2.13,-.81],['books',-2.34,1.32],['papers',1.63,1.68]],
+    活动室:[['fallenTable',2,1],['dishes',1.54,-.36],['books',-1.92,1.33]],
+    杂货铺:[['fallenShelf',-3,-2],['tins',-1.99,-1.05],['tins',2.21,-.38],['papers',-1.83,1.66]],
+    裁缝铺:[['fallenShelf',3,-2],['laundry',2.18,-.7],['laundry',-1.49,1.48],['papers',-1.77,-1.12]],
+    旧钟表店:[['fallenChair',-3,2],['tools',1.83,-.36],['papers',-1.48,-1.06]],
+    小花店:[['fallenPlant',2,-1,1],['fallenPlant',-2,1],['papers',1.75,1.73]],
+    便利店:[['fallenShelf',-2,1,1],['fallenShelf',3,-2],['fallenPlant',5,4],
+      ['tins',-3.24,1.78,-1],['tins',2.68,-.8],['papers',3.78,1.37],['planks',-1.69,-1.46]],
+    药房:[['fallenCart',3,-2],['meds',2.85,-.67],['papers',-1.91,2.39],['meds',-2.14,-.76]],
+    五金行:[['fallenBench',-2,4],['fallenShelf',-2,-4],['tools',-2.23,.56],['tools',2.85,-.21],
+      ['planks',-3.09,2.82],['planks',2.12,2.6],['tins',-1.88,-2.62]],
+    旧银行:[['fallenPlant',4,2],['papers',2.19,-.52],['papers',-2.67,2.3],['books',-3.36,-1.08],
+      ['fallenShelf',-4,-4,0,2],['fallenChair',2,0,1,2],['papers',2.54,1.46,0,2],
+      ['books',-3.88,-2.72,0,2],['papers',-2.79,-1.08,-1,2],['books',4.48,-1.97,1,2]],
+    花店:[['fallenPlant',-3,2,1],['fallenPlant',3,-2],['fallenBench',-2,4],['papers',1.96,2.36],['planks',-1.89,-1.42]],
+    玩具店:[['fallenShelf',3,-2],['fallenShelf',-3,-2,1],['fallenTable',4,2],['fallenBench',-2,4],
+      ['toys',2.34,-.69],['toys',-2.53,2.51,-1],['books',-1.63,-1.96,-1],['papers',1.77,1.47],
+      ['planks',3.54,3.4],['toys',4.41,.15,1]],
+    珠宝行:[['fallenChair',4,2,-1],['papers',2.25,-.47],['tools',-2.84,2.3],['planks',3.04,3.55]],
+    面包房:[['fallenPlant',5,4],['dishes',-2.43,-.34],['tins',3.54,2.32],
+      ['fallenTable',2,0,0,2],['tins',2.43,1.37,0,2],['papers',-3.76,-1.4,0,2]],
+    临时医疗中心:[
+      ['fallenCart',-14,-3],['fallenChair',-9,-8],['fallenPlant',7,-5],['fallenCart',6,3,1],['fallenBench',6,8],
+      ['meds',-13.46,-1.71],['papers',-15.38,-3.98,1],['laundry',-10.29,1.56],['meds',-8.63,4.89],
+      ['papers',-3.56,3.62],['papers',-9.72,-6.68],['papers',-3.07,-3.84,1],['meds',4.08,-3.29],
+      ['laundry',9.46,-5.37,1],['meds',7.54,3.21],['laundry',12.79,1.64],['papers',3.82,6.34],['meds',13.87,5.18],
+      ['fallenCart',11,-2,0,2],['fallenCart',-11,4,1,2],['fallenShelf',-8,8,0,2],['fallenBench',3,4,0,2],
+      ['meds',10.53,-.66,0,2],['papers',12.64,-2.92,1,2],['laundry',8.37,-5.34,0,2],
+      ['meds',-9.88,-6.57,1,2],['papers',-3.04,-2.42,0,2],['laundry',-12.41,-1.23,1,2],
+      ['meds',-12.51,4.53,0,2],['books',-8.27,6.62,0,2],['laundry',9.77,3.58,1,2],
+      ['papers',2.9,5.44,0,2],['meds',12.35,6.84,0,2]],
+    候船大厅:[
+      ['fallenBench',-15,-5],['fallenBench',-8,1,1],['fallenBench',6,1],['fallenBench',13,-5,-1],
+      ['fallenBench',13,7],['fallenPlant',-4,3],['fallenShelf',16,-8],
+      ['papers',-9.26,-6.77],['laundry',-15.29,-3.46],['books',-9.92,-1.03,1],['toys',-8.09,5.73],
+      ['papers',-6.33,2.54],['laundry',-15.38,5.36,-1],['papers',-14.56,.04],['planks',-4.74,-2.64,1],
+      ['papers',6.66,-6.78],['papers',6.45,2.39],['toys',7.18,5.61,1],['laundry',9.12,-.67],
+      ['laundry',15.91,2.7,-1],['books',15.8,-6.72],['planks',13.77,-3.45],['papers',13.67,5.77],
+      ['laundry',9.94,7.59],['papers',13.62,-.41]],
+    修理厂:[['fallenShelf',-2,-3],['fallenBench',-2,3],['fallenPlant',4,3],['tools',1.81,-.34],
+      ['planks',-1.84,-1.52],['tins',-2.45,1.39],['tools',1.73,2.54]],
+    发电站:[['fallenChair',-2,3],['tins',-1.68,1.61],['tools',2.47,-.58,1],['planks',1.89,2.42]],
+    货运办公室:[['fallenShelf',-2,-3],['fallenPlant',4,3],['papers',2.13,2.34],['books',-1.55,-1.57],['papers',-1.49,.74,1]],
+    港务大楼:[
+      ['fallenShelf',-13,-7],['fallenShelf',-4,2,1],['fallenChair',-5,-2],['fallenPlant',-4,-6],
+      ['fallenTable',-12,5],['fallenBench',5,8],['fallenTable',11,4],['fallenShelf',13,2],['fallenChair',5,-2,-1],
+      ['books',-12.89,-5.65],['papers',-11.3,-4.63,-1],['papers',-9.42,-1.79],['books',-5.43,2.24,1],
+      ['papers',-5.26,-.76],['planks',-3.48,3.61],['books',-11.54,2.18],['papers',-10.61,4.56,1],
+      ['papers',-6.27,7.46],['papers',2.37,-3.73],['books',11.67,-6.3,1],['papers',6.07,-1.07,1],
+      ['tools',9.61,-1.58],['planks',13.14,-4.57],['books',12.87,3.21],['papers',9.68,4.36,1],
+      ['papers',5.31,3.36],['planks',3.09,7.13,1]]
+  };
+  for(const b of m.houses){
+    if(b.style==='liner')continue;
+    const finish=Object.keys(wear).find(k=>wear[k].includes(b.name));
+    if(!finish)throw Error('缺少旧港建筑外观 '+b.name);
+    distressRoom(m,b,finish,interiors[b.name])
+  }
+  return {...m.finish(crossings),footpaths,spans,vehicles,events,returnAt:[67,98],basement:quarantine()}
 }
 for(const [file,map] of [['01-snowpost',snow()],['02-tideport',port()]]){
   // Keep one grid row or placed object per line for straightforward diffs.
   function encode(m,indent='  '){
     const rows=Object.entries(m).map(([key,val])=>{
-      const lines=['grid','elevation','places','objects','enemies'].includes(key);
+      const lines=['grid','elevation','roads','spans','vehicles','places','houses','objects','enemies'].includes(key);
       const encoded=lines?'[\n'+val.map(o=>indent+'  '+JSON.stringify(o)).join(',\n')+'\n'+indent+']':
         key==='basement'?encode(val,indent+'  '):JSON.stringify(val);
       return indent+JSON.stringify(key)+': '+encoded

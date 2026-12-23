@@ -44,7 +44,7 @@ test('all three merchants keep rare daily plans and tenfold inventory through re
   const g=island(),s=g.s;
   const shops=['market','armsMarket','supplyMarket'].map((kind,i)=>({x:-2+3*i,z:1,y:0,kind,built:true}));
   s.objects.push(...shops);s.marketSeed=532;s.coins=50000;
-  s.friends.push(...[1,2,3].map(skin=>({skin,job:'trade'})));s.queue=[];
+  s.friends.push(...[1,2,3].map(id=>({id,job:'trade'})));s.queue=[];
   World.markets(s);
   const [regular,arms,merchant]=shops;
   assert(World.shelf(s,regular).every(o=>o.limit>=10&&o.limit%10===0));
@@ -157,7 +157,7 @@ test('old orders refund their original materials and old stalls retain purchases
 
 test('same-day sales ignore weapon grade and rotating seeds can be purchased',()=>{
   const g=island(),s=g.s,shop={x:-2,z:1,y:0,kind:'market',built:true};
-  s.objects.push(shop);s.friends.push({skin:s.queue.shift(),job:'trade'});
+  s.objects.push(shop);s.friends.push({id:s.queue.shift(),job:'trade'});
   s.marketSeed=532;World.markets(s);
   assert(g.award({gun:1},{},false,4));assert(g.award({gun:1}));
   const unit=World.quote(s,'gun').unit;
