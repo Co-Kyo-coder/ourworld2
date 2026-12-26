@@ -964,6 +964,20 @@ test('crafting another magic book does not require storing the first one',t=>{
   assert.equal(g.pack().items.filter(i=>i.k==='magicBook').length,2)
 });
 
+test('dynamic lighting defaults on and toggles the local preference while visiting',()=>{
+  const {g,s,ui,button,click}=station('smithy');
+  const saved=[];
+  g.save=()=>saved.push(s.dynamicLighting);
+  g.guest=true;g.s={...s};
+  ui.open('settings');
+  assert(button('dynamicLighting').includes('aria-pressed="true"'));
+  click('dynamicLighting');
+  assert(button('dynamicLighting').includes('aria-pressed="false"'));
+  assert.equal(g.s.dynamicLighting,true);
+  click('dynamicLighting');
+  assert.deepEqual(saved,[false,true])
+});
+
 test('combat settings default to full camera shake and persist independently',()=>{
   const {g,s,ui,button,click,elements}=station('smithy');
   delete s.shake;delete s.reduceFlash;

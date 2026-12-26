@@ -205,9 +205,13 @@ test('a visitor sees the island display and cannot place or collect it',()=>{
 test('feedback preferences are retained and malformed display entries are rejected',()=>{
   const g=island();
   assert.equal(g.own.shake,100);assert.equal(g.own.reduceFlash,false);
-  g.own.shake=0;g.own.reduceFlash=true;g.save();
+  assert.equal(g.own.dynamicLighting,true);
+  g.own.shake=0;g.own.reduceFlash=true;g.own.dynamicLighting=false;g.save();
   const saved=Game.create().own;
   assert.equal(saved.shake,0);assert.equal(saved.reduceFlash,true);
-  for(const values of [{shake:101},{shake:-1},{reduceFlash:1},{displays:[{...tile,kind:'display',k:'gun'}]}])
+  assert.equal(saved.dynamicLighting,false);
+  const legacy=structuredClone(saved);delete legacy.dynamicLighting;
+  assert.equal(Game.decode(legacy).dynamicLighting,true);
+  for(const values of [{shake:101},{shake:-1},{reduceFlash:1},{dynamicLighting:1},{displays:[{...tile,kind:'display',k:'gun'}]}])
     assert.throws(()=>Game.decode({...saved,...values}))
 });

@@ -222,9 +222,10 @@ window.View=(()=>{
      const address=w.houseAt?.(p.x,p.z);
      const house=address||null;
      const ship=house?.decks?house:null;
-     if(w!==source||!ground||heldId!==holdKey){
+     const dynamic=g.own.dynamicLighting!==false;
+     if(w!==source||!ground||heldId!==holdKey||ground.dynamic!==dynamic){
        holdKey=heldId;
-       ground=Ground.bake(w,s,cut,held);
+       ground=Ground.bake(w,s,cut,held,dynamic);
        if(!source||w.map!==source.map||w.home!==source.home){
          cx=p.x;cz=p.z;cy=p.y;debris=[];station=null;reveal=focus=0
        }
@@ -276,6 +277,12 @@ window.View=(()=>{
      const fill=(x,y,a,b,col)=>{ctx.fillStyle=col;ctx.fillRect(R(x),R(y),a,b)};
      fill(0,0,width,height,w.theme==='snow'?'#185582':'#138fad');
      ctx.drawImage(ground.canvas,ox-ground.ox,oy-ground.oy);
+     const openSky=sight.outdoors&&!address&&!(w.map?.mine&&w.tile(R(p.x),R(p.z))?.kind==='mine');
+     const day=Vision.daylight(s.minute),weather=World.weather(s,w.theme);
+     const clouds=(weather.fog||0)+(weather.rain||0)+(weather.snow||0);
+     const sunlight=dynamic&&openSky&&!lens?day*max(0,1-clouds):0;
+     const sun=sunlight>0&&ground.daylight(ctx,ox,oy,sunlight,s.minute);
+     const sway=o=>openSky&&!lens&&!reducedMotion?.matches?Nature.wind(o,t,weather):0;
      const snow=w.theme==='snow',lab=w.theme==='lab',eye=lab&&run&&Combat.frostEye(run.c);
      for(let i=0;i<ground.foam.length;i++){
        let [x,y,d]=ground.foam[i];if(x+ox<0||x+ox>width||y+oy<0||y+oy>height)continue;
@@ -537,6 +544,7 @@ window.View=(()=>{
        const u=x-ox,v=y-oy;
        const paint=(r,h,d,draw,mesh,flat)=>ground.mask.paint(ctx,u,v,x,y,feet,r,h,d,draw,mesh,flat,mesh&&o===post);
        const shadow=r=>paint(r+1,5,5,()=>ellipse(ctx,x,y,r,4,'#222d4461'),null,true);
+       const litActor=(clip,lift=0)=>sun?sun.actor(ctx,ground.mask,o,u,v,u+ox,v+oy,feet,lift,sunlight,clip):clip;
        if(k==='vehicle'){
          // The car mesh already lives in the terrain depth buffer.
          const top={sedan:1.46,ambulance:2.45,boxTruck:3.3,flatbed:2.12}[o.model];
@@ -554,7 +562,7 @@ window.View=(()=>{
        }
        const variant=World.variant(o);
        if(k==='crop'&&World.isSapling(o.plant)){
-         paint(22,44,10,()=>Nature.draw(ctx,o.plant,x,y,variant,(o.plant==='bush'?.44:.18)*(1+o.age/World.cropTime)));
+         paint(22,44,10,()=>Nature.draw(ctx,o.plant,x,y,variant,(o.plant==='bush'?.44:.18)*(1+o.age/World.cropTime),sway(o)));
          continue
        }
        if(k==='crop'){paint(17,23,7,()=>Nature.draw(ctx,o.plant+(o.age>=World.cropTime?2:o.age>=World.cropTime/3?1:0),x,y,variant));continue}
@@ -653,7 +661,7 @@ window.View=(()=>{
        }
        if(k==='enemy'){
          shadow(o.kind==='frostEye'?22:o.kind==='bear'?19:o.kind==='guard'?14:o.kind==='alpha'?13:o.kind==='drone'?8:10);
-         const occlude=ground.mask.actor(u,v,feet,false);
+         const occlude=litActor(ground.mask.actor(u,v,feet,false));
          Combat.drawEnemy(ctx,o,x,y,run.c.clock??t,(pixels,depth,size,cx,cy,unit,tilt,flat)=>{
            occlude?.(pixels,depth,size,cx,cy,unit,tilt,flat);
            const marker=targets[targetCount++]??={};
@@ -701,7 +709,7 @@ window.View=(()=>{
            attack,impact,kick:handState?.kick||0,charge:handState?.charge,reduceFlash,
            stroke:swing?Combat.stroke(handState.combo,attack,swing.weapon,swing):null,
            hurt:(o.hurt||0)*(reduceFlash ? .16 : 1),
-           occlude:hero&&outdoors?playerOutline(x,y,clip):clip,
+           occlude:litActor(hero&&outdoors?playerOutline(x,y,clip):clip,lift),
            tool:weapon||tool==='carry'&&!held&&!release?null:tool,
            grip:owner&&held?({apple:5.6,pine:5.6,lamp:4.3,sign:4.3,ore:7,rock:7,bush:7})[held.kind]:undefined,
            work:motion&&motion.mode!=='take'?motion.progress:undefined,
@@ -746,11 +754,11 @@ window.View=(()=>{
          name+=':'+(o.room.role||'weather')+':'+facing+(o.used?':used':'')
        }
        if(o===post&&amount>.68&&shopView.target.item)name=k+':display';
-       const tree=k==='pine'||k==='apple';
-       if(tree)name=Nature.treeKey(snow&&k==='pine'?'snowpine':k,variant);
-       const model=tree||!treeKinds.includes(k)?Iso.model(name):null;
+       const foliage=k==='pine'||k==='apple'||k==='bush',natural=foliage||k==='rock';
+       if(natural)name=Nature.modelKey(snow&&k==='pine'?'snowpine':k,variant);
+       const model=k==='ore'?null:Iso.model(name,foliage?sway(o):0);
        const sprite=!model?Nature.sprite(k,variant):null;
-       if(k==='prop'||k==='container'||o.music||tree||World.trees[k]||World.isMarket(k)||World.isHomeDoor(k)){h=model.up;a=model.r}
+       if(k==='prop'||k==='container'||o.music||natural||World.trees[k]||World.isMarket(k)||World.isHomeDoor(k)){h=model.up;a=model.r}
        nearby.push({o,px:x,py:y,w:a,h,model,sprite});
        // Use the visible model's projected roof so the HUD follows rotation,
        // zoom and elevation. Hidden or carried buildings never reach this pass.
@@ -781,7 +789,8 @@ window.View=(()=>{
        }
        const art=model||sprite,drawY=y+(k==='boat'?R(1.4*sin(t*2)):0);
        paint(model?.r??44,model?.up??98,model?.down??18,()=>{
-         if(model)Iso.draw(ctx,name,x,drawY);
+         if(model&&sun&&ctx.globalAlpha===1)sun.drawModel(ctx,o,model,x,drawY,sunlight);
+         else if(model)ctx.drawImage(model.canvas,x-model.ox,drawY-model.oy);
          else Nature.draw(ctx,k,x,y,variant);
          if(trace&&outline)traceBehind(ctx,art.canvas,x-(art.ox??art.x),drawY-(art.oy??art.y))
        },model);
@@ -845,6 +854,15 @@ window.View=(()=>{
        }
        if(k==='stairs'||k==='hatch'||k==='lift'||k==='console'&&!o.used)marks.push([o,x,y-(k==='hatch'?16:45),k==='console'?'#ffb34b':'#64fff3']);
      }
+     if(sun?.air){
+       // Scatter light across the scene before drawing markers and combat FX.
+       if(ctx!==scene)flush();
+       scene.save();
+       scene.globalCompositeOperation='screen';
+       scene.globalAlpha=sunlight;
+       scene.drawImage(sun.air,ox-ground.ox,oy-ground.oy);
+       scene.restore()
+     }
      if(pennant){
        const [o,x,y]=pennant;
        if(illuminate(o,x,y))Icons.flag(fill,x,y+R(sin(t*3)))
@@ -863,8 +881,7 @@ window.View=(()=>{
        return d.t<.58
      });
      flush();ctx=scene;
-     if(sight.outdoors&&!address&&!(w.map?.mine&&w.tile(R(p.x),R(p.z))?.kind==='mine')){
-       const day=Vision.daylight(s.minute),weather=World.weather(s,w.theme);
+     if(openSky){
        ctx.save();
        // Warm twilight gives way to blue moonlight. Keep combat warnings legible.
        ctx.globalAlpha=.36*(1-day);

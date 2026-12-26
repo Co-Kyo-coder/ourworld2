@@ -1015,9 +1015,246 @@ window.Ground=(()=>{
      target.drawImage(canvas,x,y)
    }
  }
+ // A soft core, a finer split ray and a broad halo. The long axis runs
+ // from the canopy to the sunlit patch, fading at both ends.
+ let shaft;
+ function lightShaft(){
+   if(shaft)return shaft;
+   shaft=canv(96,144);
+   const ctx=shaft.getContext('2d'),img=ctx.createImageData(96,144);
+   for(let j=0,i=0;j<144;j++)for(let k=0;k<96;k++,i+=4){
+     const t=j/144,u=(k-48)/(27+18*t),fall=sin(Math.PI*t);
+     const glow=Math.exp(-4*u*u),core=Math.exp(-36*u*u),split=Math.exp(-170*(u+.38)**2);
+     img.data[i]=255;img.data[i+1]=215;img.data[i+2]=126;
+     img.data[i+3]=255*fall*(.4*glow+.48*core+.25*split)
+   }
+   ctx.putImageData(img,0,0);
+   return shaft
+ }
+ // Orthographic shadow map shared by the ground, trees and actors. Work
+ // in the sun's projection, so a camera turn needs no new caster geometry.
+ function sunlight(w,region,objects,cut){
+   const N=Iso.shadowScale,snow=w.theme==='snow';
+   let sun;
+   const {cells,topCount,walls}=region;
+   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+   for(let i=1;i<topCount;i++){
+     const {x,z}=cells[i];
+     x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)
+   }
+   if(topCount<=1)return null;
+   const pad=ceil(2.15*max(5,region.highest))+1;
+   const W=(x1-x0+2*pad)*N,L=(z1-z0+2*pad)*N;
+   const map=Iso.buffer(W,L,true),{depth}=map;
+   const point=(x,z,h)=>[(x-x0+pad+h*sun.x)*N,(z-z0+pad+h*sun.z)*N,h];
+   function stamp({key,x,z,y}){
+     const m=Iso.sunShadow(key,sun),[u,v]=point(x,z,y);
+     const left=round(u)-m.ox,top=round(v)-m.oy,stride=m.width;
+     const start=max(0,-left),end=min(stride,W-left);
+     for(let j=max(0,-top);j<min(m.height,L-top);j++){
+       let dest=left+start+(top+j)*W,src=j*stride+start;
+       for(let i=start;i<end;i++,src++,dest++){
+         const h=m.depth[src]+y;
+         if(h>depth[dest])depth[dest]=h
+       }
+     }
+   }
+   const trees=[],casters=[];
+   function cast(key,x,z,y=0){
+     if(x<x0-12||x>x1+12||z<z0-12||z>z1+12)return;
+     casters.push({key,x,z,y})
+   }
+   for(const o of objects){
+     const {x,z,kind:k,y=0}=o;
+     if(o.gone||o.storey||o.room||y>cut||w.houseAt?.(x,z))continue;
+     if(k==='pine'||k==='apple'||k==='bush'||k==='rock'){
+       if(k==='pine'||k==='apple')trees.push(o);
+       cast(Nature.modelKey(snow&&k==='pine'?'snowpine':k,World.variant(o)),x,z,y)
+     }else if(k==='fence'||World.isHomeDoor(k)){
+       cast(k+':'+(o.open?'open':'closed')+':'+Number(!!w.turned?.has(o)),x,z,y)
+     }else if(k==='lamp'&&o.roadside){
+       cast(o.broken?'prop:'+o.broken+':'+o.turn:snow?'prop:snowLamp':'prop:quayLamp',x,z,y)
+     }else if(o.site||World.size[k]&&k!=='ore'&&k!=='dock'){
+       cast(o.exterior||k,x,z,y)
+     }
+   }
+   for(const car of w.vehicles||[])cast(car.key,car.x,car.z);
+   for(const b of w.houses||[]){
+     if(b.style==='liner'||b.x+b.w<x0-12||b.x-b.w>x1+12||b.z+b.d<z0-12||b.z-b.d>z1+12)continue;
+     Buildings.street(b,snow,false,0,0,cast)
+   }
+   function advance(minute){
+     // About one pixel of travel on a treetop. Keep geometry and buffers
+     // between ticks, even when the player is standing perfectly still.
+     const tick=round(minute/3)*3;
+     if(sun?.minute===tick)return false;
+     sun=Iso.sunAt(tick);
+     depth.fill(-1e5);
+     for(let i=1;i<topCount;i++){
+       const {x,z,plane:h}=cells[i];
+       if(!h)continue;
+       const [u,v]=point(x-.5,z-.5,h);
+       for(let j=round(v);j<round(v)+N;j++){
+         for(let k=j*W+round(u),end=k+N;k<end;k++)if(depth[k]<h)depth[k]=h
+       }
+     }
+     for(const {x,z,mx,mz,top,bottom} of walls){
+       if(mx*sun.x+mz*sun.z<=0)continue;
+       const a=(s,h)=>point(x+s*mz,z+s*mx,h/Y);
+       map.face([a(-.5,top),a(.5,top),a(.5,bottom),a(-.5,bottom)],0,true)
+     }
+     for(const caster of casters)stamp(caster);
+     return true
+   }
+   // Filter visibility comparisons, not heights. A blended height at a
+   // roof edge would wrongly shadow points above the eaves.
+   function shade(x,z,h){
+     const u=(x-x0+pad+h*sun.x)*N-.5,v=(z-z0+pad+h*sun.z)*N-.5;
+     if(u<0||v<0||u>=W-1||v>=L-1)return 0;
+     const i=(u|0)+(v|0)*W,dx=u-(u|0),dz=v-(v|0),bias=h+.13;
+     const a=depth[i]>bias,b=depth[i+1]>bias,c=depth[i+W]>bias,d=depth[i+W+1]>bias;
+     return (a+(b-a)*dx)*(1-dz)+(c+(d-c)*dx)*dz
+   }
+   // Recover each visible surface point from the same height buffer used
+   // for picking. Preserve texel detail in both sun and cool sky fill.
+   function expose(data,width,heights,ox,oy,x=0,z=0,y=0,model=false){
+     const [ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1),unit=Iso.Y;
+     const warm=sun.warmth*(snow?.24:1),contrast=model?.42:snow?.53:.68;
+     for(let j=0,i=0;i<heights.length;j++){
+       let wx=x+(.5-ox)*ex+(j+.5-oy)*fx,wz=z+(.5-ox)*ez+(j+.5-oy)*fz;
+       for(let k=0;k<width;k++,i++,wx+=ex,wz+=ez){
+         const sea=heights[i]===-128;
+         if(sea&&model)continue;
+         const h=sea?(w.home?0:-.57):heights[i]/unit;
+         const shadow=shade(wx+h*unit*fx,wz+h*unit*fz,y+h);
+         if(sea&&!shadow)continue;
+         const direct=sea?0:warm*(1-shadow)*(model?.68:1),dark=(sea?.38:contrast)*shadow;
+         const p=4*i,r=data[p],g=data[p+1],b=data[p+2];
+         const light=direct*min(1,(r+g)/310)*min(1,max(.18,.5+(g-b)/138));
+         data[p]=r+light*(255-r)*.52+dark*(19-r);
+         data[p+1]=g+light*(195-g)*.16+dark*(23-g);
+         data[p+2]=b+light*(68-b)*.18+dark*((snow?55:29)-b)
+       }
+     }
+   }
+   const sprites=new WeakMap();
+   function drawModel(ctx,o,m,x,y,power){
+     let cache=sprites.get(o);
+     const angle=Iso.projection();
+     if(!cache||cache.img.width!==m.canvas.width||cache.img.height!==m.canvas.height){
+       const {width,height}=m.canvas,ctx=canv(width,height).getContext('2d');
+       cache={ctx,img:ctx.createImageData(width,height)};
+       sprites.set(o,cache)
+     }
+     if(cache.model!==m||cache.angle!==angle||cache.sun!==sun){
+       const {img,ctx}=cache;
+       new Uint32Array(img.data.buffer).set(m.pixels);
+       expose(img.data,img.width,m.elevation,m.ox,m.oy,o.x,o.z,o.y||0,true);
+       ctx.putImageData(img,0,0);cache.model=m;cache.angle=angle;cache.sun=sun
+     }
+     const a=ctx.globalAlpha;
+     if(power<1)ctx.drawImage(m.canvas,x-m.ox,y-m.oy);
+     ctx.globalAlpha=a*power;
+     ctx.drawImage(cache.ctx.canvas,x-m.ox,y-m.oy);
+     ctx.globalAlpha=a
+   }
+   // Project the articulated pose before terrain clipping. The depth
+   // channel separates vertical rise from motion towards the viewer.
+   const radius=96,stride=2*radius;
+   const ink=canv(stride,stride).getContext('2d'),pose=ink.createImageData(stride,stride);
+   const silhouette=new Uint32Array(pose.data.buffer);
+   function actor(ctx,mask,o,worldU,worldV,x,y,feet,lift,power,clip){
+     return (pixels,depth,size,cx,cy,unit,tilt,flat)=>{
+       const [dx,dy]=project(sun.x,sun.z),[ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
+       let left=radius,right=-radius,top=radius,bottom=-radius;
+       silhouette.fill(0);
+       for(let j=0,n=0;j<size;j++)for(let i=0;i<size;i++,n++){
+         if(!pixels[n]||depth[n]<-999)continue;
+         const rise=flat*(tilt*depth[n]*unit+flat*(cy-j-.5)),h=lift+max(0,rise/Iso.Y);
+         const a=i-cx+.5,b=j-cy+.5+rise;
+         const shadow=shade(o.x+a*ex+b*fx,o.z+a*ez+b*fz,feet+h);
+         const c=pixels[n],warm=sun.warmth*power*(1-shadow),k=1-.28*power*shadow;
+         const r=min(255,(c&255)*(k+.09*warm)+7*warm);
+         const g=min(255,(c>>8&255)*(k+.03*warm)+3*warm);
+         pixels[n]=(c&0xff000000)|((c>>16&255)*(k-.06*warm)<<16)|(g<<8)|r;
+         if(shadow>.5)continue;
+         const u=floor(a+dx*h),v=floor(b+dy*h);
+         if(u<1-radius||u>=radius-1||v<1-radius||v>=radius-1)continue;
+         const p=(v+radius)*stride+u+radius;
+         silhouette[p]=silhouette[p+1]=silhouette[p+stride]=silhouette[p+stride+1]=0xff212017;
+         left=min(left,u);right=max(right,u+2);top=min(top,v);bottom=max(bottom,v+2)
+       }
+       if(right>left){
+         const w=right-left,h=bottom-top,a=ctx.globalAlpha;
+         ink.putImageData(pose,0,0,left+radius,top+radius,w,h);
+         ctx.globalAlpha=a*power*(snow?.43:.56);
+         mask.paint(ctx,worldU,worldV,x,y,feet,max(-left,right),-top,bottom,
+           ()=>ctx.drawImage(ink.canvas,left+radius,top+radius,w,h,x+left,y+top,w,h),null,true);
+         ctx.globalAlpha=a
+       }
+       clip?.(pixels,depth,size,cx,cy,unit,tilt,flat)
+     }
+   }
+   // Look for gaps beside actual crowns. Only clear rays reaching land
+   // make a shaft, and denser groves catch more of the scattered light.
+   const gaps=[];
+   for(const tree of trees){
+     const {x,z}=tree,seed=H(x*10,z*10,95);
+     let density=0;
+     for(const t of trees)density+=max(0,1-((t.x-x)**2+(t.z-z)**2)/25);
+     if(density<1.5)continue;
+     gaps.push({tree,seed,side:seed>.5?1:-1,power:min(1,density*.17)})
+   }
+   let air,glow;
+   function scatter(lit,ox,oy){
+     const {width,height,data}=lit;
+     if(air?.width!==width||air.height!==height){
+       air=canv(width,height);
+       glow=canv(ceil(width/16),ceil(height/16)).getContext('2d')
+     }
+     const ctx=air.getContext('2d'),[dx,dy]=project(sun.x,sun.z,-1),len=Math.hypot(dx,dy);
+     ctx.clearRect(0,0,width,height);
+     // Gather bright patches at low resolution for a warm, diffuse halo.
+     // Align the samples to the world to avoid flicker as the camera pans.
+     const cols=glow.canvas.width,rows=glow.canvas.height,img=glow.createImageData(cols,rows);
+     const sx=(ox&15)-8,sy=(oy&15)-8;
+     for(let j=0,p=0;j<rows;j++)for(let i=0;i<cols;i++,p+=4){
+       let sum=0;
+       for(let v=2;v<16;v+=4)for(let u=2;u<16;u+=4){
+         const x=i*16+sx+u,y=j*16+sy+v;
+         if(x<0||x>=width||y<0||y>=height)continue;
+         const k=4*(x+y*width);
+         sum+=max(0,data[k]+data[k+1]-305)
+       }
+       img.data[p]=255;img.data[p+1]=211;img.data[p+2]=123;
+       img.data[p+3]=min(55,sum*.023)*sun.warmth*(snow?.19:1)
+     }
+     glow.putImageData(img,0,0);
+     ctx.drawImage(glow.canvas,sx,sy,cols*16,rows*16);
+     ctx.save();
+     const dist=Math.hypot(sun.x,sun.z);
+     for(const {tree,seed,side,power} of gaps){
+       const offset=side*(1.14+seed*.54)/dist;
+       const a=tree.x+sun.x*1.75+sun.z*offset,b=tree.z+sun.z*1.75-sun.x*offset;
+       const cell=w.home?w.byCell[key(round(a),round(b))]:w.tile(round(a),round(b));
+       if(!cell||cell.house||cell.room||cell.kind==='mine')continue;
+       const [u,v]=project(a,b,cell.y),x=u+ox,y=v+oy;
+       if(x<-340||x>width+340||y<-145||y>height+300)continue;
+       const clear=1-shade(a,b,cell.y);
+       if(!clear)continue;
+       const r=side*(.77+seed*.94),span=4.6+seed*2.8;
+       ctx.globalAlpha=power*clear*(snow?.19:.57)*min(1,len/29);
+       ctx.setTransform(dy*r/len,-dx*r/len,dx*span/144,dy*span/144,x,y);
+       ctx.drawImage(lightShaft(),-48,-114)
+     }
+     ctx.restore();
+     return air
+   }
+   return {advance,expose,drawModel,actor,scatter}
+ }
  // One mutable screen buffer per world. A small border lets the camera
  // track the player without redrawing the terrain until it reaches an edge.
- function bake(w,s,cut,held){
+ function bake(w,s,cut,held,dynamic=true){
    // The carried prop is absent from the display, never from the saved island.
    if(held&&w.home){
      const old=w;
@@ -1031,11 +1268,26 @@ window.Ground=(()=>{
    const sea=shore(w,snow),{SEA}=sea,atlas=w.home?null:new Map();
    const patches=new Map(),damage=snow||w.map?.id==='tideport'?fractures(w):null;
    let region=w.home?textures(w,cut,s):null,anchorX,anchorZ,reach;
-   const canvas=canv(1,1),shadow=canv(1,1),ctx=canvas.getContext('2d'),sc=shadow.getContext('2d');
-   let W=0,L=0,ox=0,oy=0,img,pixels,ids,heights,turn=-1,lighting;
-   const out={canvas,foam:[],shimmer:[],objects:w.objects,at,update,darken};
+   const canvas=canv(1,1),shadow=canv(1,1),ctx=canvas.getContext('2d',{willReadFrequently:true}),sc=shadow.getContext('2d');
+   let W=0,L=0,ox=0,oy=0,img,pixels,ids,heights,turn=-1,lighting,sun,exposed=false;
+   const out={canvas,dynamic,foam:[],shimmer:[],objects:w.objects,at,update,darken,daylight};
    const buf={canvas},cache={};
    let effects=sea.effects;
+   function daylight(target,left,top,power,minute){
+     sun??=sunlight(w,region,out.objects,cut);
+     if(!sun)return;
+     if(sun.advance(minute)||!exposed){
+       const lit=ctx.getImageData(0,0,W,L);
+       sun.expose(lit.data,W,heights,ox,oy);
+       sc.putImageData(lit,0,0);
+       sun.air=sun.scatter(lit,ox,oy);
+       exposed=true
+     }
+     target.globalAlpha=power;
+     target.drawImage(shadow,left-ox,top-oy);
+     target.globalAlpha=1;
+     return sun
+   }
    function darken(target,sight,left,top){
      if(sight.full||!w.home&&sight.brightArea(reach+ceil(Math.hypot(anchorX-sight.px,anchorZ-sight.pz))))return;
      lighting??=lightMap(W,L,ox,oy,ids,heights,region.cells,cache,region.highest);
@@ -1120,7 +1372,7 @@ window.Ground=(()=>{
        ids=new Uint16Array(W*L);heights=buf.heights=new Int16Array(W*L);
        if(w.levels)buf.tops=new Int16Array(ceil(W/16)*ceil(L/16));
      }else if(turn===view&&abs(left+pad-ox)<pad&&abs(top+pad-oy)<pad)return;
-     turn=view;lighting=null;
+     turn=view;lighting=null;exposed=false;
      out.ox=ox=left+pad;out.oy=oy=top+pad;
      if(!w.home){
        // The circumscribed world-space circle also covers tall sprites and
@@ -1132,7 +1384,7 @@ window.Ground=(()=>{
          const inside=o=>(o.x-x)**2+(o.z-z)**2<=reach*reach;
          const tiles=w.near(x,z,reach,'tiles').filter(inside);
          const props=w.near(x,z,reach+2);
-         region=textures(w,cut,s,tiles,atlas,props,damage);
+         region=textures(w,cut,s,tiles,atlas,props,damage);sun=null;
          out.objects=props.filter(inside);
          if(sea.nearby)effects=sea.nearby(x,z,reach)
        }
@@ -1356,6 +1608,7 @@ window.Ground=(()=>{
        if(shipStep<0||u+ox<0||u+ox>=W||v+oy<0||v+oy>=L||heights[(v+oy)*W+u+ox]!==-128)continue;
        if(e.d<17)foam.push([u,v,e.d]);else shimmer.push([u,v,e.r])
      }
+     // Short contact shadows remain under diffuse skylight and at night.
      sc.clearRect(0,0,W,L);
      for(const o of out.objects){
        if(o.y>cut||o.gone||o.storey||shipStep<0||floorTiles&&sight&&!sight.inLayer(o))continue;
@@ -1363,9 +1616,10 @@ window.Ground=(()=>{
        if(u<-95||u>W+65||v<-45||v>L+45)continue;
        const k=o.kind,dims=World.size[k];
        if(!dims&&k!=='container')continue;
-       const tree=k==='pine'||k==='apple',tall=tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k);
        const [a,b]=o.site?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
+       const tree=k==='pine'||k==='apple';
+       const tall=!dynamic&&(tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k));
        mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?89:width+5,tall?38:height+2,tall?42:height+3,()=>{
          if(tall){
            sc.save();sc.translate(u,v);
@@ -1380,7 +1634,7 @@ window.Ground=(()=>{
            }
            sc.restore()
          }
-         ellipse(sc,u+3,v+1,width,height,'#112f47')
+         ellipse(sc,dynamic?u:u+3,v+1,width,height,'#112f47')
        },null,true)
      }
      sc.globalCompositeOperation='source-in';sc.fillStyle=snow?'#132b58':'#123741';sc.fillRect(0,0,W,L);

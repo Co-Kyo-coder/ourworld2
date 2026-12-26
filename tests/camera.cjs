@@ -236,6 +236,22 @@ for(const kind of ['snowpine','pine','apple']){
   assert.equal(silhouettes.size,kind==='apple'?8:16);
 }
 console.log('3D trees, variants and world-space shadow cache passed');
+// Wind bends the actual mesh. A second instance with a different bend
+// must not change the first instance's rendered shape or picking depths.
+for(const kind of ['pine','snowpine','apple','bush','rock']){
+  const key=Nature.modelKey(kind,3),still=Iso.model(key),original=still.elevation.slice();
+  const left=Iso.model(key,-3),depth=left.elevation.slice(),right=Iso.model(key,3);
+  if(kind==='rock')assert.equal(left,right);
+  else assert.notDeepEqual(left.elevation,right.elevation,kind+' responds to wind');
+  assert.deepEqual(left.elevation,depth);
+  assert.deepEqual(still.elevation,original);
+  Iso.rotate(.71);
+  assert.notDeepEqual(Iso.model(key).elevation,original,kind+' has rotating geometry');
+  Iso.rotate(-.71);
+  assert.deepEqual(Iso.model(key).elevation,original)
+}
+const breeze=Array.from({length:60},(_,i)=>Nature.wind({x:3,z:2},i/10,{}));
+assert(Math.min(...breeze)<0&&Math.max(...breeze)>0);
 // Two overlapping joints can swap depth within one sprite. A cached patch of
 // ground must not retain the previous frame's people or counter.
 {

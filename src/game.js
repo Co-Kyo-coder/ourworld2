@@ -15,6 +15,7 @@ window.Game=(()=>{
    if(data.displays===undefined)data.displays=[];
    if(data.shake===undefined)data.shake=100;
    if(data.reduceFlash===undefined)data.reduceFlash=false;
+   if(data.dynamicLighting===undefined)data.dynamicLighting=true;
    if(data.learned===undefined)data.learned=[];
    if(Array.isArray(data.learned))data.learned=data.learned.map(k=>typeof k==='string'&&Object.hasOwn(World.oldSkills,k)?World.oldSkills[k]:k);
    assert(Array.isArray(data.learned));

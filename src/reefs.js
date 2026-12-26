@@ -6,14 +6,15 @@ window.Reefs=(()=>{
   const layouts=new WeakMap(),sprites=[],margin=5;
 
   function sprite(i){
-    if(sprites[i])return sprites[i];
+    const angle=Iso.projection();
+    if(sprites[i]?.angle===angle)return sprites[i];
     const scale=[.51,.75,.63,.85,.58,.72,.46,.81][i];
-    const rx=round(13*scale)+1,up=round(15*scale),down=round(7*scale);
+    const rx=round(15*scale)+1,up=round(17*scale),down=round(9*scale);
     const canvas=canv(rx*2+1,up+down+1),ctx=canvas.getContext('2d');
     ellipse(ctx,rx,up+1,rx,3,'#9df6dc');
     ellipse(ctx,rx,up,rx-1,3,'#198ba0');
     Nature.draw(ctx,'rock',rx,up,i,scale);
-    return sprites[i]={canvas,rx,up,down}
+    return sprites[i]={canvas,rx,up,down,angle}
   }
 
   // A yaw change rotates inverse-projected displacements without changing
@@ -22,8 +23,8 @@ window.Reefs=(()=>{
   // endpoints belong to its two adjacent tiles. Only near cliffs or raised
   // fill can the projection then need a pixel-by-pixel test during a turn.
   function reach(y){
-    const side=12+margin+2;
-    const vertical=max(13+margin+2-min(0,y)*Iso.Y,6+margin+2+(.57+y)*Iso.Y);
+    const side=14+margin+2;
+    const vertical=max(15+margin+2-min(0,y)*Iso.Y,8+margin+2+(.57+y)*Iso.Y);
     const [a,b]=Iso.inverse(side,vertical),[c,d]=Iso.inverse(-side,vertical);
     return max(a*a+b*b,c*c+d*d)
   }
@@ -90,7 +91,7 @@ window.Reefs=(()=>{
     ctx.imageSmoothingEnabled=false;
     for(const o of state.rocks){
       const [x,y]=screen(o.x,o.z,-.57);
-      if(x<-14||x>=width+14||y<-7||y>=height+14)continue;
+      if(x<-14||x>=width+14||y<-8||y>=height+15)continue;
       const art=sprite(o.variant);
       // Panning reuses the same terrain buffer. Only a new projection or a
       // refreshed ground viewport can change its world-space visibility.

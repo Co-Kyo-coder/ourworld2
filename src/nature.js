@@ -1,5 +1,5 @@
-// Trees use the same world-space mesh and depth buffer as buildings.
-// Low plants, rocks and small ground details use cached pixel sprites.
+// Trees, bushes and rocks share the world-space mesh renderer with buildings.
+// Ore, small ground details and crops use cached pixel sprites.
 (() => {
   "use strict";
   const TAU = Math.PI * 2, SIN = .574, COS = .819;
@@ -32,7 +32,18 @@
   function treeKey(kind,variant){
     return 'tree:'+kind+':'+(variant&(kind==='apple'?7:15))
   }
-  function tree(key,face){
+  function modelKey(kind,variant){
+    return kind==='bush'||kind==='rock'?'nature:'+kind+':'+(variant&7):treeKey(kind,variant)
+  }
+  // A gust travels across the ground. Nearby crowns move together, with
+  // a little independent flutter and a stronger response during storms.
+  function wind(o,time,weather){
+    const phase=.57*o.x+.24*o.z,seed=Iso.hash(o.x*10,o.z*10,163)*TAU;
+    const gust=Math.sin(time*1.72-phase)+.43*Math.sin(time*2.8-phase*.65+seed);
+    const strength=1.85+1.1*((weather.rain||0)+(weather.snow||0));
+    return clamp(round(gust*strength),-4,4)
+  }
+  function mesh(key,face){
     const [,kind,id]=key.split(':'),variant=Number(id),form=variant%8;
     const snow=kind==='snowpine',fruit=kind==='apple',side=variant<8?-1:1;
     const colors=fruit?(form%3===1?orchard:leaf):snow?(form%2?rime:frost):(form%2?spruce:fir);
@@ -72,6 +83,46 @@
       face(last,rgb(p[p.length-1]))
     }
     const twist=rand()*TAU,origin=[0,-.07,0],fork=[0,.55,0];
+    if(kind==='bush'){
+      const p=variant%3===1?orchard:leaf,scale=1+wiggle(.12);
+      const center=[0,.22,0];
+      for(let i=0;i<7;i++){
+        const a=twist+i*TAU/7,base=vec(center,a,.245*scale,wiggle(.047));
+        limb(origin,base,.042,.019);
+        cluster(base,(.18+wiggle(.032))*scale,.22,p,-.48)
+      }
+      for(let i=0;i<4;i++){
+        const a=twist+i*TAU/4;
+        cluster(vec(center,a,.157*scale,.21+wiggle(.05)),.191*scale,.205,p,.12)
+      }
+      cluster(vec(center,twist,.059,.34+wiggle(.052)),.177*scale,.18,p,.58);
+      return
+    }
+    if(kind==='rock'){
+      // Irregular facets share their edges, including the sloping cap.
+      function stoneBlock(base,r,h,n){
+        const phase=rand()*TAU,lean=wiggle(.24);
+        const rim=Array.from({length:n},(_,i)=>[phase+i*TAU/n+wiggle(.1),1+wiggle(.14),wiggle(.14)]);
+        let last;
+        for(const [w,y,tone] of [[.79,-.11,0],[1,.19,2],[.85,.66,3],[.49,.96,5]]){
+          const offset=vec(base,twist,y*r*lean,h*y);
+          const ring=rim.map(([a,d,k])=>vec(offset,a,r*w*d,h*k));
+          if(last)join(last,ring,()=>stone[clamp(round(tone+wiggle(.82)),1,6)]);
+          last=ring
+        }
+        const peak=vec(base,twist,.11*r,h*1.07);
+        for(let i=0;i<n;i++)face([last[i],last[(i+1)%n],peak],rgb(stone[rand()>.48?6:5]))
+      }
+      const h=.54+wiggle(.083);
+      stoneBlock([0,0,0],.372,h,8);
+      stoneBlock(vec(origin,twist,.338,.066),.185,.284,6);
+      stoneBlock(vec(origin,twist+2.4,.366,.065),.148,.22,5);
+      if(variant%4!==3)for(let i=0;i<3;i++){
+        const a=twist+.48*i;
+        cluster(vec([0,h*.94,0],a,.136+wiggle(.04),wiggle(.017)),.083,.045,leaf,-2)
+      }
+      return
+    }
     const width=fruit?.204:form===2?.113:.158;
     limb(origin,fork,width*1.32,width);
     for(let j=0;j<4;j++)limb([0,.27,0],vec(origin,j*TAU/4+twist,width*2.1,.08),width*.59,.031);
@@ -206,40 +257,6 @@
         last = ring;
       }
     }
-    function puff(x, y, z, r, h, shade, colors=leaf) {
-      const n = 12, phase = rand()*TAU;
-      const rows = [[-.8,.19],[-.44,.75],[0,1],[.44,.91],[.8,.62],[1,0]];
-      const contours = Array.from({length:n}, () => 1+wiggle(.13));
-      lathe(n, rows.length, (i,j) => {
-        const t = i*TAU/n+phase, radius = rows[j][1]*r*contours[i];
-        return project(x+Math.cos(t)*radius,y+rows[j][0]*h + (j===5?0:wiggle(.58)),z+Math.sin(t)*radius);
-      }, (i,j) => {
-        const light = -Math.cos((i+.5)*TAU/n+phase-.36);
-        return colors[clamp(round([.35,1.3,2.9,4.7,5.8][j] + light*1.44+shade+wiggle(.48)),0,8)];
-      });
-    }
-    function bush(){
-      contour=ink[1];
-      const scale=.34+wiggle(.06),colors=variant%3===1?orchard:leaf;
-      for(let k=0;k<2;k++){
-        const n=k?6:9,radial=(17-k*5)*scale,phase=rand()*TAU;
-        for(let i=0;i<n;i++){
-          const t=i*TAU/n+phase,x=Math.cos(t)*radial,z=Math.sin(t)*radial,r=(10.6+wiggle(1.6))*scale;
-          puff(x,7+(k*12+wiggle(3.8))*scale,z,r,r*1.1,k*.72-.75-x*.038-z*.04,colors)
-        }
-      }
-      puff(0,7+17*scale,0,12*scale,10*scale,.74,colors);
-      const before=pixels.slice();
-      for(let i=0;i<before.length;i++){
-        const c=colors.indexOf(before[i]);
-        if(c<0||rand()>.122)continue;
-        const v=colors[clamp(c+(rand()<.6?2:-1),0,8)];
-        pixels[i]=v;
-        if(before[i+1])pixels[i+1]=v;
-        if(before[i-W+1]&&rand()<.42)pixels[i-W+1]=v
-      }
-    }
-
     function boulder(x, y, z, r, h, crystal = false) {
       const n=6+(!crystal?2:0), phase=rand()*TAU, drift=crystal ? x*.5+wiggle(2):wiggle(1.2);
       const p = crystal ? gem : stone, top=crystal ? .75 : .66;
@@ -255,23 +272,14 @@
         return p[clamp(round(index),0,7)];
       });
     }
-    function rock(ore) {
+    function ore() {
       boulder(0,0,0,9.4,12+wiggle(1.4));
       boulder(-7,0,3,4.7,6.8);
       boulder(7,0,4,4,5);
-      if (ore) {
-        boulder(-6,4,1,3.6,12,true);
-        boulder(2,7,1,4.7,16,true);
-        boulder(8,4,2,3.2,10,true);
-        boulder(-2,2,8,2.4,7,true);
-      } else {
-        for (let y=2; y<13; y++) for (let x=-10; x<=10; x++) {
-          const i = x+ox+(oy-y)*W;
-          if (stone.indexOf(pixels[i])<2) continue;
-          if (Math.hypot(x+4,y-9)<3+wiggle(1.5) && variant%4!==3) pixels[i]=leaf[rand()<.4?4:3];
-          else if (rand()<.067) pixels[i]=stone[stone.indexOf(pixels[i])-1];
-        }
-      }
+      boulder(-6,4,1,3.6,12,true);
+      boulder(2,7,1,4.7,16,true);
+      boulder(8,4,2,3.2,10,true);
+      boulder(-2,2,8,2.4,7,true);
     }
     function bloom(x, y, variety) {
       const p=flowers[variety];
@@ -394,8 +402,7 @@
       }
     }
     switch (kind) {
-      case "bush": bush(); break;
-      case "ore": case "rock": rock(kind==="ore"); break;
+      case "ore": ore(); break;
       case "flowers": case "reed": case "grass": meadow(kind); break;
       case "weeds":{
         contour=0;
@@ -466,9 +473,9 @@
       return u>=l&&u<=r&&v>=t&&v<=b&&!!out[u+v*W]
     }};
   }
-  function sprite(kind,variant=0) {
-    if(kind==='pine'||kind==='apple'||kind==='snowpine'){
-      const m=Iso.model(treeKey(kind,variant));
+  function sprite(kind,variant=0,sway=0) {
+    if(kind==='pine'||kind==='apple'||kind==='snowpine'||kind==='bush'||kind==='rock'){
+      const m=Iso.model(modelKey(kind,variant),sway);
       return {canvas:m.canvas,x:m.ox,y:m.oy,up:m.up}
     }
     variant &= 7;
@@ -476,13 +483,13 @@
     if (!sprites.has(key)) sprites.set(key,bake(kind,variant));
     return sprites.get(key)
   }
-  function draw(ctx,kind,x,y,variant=0,scale=1) {
-    const item=sprite(kind,variant);
+  function draw(ctx,kind,x,y,variant=0,scale=1,sway=0) {
+    const item=sprite(kind,variant,sway);
     if (!item || !(scale>0)) return;
     const {canvas}=item, smooth=ctx.imageSmoothingEnabled;
     if (smooth) ctx.imageSmoothingEnabled=false;
     ctx.drawImage(canvas,round(x-item.x*scale),round(y-item.y*scale),round(canvas.width*scale),round(canvas.height*scale));
     if (smooth) ctx.imageSmoothingEnabled=true;
   }
-  window.Nature = Object.freeze({draw,sprite,tree,treeKey});
+  window.Nature = Object.freeze({draw,sprite,mesh,treeKey,modelKey,wind});
 })();

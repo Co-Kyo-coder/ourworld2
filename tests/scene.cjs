@@ -190,6 +190,37 @@ console.log('Placement, camera turns, enemy picking, impact, steady aim, motion 
   assert.deepEqual([canvas.width,canvas.height],size)
 }
 
+// Let the clock move while the terrain remains cached. Sample the same
+// two patches of grass on opposite sides of the tower after each turn.
+{
+  const canvas=document.createElement('canvas'),home=Game.create(canvas),initial=Iso.turn;
+  home.s.objects=[{x:0,z:0,y:0,kind:'tower'}];home.changed(true);
+  const ground=Ground.bake(home.w,home.s,10),ctx=canvas.getContext('2d');
+  const morning=Iso.sunAt(480),noon=Iso.sunAt(720),evening=Iso.sunAt(990);
+  const length=s=>Math.hypot(s.x,s.z);
+  assert(morning.x<0&&evening.x>0);
+  assert(length(noon)<length(morning)&&length(noon)<length(evening));
+  try{
+    for(const angle of [0,.65,2]){
+      Iso.rotate(angle-Iso.turn);
+      ground.update(155,100,310,200);
+      const tile=ground.at(0,0);
+      for(const s of [morning,noon,evening,morning]){
+        const light=ground.daylight(ctx,155,100,1,s.minute);
+        function sample({x,z},y=0){
+          const data=new Uint8ClampedArray([160,200,90,255]);
+          light.expose(data,1,[0],.5,.5,x*2.7,z*2.7,y);
+          return data[0]
+        }
+        assert.equal(sample(morning)<160,s===morning);
+        assert.equal(sample(evening)<160,s===evening);
+        assert(sample(s,6)>160,'a receiver above the tower stays sunlit');
+        assert.equal(ground.at(0,0),tile,'sun travel leaves picking intact')
+      }
+    }
+  }finally{Iso.rotate(initial-Iso.turn)}
+}
+
 // A shallow pit does not open the near wall when the player steps in.
 {
   const home=Game.create(document.createElement('canvas')),initial=Iso.turn;

@@ -670,6 +670,7 @@ window.Interface=(g)=>{
    const toggle=(label,key,on)=>`<div><strong>${label}</strong><button class="btn ${on?'chosen':''}" data-go="${key}" aria-label="${label} · ${on?'开':'关'}" aria-pressed="${on}">${on?'开启':'关闭'}</button></div>`;
    return `<div class="preferences">
      ${toggle('音乐与音效','audio',!!s.audio)}
+     ${toggle('动态光影','dynamicLighting',s.dynamicLighting!==false)}
      <div><strong>镜头距离</strong>${row(btn('−　缩小','out')+btn('＋　放大','in'))}</div>
      <div role="group" aria-label="命中镜头震动强度"><strong>命中镜头震动</strong>
        <div>${shakeLevels.map(n=>option(n+'%','shake:'+n,(s.shake??100)===n)).join('')}</div>
@@ -1193,6 +1194,7 @@ window.Interface=(g)=>{
        if(!shakeLevels.includes(+k))return;
        s.shake=+k;g.save();render();return;
      case 'reduceFlash':s.reduceFlash=!s.reduceFlash;g.save();render();return;
+     case 'dynamicLighting':s.dynamicLighting=s.dynamicLighting===false;g.save();render();return;
      case 'go':if(page==='sail'&&+k===destination)g.start(Maps[destination]);return;
      case 'abandon':if(!g.run)return;if(g.guest){Net.act('leave');g.settle(false,'主动放弃',g.run.loot)}else g.finish(false,'主动放弃');return;
      case 'buildGroup':return g.chooseBuild(k);

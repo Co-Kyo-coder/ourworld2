@@ -48,8 +48,9 @@ window.Iso = (() => {
     return Math.min(255,(c>>16)*k+b)<<16|Math.min(255,(c>>8&255)*k+b)<<8|Math.min(255,(c&255)*k+1.8*b);
   };
   function pix(c){return (255<<24)|((c&255)<<16)|(c&65280)|(c>>16)}
-  function buffer(w,h){
-    const canvas=canv(w,h),ctx=canvas.getContext('2d'),img=ctx.createImageData(w,h),pixels=new Uint32Array(img.data.buffer);
+  function buffer(w,h,depthOnly=false){
+    const canvas=depthOnly?null:canv(w,h),ctx=canvas?.getContext('2d'),img=ctx?.createImageData(w,h);
+    const pixels=img&&new Uint32Array(img.data.buffer);
     const depth=new Float32Array(w*h).fill(-1e5);
     // Pixel-centre coverage, affine depth interpolation.
     function raster(a,b,c,ink,corner=null,cull=false) {
@@ -69,7 +70,7 @@ window.Iso = (() => {
         const i=x+y*w,dist=ad+l*bd+m*cd;
         if(depth[i]>dist+.0001)continue;
         depth[i]=dist;
-        pixels[i]=typeof ink==='function'?ink(x,y,i):ink;
+        if(pixels)pixels[i]=typeof ink==='function'?ink(x,y,i):ink;
       }
     }
     function face(p,col,parallel=false,cull=false){
@@ -113,16 +114,23 @@ window.Iso = (() => {
   // vertices, and each kind owns one canvas sized for its full swept bounds.
   function compile(kind){
     const faces=[],vertices=[],points=new Map();
+    const tree=kind.startsWith('tree:'),bush=kind.startsWith('nature:bush:');
+    const natural=tree||kind.startsWith('nature:');
     let radius=0,above=0,below=0;
     const tilt=Math.hypot(A,B);
     function vertex(p){
       const key=p.join(',');
       if(points.has(key))return points.get(key);
       const [x,y,z]=p,r=Math.hypot(x,z),out=[0.0,0.0,0.0];
-      radius=Math.max(radius,r*span);
-      above=Math.max(above,r*tilt+y*Y);
-      below=Math.max(below,r*tilt-y*Y);
-      vertices.push({x,y,z,out});points.set(key,out);
+      // Bend the upper branches more than the woody base. All faces at
+      // a shared vertex follow the same displacement, including fruit.
+      const t=Math.max(0,y-(bush?.07:.47));
+      const flex=bush?t*.15:tree?Math.min(.18,t*(.012*t+.011*r)):0;
+      const reach=r+flex*1.6;
+      radius=Math.max(radius,reach*span);
+      above=Math.max(above,reach*tilt+y*Y);
+      below=Math.max(below,reach*tilt-y*Y);
+      vertices.push({x,y,z,out,flex});points.set(key,out);
       return out
     }
     function face(p,col,axis=0){
@@ -141,14 +149,13 @@ window.Iso = (() => {
       face([k[3],k[0],k[4],k[7]],col,4);
       face([k[4],k[5],k[6],k[7]],col,5)
     }
-    const tree=kind.startsWith('tree:');
-    if(tree)Nature.tree(kind,face);
+    if(natural)Nature.mesh(kind,face);
     else Buildings.make(kind,{box,face});
     const ox=Math.ceil(radius)+3,oy=Math.ceil(above)+3;
     const w=ox*2,h=oy+Math.ceil(below)+3,buf=buffer(w,h);
     const sprite={canvas:buf.canvas,pixels:buf.pixels,ox,oy,r:0,up:0,down:0,
       elevation:above>=127?new Int16Array(w*h):new Int8Array(w*h)};
-    return {faces,vertices,buf,sprite,tree,angle:NaN}
+    return {faces,vertices,buf,sprite,natural,poses:tree||bush?new Map():null,angle:NaN}
   }
   const models=new Map();
   function geometry(kind){
@@ -156,18 +163,49 @@ window.Iso = (() => {
     if(!mesh){mesh=compile(kind);models.set(kind,mesh)}
     return mesh
   }
-  // Project the entire canopy onto the ground once, along the world sun
-  // direction. Camera turns only rotate this footprint, never the sun.
+  // From first light at 04:00 to dusk at 21:00. Use the original world
+  // axes, never the player's current camera yaw. A ray drops one block
+  // while travelling (x,z), with the shortest shadows at local noon.
+  function sunAt(minute){
+    const phase=(minute-720)/(minute<720?480:540)*Math.PI/2;
+    const east=Math.sin(phase),south=Math.cos(phase),low=east*east;
+    const length=(.42+1.72*low)/span;
+    return {minute,x:(X*east+Z*south)*length,z:(X*south-Z*east)*length,warmth:.58+.74*low}
+  }
+  // Original fixed canopy projection for the basic lighting setting.
   function treeShadow(kind){
     const mesh=geometry(kind);
-    if(mesh.shadow)return mesh.shadow;
-    const scale=20,ox=36,oy=36,sunX=.46,sunZ=.24,buf=buffer(108,100);
-    const points=new Map();
+    if(mesh.treeShadow)return mesh.treeShadow;
+    const scale=20,ox=36,oy=36,buf=buffer(108,100);
     for(const {x,y,z,out} of mesh.vertices){
-      points.set(out,[ox+(x+sunX*y)*scale,oy+(z+sunZ*y)*scale,0])
+      out[0]=ox+(x+.46*y)*scale;out[1]=oy+(z+.24*y)*scale;out[2]=0
     }
-    for(const f of mesh.faces)buf.face(f.p.map(p=>points.get(p)),pix(0x112f47));
-    return mesh.shadow={canvas:buf.finish(false),ox,oy,scale}
+    for(const f of mesh.faces)buf.face(f.p,pix(0x112f47));
+    return mesh.treeShadow={canvas:buf.finish(false),ox,oy,scale}
+  }
+  const shadowScale=12;
+  // Retain only the latest sun angle per mesh, including its highest
+  // intersection so it can cast onto terraces and other meshes.
+  function sunShadow(kind,sun){
+    const mesh=geometry(kind);
+    if(mesh.shadow?.minute===sun.minute)return mesh.shadow;
+    // The projected vertices are scratch space. Only the finished sprite
+    // and its elevation buffer survive a draw, so the sun can reuse them.
+    const scale=shadowScale;
+    let left=0,right=0,top=0,bottom=0;
+    for(const {x,y,z,out} of mesh.vertices){
+      const u=(x+sun.x*y)*scale,v=(z+sun.z*y)*scale;
+      left=Math.min(left,u);right=Math.max(right,u);
+      top=Math.min(top,v);bottom=Math.max(bottom,v);
+      out[0]=u;out[1]=v;out[2]=y
+    }
+    const ox=1-Math.floor(left),oy=1-Math.floor(top);
+    const width=ox+Math.ceil(right)+1,height=oy+Math.ceil(bottom)+1;
+    const buf=buffer(width,height,true);
+    for(const {out} of mesh.vertices){out[0]+=ox;out[1]+=oy}
+    const facing=[true,sun.z<0,sun.z>0,sun.x<0,sun.x>0,true];
+    for(const f of mesh.faces)if(facing[f.axis])buf.face(f.p,0,!!f.axis);
+    return mesh.shadow={minute:sun.minute,width,height,depth:buf.depth,ox,oy,scale}
   }
   // The inspection lens affects only one draw pass. Movement, picking back
   // on the island and UI miniatures keep the player's original orientation.
@@ -195,9 +233,22 @@ window.Iso = (() => {
     const buf=buffer(w,h);
     return mesh.detail={capacity,buf,sprite:{canvas:buf.canvas,pixels:buf.pixels,ox,oy,elevation:new Int16Array(w*h)}}
   }
-  function model(kind){
+  // One shared frame per bend and variant. Keep separate elevation buffers
+  // so picking an earlier tree still uses the pose that was drawn for it.
+  function foliageFrame(mesh,sway){
+    let frame=mesh.poses.get(sway);
+    if(!frame){
+      const {ox,oy,canvas,elevation}=mesh.sprite,buf=buffer(canvas.width,canvas.height);
+      frame={buf,sprite:{canvas:buf.canvas,pixels:buf.pixels,ox,oy,elevation:elevation.slice()}};
+      mesh.poses.set(sway,frame)
+    }
+    return frame
+  }
+  function model(kind,sway=0){
     const mesh=geometry(kind);
-    const frame=tilt===1&&zoom===1?mesh:closeBuffer(mesh),key=projection();
+    const close=tilt!==1||zoom!==1;
+    if(close||!mesh.poses)sway=0;
+    const frame=close?closeBuffer(mesh):sway?foliageFrame(mesh,sway):mesh,key=projection();
     const {vertices,faces}=mesh,{buf,sprite}=frame;
     if(frame.angle===key)return sprite;
     const {ox,oy,elevation}=sprite,{width:w,height:h}=sprite.canvas;
@@ -208,7 +259,12 @@ window.Iso = (() => {
     const sx=-.15*c+.12*s,sz=.15*s+.12*c;
     const light=[0,vz>0?.79+sz:0,vz<0?.79-sz:0,vx>0?.79+sx:0,vx<0?.79-sx:0,1.04];
     for(let i=0;i<vertices.length;i++){
-      const {x,y,z,out}=vertices[i];
+      let {x,y,z,out,flex}=vertices[i];
+      if(sway&&flex){
+        const lean=flex*sway/3;
+        y-=lean*(.19*x+.04*sway);
+        x+=lean;z+=lean*.31
+      }
       out[0]=ox+xx*x+xz*z;out[1]=oy+yx*x+yz*z-height*y;out[2]=vx*x+vz*z+depthY*y
     }
     for(let i=0;i<faces.length;i++){
@@ -221,7 +277,7 @@ window.Iso = (() => {
       }
       // Tree rings have consistent winding. Cull each triangle separately
       // as the two triangles of a needle cluster need not be coplanar.
-      if(factor)buf.face(f.p,pix(shade(f.color,factor,Math.max(0,1-factor)*20)),f.axis!==0,mesh.tree)
+      if(factor)buf.face(f.p,pix(shade(f.color,factor,Math.max(0,1-factor)*20)),f.axis!==0,mesh.natural)
     }
     buf.finish(true);
     elevations(buf,ox,oy,elevation);
@@ -242,5 +298,5 @@ window.Iso = (() => {
       let w=Math.round(rx*Math.sqrt(1-(i/ry)**2));ctx.fillRect(Math.round(x)-w,Math.round(y)+i,2*w+1,1)
     }
   }
-  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,withLens,projection,captureProjection,treeShadow,draw,ellipse,TAU,get Y(){return height}}
+  return {get turn(){return turn},rotate,local,world,heading,movement,project,inverse,canv,hash,rgb,shade,pix,buffer,coords,elevations,model,withLens,projection,captureProjection,sunAt,sunShadow,shadowScale,treeShadow,draw,ellipse,TAU,get Y(){return height}}
 })();
