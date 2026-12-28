@@ -21,24 +21,58 @@ const dir='dist';fs.mkdirSync(dir,{recursive:true});
 const kit=Object.fromEntries(fs.readdirSync('skin-kit').map(n=>[n,'skin-kit/'+n]));kit['skins.js']='src/skins.js';
 const bytes=zip(kit);fs.writeFileSync(dir+'/Tidehaven-SkinKit.zip',bytes);
 const maps=fs.readdirSync('maps').sort().filter(n=>n.endsWith('.json')).map(n=>JSON.parse(text('maps/'+n)));
-global.window={MAP_DATA:maps};require('../src/maps.js');
+global.window={MAP_DATA:maps};require('../src/shore.js');require('../src/maps.js');
 const data='window.MAP_DATA='+JSON.stringify(maps).replaceAll('<','\\u003c')+';window.SKIN_KIT="data:application/zip;base64,'+bytes.toString('base64')+'";';
-const files='raster buildings nature icons skins portrait-store maps attacks world inventory item-models vision carry ground impact reefs render machines combat minimap audio network cloud characters quests tutorial phone game coop-sync coop pack-ui story-ui quest-ui phone-ui ../skin-kit/actions roster ui main'.split(' ');
+const {files,gallery}=require('./modules.cjs');
 // Fail the build on syntax errors in individual browser scripts.
 for(const name of files){
   const filename='src/'+name+'.js';
   new (require('node:vm').Script)(text(filename),{filename})
 }
-const scripts=files.map(n=>'<script>\n'+text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')+'\n</script>').join('\n');
+const code=files.map(n=>text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script'));
+const embed=source=>'<script>\n'+source+'\n</script>';
+const scripts=code.map(embed).join('\n');
 const style=text('src/style.css').replace('url("google-g.png")',()=>
   'url("data:image/png;base64,'+fs.readFileSync('src/google-g.png').toString('base64')+'")')
  .replace(/url\("(pier|planks)\.svg"\)/g,(_,name)=>
   'url("data:image/svg+xml;base64,'+fs.readFileSync('src/'+name+'.svg').toString('base64')+'")');
-let html=text('src/shell.html').replace('/*STYLE*/',()=>style+'\n'+text('src/pack.css')+'\n'+text('src/story.css')).replace('/*DATA*/',()=>data).replace('<!--SCRIPTS-->',()=>scripts);
-fs.writeFileSync('index.html',html);fs.writeFileSync(dir+'/Tidehaven.html',html);
-const preview=text('tools/attack-preview.html').replace(/<script src="\.\.\/(src\/[\w-]+\.js)"><\/script>/g,
+const shell=text('src/shell.html').replace('/*STYLE*/',()=>style+'\n'+text('src/pack.css')+'\n'+text('src/story.css')).replace('<!--SCRIPTS-->',()=>scripts);
+const html=shell.replace('/*DATA*/',()=>data);
+fs.writeFileSync('index.html',html);
+// File previews can serve the offline game over HTTPS instead of file:.
+const standalone=shell.replace('/*DATA*/',()=>'window.TIDEHAVEN_OFFLINE=true;'+data);
+fs.writeFileSync(dir+'/Tidehaven.html',standalone);
+// Run the real offline entry point with a disposable island and a local
+// forecast scrubber. The preview's storage bindings precede every module.
+const tidePreview=text('tools/tide-preview.html')
+ .replace('<!--MODULES-->',()=>code.slice(0,-1).map(embed).join('\n'))
+ .replace('/*MAIN*/',()=>code.at(-1));
+fs.writeFileSync(dir+'/大涨潮预览.html',standalone.replace(scripts,()=>tidePreview));
+const inlinePreview=file=>text(file).replace(/<script src="\.\.\/(src\/[\w-]+\.js)"><\/script>/g,
   (_,file)=>'<script>\n'+text(file).replace(/<\/script/gi,'<\\/script')+'\n</script>');
-fs.writeFileSync(dir+'/武器动作预览.html',preview);
+fs.writeFileSync(dir+'/武器动作预览.html',inlinePreview('tools/attack-preview.html'));
+fs.writeFileSync(dir+'/音效试听.html',inlinePreview('tools/audio-preview.html'));
+// Use the same game modules and map as the release. Omit network, saves,
+// main loop and menus so the viewer has no access to a running island.
+const galleryPreview=(file,modules=gallery)=>text(file)
+ .replace('/*MAP*/',()=>JSON.stringify(maps.filter(m=>m.id==='goldrealm')).replaceAll('<','\\u003c'))
+ .replace('/*GAME*/',()=>modules.map(n=>text('src/'+n+'.js').replace(/<\/script/gi,'<\\/script')).join('\n;\n'));
+fs.writeFileSync(dir+'/黄金卿预览.html',galleryPreview('tools/royal-preview.html'));
+fs.writeFileSync(dir+'/怪物动作预览.html',galleryPreview('tools/enemy-preview.html'));
+fs.writeFileSync(dir+'/雾海异影预览.html',galleryPreview('tools/fog-preview.html',gallery.filter(n=>n!=='maps')));
+const artModules=['raster','icons','skins','attacks','world','inventory','item-models'];
+const vm=require('node:vm'),catalog=vm.createContext({});
+catalog.window=catalog;
+for(const mod of artModules){
+  const filename='src/'+mod+'.js';
+  vm.runInContext(text(filename),catalog,{filename})
+}
+const {encodeGLB,modelFiles}=require('./curio-models.cjs');
+const models=zip(modelFiles(catalog));
+fs.writeFileSync(dir+'/工艺品模型.zip',models);
+fs.writeFileSync(dir+'/工艺品图鉴.html',galleryPreview('tools/curios-preview.html',artModules)
+  .replace('/*GLB*/',()=>encodeGLB.toString())
+  .replace('MODELS_ZIP_BASE64',()=>models.toString('base64')));
 const portrait=JSON.parse(text('examples/柚巴-动态立绘.json')).portrait;
 fs.writeFileSync(dir+'/柚巴-立绘试演.html',text('tools/portrait-preview.html')
   .replace('/*RENDER*/',()=>text('src/portraits.js'))
@@ -63,7 +97,7 @@ if(process.argv.includes('--ec2')){
   fs.writeFileSync(dir+'/'+name+'.sha256',digest+'  '+name+'\n');
   console.log('EC2 release:',dir+'/'+name,digest);
 }
-const all=[...runtime,'README.md','联机说明.md','联机启动.cmd','.env.example','.gitignore','.gitattributes'];
+const all=[...runtime,'README.md','AGENTS.md','剧情与任务简述.md','联机说明.md','联机启动.cmd','.env.example','.gitignore','.gitattributes'];
 for(const folder of ['src','tools','maps','skin-kit','tests','examples'])for(const file of fs.readdirSync(folder))all.push(folder+'/'+file);
 fs.writeFileSync(dir+'/Tidehaven-Project.zip',zip(Object.fromEntries(all.map(n=>[n,n]))));
 console.log('Built',maps.length,'maps,',Buffer.byteLength(html),'bytes,',all.length,'project files.');

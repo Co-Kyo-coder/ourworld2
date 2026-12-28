@@ -149,7 +149,7 @@ test('side placement checks the destination, preserves gaps and supports the nex
 test('every display item continues with another copy, preserving the slot until exhausted',()=>{
   for(const k of World.collectibles){
     const g=island(k);assert(g.award({[k]:1}));
-    const [other,chosen]=g.pack().items.filter(i=>i.k===k);
+    const [other,chosen=other]=g.pack().items.filter(i=>i.k===k);
     assert(g.selectCollectible(k,chosen.id,'3'));
     assert(g.beginWork(tile));assert.equal(g.display.key,'3');assert.equal(g.display.id,other.id);
     assert(!g.canDisplay(tile));g.beginWork(tile);assert.equal(g.own.bag[k],1);

@@ -126,6 +126,7 @@ for(const weapon of ['unarmed','sword','gun','bow','saber','maul','crossbow','st
 }
 require('../src/attacks.js');
 require('../src/world.js');
+require('../src/damage.js');
 require('../src/combat.js');
 for(const turn of [0,.58,1.7,3.1]){
   const dx=Math.sin(turn),dy=Math.cos(turn),seen=new Set();
@@ -191,9 +192,35 @@ for(const [weapon,spec] of Object.entries(World.armory)){
   if(spec.kick)assert(!image.equals(frame({...opts,kick:0})),weapon);
 }
 assert.equal(silhouettes.size,Object.keys(World.armory).length);
+require('../src/lighting.js');
 require('../src/ground.js');
 require('../src/buildings.js');
 require('../src/nature.js');
+// Thin roof strips still cover pixel centres even when the two long
+// edges are almost parallel. Compare against an unclipped per-pixel test.
+{
+  const w=152,h=110;
+  for(const [ux,uy,vx,vy] of [[161,94,0,.76],[-154,82,.5,-.1],[153,-83,151,-81],[-.28,1,144,97]]){
+    const x=75.5-(ux+vx)/2,y=54.5-(uy+vy)/2,d=ux*vy-vx*uy;
+    const a=[x,y,0],b=[x+ux,y+uy,0],c=[x+vx,y+vy,0],end=[x+ux+vx,y+uy+vy,0];
+    for(const quad of [false,true]){
+      const buf=Iso.buffer(w,h),expected=new Uint32Array(w*h);
+      buf.face(quad?[a,b,end,c]:[a,b,c],1,quad);
+      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const u=i+.5-x,v=j+.5-y,l=(u*vy-v*vx)/d,m=(v*ux-u*uy)/d;
+        if(l>=-.00001&&m>=-.00001&&(quad?l<=1.00001&&m<=1.00001:l+m<=1.00001))expected[j*w+i]=1
+      }
+      assert.deepEqual(buf.pixels,expected)
+    }
+  }
+  const key='house:2:0:6:books:ivy:1',m=Iso.model(key);
+  assert.equal(Iso.visibleModel(key,100+m.ox,0,100,100),null);
+  assert.equal(Iso.visibleModel(key,100-m.r+1,50,100,100),m);
+  const current=Iso.sunShadow(key,Iso.sunAt(720)),next=Iso.sunShadow(key,Iso.sunAt(723),true);
+  assert.equal(Iso.sunShadow(key,Iso.sunAt(720)),current);
+  assert.equal(Iso.sunShadow(key,Iso.sunAt(723)),next);
+  assert.equal(Iso.sunShadow(key,Iso.sunAt(900)).minute,900)
+}
 // Compare the actual front-facing raster. Only an active hearth should glow.
 {
   const warm=(model,pixels)=>{
@@ -310,4 +337,50 @@ for(let turn=0;turn<4;turn++){
   Iso.rotate(1)
 }
 console.log('terrain visibility, picking and solid props at four camera angles passed');
+
+// At the old port a fixed over-shoulder shot looked through the clinic.
+// Count the actual visible pixels after terrain and actor depth testing.
+{
+  require('./canvas-fixture.cjs')();
+  const game=Game.create(document.createElement('canvas'));
+  game.start(require('../maps/02-tideport.json'));
+  const person=game.w.objects.find(o=>o.kind==='npc'),draw=Skins.draw;
+  const visible=[];
+  Skins.draw=function(ctx,skin,x,y,options){
+    const clip=options.occlude;
+    if(clip&&(options.measure==='full'||skin===game.mySkin)){
+      if(options.measure==='full')assert(options.dy>.45,'the speaker turns towards the lens');
+      options.occlude=(pixels,...rest)=>{
+        let before=0,after=0;
+        for(const c of pixels)if(c>>>31)before++;
+        clip(pixels,...rest);
+        for(const c of pixels)if(c>>>31)after++;
+        visible.push(after/before)
+      }
+    }
+    return draw.apply(this,arguments)
+  };
+  try{
+    for(const [dx,dz] of [[0,-1],[1,0],[.94,-.94],[0,0]]){
+      Object.assign(game.p,{x:person.x+dx,z:person.z+dz,y:person.y});
+      const turn=Iso.turn;
+      game.counter={station:person,world:game.w};
+      visible.length=0;
+      game.view.draw(game,.8);
+      const {hero}=game.view.counterLayout;
+      const [x]=game.view.screen(person.x,person.z,person.y);
+      assert.equal(visible.length,2);
+      if(dx||dz){
+        assert(Math.abs(hero[0]-x)>40,'the two speakers have separate screen positions');
+        assert(visible.every(v=>v>.95),'the wall and parked cars do not hide either speaker')
+      }else{
+        assert(game.view.movement(0,1)[1]>0,'a coincident pair does not face the clinic wall')
+      }
+      game.counter=null;game.view.draw(game,.6);
+      assert.equal(game.view.counterLayout,null);
+      assert.equal(Iso.turn,turn);
+      near(game.view.movement(0,1),Iso.movement(0,1))
+    }
+  }finally{Skins.draw=draw}
+}
 

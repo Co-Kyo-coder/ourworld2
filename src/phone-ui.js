@@ -6,14 +6,16 @@ window.PhoneUI=(g,tools)=>{
   const role=id=>World.jobs[Characters.resident(s,id)?.job]||'岛民';
   const portrait=id=>'<canvas width="56" height="54" data-cast="'+s.characters[id].look+'"></canvas>';
   const tabs={contacts:'通讯录',recent:'通话记录'};
-  let tab='contacts',call,subject,ring,clock=g.t;
+  const caller=c=>(c.topic==='tide'?Phone.topics.tide+'\n':'')+s.characters[c.who].name+' 来电';
+  let tab='contacts',call,subject,ring,shown,latest,clock=g.t;
   function screen(){
     const p=s.phone,c=Phone.ringing(s);
+    shown=c;latest=p.calls[0];
     const badge=Phone.unread(s);
     const contacts=s.friends.map(f=>f.id);
     const buttons=Object.keys(tabs).map(k=>'<button class="tab" data-go="phoneTab:'+k+'" aria-pressed="'+(tab===k)+'">'+tabs[k]+
       (k==='recent'&&badge?' · '+badge:'')+'</button>').join('');
-    const banner=c?'<div class="inbound"><strong>'+name(c.who)+' 来电</strong>'+btn('接听','answer','primary')+btn('稍后','miss')+'</div>':'';
+    const banner=c?'<div class="inbound'+(c.topic==='tide'?' tide-call':'')+'"><strong>'+esc(caller(c))+'</strong>'+btn('接听','answer','primary')+btn('稍后','miss')+'</div>':'';
     const labels={in:'已接',out:'拨出',missed:'未接',ring:'来电'};
     const rows=tab==='contacts'?contacts.map(id=>'<button class="call-row" data-go="dial:'+id+'">'+portrait(id)+
       '<span><b>'+name(id)+'</b><small>'+role(id)+'</small></span>'+
@@ -29,7 +31,8 @@ window.PhoneUI=(g,tools)=>{
   function conversation(){
     const id=call.who;
     const choices=[['chat','聊聊天'],['island','岛上怎么样？']];
-    return '<div class="on-call"><small>●　通话中　·　'+role(id)+'</small>'+portrait(id)+'<h2>'+name(id)+'</h2>'+
+    const caption=call.topic==='tide'?(call.status==='out'?'回听留言':'通话中')+'　·　'+Phone.topics.tide:'通话中　·　'+role(id);
+    return '<div class="on-call"><small>●　'+caption+'</small>'+portrait(id)+'<h2>'+name(id)+'</h2>'+
       '<p aria-live="polite">'+esc(Phone.message(g,call,subject))+'</p><div class="row">'+
       choices.map(([k,label])=>btn(label,'say:'+k,k===subject?'chosen':'muted')).join('')+
       '</div><div class="row">'+btn('挂断','close','hangup')+btn('返回通讯录','phone')+'</div></div>'
@@ -63,12 +66,18 @@ window.PhoneUI=(g,tools)=>{
     if(key.hidden){banner.hidden=true;return}
     if(!page()&&Phone.tick(s,dt,g.run,g.guest))g.save();
     const next=Phone.ringing(s),n=Phone.unread(s);
+    if(page()==='phone'&&(shown!==next||latest!==s.phone.calls[0]))render();
     key.classList.toggle('missed',n>0);
     key.setAttribute('aria-label','海岛电话 P'+(n?'，未接来电 '+n+' 条':''));
     banner.hidden=!next||!!page();
     if(!next){ring=null;return}
-    banner.querySelector('strong').textContent=s.characters[next.who].name+' 来电';
-    if(next!==ring&&!page()){ring=next;Sound.play('ring')}
+    const urgent=next.topic==='tide',title=banner.querySelector('strong'),text=caller(next);
+    banner.classList.toggle('tide-call',urgent);
+    if(title.textContent!==text)title.textContent=text;
+    if(next!==ring&&(!page()||urgent)){
+      ring=next;Sound.play('ring');
+      if(page()&&page()!=='phone')notice(text,{phone:null},'来电 · '+Phone.topics.tide)
+    }
   }
   return {action,update,onOpen,screen,conversation,connected:()=>!!call}
 };

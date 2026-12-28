@@ -213,6 +213,9 @@ test('the first chapter is driven by play, without tutorial calls',()=>{
   const item=g.w.objects.find(o=>o.resource&&o.x===first.x&&o.z===first.z);
   Object.assign(g.p,{x:item.x-1,z:item.z});
   g.interact(item);
+  assert.equal(s.harvests,0);
+  assert.equal(Q.tracked(s).next.id,'gather');
+  g.tick(g.task.duration,{holdWork:true});
   assert.equal(s.harvests,1);
   assert.equal(Q.tracked(s).next.id,'sail');
   assert.equal(Tutorial.current(g).id,'prepare');
@@ -265,6 +268,31 @@ test('earlier work counts after unlock, route progress survives failure and a ca
   assert.equal(Q.list(s)[2].next.id,'snowpost');
   g.start(Maps[0]);g.finish(true,'安全撤离');
   assert(Q.list(s)[2].done)
+});
+
+test('lighthouse quest tracks either island and keeps the optional pages separate',()=>{
+  const {g,s,Phone:P,Quests:Q,Maps,Game}=island();
+  P.give(s);s.quests.track='lostRoute';
+  const pages=()=>Q.list(s).find(t=>t.id==='missingPages');
+  assert(!pages());
+  g.start(Maps[1]);assert.equal(Q.objective(g,Q.tracked(s)).id,'tideport');
+  g.run.loot.quarantineLog=1;g.finish(false,'失利');assert(!pages());
+  g.start(Maps[1]);g.run.loot.quarantineLog=1;g.finish(true,'安全撤离');
+  assert(pages().done);assert.equal(Q.tracked(s).completed,0);
+  g.start(Maps[1]);g.changeFloor(true);
+  assert.equal(Q.target(g).point.kind,'console');
+  g.run.loot.portLog=1;
+  assert.equal(Q.objective(g,Q.tracked(s)).id,'return');
+  assert.equal(Q.target(g).point.kind,'lift');
+  g.finish(true,'安全撤离');g.action('chartRoute','portLog');
+  assert.equal(Q.tracked(s).completed,1);
+  assert(g.award({weatherLog:1}));
+  assert.equal(Q.target(g).point.kind,'tower');
+  g.action('chartRoute','weatherLog');
+  assert(Q.tracked(s).done);assert(Q.claim(g,'lostRoute'));
+  assert(!Q.claim(g,'lostRoute'));assert(Q.claim(g,'missingPages'));
+  const saved=Game.decode(structuredClone(s));
+  assert(saved.quests.pages&&saved.quests.claimed.includes('lostRoute'))
 });
 
 test('legacy tutorial calls retire on load without dropping social calls or quest progress',()=>{

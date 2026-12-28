@@ -1,0 +1,94 @@
+<style>
+  #storyTools #tracker,#storyTools #gestureToggle,#storyTools .god-switch,#hud #target{display:none}
+  #tidePreview{display:flex;align-items:center;gap:3px;background:#102d40ed;padding:4px;border-radius:6px;box-shadow:0 2px #112738b3}
+  #tideMap{pointer-events:auto;cursor:pointer;font:inherit;font-size:14px;font-weight:bold;background:#1a4451;color:var(--cream);border:1px solid #529798;border-radius:4px;padding:5px}
+  #storyTools #tidePreview button{color:var(--cream);padding:7px 10px;border-radius:4px;background:transparent;box-shadow:none}
+  #storyTools #tidePreview button:hover{background:#35637d}
+  #storyTools #tidePreview button[aria-pressed=true]{background:var(--honey);color:var(--ink);text-shadow:none}
+  #tideHelp{position:absolute;left:var(--pad);top:calc(var(--pad) + 146px);font-weight:bold;font-size:13px;text-shadow:var(--stroke)}
+  @media(max-width:910px),(max-height:650px){#tideHelp{display:none}}
+  @media(max-width:620px),(max-height:500px){
+    #tideMap{font-size:12px;padding:3px 1px}
+    #storyTools #tidePreview button{font-size:12px;padding:6px 4px}
+  }
+  @media(max-height:500px){#hud #incoming.tide-call{top:120px}}
+</style>
+<nav id="tidePreview" aria-label="大涨潮预览">
+  <select id="tideMap" aria-label="切换预览地图，重新开始试玩">
+    <option value="snowpost">一阶段 · 雪松哨站</option>
+    <option value="whitebay">二阶段 · 白沙渔村</option>
+  </select>
+  <button>重播预警</button><button>涨潮</button><button>退潮</button>
+</nav>
+<div id="tideHelp">WASD 移动　J 攻击　Shift 翻滚　免伤试玩，不保存进度</div>
+<script>
+// Shadow persistent stores only in this document, including when served
+// from the same origin as the full game. All progress lives in memory.
+const localStorage={getItem(){return null},setItem(){},removeItem(){}},indexedDB=null;
+</script>
+<!--MODULES-->
+<script>
+(()=>{
+  'use strict';
+  document.title='大涨潮预览 · 潮汐小岛';
+  const bar=document.getElementById('tidePreview'),buttons=[...bar.querySelectorAll('button')];
+  const picker=document.getElementById('tideMap');
+  const beaches={snowpost:[70,167],whitebay:[39,144]};
+  const route=location.hash==='#whitebay'?'whitebay':'snowpost';
+  picker.value=route;
+  // Each stage gets a fresh, isolated game, including its wave and phone.
+  picker.onchange=()=>{location.hash='#'+picker.value;location.reload()};
+  document.getElementById('storyTools').append(bar);
+  document.getElementById('hud').append(document.getElementById('tideHelp'));
+  const clock=t=>({day:Math.floor(t/1440)+1,minute:t%1440});
+  function forecast(map){
+    // Follow the island's own calendar even if its seed or duration changes.
+    let warning;
+    for(let t=0;t<1440*4;t++){
+      const sky=World.weather(clock(t),map);
+      if(sky.kind==='tideWarning')warning??=t;
+      if(sky.kind==='highTide'&&warning!=null)return [warning,t,t+sky.tideLeft*2]
+    }
+    throw Error(map.name+'的天气表里没有大涨潮')
+  }
+  // Only main sees this factory. Keep its actual controls, call UI,
+  // effects and combat loop, with no boarding sequence or save resume.
+  const Game={...window.Game,create(canvas){
+    const g=window.Game.create(canvas),s=g.own;
+    const map=Maps.find(m=>m.id===route),times=forecast(map);
+    Characters.start(g,0,4,'海生','小满');
+    s.tutorial.enabled=false;
+    Object.assign(s,clock(times[0]));
+    Phone.give(s);
+    s.raidBelt[0]='sword';
+    Inventory.selectWeapon(s,s.pack,'sword');
+    g.setGodMode(true);
+    g.start(map);
+    const [x,z]=beaches[route];
+    Object.assign(g.p,{x,z,y:g.w.heightAt(x,z)});
+    function jump(index){
+      if(g.w.map?.id!==map.id)return location.reload();
+      if(index===0){
+        s.phone=Phone.initial(s);
+        Phone.give(s)
+      }
+      // Reset a previous wave via the regular retreat path when replaying.
+      if(index!==2&&g.run.c.tideEvent)
+        Combat.tideWave(g.run.c,g.w,World.weather(clock(times[2]),map),[g.p],g.run.allies);
+      // Cross the warning boundary again to replay the opening sound.
+      Object.assign(s,clock(times[index]-(index===0?.2:0)))
+    }
+    buttons.forEach((button,i)=>button.onclick=()=>{button.blur();jump(i)});
+    let last;
+    setInterval(()=>{
+      const sky=World.weather(s,g.w.map);
+      const now=sky.kind==='tideWarning'?0:sky.kind==='highTide'?1:sky.tide>0?2:-1;
+      if(now===last)return;
+      last=now;
+      buttons.forEach((button,i)=>button.setAttribute('aria-pressed',String(now===i)))
+    },150);
+    return g
+  }};
+  /*MAIN*/
+})();
+</script>

@@ -4,31 +4,46 @@ window.Mini = (()=>{
   const R=Math.round, cache=new WeakMap();
   const sea='#185774', ink='#142e44', white='#fffef0';
   const paint={
-    sand:0xf2d089,path:0xe1ad6b,bridge:0xc38b58,wall:0x52647b,
+    sand:0xf2d089,path:0xe1ad6b,bridge:0xc38b58,wall:0x52647b,rock:0x908c9b,paving:0xbec2be,planks:0xb97a4c,
     snow:0xcbe7ee,snowpath:0x91bdcf,grass:0x91c977,steel:0x627c92,guide:0x69d8d1
   };
   // Build the expedition chart directly from the grid. Menu previews don't
   // construct a simulation, and one compact chart serves all zoom levels.
   function chart(map){
+    const beach=map.id==='whitebay'?Ground.sandBanks(map):null;
     const unit=3,canvas=document.createElement('canvas'),lab=map.theme==='lab',snow=map.theme==='snow';
     canvas.width=map.w*unit;canvas.height=map.h*unit;
     const ctx=canvas.getContext('2d'),img=ctx.createImageData(canvas.width,canvas.height);
     const pixels=new Uint32Array(img.data.buffer);
+    // Decode each height once, in row order. The shading pass needs only
+    // earlier neighbours and the terrace pass reuses the same levels.
+    const levels=new Uint8Array(map.w*map.h);
     for(let z=0;z<map.h;z++)for(let x=0;x<map.w;x++){
-      const c=map.grid[z][x],light=Iso.hash(x,z);
-      const edge=map.grid[z-1]?.[x]==='~'||map.grid[z+1]?.[x]==='~'||map.grid[z][x-1]==='~'||map.grid[z][x+1]==='~';
-      const shore=c==='~'&&!lab&&[map.grid[z-1]?.[x],map.grid[z+1]?.[x],map.grid[z][x-1],map.grid[z][x+1]].some(v=>v&&v!=='~');
-      const height=parseInt(map.elevation?.[z][x]||'0',36);
-      const west=parseInt(map.elevation?.[z][x-1]||'0',36);
-      const north=parseInt(map.elevation?.[z-1]?.[x]||'0',36);
+      const row=map.grid[z],c=row[x],light=Iso.hash(x,z);
+      const up=map.grid[z-1]?.[x],down=map.grid[z+1]?.[x],left=row[x-1],right=row[x+1];
+      const edge=up==='~'||down==='~'||left==='~'||right==='~';
+      const shore=c==='~'&&!lab&&(up&&up!=='~'||down&&down!=='~'||left&&left!=='~'||right&&right!=='~');
+      const cell=z*map.w+x;
+      const height=levels[cell]=parseInt(map.elevation?.[z][x]||'0',36);
+      const west=x?levels[cell-1]:0,north=z?levels[cell-map.w]:0;
       const slope=Math.max(-2,Math.min(2,2*height-north-west));
       let col=c==='~'?(lab?0x0f1f30:shore?0x48abbc:light>.96?0x226681:0x185774):
         c==='H'?(snow?0xc55131:0x23516c):c==='i'?0xf4c37d:
         c==='^'?(snow?(height>=19?0xe3f4ff:height>=14?0x92b3d2:0x547697):0x526572):
         c==='#'?(lab?0x253549:0x455975):c==='='?0xdb9959:c===':'?(lab?paint.guide:snow?0x809fb9:0xe8be74):
         lab?paint.steel:edge?(snow?0xecfdff:0xffdf94):snow?(light<.3?0xc5d8e9:0xd6e7f1):(light<.25?0x75ac6c:0x85b972);
+      if(map.id==='goldrealm'&&c!=='~'){
+        const r=Math.hypot(x-112,z-92);
+        if(c==='.')col=r<26?0xf3c344:r<55?(light<.5?0xe6ac45:0xd39443):light<.26?0xefce63:0x839458;
+        if(c==='H')col=r<26?0x962d37:0x9b5741;
+        if(c==='i')col=r<26?0xffea99:0xffc076;
+        if(c===':')col=r<27?0xc17b32:0xffe29d
+      }
       if(map.crossing&&Math.abs(z-map.crossing.z)<=1&&Math.abs(x-map.crossing.x)<18&&c==='=')col=0x5ff3d6;
       if(c===':'&&map.id==='tideport')col=0xbac0ae;
+      if(c==='.'&&!edge&&map.id==='timberland')col=light<.25?0x9e7f43:0xb4a24f;
+      if(c==='.'&&!edge&&map.id==='windfarm')col=light<.25?0x9aae4c:0xb4c762;
+      if(c==='.'&&beach)col=!height&&beach[z*map.w+x]<=5?0xffedb9:light<.25?0x589e6c:0x6cbc8c;
       if(map.liner&&c!=='~'){
         const a=x-map.liner.x,b=Math.abs(z-map.liner.z);
         if(Math.abs(a)<=42&&b<=8&&c!=='='){
@@ -44,12 +59,22 @@ window.Mini = (()=>{
       // The HUD paints solid sea underneath. On an open chart let deep
       // water fall away so the island silhouette is the edge of the map.
       if(col===0x185774)continue;
+      const packed=Iso.pix(col);
       for(let j=0;j<unit;j++){
         const i=(z*unit+j)*canvas.width+x*unit;
-        pixels.fill(Iso.pix(col),i,i+unit)
+        for(let k=0;k<unit;k++)pixels[i+k]=packed
       }
     }
     ctx.putImageData(img,0,0);
+    if(map.id==='timberland')for(const o of map.objects){
+      if(o.kind!=='pine'&&o.kind!=='apple')continue;
+      ctx.fillStyle=o.kind==='apple'?'#bd572c':'#da8127';
+      ctx.fillRect(o.x*unit-1,o.z*unit-1,unit+2,unit+2)
+    }
+    for(const [x,z,u,v] of map.fields||[])for(let i=x;i<=u;i++){
+      ctx.fillStyle=i%2?'#d99c32':'#f6ce5c';
+      ctx.fillRect(i*unit,z*unit,unit,(v-z+1)*unit)
+    }
     if(map.id==='tideport'){
       for(const [x,z,u,v] of map.footpaths||[]){
         ctx.strokeStyle='#d8bd80';ctx.lineWidth=2*unit;ctx.beginPath();
@@ -61,7 +86,31 @@ window.Mini = (()=>{
           if(map.grid[j]?.[i]===':')ctx.fillRect(i*unit,j*unit,unit,unit)
       }
     }
-    return {canvas,unit,x0:unit/2,y0:unit/2,cx:(map.w-1)/2,cz:(map.h-1)/2}
+    if(map.inclines?.length){
+      // A dark retaining edge separates terraces even across a paved road.
+      // Leave a bright opening at the foot of each climb.
+      const level=(x,z)=>levels[z*map.w+x];
+      ctx.fillStyle='#1b304989';
+      for(let z=0;z<map.h;z++)for(let x=0;x<map.w;x++){
+        const y=level(x,z);
+        if(!y||!'.:'.includes(map.grid[z][x]))continue;
+        for(const [a,b] of [[1,0],[0,1],[-1,0],[0,-1]]){
+          if(!'.:'.includes(map.grid[z+b]?.[x+a])||level(x+a,z+b)>=y)continue;
+          ctx.fillRect(unit*x+(a>0?2:0),unit*z+(b>0?2:0),a?1:unit,b?1:unit)
+        }
+      }
+      for(const {kind,x,z,dx,dz,length,width} of map.inclines){
+        for(let i=0;i<length;i++)for(let j=-Math.floor(width/2);j<width/2;j++){
+          const a=(x+i*dx-j*dz)*unit,b=(z+i*dz+j*dx)*unit;
+          ctx.fillStyle=kind==='stairs'?'#745339':'#466573';
+          ctx.fillRect(a,b,unit,unit);
+          ctx.fillStyle=kind==='stairs'?'#ffdc85':'#a5e7e6';
+          ctx.fillRect(a,b,dx?2:unit,dz?2:unit)
+        }
+      }
+    }
+    const exits=map.objects?.filter(o=>o.kind==='exit'||o.kind==='lift')||[];
+    return {canvas,unit,exits,x0:unit/2,y0:unit/2,cx:(map.w-1)/2,cz:(map.h-1)/2}
   }
 
   // Both maps share a north-up texture. A fixed bounding circle keeps the atlas
@@ -78,14 +127,26 @@ window.Mini = (()=>{
     const x0=off-left*unit,y0=off-top*unit;
     const canvas=document.createElement('canvas');
     canvas.width=cw; canvas.height=ch;
-    const ctx=canvas.getContext('2d'), img=ctx.createImageData(cw,ch);
-    const pixels=new Uint32Array(img.data.buffer), map=w.byCell;
+    const ctx=canvas.getContext('2d');
+    // One padded grid for the shore lookups. Store the visible colour on a
+    // private tile so painting never changes World.home's underlying material.
+    const stride=Math.ceil(cw/unit)+4,ix=R(x0/unit)+2,iz=R(y0/unit)+2;
+    const index=(x,z)=>(z+iz)*stride+x+ix;
+    const map=new Array(stride*(Math.ceil(ch/unit)+4)).fill(null);
+    for(const tile of w.tiles){
+      const {x,z,y}=tile;
+      map[index(x,z)]={y,kind:w.finish?.(x,z,y)||tile.kind}
+    }
     const snow=w.theme==='snow',dock=w.objects.find(o=>o.kind==='dock');
-    const get=(x,y)=>map[R((x+.5-x0)/unit)+','+R((y+.5-y0)/unit)];
-    const rim=3;
-    for(let y=0;y<ch;y++) for(let x=0;x<cw;x++){
+    // Every shore pixel probes up to nine neighbours. Map each axis to
+    // cells once, including the outer rim and fractional texture origins.
+    const rim=3,pad=2*rim;
+    const columns=new Int32Array(cw+2*pad),rows=new Int32Array(ch+2*pad);
+    for(let x=-pad;x<cw+pad;x++)columns[x+pad]=R((x+.5-x0)/unit)+ix;
+    for(let y=-pad;y<ch+pad;y++)rows[y+pad]=(R((y+.5-y0)/unit)+iz)*stride;
+    const get=(x,y)=>map[rows[y+pad]+columns[x+pad]];
+    function color(x,y){
       let tile=get(x,y), c;
-      const noise=Iso.hash(x,y);
       if(tile){
         c=paint[tile.kind]||paint.grass;
         if(tile.kind==='grass'){
@@ -98,7 +159,7 @@ window.Mini = (()=>{
         else if(tile.kind==='wall'){
           if(get(x,y-1)?.kind!=='wall')c=0x8799ad;
           else if(get(x,y+1)?.kind!=='wall')c=0x283c58;
-        } else if(noise<.12)c-=0x080403;
+        } else if(Iso.hash(x,y)<.12)c-=0x080403;
       }else if(get(x-rim,y)||get(x+rim,y)||get(x,y-rim)||get(x,y+rim)){
         c=snow?0x68b0cd:0x57c4ba;
       }else if(get(x-rim*2,y)||get(x+rim*2,y)||get(x,y-rim*2)||get(x,y+rim*2)){
@@ -114,10 +175,27 @@ window.Mini = (()=>{
         const b=(y+.5-y0)/unit-dock.z;
         if(a<.9&&Math.abs(b)<2)c=a>.75||Math.abs(b)>1.9?0x774634:Math.floor((b+2)*unit)%4===0?0xb6774d:0xe0ae6f;
       }
-      if(c!==0x185774)pixels[y*cw+x]=0xff000000 | ((c&255)<<16) | (c&0xff00) | (c>>>16);
+      return c===0x185774?0:0xff000000 | ((c&255)<<16) | (c&0xff00) | (c>>>16)
     }
-    ctx.putImageData(img,0,0);
-    return {canvas,x0,y0,cx,cz,reach,unit};
+    function drawRegion(img,left,top){
+      const pixels=new Uint32Array(img.data.buffer);
+      let i=0;
+      for(let y=top;y<top+img.height;y++)for(let x=left;x<left+img.width;x++)pixels[i++]=color(x,y);
+      ctx.putImageData(img,left,top)
+    }
+    drawRegion(ctx.createImageData(cw,ch),0,0);
+    // A stroke changes only the visible tops. Reuse the same 10x10 stamp
+    // and sample absolute pixels so edges, noise and the dock line up.
+    const stamp=ctx.createImageData(unit,unit);
+    function repaint(){
+      for(const {x,z,y,kind} of w.tiles){
+        const tile=map[index(x,z)],next=w.finish(x,z,y)||kind;
+        if(tile.kind===next)continue;
+        tile.kind=next;
+        drawRegion(stamp,Math.ceil(x0-.5)+(x-.5)*unit,Math.ceil(y0-.5)+(z-.5)*unit)
+      }
+    }
+    return {canvas,x0,y0,cx,cz,reach,unit,repaint};
   }
   const colors={
     k:ink,w:white,b:'#90503e',c:'#ffd78e',o:'#ff9c3e',y:'#ffe454',r:'#df5146',s:'#ff8f57',
@@ -130,21 +208,68 @@ window.Mini = (()=>{
     snow:['..d..','.wid.','.idd.','dttdd','..d..'],
     fruit:['.ttt.','tlrgt','tggtt','.ttt.','..b..'],
     hut:['...k...','..ksk..','.kssrk.','kssrrrk','krrbbrk','.kwcck.','.kwdbk.','.kkkkk.'],
+    windmill:['kw.....wk','kwk...kwk','.kwk.kwk.','..kkokk..','.kwwkwwk.','kwkwwwkwk','wk.rrr.kw','..kwbwk..','..kkkkk..'],
+    sawmill:['...kk...','.kkhhkk.','kdhwwhdk','.khkkhk.','kdhwwhdk','kkkkkkkk','kococock','kkkkkkkk'],
+    lighthouse:['...k...','..krk..','.krrrk.','kywwwyk','.kkkkk.','..kwk..','..krk..','.kwwwk.','.krrrk.','kkkkkkk'],
+    locked:['..kkk..','.kwwwk.','.kw.kw.','kkkkkkk','kooyook','kookook','kkkkkkk'],
     tower:['..r..','.krk.','kcyck','kkkkk','.kwk.','.krk.','kwrwk','kkkkk'],
-    boat:['...k...','..kwk..','..kwrk.','.kwkrwk','kwwkwwk','kkkkkkk','.kccbk.','..kkk..'],
+    boat:['..kkk.....','.kdhdkk..k','.kdkkkocco','.kdddkckck','kccccbocob','.kqtrwttk.','..kkkkkk..'],
     container:['...k...','..kyk..','.kywyk.','kywwwyk','.kywyk.','..kyk..','...k...'],
     empty:['..k..','.khk.','khkhk','.khk.','..k..'],
     door:['.kkk.','koook','kokok','kkkkk','kyyyk','kykyk','kkkkk'],
     open:['..kkk','..khk','..k..','kkkkk','khhhk','kkkkk'],
     radio:['.k...k.','..k.k..','kkkkkkk','kqqqdhk','kqqqdhk','kkkkkkk'],
     hatch:['kkkkkkk','kqqqqqk','kqkkkqk','kqwwkqk','kqkkkqk','kqqqqqk','kkkkkkk'],
+    palace:['.........y.........','........kyk........','....k...krk...k....','...kyk.krrrk.kyk...','..kyrkkkyyykkkryk..','..kyykywycywykyyk..','k.kcykykykykykyck.k','ykkyyyyyyyyyyyyykky','kykykkkkkkkkkkkykyk','kycywrwyryrwywrycyk','kykyyyyyyyyyyyyykyk','kykkkcyyrrryyckkkyk','kyywycyrvvvrycywyyk','kyykycyrvvvrycykyyk','kkkkkkkkkkkkkkkkkkk'],
+    goldLord:['....k....','k..kyk..k','kykkykkyk','kyyyyyyyk','.kyyryyk.','.kyyyyyk.','.kkkkkkk.'],
+    goldSpire:['...k...','..kyk..','.kywyk.','.kyyyk.','kyyyyyk','kkkykkk','..kkk..'],
     frostEye:['k..kkk..k','kkkkkkkkk','kqqiiqqqk','kkkvvvkkk','kivwyvvik','kkkvvvkkk','.kqiiiqk.','..kkkkk..'],
     friend:['.kk.kk.','kmmkmmk','kwmmmmk','kmmmmmk','.kmmmk.','..kmk..','...k...'],
     npc:['.kkk.','kpppk','kpwpk','.kkk.','kpppk','kkkkk'],
     exit:['..kkkkk..','.kaaaaak.','kafawafak','kafwwwfak','kawwwwwak','kaffwffak','kaffwffak','.kaaaaak.','..kkkkk..'],
-    north:['k...k','kk..k','kk..k','k.k.k','k..kk','k..kk','k...k']
+    north:['w...w','ww..w','ww..w','w.w.w','w..ww','w..ww','w...w']
   };
-  const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket','boat']);
+  // Precompute the opaque runs once. All pixels in a marker are disjoint,
+  // so we can batch by colour without changing the order of nearby markers.
+  function compile(lines){
+    const batches=new Map();
+    for(let y=0;y<lines.length;y++){
+      const row=lines[y];
+      for(let x=0;x<row.length;){
+        const start=x,c=colors[row[x++]];
+        while(x<row.length&&row[x]===row[start])x++;
+        if(!c)continue;
+        if(!batches.has(c))batches.set(c,[]);
+        batches.get(c).push(start,y,x-start)
+      }
+    }
+    return {w:lines[0].length,h:lines.length,batches:[...batches]}
+  }
+  const markers=Object.fromEntries(Object.entries(shapes).map(([id,lines])=>[id,compile(lines)]));
+  function sprite(ctx,id,x,y,scale=1){
+    const {w,h,batches}=markers[id];
+    const left=x-Math.floor(w*scale/2),top=y-Math.floor(h*scale/2);
+    for(const [color,runs] of batches){
+      ctx.fillStyle=color;
+      for(let i=0;i<runs.length;i+=3)ctx.fillRect(left+runs[i]*scale,top+runs[i+1]*scale,runs[i+2]*scale,scale)
+    }
+  }
+  // Inverse-sample a chevron, emitting a rectangle per connected row span.
+  function arrow(box,x,y,vx,vy,s,c){
+    const r=Math.ceil(s*9);
+    for(let j=-r;j<=r;j++){
+      let start,color;
+      for(let i=-r;i<=r;i++){
+        const a=(i*vx+j*vy)/s,b=Math.abs((i*vy-j*vx)/s);
+        const next=a>=-3-b*.44&&a<=9-b*2?(a>=-1-b*.44&&a<=6-b*2?c:ink):null;
+        if(next===color)continue;
+        if(color)box(x+start,y+j,i-start,1,color);
+        start=i;color=next
+      }
+      if(color)box(x+start,y+j,r+1-start,1,color)
+    }
+  }
+  const buildings=new Set(['warehouse','cabin','workshop','tower','greenhouse','factory','gym','alchemy','smithy','blastFurnace','enchant','accessoryBench','market','armsMarket','supplyMarket','boat']);
   function draw(canvas,g,large=false,zoomIn=false){
     const {w,p:actor,run}=g,W=canvas.width,H=canvas.height;
     const opened=w.openHouse?.(actor.x,actor.z,run?.c.enemies);
@@ -159,7 +284,14 @@ window.Mini = (()=>{
     };
     const key=w.map||w,atlas=large&&!!w.map,overview=atlas&&!zoomIn;
     let data=cache.get(key);
-    if(!data){data=w.map?chart(w.map):terrain(w);cache.set(key,data)}
+    if(!data){
+      data=w.map?chart(w.map):terrain(w);
+      if(w.home)data.finishes=g.s?.finishes;
+      cache.set(key,data)
+    }else if(w.home&&data.finishes!==g.s?.finishes){
+      data.repaint();
+      data.finishes=g.s?.finishes
+    }
     const ctx=canvas.getContext('2d'),[C,S]=atlas?[1,0]:Iso.heading(1,0),{unit}=data;
     const k=atlas?(zoomIn?Math.max(9,W/54):Math.min((W-26)/w.map.w,(H-26)/w.map.h)):large?Math.min(W-34,H-32)/(2*data.reach):5.15;
     const cx=large&&!zoomIn?data.cx:p.x,cz=large&&!zoomIn?data.cz:p.z;
@@ -174,14 +306,6 @@ window.Mini = (()=>{
     ctx.transform(C*k/unit,S*k/unit,-S*k/unit,C*k/unit,W/2+.5,H/2+.5);
     ctx.drawImage(data.canvas,-data.x0-cx*unit,-data.y0-cz*unit);
     ctx.restore();
-    function sprite(id,x,y,zoom=1){
-      const lines=shapes[id];
-      const left=x-Math.floor(lines[0].length*zoom/2),top=y-Math.floor(lines.length*zoom/2);
-      for(let j=0;j<lines.length;j++)for(let i=0;i<lines[j].length;i++){
-        const c=colors[lines[j][i]];
-        if(c)box(left+i*zoom,top+j*zoom,zoom,zoom,c);
-      }
-    }
     const dot=(x,y,c,r=2)=>{
       box(x-r-1,y-r,2*r+3,2*r+1,ink);box(x-r,y-r-1,2*r+1,2*r+3,ink);
       box(x-r,y-r+1,2*r+1,2*r-1,c);box(x-r+1,y-r,2*r-1,2*r+1,c);
@@ -191,15 +315,33 @@ window.Mini = (()=>{
       if(!seen(plot))continue;
       const [x,y]=pos(plot),r=Math.max(1,Math.floor(k*.4));
       box(x-r,y-r,r*2,r*2,'#ac7647');
-      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='snakeGrass'?'#a4ef61':plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
+      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='cotton'?'#fff3dc':plot.plant==='snakeGrass'?'#a4ef61':plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
     }
     const visible=w.near?w.near(actor.x,actor.z,large?36:16):w.objects;
     const room=w.roomAt?.(p.x,p.z);
-    const contacts=visible.filter(o=>!o.gone&&o!==w.exit&&o.kind!=='hatch'&&(!o.room||o.room===room)&&
-      (!w.near||Math.abs(o.x-actor.x)<(large?29:16)&&Math.abs(o.z-actor.z)<(large?23:16))&&
-      (o.kind!=='friend'||!o.taken)&&(o.kind==='boat'||seen(o)));
+    const contacts=[];
+    // Paint scenery below contacts in a single traversal. The island overview
+    // does not show resources, so it also needs no sight rays for them.
+    for(const o of visible){
+      const id=o.kind;
+      if(o.gone||o===w.exit||id==='hatch'||o.room&&o.room!==room||id==='friend'&&o.taken)continue;
+      if(w.near&&(Math.abs(o.x-p.x)>=(large?29:16)||Math.abs(o.z-p.z)>=(large?23:16)))continue;
+      const tree=id==='pine'||id==='apple',resource=tree||id==='rock'||id==='ore'||id==='bush';
+      if(resource&&overview)continue;
+      if(id!=='boat'&&!seen(o))continue;
+      if(resource){
+        const [x,y]=pos(o);
+        if(tree)sprite(ctx,id==='apple'?'fruit':w.theme==='snow'?'snow':'pine',x,y,large&&k>8?2:1);
+        else{
+          box(x-2,y-1,4,3,id==='bush'?'#24684c':'#5e7385');
+          box(x-1,y-2,3,2,id==='bush'?'#4f9864':id==='ore'?colors.q:'#a9bfd0')
+        }
+        if(!o.room&&!o.site)continue
+      }
+      contacts.push(o)
+    }
     if(w.exit)contacts.push(w.exit);
-    for(const o of w.map?.objects||[])if(o.kind==='exit'&&!contacts.includes(o)&&!contacts.some(v=>v.kind==='exit'&&o.x===v.x&&o.z===v.z))contacts.push(o);
+    for(const o of data.exits||[])if(!contacts.some(v=>v.kind===o.kind&&o.x===v.x&&o.z===v.z))contacts.push(o);
     if(run&&!run.below){
       if(run.beacon)contacts.push(run.beacon);
       if(run.airdrop)contacts.push({...run.airdrop,kind:'radio',name:'空投途中'});
@@ -207,14 +349,6 @@ window.Mini = (()=>{
     }
     if(w.hatch&&run?.found)contacts.push(w.hatch);
     const reserve=[],labels=[], annotated=new Set();
-    if(!overview)for(const o of contacts){
-      const [x,y]=pos(o),knd=o.kind;
-      if(knd==='pine'||knd==='apple')sprite(knd==='apple'?'fruit':w.theme==='snow'?'snow':'pine',x,y,large&&k>8?2:1);
-      if(knd==='rock'||knd==='ore'||knd==='bush'){
-        const bush=knd==='bush';
-        box(x-2,y-1,4,3,bush?'#24684c':'#5e7385');box(x-1,y-2,3,2,bush?'#4f9864':knd==='ore'?colors.q:'#a9bfd0');
-      }
-    }
     const zoom=large&&(!overview||W>400)?2:1;
     // Move both glyphs around the rim. Leave room for the location tag below it.
     const radius=Math.min(W,H)/2;
@@ -235,16 +369,22 @@ window.Mini = (()=>{
       for(const [i,x] of opened.flights.entries()){
         if(floor!==i&&floor!==i+1)continue;
         const up=floor===i,[u,v]=pos({x,z:opened.z-opened.d+1.25});
-        sprite('hatch',u,v);label(u,v,(up?'上行 · ':'下行 · ')+opened.decks[up?i+1:i],0)
+        sprite(ctx,'hatch',u,v);label(u,v,(up?'上行 · ':'下行 · ')+opened.decks[up?i+1:i],0)
       }
     }
     if(atlas)for(const place of w.map.places||[]){
       const [x,y]=pos(place);
       if(x<0||x>W||y<0||y>H)continue;
-      if(place.event){
+      if(overview&&w.map.id==='goldrealm'&&place.name==='黄金城堡'){
+        sprite(ctx,'palace',x,y,zoom);
+        reserve.push([x-10*zoom,y-8*zoom,20*zoom,16*zoom])
+      }else if(place.icon&&markers[place.icon]){
+        sprite(ctx,place.icon,x,y,zoom);
+        reserve.push([x-9,y-10,18,20])
+      }else if(place.event){
         box(x-4,y-4,9,9,ink);box(x-3,y-3,7,7,place.event==='alarm'?'#fc5742':'#75ffcb')
       }else{box(x-2,y-2,5,5,ink);box(x-1,y-1,3,3,'#fff3c8')}
-      label(x,y,place.name,place.event?0:2)
+      label(x,y,place.name,place.event?0:place.icon?1:2)
     }
     for(const o of contacts){
       let [x,y]=pos(o), id=o.kind, used=o.used||o.open;
@@ -268,7 +408,9 @@ window.Mini = (()=>{
       else if(id==='hatch'){label(x,y,w.map.id==='tideport'?'隔离中心':'检修井',0)}
       else if(id==='exit'||id==='lift'){
         if(id==='lift')id='hatch';
-        label(x,y,o.name,0);
+        const locked=o.needs&&(!w.missing||w.missing(o).length);
+        if(locked)id='locked';
+        label(x,y,o.name+(locked?' · 未开放':''),locked?1:0);
         if(!large){
           // Use the unrounded bearing so crossing north never snaps the marker.
           const [dx,dy]=Iso.heading(o.x-p.x,o.z-p.z);
@@ -285,20 +427,41 @@ window.Mini = (()=>{
         const d=zoom*5+R(1+Math.sin((g.t||0)*4));
         ctx.fillStyle='#33ff8c77';ctx.fillRect(x-d,y-d,2*d+1,2*d+1);
       }
-      sprite(id,x,y,zoom);
+      sprite(ctx,id,x,y,zoom);
     }
-    for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&seen(e)){
+    // The whistle reports only a direction and position, even behind closed doors.
+    if(run&&!overview&&World.hasAccessory(run.pack,'rescueWhistle')){
+      for(const o of visible)if(o.rareCache&&!o.used&&!o.searched&&Math.hypot(o.x-p.x,o.z-p.z)<=15){
+        const [x,y]=pos(o);
+        for(let dy=-5;dy<=5;dy++){
+          const n=5-Math.abs(dy);
+          box(x-n,y+dy,2*n+1,1,ink);
+          if(n)box(x-n+1,y+dy,2*n-1,1,'#53eaff')
+        }
+        box(x-1,y-1,3,3,white);
+        label(x,y,'稀有物资',1)
+      }
+    }
+    // Keep navigation and the party visible, but don't reveal distant
+    // hostiles through the blue rain on either the inset or the atlas.
+    const tide=run&&sight?.outdoors&&!w.sheltered?.(p.x,p.z)?World.weather(g.s,w.map).tide:0;
+    const detection=tide?36-30*tide:Infinity;
+    for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&
+        (!tide||Math.hypot(e.x-p.x,e.z-p.z)<=detection)&&seen(e)){
       const [x,y]=pos(e);
-      if(e.kind==='frostEye'||e.kind==='warden'){
-        sprite('frostEye',x,y,zoom);label(x,y,e.kind==='warden'?'典狱长':'霜眼',1);
+      if(e.kind==='goldLord'){
+        sprite(ctx,'goldLord',x,y,zoom);label(x,y,'黄金卿',1);
+        reserve.push([x-5*zoom,y-5*zoom,10*zoom,10*zoom])
+      }else if(e.kind==='frostEye'||e.kind==='warden'){
+        sprite(ctx,'frostEye',x,y,zoom);label(x,y,e.kind==='warden'?'典狱长':'霜眼',1);
         reserve.push([x-5*zoom,y-5*zoom,10*zoom,10*zoom])
       }else{
         dot(x,y,colors.v,large?3:2);reserve.push([x-4,y-4,9,9])
       }
     }
-    for(const e of g.locals||[])if(seen(e))sprite('friend',...pos(e));
+    for(const e of g.locals||[])if(seen(e))sprite(ctx,'friend',...pos(e));
     if(g.peer&&g.peer.hp!==0&&seen(g.peer))dot(...pos(g.peer),colors.u,large?4:2);
-    for(const ally of run?.allies||[])if(ally.hp>0&&seen(ally))sprite('friend',...pos(ally),zoom);
+    for(const ally of run?.allies||[])if(ally.hp>0&&seen(ally))sprite(ctx,'friend',...pos(ally),zoom);
     const task=g.own?.quests&&(large?Quests.target(g):g.questMark);
     if(task){
       let [x,y]=pos(task);
@@ -326,19 +489,12 @@ window.Mini = (()=>{
         }
       }
     }
-    // Player heading in world coordinates. Inverse-sample a white, ink-edged chevron.
+    // Player heading in world coordinates.
     const [dx,dy]=atlas?[p.dx||0,p.dz??1]:Iso.heading(p.dx||0,p.dz??1),norm=Math.hypot(dx,dy);
-    const arrow=(x,y,vx,vy,s,c)=>{
-      const r=Math.ceil(s*9);
-      for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++){
-        const a=(i*vx+j*vy)/s,b=Math.abs((i*vy-j*vx)/s);
-        if(a>=-3-b*.44&&a<=9-b*2)box(x+i,y+j,1,1,a>=-1-b*.44&&a<=6-b*2?c:ink);
-      }
-    };
-    arrow(px,py,norm?dx/norm:S,norm?dy/norm:-C,large?1.3:1,white);
-    arrow(ax,ay,S,-C,.76,'#ff5d4e');
+    arrow(box,px,py,norm?dx/norm:S,norm?dy/norm:-C,large?1.3:1,white);
+    arrow(box,ax,ay,S,-C,.76,'#ff5d4e');
     box(nx-4,ny-5,9,11,ink);
-    for(let j=0;j<7;j++)for(let i=0;i<5;i++)if(shapes.north[j][i]==='k')box(nx-2+i,ny-3+j,1,1,white);
+    sprite(ctx,'north',nx,ny);
     ctx.restore();
   }
   return {draw};

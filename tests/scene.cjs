@@ -2,7 +2,17 @@
 // Exercise the real projection, rasterizers and game state. The canvas sink
 // accepts draw calls without a browser, and storage always starts empty.
 const assert=require('node:assert/strict');
-const {motion,sounds}=require('./canvas-fixture.cjs')();
+let halos;
+const {motion,sounds}=require('./canvas-fixture.cjs')({
+  createRadialGradient(){
+    this.canvas.radial=true;
+    return {addColorStop(){}}
+  },
+  drawImage(image,x,y,w,h){
+    if(halos&&image.radial&&this.globalCompositeOperation==='screen')
+      halos.push({image,x:x+w/2,y:y+h/2,power:this.globalAlpha})
+  }
+});
 const map={...require('../maps/01-snowpost.json'),enemies:[]};
 const scene=document.createElement('canvas'),g=Game.create(scene),v=g.view;
 const renders=[],items=[],depict=Skins.draw,show=ItemModels.draw;
@@ -10,6 +20,58 @@ Skins.draw=(ctx,skin,x,y,opt)=>{renders.push({...opt,x,y,skin});return depict(ct
 ItemModels.draw=(ctx,k,x,y,opt)=>{items.push({k,...opt});return show(ctx,k,x,y,opt)};
 const draw=()=>{renders.length=items.length=0;v.draw(g,1/60)};
 const event=(clientX,clientY)=>({clientX,clientY});
+// Running dust follows travel even when aiming backwards. Repainting a
+// paused frame or rotating the camera must never emit extra particles.
+{
+  const runner=Game.create(document.createElement('canvas')),p=runner.p;
+  const puff=Impact.puff,clouds=[];
+  runner.own.objects=[];runner.own.plots={};runner.own.minute=720;runner.changed(true);
+  const frame=dt=>{
+    runner.t+=dt;clouds.length=0;runner.view.draw(runner,dt);
+    return clouds.map(c=>c.x)
+  };
+  Impact.puff=(ctx,x,y,o,snow)=>{clouds.push(o);puff(ctx,x,y,o,snow)};
+  try{
+    Object.assign(p,{x:0,z:0,y:0,dx:-1,dz:0,leanX:1,leanZ:0,moving:true,running:false});
+    frame(.1);assert.deepEqual(frame(.1),[]);
+    p.running=true;frame(.01);p.x+=.4;
+    const first=frame(.09);
+    assert(first.length>=2&&first.every(x=>x<p.x));
+    assert(clouds.some(c=>c.z<0)&&clouds.some(c=>c.z>0));
+    assert.deepEqual(frame(0),first);
+    p.moving=false;assert(frame(.1).length);assert.deepEqual(frame(.6),[]);
+    p.moving=true;
+    for(const key of ['dash','lift']){
+      p[key]=.2;frame(.2);p.x+=.1;assert.deepEqual(frame(.2),[]);p[key]=0
+    }
+    motion.matches=true;frame(.2);p.x+=.1;assert.deepEqual(frame(.2),[])
+  }finally{Impact.puff=puff;motion.matches=false}
+}
+// The amber halo sits at the opening, not on the back wall, and shares
+// its cached texture with the two-sided blast furnace.
+{
+  const home=Game.create(document.createElement('canvas')),start=Iso.turn;
+  const forge={x:-2,z:1,y:0,kind:'smithy',built:true};
+  Object.assign(home.s,{objects:[forge],minute:480,plots:{}});
+  home.changed(true);
+  const frame=()=>{halos=[];home.view.draw(home,1/60);return halos};
+  assert.equal(frame().length,0);
+  home.s.learned.push('furnace');home.s.minute=0;
+  const [lit]=frame(),[x,y]=home.view.screen(forge.x+.42,forge.z+.61,.91);
+  assert(Math.abs(lit.x-x)<=1&&Math.abs(lit.y-y)<=1);
+  home.s.minute=480;
+  const [day]=frame();
+  assert(day.power>0&&day.power<lit.power);
+  assert.equal(day.image,lit.image);
+  Iso.rotate(2);
+  assert.equal(frame().length,0);
+  forge.turn=2;home.changed(true);
+  const [turned]=frame(),[tx,ty]=home.view.screen(forge.x-.42,forge.z-.61,.91);
+  assert(Math.abs(turned.x-tx)<=1&&Math.abs(turned.y-ty)<=1);
+  forge.kind='blastFurnace';home.changed(true);
+  assert.equal(frame()[0].image,lit.image);
+  Iso.rotate(start-Iso.turn);halos=null
+}
 g.s.objects.push({x:-2,z:1,y:0,kind:'blastFurnace',built:true});
 g.changed(true);
 for(const minute of [0,320,552,600,732,760,912,1150,480]){g.s.minute=minute;draw()}
@@ -29,6 +91,26 @@ g.own.orders=[];draw();assert.equal(v.craftSigns.length,0);
 for(const kind of Object.keys(World.recipes)){
   const preview=Iso.model(kind+':preview');
   assert(preview.r>0&&preview.up>0,'missing hammer preview for '+kind)
+}
+{
+  const home=Game.create(document.createElement('canvas')),view=home.view;
+  Object.assign(home.s,{objects:[],plots:{}});home.changed(true);
+  home.s.learned.push('bench');home.select('hammer');home.chooseBuild('家具','bench');
+  view.draw(home,.05);home.pointerEvent=event(...view.screen(3,1));
+  const draw=Iso.draw,seen=[];
+  Iso.draw=(ctx,key,...args)=>{seen.push(key);return draw(ctx,key,...args)};
+  try{
+    for(let turn=1;turn<=4;turn++){
+      seen.length=0;home.rotatePlacement();view.draw(home,.05);
+      assert(seen.includes(Buildings.homeModel('bench',turn)),'hammer preview turn '+turn)
+    }
+    home.rotatePlacement();assert(home.work(view.pointer(home.pointerEvent)));
+    const bench=home.s.objects[0];assert.equal(bench.turn,1);
+    home.select('carry');home.beginWork({o:bench});home.tick(.4,{});
+    seen.length=0;home.rotatePlacement();view.draw(home,.05);
+    assert.equal(seen.filter(key=>key===Buildings.homeModel('bench',2)).length,2,'held and ghost share a turn');
+    assert.equal(bench.turn,1)
+  }finally{Iso.draw=draw}
 }
 assert(g.award({vase:1}));
 assert(g.bagOp({action:'display',k:'vase',id:g.pack().items.find(i=>i.k==='vase').id}));
@@ -190,6 +272,35 @@ console.log('Placement, camera turns, enemy picking, impact, steady aim, motion 
   assert.deepEqual([canvas.width,canvas.height],size)
 }
 
+// A full weather front attenuates outdoor sunlight without disabling it.
+{
+  const game=Game.create(document.createElement('canvas')),bake=Ground.bake;
+  const calls=[];
+  Ground.bake=(...args)=>{
+    const ground=bake(...args),daylight=ground.daylight;
+    ground.daylight=(...params)=>{calls.push(params[3]);return daylight(...params)};
+    return ground
+  };
+  function sunlight(minute,weather,enabled=true){
+    game.s.minute=minute;game.own.dynamicLighting=enabled;
+    assert.equal(World.weather(game.s,game.w.map),World.climates[weather]);
+    calls.length=0;
+    game.view.draw(game,1/60);
+    if(!enabled)assert.equal(calls.length,0);
+    else assert(calls[0]>0,weather+' should retain daylight');
+    return calls[0]
+  }
+  try{
+    const clear=sunlight(480,'clear');
+    assert(sunlight(564,'rain')<clear);
+    assert(sunlight(924,'fog')<clear);
+    sunlight(924,'fog',false);
+    sunlight(480,'clear',false);
+    game.start(map);
+    assert(sunlight(564,'snow')<clear)
+  }finally{Ground.bake=bake}
+}
+
 // Let the clock move while the terrain remains cached. Sample the same
 // two patches of grass on opposite sides of the tower after each turn.
 {
@@ -219,6 +330,57 @@ console.log('Placement, camera turns, enemy picking, impact, steady aim, motion 
       }
     }
   }finally{Iso.rotate(initial-Iso.turn)}
+}
+
+// Check the actual footprint before the sprite is composited over its feet.
+// An upright box must project to a solid shape even when only the cap faces us.
+{
+  const create=document.createElement,initial=Iso.turn;
+  try{
+    document.createElement=tag=>{
+      const canvas=create(tag);
+      canvas.getContext('2d').putImageData=img=>canvas.image=img;
+      return canvas
+    };
+    const canvas=create('canvas'),game=Game.create(canvas);
+    game.s.objects=[];game.s.plots={};game.changed(true);
+    const ground=Ground.bake(game.w,game.s,10),ctx=canvas.getContext('2d');
+    const box={parts:{body:[[0,0,0,7,24,7,'a']]},palette:{a:'#ffcc33'}};
+    function footprint(time,lift=0,skin=box,pose={}){
+      ground.update(150,100,300,200);
+      const sun=ground.daylight(ctx,150,100,1,time);
+      const points=new Set();
+      const target={globalAlpha:1,drawImage(c,u,v,w,h,x,y){
+        for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+          if(c.image.data[((v+j)*c.width+u+i)*4+3])points.add((y+j)*1024+x+i)
+        }
+      }};
+      const occlude=sun.actor(target,ground.mask,{x:0,z:0},0,0,0,0,0,lift,1);
+      if(skin===box)Skins.drawRig(ctx,box,0,0,{occlude},0,90,.7,joint=>joint('body',0,0,0,0,0));
+      else Skins.draw(ctx,skin,0,0,{...pose,occlude});
+      return points
+    }
+    for(const yaw of [0,.65,1,2,3]){
+      Iso.rotate(yaw-Iso.turn);
+      for(const time of [480,720,990]){
+        const {x,z}=Iso.sunAt(time),[dx,dy]=Iso.project(x,z);
+        const shadow=footprint(time);
+        for(let k=0;k<=32;k++){
+          const h=1.55*k/32;
+          assert(shadow.has(Math.floor(dx*h)+1024*Math.floor(dy*h)),'unbroken shadow from feet to head')
+        }
+        const airborne=footprint(time,1);
+        assert(airborne.has(Math.floor(dx)+1024*Math.floor(dy)),'jump follows light direction');
+        if(time!==720)assert(!airborne.has(0),'jump leaves no second shadow at the feet');
+        assert.deepEqual(footprint(time),shadow,'an earlier pose cannot leave a shadow behind')
+      }
+    }
+    Iso.rotate(-Iso.turn);
+    const idle=footprint(990,0,game.mySkin,{dx:1,dy:-1,gear:{back:'trail'}});
+    assert(idle.has(0)||idle.has(1));
+    const roll=footprint(990,0,game.mySkin,{dx:1,dy:-1,roll:.5});
+    assert(roll.size>30&&roll.size!==idle.size,'the shadow uses the animated pose')
+  }finally{document.createElement=create;Iso.rotate(initial-Iso.turn)}
 }
 
 // A shallow pit does not open the near wall when the player steps in.
@@ -404,4 +566,198 @@ for(const route of [null,map,require('../maps/02-tideport.json')]){
   assert.deepEqual(framing(),start);
   motion.matches=false;
   view.rotate(home,-.45,true)
+}
+
+// A fog sample belongs to a world point. Rotation, scrolling the camera and
+// sampling that point above an unrelated patch of sea must not move the fog.
+{
+  const mist=Atmosphere.create(),w={home:true},p={x:0,z:0,y:0};
+  const width=382,height=224,ox=191,oy=112;
+  const ground={canvas:{width,height},objects:[],dynamic:false,ox,oy,
+    mask:{heights:new Int16Array(width*height).fill(-128)}};
+  let image;
+  const original=document.createElement,turn=Iso.turn;
+  const sample=(x,z,h=0)=>{
+    const [u,v]=Iso.project(x,z,h);
+    return 4*((Math.round(v)+oy)*width+Math.round(u)+ox)
+  };
+  const ctx=scene.getContext('2d');
+  const draw=(t=0)=>mist.draw(ctx,ox,oy,p,1,t);
+  try{
+    document.createElement=tag=>{
+      const c=original(tag);
+      c.getContext('2d').putImageData=img=>image=img.data;
+      return c
+    };
+    for(const a of [0,.7,2]){
+      Iso.rotate(a-Iso.turn);
+      ground.mask={heights:ground.mask.heights};
+      mist.begin(ground,w,1);draw();
+      const near=image[sample(1,0)+3],mid=image[sample(4,0)+3],far=image[sample(7,0)+3];
+      assert.equal(near,0);
+      assert(near<mid&&mid<far);
+      p.x=4;
+      mist.begin(ground,w,1);draw();
+      assert.equal(image[sample(4,0)+3],0);
+      p.x=0;
+      const [u,v]=Iso.project(1,0,3);
+      const high=sample(1,0,3);
+      mist.begin(ground,w,1);
+      mist.model({r:1,up:0,down:1,ox:0,oy:0,canvas:{width:1},
+        pixels:[1],elevation:[Math.round(3*Iso.Y)]},Math.round(u),Math.round(v),0);
+      draw();
+      assert.equal(image[high+3],0,'a nearby treetop stays clear');
+      assert.equal(ground.mask.heights[high/4],-128,'fog leaves terrain picking unchanged');
+      mist.begin(ground,w,1);draw();
+      assert(image[high+3]>0,'the distant surface reappears when the tree moves')
+    }
+    // A raised surface shortens the column of air, even at the same
+    // horizontal distance. The banks drift without moving the player.
+    Iso.rotate(-Iso.turn);
+    const floor=sample(6,0),roof=sample(6,0,4);
+    ground.mask.heights[roof/4]=Math.round(4*Iso.Y);
+    mist.begin(ground,w,1);draw();
+    assert(image[roof+3]<image[floor+3],'less fog above the roof than at sea level');
+    const start=image.slice();
+    ground.objects=[{kind:'lamp',x:6,z:0,y:0}];ground.dynamic=true;
+    mist.begin(ground,w,1);draw();
+    assert.deepEqual(image,start,'lights and shadows do not paint beams into the fog');
+    draw(10);
+    assert(image.some((c,i)=>i%4===3&&Math.abs(c-start[i])>10),'the fog drifts through the world');
+    assert.equal(image[sample(0,0)+3],0);
+    draw(0);
+    assert.deepEqual(image,start,'the volume is repeatable at a fixed time');
+    mist.begin(ground,w,0);draw();
+    assert.equal(image[floor+3],start[floor+3]);
+    assert(image[floor]<start[floor],'night changes the fog colour');
+  }finally{document.createElement=original;Iso.rotate(turn-Iso.turn)}
+}
+
+{
+  const home=Game.create(document.createElement('canvas'));
+  home.s.edits['1,1']=[-2,-1,0,1];home.changed(true);home.select('pick');
+  const ring=Impact.progress,frames=[];
+  Impact.progress=(fill,job,x,y)=>{
+    const colors=[];
+    ring((...args)=>{colors.push(args[4]);fill(...args)},job,x,y);
+    frames.push({gold:colors.filter(c=>c==='#ffc657').length,done:colors.includes('#90f1be')})
+  };
+  try{
+    home.beginWork({x:1,z:1,y:1});
+    const poses=[];
+    for(let i=1;i<=27;i++){
+    home.tick(.04,{holdWork:true});
+      if(![5,11,16,22,27].includes(i))continue;
+      renders.length=0;home.view.draw(home,1/30);
+      poses.push(renders.find(o=>o.tool==='pick').work);
+      assert.equal(home.w.get(1,1).at(-1),i<27?1:0)
+    }
+    assert(poses[0]>.4&&poses[1]<.1&&poses[2]>.4&&poses[3]<.1&&Math.abs(poses[4]-.5)<1e-6,'three distinct pick strikes');
+    assert(frames.slice(0,4).every((f,i)=>!f.done&&(!i||f.gold>frames[i-1].gold)));
+    assert.equal(frames[4].done,true);
+    home.tick(.2,{});home.view.draw(home,1/30);
+    assert.equal(frames.length,5,'the finished ring clears during recovery')
+  }finally{Impact.progress=ring}
+}
+
+// Sowing and watering use the resident's hands. Soil changes as the stream lands.
+{
+  const home=Game.create(document.createElement('canvas')),s=home.s;
+  const plot={x:1,z:1,y:0,plant:null,age:0,water:false};
+  const wh=require('./warehouse-fixture.cjs');
+  s.plots={'1,1':plot};s.objects=[];
+  s.friends=[{id:s.queue.shift(),job:'farm'}];
+  wh.seed(s,{seed:1});home.changed(true);
+  const bag={...s.bag};
+  for(let i=0;i<24;i++)home.tick(.02,{});
+  const farmer=home.locals[0];
+  assert.equal(farmer.fieldJob?.mode,'seed');
+  assert.equal(home.task,null);
+  assert.equal(wh.count(s,'seed'),0);
+  assert.equal(plot.plant,'turnip');
+  renders.length=0;home.view.draw(home,.02);
+  assert(renders.some(o=>o.tool===World.seedFor.turnip&&o.work>0&&o.work<1));
+  for(let i=0;i<22;i++)home.tick(.02,{});
+  assert(farmer.fieldJob.hit);home.view.draw(home,.02);
+  const bake=Ground.bake,drawImpact=Impact.draw,layers=[],splashes=[];
+  try{
+    Ground.bake=(...args)=>{
+      const layer=bake(...args);
+      layers.push(layer);return layer
+    };
+    Impact.draw=(ctx,task,...args)=>{
+      if(task?.mode==='water')splashes.push([task.x,task.z]);
+      return drawImpact(ctx,task,...args)
+    };
+    for(let i=0;i<30;i++)home.tick(.02,{});
+    assert.equal(farmer.fieldJob.mode,'water');
+    assert(!farmer.fieldJob.hit&&plot.water);
+    home.view.invalidate();renders.length=0;home.view.draw(home,.02);
+    assert(renders.some(o=>o.tool==='water'&&o.work>.35&&o.work<.52&&o.waterReach===1));
+    const tile=layers[0].at(...Iso.project(1,1));
+    assert.equal(tile.kind,'dirt');assert.equal(splashes.length,0);
+    const dry=tile.tex.slice();
+    for(let i=0;i<13;i++)home.tick(.02,{});
+    assert(farmer.fieldJob.hit);home.view.draw(home,.02);
+    assert.equal(layers.length,1,'watering reuses the terrain cache');
+    assert.equal(tile.kind,'wet');assert(tile.tex.every((c,i)=>c&&c!==dry[i]));
+    assert.deepEqual(splashes,[[1,1]]);
+    assert.equal(home.task,null)
+  }finally{Ground.bake=bake;Impact.draw=drawImpact}
+  for(let i=0;i<23;i++)home.tick(.02,{});
+  assert(!farmer.fieldJob);assert.deepEqual(s.bag,bag);
+  assert(!Object.hasOwn(s.friends[0],'fieldJob'));
+  plot.age=World.cropTime-.01;home.tick(.02,{});
+  assert(farmer.fieldJob);
+  s.friends[0].job='idle';home.tick(.02,{});
+  assert(!farmer.fieldJob)
+}
+
+// The night-time prop compositor uses a 170 × 195 stamp. All rotating
+// blades, roof peaks and feet have to fit, including at intermediate yaw.
+{
+  const start=Iso.turn,frames=new Set();
+  const mill={model:'windmill',x:0,z:0};
+  for(let i=0;i<32;i++)frames.add(Buildings.propModel(mill,i/10));
+  assert.equal(frames.size,16);
+  try{
+    for(const key of [...frames,'prop:lighthouse','prop:lighthouse:0:lit','prop:sawmill']){
+      for(let i=0;i<16;i++){
+        const m=Iso.model(key);
+        assert(m.up>45&&m.up<=155&&m.down<=40&&m.r<=85,key+' clipped at '+Iso.turn);
+        Iso.rotate(.25)
+      }
+    }
+  }finally{Iso.rotate(start-Iso.turn)}
+  assert.notDeepEqual(Iso.model('prop:lighthouse').pixels,Iso.model('prop:lighthouse:0:lit').pixels);
+  assert.notDeepEqual(Iso.model(Buildings.propModel(mill)).pixels,Iso.model(Buildings.propModel(mill,.5)).pixels)
+}
+
+// Enter each live landmark district with the same camera and lighting
+// implementation as the offline build, including the co-op radio flag.
+{
+  const routes=require('./routes-fixture.cjs');
+  for(const [id,model] of [['timberland','sawmill'],['windfarm','windmill'],['whitebay','lighthouse']]){
+    const map=routes.find(m=>m.id===id);
+    const visit=Game.create(document.createElement('canvas'));
+    require('./route-research.cjs')(visit,map);
+    visit.start({...map,enemies:[]});
+    const {w,p,view}=visit;
+    const prop=w.objects.find(o=>o.model===model);
+    Object.assign(p,{x:prop.x,z:prop.z+3,y:w.heightAt(prop.x,prop.z+3)});
+    visit.s.minute=0;
+    view.draw(visit,.1);
+    if(id==='timberland'){
+      for(const k of ['pine','apple'])assert.notEqual(Nature.species(w,k),k)
+    }
+    if(id==='whitebay'){
+      const radio=w.beaconRadio,before=visit.sight();
+      assert(radio&&!radio.used);
+      radio.used=true;
+      assert(visit.sight().light(radio)>before.light(radio));
+      view.draw(visit,.1);
+      radio.used=false;
+      assert.equal(visit.sight().light(radio),before.light(radio))
+    }
+  }
 }

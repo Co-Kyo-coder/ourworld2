@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮汐小岛 · 音效试听</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#102436;--gold:#ffda77;--mint:#8fecd8;--cream:#fff5d7}
+body{margin:0;background:#112c41;color:var(--cream);font:600 14px/1.4 "Microsoft YaHei UI","PingFang SC",sans-serif}
+main{width:min(100% - 28px,980px);margin:18px auto 28px}
+header,nav,label{display:flex;align-items:center;gap:12px}
+header{padding:0 6px 14px}
+svg{width:96px}
+h1{font-size:23px;letter-spacing:.12em;margin:0}
+small{color:var(--mint);letter-spacing:.2em}
+nav{position:sticky;top:0;z-index:1;padding:10px 14px;background:#1b364e;border:2px solid #efc886;box-shadow:0 0 0 3px var(--ink),0 5px 0 var(--ink);border-radius:6px}
+#now{flex:1;color:var(--mint);font-size:15px}
+input{accent-color:var(--gold);width:130px}
+output{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+button{min-height:39px;background:#254961;border:1px solid #426980;border-radius:4px;box-shadow:inset 0 2px #ffffff0d,0 3px var(--ink);font:inherit;color:var(--tone,var(--cream));cursor:pointer}
+#stop{background:#743f40;border-color:#a85d50;padding:0 18px}
+#stop:before{content:"";display:inline-block;width:9px;height:9px;background:currentColor;margin-right:7px}
+#stop:hover{background:#995351}
+button:focus-visible{outline:2px solid white;outline-offset:2px}
+button:active{translate:0 2px}
+section{display:grid;grid-template-columns:82px 1fr;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #2e4b5f}
+h2{font-size:14px;margin:0;padding-left:6px;letter-spacing:.1em;color:#b9d5df}
+section div{display:grid;gap:8px;grid-template-columns:repeat(8,1fr)}
+#combos{padding:18px 0;border-bottom:2px solid #476174}
+#combos h2{color:var(--gold)}
+#combos div{grid-template-columns:repeat(4,1fr)}
+#combos button{background:#205558;border-color:#41887c;color:#bcffea}
+#combos button:before{content:"▶";font-size:11px;margin-right:8px}
+section button:hover,#combos button:hover{border-color:var(--gold)}
+section button.current,#combos button.current{color:var(--ink);background:var(--gold);border-color:#fff1b7;box-shadow:0 3px #ab6b36}
+@media(max-width:760px){
+  section div{grid-template-columns:repeat(4,1fr)}
+  #combos div{grid-template-columns:repeat(2,1fr)}
+  section{grid-template-columns:68px 1fr}
+}
+@media(max-width:530px){
+  main{margin-top:10px}svg{width:75px}
+  nav{flex-wrap:wrap;gap:6px;padding:8px 10px}label{width:100%;order:1}input{flex:1;min-width:0}
+  section{grid-template-columns:1fr}section div{grid-template-columns:repeat(4,minmax(0,1fr))}
+  h2{padding:0}button{font-size:13px;padding:2px}
+}
+@media(max-width:335px){section div{grid-template-columns:repeat(3,1fr)}}
+</style>
+<main>
+  <header>
+    <svg viewBox="0 0 48 28" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="#ffda77" d="M33 2h6v1h2v2h1v6h-1v2h-2v1h-6v-1h-2v-2h-1V5h1V3h2z"/>
+      <path fill="#68a8b7" d="M2 9h5V7h3v2h3v1H2zm24 2h9v1h-9zm9 5h11v1H35z"/>
+      <path fill="#ffefc2" d="M16 6h6v5h1v6h1v4H14v-4h1v-6h1z"/>
+      <path fill="#ec7755" d="M18 2h2v2h2v1h2v2H14V5h2V4h2zm-3 9h8v3h-8zm-1 6h10v3H14z"/>
+      <path fill="#224758" d="M14 10h10v1H14zm4 5h2v2h-2z"/>
+      <path fill="#75c698" d="M6 19h4v-3h3v4h12v-2h3v2h4v2H6z"/>
+      <path fill="#d6a56a" d="M4 21h30v2H4z"/>
+      <path fill="#5acecb" d="M1 23h44v1H1zm5 3h14v1H6zm19-1h15v1H25z"/>
+      <path fill="#fff4cb" d="M18 8h3v2h-3zm12 15h7v1h-7zm3 4h3v1h-3z"/>
+    </svg>
+    <div><small>潮汐小岛</small><h1>音效试听</h1></div>
+  </header>
+  <nav aria-label="播放控制">
+    <span id="now" role="status">选择一段音效</span>
+    <label>音量<input id="volume" type="range" min="0" max="100" value="100"><output id="percent" for="volume">100%</output></label>
+    <button id="stop" title="Esc">停止</button>
+  </nav>
+</main>
+<script src="../src/audio.js"></script>
+<script>
+'use strict';
+const groups={
+  日常交互:{click:'点击',open:'打开',loot:'拾取',craft:'制作',friend:'招呼',ring:'来电',dial:'拨号'},
+  搜索物资:{reveal0:'普通',reveal1:'优良',reveal2:'稀有',reveal3:'史诗',reveal4:'传说',reveal5:'专属'},
+  家园劳作:{chop:'伐木',dig:'挖掘',build:'建造',break:'拆除',terraform:'喷涂',plant:'播种',water:'浇水',harvest:'收获'},
+  角色动作:{jump:'跳跃',land:'落地',roll:'翻滚',rollLand:'翻滚落地',lift:'搬起',door:'开关门',heal:'治疗',rescue:'救援'},
+  海上旅程:{depart:'出航',surf:'海浪',pawSplash:'猫爪踏浪',tideRumble:'涨潮预警',tideBreak:'大涨潮',liner:'邮轮小曲',success:'撤离成功',fail:'撤离失败'},
+  武器招式:{punch:'出拳',slash:'挥砍',cleave:'重劈',spin:'旋斩',bow:'拉弓',shot:'开枪',cast:'施法',zap:'电击'},
+  命中反馈:{punchHit:'拳击',meleeHit:'近战',heavyHit:'重击',rangedHit:'远程',magicHit:'法术',hit:'碰撞',killHit:'击杀',hurt:'受伤'},
+  怪物攻击:{pounce:'扑咬',ram:'冲撞',pincer:'夹击',piston:'活塞冲击',sawSweep:'锯刃横扫'},
+  机械守卫:{alarm:'警报',overload:'过载',iceCrack:'冰裂',wreckLight:'轻型残骸',wreckHeavy:'重型残骸'},
+  黄金卿:{royalDrive:'王拳突进',royalSweep:'黄金横扫',royalFan:'金箭齐射',royalSpire:'黄金地刺',royalRing:'王座震击',royalCrown:'加冕',royalAscend:'狂暴'}
+};
+const combos={
+  近战连击:[[0,'slash'],[100,'meleeHit'],[400,'slash'],[500,'meleeHit'],[860,'cleave'],[1010,'heavyHit','killHit'],[1380,'wreckHeavy']],
+  伐木拾取:[[0,'chop'],[410,'chop'],[820,'chop'],[1230,'chop'],[1740,'loot']],
+  六级物资:[[0,'reveal0'],[440,'reveal1'],[980,'reveal2'],[1620,'reveal3'],[2420,'reveal4'],[3440,'reveal5']],
+  涨潮来电:[[0,'tideRumble'],[320,'ring'],[2200,'tideBreak'],[3450,'surf']]
+};
+const by=id=>document.getElementById(id),volume=by('volume'),keys={},timers=[];
+function level(){
+  by('percent').textContent=volume.value+'%';
+  Sound.levels(Number(volume.value),0)
+}
+function silence(){
+  timers.splice(0).forEach(clearTimeout);
+  document.querySelectorAll('.current').forEach(b=>b.classList.remove('current'));
+  Sound.set(false);
+  by('now').textContent='已停止'
+}
+function play(button,steps){
+  silence();
+  level();Sound.set(true);Sound.unlock();
+  button.classList.add('current');
+  let last;
+  for(const [ms,...ids] of steps){
+    const fire=()=>{
+      if(last)last.classList.remove('current');
+      last=keys[ids.at(-1)];
+      last.classList.add('current');
+      by('now').textContent=(steps.length>1?button.textContent+' · ':'')+last.textContent;
+      for(const id of ids)Sound.play(id)
+    };
+    if(ms)timers.push(setTimeout(fire,ms));else fire()
+  }
+}
+function row(title,items,series=false){
+  const section=document.createElement('section'),h=document.createElement('h2'),grid=document.createElement('div');
+  if(series)section.id='combos';
+  h.textContent=title;
+  for(const [id,value] of Object.entries(items)){
+    const b=document.createElement('button');
+    b.textContent=series?id:value;
+    if(!series){
+      keys[id]=b;b.title=id;
+      if(id.startsWith('reveal'))b.style.setProperty('--tone',['#e2edf5','#86fcb1','#8bcfff','#e3afff','#ffd05c','#ff9494'][id.at(-1)])
+    }
+    b.onclick=()=>play(b,series?value:[[0,id]]);
+    grid.append(b)
+  }
+  section.append(h,grid);document.querySelector('main').append(section)
+}
+row('连续试听',combos,true);
+for(const [title,items] of Object.entries(groups))row(title,items);
+volume.oninput=level;
+by('stop').onclick=silence;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')silence()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)silence()})
+</script>
+</html>

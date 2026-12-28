@@ -16,6 +16,11 @@
   const birch = palette("273543 465163 707985 9daab4 c8cdd0 e6e2d8 f4eee1 fffff9");
   const leaf = palette("193f3d 1a5442 2e7542 499540 6ca836 8cc03b b2d34b d6e960 f4f390");
   const orchard = palette("1d3940 215644 337747 569542 88b03c b4c544 d4dc53 e9e879 fff8a7");
+  const autumn = [
+    palette("472e37 723337 993733 b5462d d85128 eb6b2c ff8e37 ffa345 ffd264"),
+    palette("493731 78422d 985629 b8712b df8c23 fcae29 ffce40 ffe673 fff4af"),
+    palette("422c3b 682d3c 883441 a03936 c74233 e84932 f76d37 ff8f49 ffb358")
+  ];
   const stone = palette("293649 425368 637588 8495a2 abb8b8 ced5cb e4e6da fff4d4");
   const gem = palette("16344b 134771 14739a 299fc2 33d6dd 7cf5e7 bffff8 ffffff");
   const bark = palette("392d35 5f3c37 865434 a4703f c3894e deac65 f6cf8a ffe3ab");
@@ -29,8 +34,14 @@
     palette("88405e d5527c ff85a4 ffc6bb")
   ];
   const sprites = new Map();
+  // Keep wind, interaction and shadows on the same local tree variant.
+  function species(w,kind){
+    if(w.theme==='snow'&&kind==='pine')return 'snowpine';
+    if(w.map?.id==='timberland')return kind==='pine'?'larch':kind==='apple'?'autumnApple':kind;
+    return kind
+  }
   function treeKey(kind,variant){
-    return 'tree:'+kind+':'+(variant&(kind==='apple'?7:15))
+    return 'tree:'+kind+':'+(variant&(kind==='apple'||kind==='autumnApple'?7:15))
   }
   function modelKey(kind,variant){
     return kind==='bush'||kind==='rock'?'nature:'+kind+':'+(variant&7):treeKey(kind,variant)
@@ -45,8 +56,10 @@
   }
   function mesh(key,face){
     const [,kind,id]=key.split(':'),variant=Number(id),form=variant%8;
-    const snow=kind==='snowpine',fruit=kind==='apple',side=variant<8?-1:1;
-    const colors=fruit?(form%3===1?orchard:leaf):snow?(form%2?rime:frost):(form%2?spruce:fir);
+    const snow=kind==='snowpine',fruit=kind==='apple'||kind==='autumnApple',side=variant<8?-1:1;
+    const larch=kind==='larch';
+    const colors=kind==='autumnApple'?autumn[form%3===0?0:1]:larch&&form!==1?autumn[variant%3]:
+      fruit?(form%3===1?orchard:leaf):snow?(form%2?rime:frost):(form%2?spruce:fir);
     // Foliage palettes above are little-endian RGBA; the mesh takes RGB.
     const rgb=c=>((c&255)<<16)|(c&65280)|((c>>16)&255);
     let seed=0;
@@ -124,8 +137,9 @@
       return
     }
     const width=fruit?.204:form===2?.113:.158;
-    limb(origin,fork,width*1.32,width);
-    for(let j=0;j<4;j++)limb([0,.27,0],vec(origin,j*TAU/4+twist,width*2.1,.08),width*.59,.031);
+    const trunk=larch&&form%2===0&&side>0?birch:bark;
+    limb(origin,fork,width*1.32,width,trunk);
+    for(let j=0;j<4;j++)limb([0,.27,0],vec(origin,j*TAU/4+twist,width*2.1,.08),width*.59,.031,trunk);
     if(fruit){
       const h=[1.45,1.61,1.81,1.55,2.1,1.39,1.79,1.7][form];
       const r=[.61,.5,.72,.4,.62,.47,.64,.51][form],lean=vec([0,h,0],twist,.22,0);
@@ -140,6 +154,22 @@
       }
       for(let i=0;i<4;i++)cluster(vec(lean,twist+i*TAU/4,r*.5,.44+wiggle(.13)),.49,.53,colors,.47);
       if(form%2)cluster(vec(lean,twist,.16,.83),.45,.43,colors,.62);
+      return
+    }
+    if(larch&&form%2===0){
+      // Bare lower forks and staggered canopies break up the evergreen spires.
+      const top=[2.56,3.09,1.95,2.83][form/2],scale=top/2.73;
+      const tip=vec([0,top,0],twist,.18,0);
+      limb(fork,tip,.154,.067,trunk);
+      for(let i=0;i<8;i++){
+        const a=twist+i*2.4,root=vec(fork,twist,.01*i,.35+i*.116*scale);
+        const end=vec(tip,a,(.94-.068*i)*scale,(-.78+i*.11+wiggle(.14))*scale);
+        limb(root,end,.095,.037,trunk);
+        if(i<2&&form===4)continue;
+        cluster(end,(.55+wiggle(.08))*scale,.56*scale,colors,i*.12-.85);
+        if(i%2)cluster(vec(end,a+.8,.26,.25),.35*scale,.41*scale,colors,.07)
+      }
+      cluster(tip,.59*scale,.58*scale,colors,.57);
       return
     }
     if(snow&&form===7){
@@ -403,6 +433,25 @@
     }
     switch (kind) {
       case "ore": ore(); break;
+      case "leaves":{
+        contour=0;
+        for(let i=0;i<6;i++){
+          const x=round(wiggle(8)),y=round(wiggle(4)),dx=i%2?-1:1,p=autumn[(variant+i)%3];
+          line(x-1,y-1,x+1,y-1,bark[3]);
+          line(x-dx,y-1,x+dx,y+1,p[5]);line(x,y,x+dx*2,y+1,p[7]);put(x-dx,y,p[4])
+        }
+        break
+      }
+      case "wheat":{
+        contour=0;
+        for(let i=-4;i<=4;i++){
+          const x=i*2,y=round(wiggle(1)),h=round(7+wiggle(2.5)),a=x+round(wiggle(2));
+          line(x,y,a,h-1,bark[2]);line(x-1,y,a-1,h-1,gold[3]);
+          line(a-1,h-1,a,h+2,bark[4]);line(a-2,h,a-1,h+3,gold[4]);
+          line(a,h+2,a,h+4,gold[5]);put(a-1,h+4,gold[6])
+        }
+        break
+      }
       case "flowers": case "reed": case "grass": meadow(kind); break;
       case "weeds":{
         contour=0;
@@ -432,6 +481,29 @@
         if(stage)for(const x of [-6,0,6]){
           const h=(stage===2?18:10)-(x?4:0),r=stage+1;
           line(0,2,x,h,frost[5]);disk(x,h,r+1,r+1,frost[4]);disk(x,h+1,r,r,frost[7]);disk(x-1,h+2,1,1,frost[8])
+        }
+        break
+      }
+      case "cotton0": case "cotton1": case "cotton2": {
+        const stage=Number(kind.slice(-1)),h=4+stage*6;
+        contour=leaf[0];
+        line(0,0,0,h,bark[3]);
+        for(const s of [-1,1]){
+          const x=s*(4+stage*2);
+          line(0,1,x,3+stage,leaf[2]);
+          disk(x,3+stage,3,2,leaf[4]);line(x-s,3+stage,x+s,4+stage,leaf[6]);
+          if(!stage)continue;
+          line(0,4,x,h-3,bark[3]);
+          disk(x,h-4,3,2,leaf[3]);disk(s*2,h-5,2,2,leaf[4])
+        }
+        if(stage)for(const x of [-1,0,1]){
+          const u=x*(4+stage*2),v=h-(x?3:0);
+          if(stage===1){disk(u,v,2,2,leaf[3]);disk(u-1,v+1,1,1,leaf[6]);continue}
+          disk(u,v,4,2,bark[3]);
+          for(const d of [-2,2,0]){
+            const top=v+(d?2:5);
+            disk(u+d,top,2,2,birch[4]);disk(u+d,top+1,2,2,birch[6]);put(u+d-1,top+2,birch[7])
+          }
         }
         break
       }
@@ -483,13 +555,14 @@
     if (!sprites.has(key)) sprites.set(key,bake(kind,variant));
     return sprites.get(key)
   }
-  function draw(ctx,kind,x,y,variant=0,scale=1,sway=0) {
-    const item=sprite(kind,variant,sway);
+  function draw(ctx,kind,x,y,variant=0,scale=1,sway=0,cover=0) {
+    let item=sprite(kind,variant,sway);
     if (!item || !(scale>0)) return;
+    if(cover)item=Iso.gild(item,cover);
     const {canvas}=item, smooth=ctx.imageSmoothingEnabled;
     if (smooth) ctx.imageSmoothingEnabled=false;
     ctx.drawImage(canvas,round(x-item.x*scale),round(y-item.y*scale),round(canvas.width*scale),round(canvas.height*scale));
     if (smooth) ctx.imageSmoothingEnabled=true;
   }
-  window.Nature = Object.freeze({draw,sprite,mesh,treeKey,modelKey,wind});
+  window.Nature = Object.freeze({draw,sprite,mesh,treeKey,modelKey,species,wind});
 })();

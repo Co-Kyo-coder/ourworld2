@@ -4,9 +4,10 @@
   "private": true,
   "scripts": {
     "build": "node tools/build.cjs",
+    "bench": "node tools/benchmark.cjs",
     "package:ec2": "node tools/build.cjs --ec2",
     "start": "node server.cjs",
-    "test": "node tests/camera.cjs && node tests/scene.cjs && node tests/arrows.cjs && node tests/portraits.cjs && node tests/vision.cjs && node tests/jump.cjs && node tests/carry.cjs && node tests/maps.cjs && node tests/expeditions.cjs && node tests/combat.cjs && node tests/machines.cjs && node tests/wear.cjs && node tests/item-models.cjs && node tests/loot-ui.cjs && node tests/island.cjs && node tests/commerce.cjs && node tests/crafting-ui.cjs && node tests/inventory.cjs && node tests/durability.cjs && node tests/display.cjs && node tests/journey.cjs && node tests/coop-sync.cjs && node tests/reconnect.cjs && node tests/network.cjs && node --test tests/story.cjs tests/auth.cjs"
+    "test": "node tools/test.cjs"
   },
   "engines": {
     "node": ">=22.15.0"

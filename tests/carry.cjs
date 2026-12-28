@@ -25,6 +25,53 @@ function commit(g,x,z){
   assert.deepEqual(JSON.parse(saves.get(Game.SAVE)),g.s);
 }
 
+test('blocks and buildings can move beyond the original map after expansion',()=>{
+  const g=island();
+  g.s.level=12;
+  const lamp={kind:'lamp',x:26,z:0,y:0,built:true};
+  g.s.objects.push(lamp);g.changed(true);
+  move(g,24,0);
+  assert.equal(Carry.take(g,{o:lamp}),'');
+  commit(g,24,2);
+  assert.equal(Carry.take(g,cell(g,25,0)),'');
+  commit(g,23,1);
+  const {w}=Game.create();
+  assert.equal(w.floor(25,0),-1);
+  assert.equal(w.floor(23,1),1);
+  assert.equal(w.obstacle(24,2)?.kind,'lamp')
+});
+
+test('block finishes move with their layer and disappear when that layer is mined',()=>{
+  const g=island();
+  for(const k of ['terraform','surfaceSand','surfaceWood'])g.action('learn',k);
+  g.select('terraform');g.chooseFinish('sand');g.work(cell(g,1,2));
+  g.chooseFinish('planks');g.work(cell(g,1,3));
+  assert.equal(Carry.take(g,cell(g,1,2)),'');commit(g,1,3);
+  assert.equal(g.w.finish(1,2,0),undefined);
+  assert.equal(g.w.finish(1,3,1),'sand');
+  assert.equal(g.w.finish(1,3,0),'planks');
+  g.chooseFinish('sand');g.work({...cell(g,1,3),face:{dx:1,dz:0,y:0}});
+  assert.equal(g.w.finish(1,3,0),'sand');
+  g.select('pick');g.work(cell(g,1,3));
+  assert.deepEqual(g.s.finishes,{'1,3,0':'sand'});
+  assert.equal(Game.create().w.finish(1,3,0),'sand')
+});
+
+test('a carved block moves intact, cannot support a building or a stack and is cleared when mined',()=>{
+  const g=island(),s=g.own,tile=cell(g,1,2);
+  for(const k of ['shaping','shapeStairs','terraform','surfaceSand'])g.action('learn',k);
+  g.select('terraform');g.work(tile);
+  g.select('hammer');g.chooseBuild('塑造','stairs');assert(g.work(tile));
+  const stair=g.w.shape(1,2,0);
+  assert.match(World.buildError(s,g.w,g.p,'chair',1,2),/完整方块/);
+  g.select('block');assert(!g.canDisplay(tile));g.cancelWork();
+  assert.equal(Carry.take(g,cell(g,1,3)),'');reject(g,1,2);Carry.cancel(g);
+  assert.equal(Carry.take(g,tile),'');commit(g,1,3);
+  assert.equal(g.w.shape(1,2,0),null);assert.equal(g.w.shape(1,3,1),stair);
+  assert.equal(Game.create().w.finish(1,3,1),'sand');
+  g.select('pick');g.work(cell(g,1,3));assert.deepEqual(s.shapes,{});assert.deepEqual(s.finishes,{})
+});
+
 test('moving a loaded warehouse splits and reconnects its island storage group',()=>{
   const g=island();
   g.own.learned.push('warehouse');
@@ -259,9 +306,81 @@ test('the animated tool rechecks at impact and never commits a cancelled action'
   assert.equal(cell(g,1,2).y,1);
 });
 
-function advance(g,seconds){
-  for(let i=0;i<Math.ceil(seconds*30);i++)g.tick(1/30,{});
+function advance(g,seconds,holdWork=false){
+  for(let i=0;i<Math.ceil(seconds*30);i++)g.tick(1/30,{holdWork});
 }
+test('a quarter turn changes foundation, collision and interaction reach, and survives a reload',()=>{
+  const g=island(),s=g.s,tile=cell(g,3,1);
+  Object.assign(s,{objects:[],plots:{},edits:{'4,1':[0,1]}});g.changed(true);
+  s.learned.push('sofa');g.select('hammer');g.chooseBuild('家具','sofa');
+  assert.match(g.buildError(tile),/同一高度/);
+  g.rotatePlacement();assert.equal(g.buildError(tile),'');
+  g.peer=g.actor(3,2);
+  assert.match(g.buildError(tile),/好友/);g.peer=null;
+  g.beginWork(tile);g.rotatePlacement();advance(g,.65);
+  const sofa=s.objects[0];
+  assert.equal(sofa.turn,1);
+  assert.equal(g.w.obstacle(3,1.9),sofa);assert(!g.w.obstacle(3.9,1));
+  assert(World.overlaps(3,2,'block',sofa));assert(!World.overlaps(4,1,'block',sofa));
+  const restored=Game.create();
+  assert.equal(restored.w.obstacle(3,1.9)?.turn,1);
+  move(restored,3,2.8);assert.equal(restored.find()?.kind,'sofa');
+  move(restored,3,3.2);assert.notEqual(restored.find()?.kind,'sofa');
+  assert.equal(g.placementTurn(tile),1);
+  for(let n=2;n<=4;n++){g.rotatePlacement();assert.equal(g.placementTurn(tile),n%4)}
+  g.select('pick');assert(!g.canTurnPlacement())
+});
+
+test('carrying previews rotation without mutating the source, including in-place turns',()=>{
+  const g=island(),o={kind:'bench',x:3,z:1,y:0,built:true},tile={...o,o};
+  Object.assign(g.s,{objects:[o],plots:{}});g.changed(true);g.select('carry');
+  const take=()=>{g.beginWork(tile);advance(g,.4);assert(g.canTurnPlacement());g.rotatePlacement()};
+  take();assert.equal(g.hand().held.turn,1);assert.equal(g.hand().held.originTurn,0);
+  assert.equal(o.turn,undefined);assert.equal(Game.create().s.objects[0].turn,undefined);
+  g.cancelWork();assert.equal(o.turn,undefined);
+  take();g.s.objects.push({kind:'chair',x:3,z:2,y:0});
+  reject(g,3,1);assert.equal(o.turn,undefined);
+  g.s.objects.pop();g.beginWork(tile);advance(g,.6);
+  assert.equal(o.turn,1);assert(!g.carry);
+  take();assert.equal(g.hand().held.turn,2);assert.equal(g.hand().held.originTurn,1);
+  g.beginWork(cell(g,-2,2));advance(g,.6);
+  assert.equal(g.w.obstacle(-2,2),o);assert.equal(o.turn,2);
+  assert.equal(Game.create().w.obstacle(-2,2)?.turn,2)
+});
+
+test('rotating a starter furnishing in its cell preserves its fractional coordinates',()=>{
+  const g=island(),o=g.s.objects.find(o=>o.kind==='bench');
+  Object.assign(g.s,{objects:[o],plots:{}});g.changed(true);
+  move(g,-3,1);g.select('carry');g.beginWork({o});advance(g,.4);g.rotatePlacement();
+  const {x,z}=o;
+  g.beginWork(cell(g,Math.round(x),Math.round(z)));advance(g,.6);
+  assert.equal(o.turn,1);assert.equal(o.x,x);assert.equal(o.z,z)
+});
+
+test('manually turned doors retain an explicit zero beside automatically aligned rails',()=>{
+  const g=island(),tile=cell(g,3,1);
+  Object.assign(g.s,{objects:[{kind:'fence',x:3,z:0}],plots:{}});g.changed(true);
+  g.s.learned.push('woodDoor');g.select('hammer');g.chooseBuild('建筑','woodDoor');
+  assert.equal(g.placementTurn(tile),3);
+  g.view.pointer=()=>tile;g.pointerEvent={};
+  g.rotatePlacement();assert.equal(g.placementTurn(tile),0);
+  assert(g.work(tile));
+  const door=Game.create().w.obstacle(3,1);
+  assert.equal(door.turn,0);assert(!g.w.turned.has(g.w.obstacle(3,1)))
+});
+
+test('a staffed trade counter can rotate in place and the clerk follows the back of the counter',()=>{
+  const g=island(),s=g.s,o={kind:'market',x:3,z:1,y:0,built:true};
+  Object.assign(s,{objects:[o],plots:{}});
+  s.friends.push({id:s.queue.shift(),job:'trade'});World.markets(s);
+  g.changed(true);advance(g,.1);
+  g.select('carry');g.beginWork({o});advance(g,.4);
+  g.rotatePlacement();commit(g,3,1);advance(g,.1);
+  const clerk=g.locals[0];
+  assert.equal(clerk.stall,o.stall);assert.equal(clerk.dx,-1);
+  assert.equal(clerk.x,3.24);assert.equal(clerk.z,1)
+});
+
 test('one hammer selection builds until stock runs out, then resumes after a refill',()=>{
   const g=island(),s=g.own;
   s.learned.push('chair');
@@ -296,8 +415,9 @@ test('switching or closing the building row cancels a pending placement',()=>{
   g.beginWork(tile);advance(g,.6);
   assert(g.has('sofa'));assert.equal(s.bag.wood,wood-World.recipes.sofa.wood);
   const o=s.objects.find(o=>o.kind==='sofa');
-  g.select('pick');g.beginWork({...tile,o});advance(g,.6);
-  assert(!g.has('sofa'));assert.equal(s.bag.wood,wood)
+  g.select('pick');g.beginWork({...tile,o});advance(g,1.8,true);
+  assert(!g.has('sofa'));assert.equal(s.bag.wood,wood-World.recipes.sofa.wood);
+  advance(g,1.1);assert.equal(s.bag.wood,wood)
 });
 
 test('building previews, starting work and finishing it all check current occupants',()=>{
@@ -317,6 +437,30 @@ test('building previews, starting work and finishing it all check current occupa
   g.peer=null;build();advance(g,.7);assert(g.has('warehouse'))
 });
 
+test('aborted holds cannot carry progress to another tool, block or replacement prop',()=>{
+  for(const interrupt of [
+    g=>g.tick(.05,{}),g=>g.tick(.05,{holdWork:true,x:-1}),
+    g=>g.tick(.05,{holdWork:true,jump:true}),g=>g.tick(.05,{holdWork:true,dash:true}),
+    g=>g.select('hoe'),g=>{g.paused=true;g.tick(.05,{holdWork:true})}
+  ]){
+    const g=island(),tile=cell(g,1,1),before={...g.s.bag};
+    g.select('pick');g.beginWork(tile);advance(g,.8,true);
+    assert(g.task?.hold&&!g.task.hit);
+    interrupt(g);assert.equal(g.task,null);
+    advance(g,1,true);
+    assert.deepEqual(g.s.bag,before);
+    assert.deepEqual(cell(g,1,1),tile)
+  }
+  const g=island(),o={kind:'rock',x:1,z:1,y:0,resource:true};
+  g.s.objects=[o];g.changed(true);g.select('pick');
+  g.beginWork({...o,o});advance(g,.8,true);
+  const replacement={...o};g.s.objects=[replacement];g.changed(true);
+  advance(g,.6,true);
+  assert(!g.task&&g.s.objects.includes(replacement));
+  g.beginWork({...replacement,o:replacement});advance(g,.5,true);
+  assert(!g.task.hit&&g.s.objects.includes(replacement))
+});
+
 test('either pick button demolishes a built facility exactly once at impact',()=>{
   for(const right of [false,true]){
     const g=island(),bag={...g.s.bag},spot=cell(g,1,2);
@@ -328,10 +472,14 @@ test('either pick button demolishes a built facility exactly once at impact',()=
     g.select('pick');
     g.beginWork({...spot,o},right);
     assert.equal(g.task.mode,'demolish');
-    advance(g,.12);
+    advance(g,.6,true);
     assert(g.s.objects.includes(o));
     g.beginWork({...spot,o},right);
-    advance(g,.6);
+    advance(g,35/30,true);
+    assert(g.s.objects.includes(o));
+    advance(g,1/30,true);
+    assert(g.task.hit&&g.task.success);
+    advance(g,1.8,true);
     assert(!g.s.objects.includes(o));
     assert.deepEqual(g.s.bag,bag);
     assert(!Game.create().w.obstacle(1,2));
@@ -351,8 +499,9 @@ test('starter buildings require prompt confirmation and return their original ma
     assert(g.has(kind));
     g.beginWork(tile);
     assert.equal(g.task.mode,'demolish');
-    advance(g,.65);
+    advance(g,1.8,true);
     assert(!g.has(kind));
+    advance(g,1.1);
     World.add(before,World.originalRecipes[kind]);
     assert.deepEqual(g.s.bag,before);
   }
@@ -361,7 +510,7 @@ test('a missed click, a cave ceiling or a stale hit cannot destroy a surface fac
   const g=island(),fence=g.s.objects.find(o=>o.kind==='fence');
   g.select('pick');
   g.beginWork(cell(g,2,0));
-  advance(g,.5);
+  advance(g,2,true);
   assert(g.s.objects.includes(fence));
   move(g,1,0);
   const tile={...cell(g,2,0),o:fence};
@@ -370,10 +519,10 @@ test('a missed click, a cave ceiling or a stale hit cannot destroy a surface fac
   g.s.edits['1,0']=[0,3];
   g.s.edits['2,0']=[0,3];
   g.changed(true);
-  advance(g,.6);
+  advance(g,2,true);
   for(const right of [false,true]){
     g.beginWork(tile,right);
-    advance(g,.6);
+    advance(g,2,true);
     assert(g.s.objects.includes(fence));
   }
   const bush=g.s.objects.find(o=>o.kind==='bush'&&o.x===1);
@@ -381,7 +530,7 @@ test('a missed click, a cave ceiling or a stale hit cannot destroy a surface fac
   g.s.edits['1,-2']=[-2,-1];
   g.changed(true);
   g.beginWork({...cell(g,1,-3),o:bush},true);
-  advance(g,.6);
+  advance(g,2,true);
   assert(g.s.objects.includes(bush));
 });
 
@@ -391,7 +540,8 @@ test('carrying a staffed weapon shop moves the keeper without rerolling the shel
   g.changed(true);move(g,0,1);g.action('worker',0,'trade');
   g.tick(.01,{});
   const first=World.armsShelf(s,o)[0];g.action('buy',first.k,undefined,o);
-  const shelf=World.armsShelf(s,o);assert.equal(shelf[0].left,9);
+  assert([2,3].includes(first.limit));
+  const shelf=World.armsShelf(s,o);assert.equal(shelf[0].left,first.limit-1);
   assert.equal(Carry.take(g,{o}),'');commit(g,3,0);
   g.tick(.01,{});
   assert.equal(g.locals[0].x,3);

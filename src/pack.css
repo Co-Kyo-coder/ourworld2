@@ -1,4 +1,8 @@
 /* Backpack and quick-access bar */
+/* A translated panel would position fixed item popovers relative to the
+   panel instead of the viewport while the inventory is opening. */
+@keyframes pack-enter{from{opacity:0}}
+#panel.packing{animation-name:pack-enter}
 #panel.packing header{margin-bottom:10px}
 .packing small{color:var(--soft);font-size:13px;font-weight:500;line-height:1.45}
 .belt button:hover{filter:brightness(1.22)}
@@ -51,6 +55,8 @@
 .belt .bar-part button img{align-self:start}
 .belt .bar-part b{top:auto;left:50%;bottom:4px;right:auto;translate:-50%;color:var(--cream);text-shadow:var(--stroke);z-index:1}
 .belt .bar-part em{bottom:31%}
+.bar-part .salve-level{position:absolute;left:14%;right:14%;bottom:30%;height:3px;box-shadow:0 0 0 1px #0c1926;pointer-events:none;background:linear-gradient(to right,#72ecc9 var(--left),#263c4d var(--left))}
+@media(pointer:coarse){#hotbar .salve-level{bottom:5%}}
 .belt .missing img{opacity:.32;filter:grayscale(100%)}
 .loot-controls{margin-top:12px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;padding:9px 12px;color:var(--soft)}
 .loot-current,.loot-amount{display:flex;align-items:center;gap:8px}
@@ -59,6 +65,8 @@
 .loot-ghost img{width:46px;filter:drop-shadow(0 3px 1px #142234a6)}
 .pack-item.pack{touch-action:none}
 .pack-shadow[data-amount]:after{content:attr(data-amount);position:absolute;bottom:0;right:0;padding:2px;background:#0b463b;color:#acffda;font:bold 13px/1 Consolas,monospace}
+.pack-shadow.swapping{border-color:#ffdc87;background:#183241ed}
+.pack-shadow.swapping:after{background:#69451b;color:#ffedb0;font-size:12px}
 .pack-shadow.bad[data-amount]:after{background:#902f2c;color:white}
 /* Both views keep the player's six slots above the bag. */
 #panel.packing{width:min(1000px,98vw,calc(183dvh - 465px));min-width:min(610px,100%);max-width:100%;padding:4px 28px 10px;max-height:min(97dvh,100%)}
@@ -76,6 +84,7 @@
 [data-zone=box]{margin:0 0 12px}
 [data-zone=box] .pack-cell{background-color:#c8996121}
 .loot-source .cargo strong,.loot-source .cargo b{color:var(--honey)}
+.loot-transcript{margin:0 0 10px;padding:4px 10px;border-left:3px solid var(--edge);background:#112a3c88;white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.55}
 .no-pack{display:grid;gap:12px;justify-items:center;padding:40px 0;background:#152c40;color:var(--soft);border-radius:4px}
 .no-pack img{width:66px;filter:grayscale(1);opacity:.5}
 .personal-side,.bag-picker{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -94,14 +103,51 @@
 .gear-slot span{width:clamp(33px,calc(var(--stage) * .17),58px)}
 .gear-slot img{width:82%;pointer-events:none}
 .gear-slot.worn span{background:radial-gradient(#5cd7c173,transparent 72%)}
+.gear-slot.worn span[data-quality]{
+ background:radial-gradient(color-mix(in srgb,var(--tint) 45%,transparent),transparent 72%);
+ box-shadow:inset 0 -2px var(--tint)
+}
 .gear-slot:not(.worn):not(.ready) img{filter:grayscale(.8);opacity:.7}
 .gear-slot.ready span,.gear-slot:not(:disabled):hover span{filter:drop-shadow(0 0 5px var(--honey))}
 .gear-slot small{color:var(--cream);line-height:1.1}
+.gear-life{font:700 11px/1.1 Consolas,monospace;color:#96efd3}
+.gear-life.broken{color:#ff977d}
 .gear-slot[data-source]{touch-action:none;cursor:grab}
 .gear-slot:disabled{opacity:1}
-.trinkets{display:flex;justify-content:center;align-items:center;gap:2px;opacity:.68}
-.trinkets small{margin-left:6px;font-size:12px}
-.trinkets img{width:15px;filter:grayscale(.6)}
+.gear-visibility{display:flex;justify-content:center;gap:clamp(4px,.7vw,10px)}
+.gear-visibility button{
+ display:flex;align-items:center;justify-content:center;gap:5px;padding:5px 8px;white-space:nowrap;
+ font-size:14px;line-height:1.35;color:var(--cream);background:#0c293a;border-radius:3px;
+ box-shadow:inset 0 0 0 1px #91c5ce40
+}
+.gear-visibility button::before{
+ content:"";width:11px;height:11px;background:#102837;box-shadow:inset 0 0 0 1px #91c5ce
+}
+.gear-visibility button[aria-pressed=true]{background:#145250;color:#adffe4;box-shadow:inset 0 0 0 1px #71d7bb}
+.gear-visibility button[aria-pressed=true]::before{content:"✓";font:bold 12px/11px sans-serif;color:#103f3c;background:#9df7d7;text-shadow:none}
+.gear-visibility button:is(:hover,:focus-visible){color:var(--honey);outline:1px solid currentColor}
+.trinkets{display:grid;justify-content:center;align-items:center;gap:clamp(3px,.45vw,7px);grid-template-columns:auto repeat(6,minmax(0,min(5.3dvh,46px)))}
+.trinket-label{font-size:14px;color:var(--honey);padding:6px 4px;white-space:nowrap}
+.trinket-label span{color:#9de7db;font-size:17px}
+.trinket{position:relative;display:grid;place-items:center;width:100%;aspect-ratio:1;min-width:0;border-radius:4px;
+ background:#0c293a;box-shadow:inset 0 0 0 1px #91c5ce40,inset 0 3px #102837}
+.trinket img{position:absolute;width:60%;height:60%;object-fit:contain;opacity:.34;filter:grayscale(.8);pointer-events:none}
+.trinket.worn{touch-action:none;cursor:grab;background:linear-gradient(to top,color-mix(in srgb,var(--tint) 28%,#103042),#123040);
+ box-shadow:inset 0 -3px color-mix(in srgb,var(--tint) 73%,#0f3242),inset 0 0 0 1px #b6e2dc40}
+.trinket.worn img{width:86%;height:86%;opacity:1;filter:var(--shadow)}
+.trinket:hover,.trinket-label:hover{filter:brightness(1.35)}
+.trinket:hover img{opacity:1}
+.trinket i{position:absolute;width:6px;height:6px;top:4px;right:4px;background:#ff7268;box-shadow:0 0 0 1px #521b21;transform:rotate(45deg)}
+.item-affixes,.accessory-summary{display:grid;gap:4px}
+.item-affixes{margin-top:6px}
+.item-description b,.accessory-summary>strong{color:var(--honey)}
+.affix-row{display:flex;align-items:center;gap:4px;font-size:13px;color:#a4f5d4;background:#0d4242;padding:3px 6px;border-radius:2px}
+.affix-row strong{margin-left:auto;font:700 14px/1.25 Consolas,monospace}
+.affix-row b{color:var(--honey)}
+.affix-row.corroded{background:#522634;color:#ffb0a3}
+.affix-row em{background:#ffb9a2;color:#701e2c;font-size:11px;font-style:normal;padding:1px 3px;border-radius:2px;font-weight:bold}
+.accessory-summary{padding:6px;max-height:55dvh;overflow:auto}
+.accessory-summary>small{margin-block:4px}
 .hero-stage{display:flex;flex-direction:column;justify-content:center;align-items:center;height:100%;min-width:0}
 .hero-stage strong{font-size:19px;letter-spacing:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#ffedaf}
 .wardrobe-link{font-size:15px;text-shadow:var(--stroke);color:var(--cream)}
@@ -127,6 +173,22 @@
 .dismiss-item:hover{color:white}
 .item-popover .loot-current{padding-right:16px;width:100%}
 .item-popover .loot-current small{margin-top:4px}
+.item-popover:has(.weapon-damage){
+ width:min(354px,100vw - 18px);max-height:calc(100dvh - 20px);
+ overflow:auto;overscroll-behavior:contain;scrollbar-width:thin
+}
+.weapon-damage{
+ display:grid;gap:3px;width:100%;min-width:0;padding:8px 10px;
+ border-radius:4px;background:#0a2537b8;text-align:left;
+ font-size:13px;line-height:1.45;color:var(--soft);font-variant-numeric:tabular-nums;
+ overflow-wrap:anywhere
+}
+.weapon-damage [data-damage]{color:#ffdaa0;font-size:14px}
+.weapon-damage [data-damage=spell]{color:#d7bdff}
+.weapon-damage [data-damage=alchemy]{color:#baec81}
+.weapon-damage [data-damage=support],.weapon-damage .damage-bonuses{color:#94e4ce}
+.weapon-damage .damage-condition{color:var(--cream)}
+.craft-detail .weapon-damage,.forge-copy .weapon-damage{max-width:380px;margin:5px auto}
 .item-summary{min-width:0;border-top:1px solid #b4decc38;padding-top:7px;overflow-wrap:anywhere}
 .item-description{font-size:14px;line-height:1.55;color:var(--cream)}
 .item-summary small{display:block;margin-top:5px;color:var(--honey);line-height:1.45}
@@ -149,9 +211,11 @@
 .packing .belt-actions .btn{font-size:12px;padding:4px 7px 6px;white-space:nowrap}
 #hotbar .empty span{opacity:.45;font-size:18px}
 .belt .empty span{font-size:20px;color:#ffebc7;text-shadow:var(--stroke)}
-.bar-part{display:flex;align-items:center;gap:4px;min-width:0}
-.belt .bar-part{flex:1}
-.belt .bar-part [data-group=raidBelt] b,.belt .bar-raid b{color:#ffdf73}
+.bar-part{position:relative;display:flex;align-items:center;gap:4px;min-width:0}
+.belt .bar-raid{flex:4}
+.belt .bar-home{flex:5}
+.belt .bar-home:has([data-belt="9"]){flex:6}
+.belt .bar-raid b{color:#c8fffa}
 .belt button:hover img,.belt .swap img{translate:0 -6%}
 .belt .swap{outline:2px solid var(--honey)}
 .belt .bar-part button.empty{background:radial-gradient(ellipse closest-side at 50% 30%,#06192c77,transparent)}
@@ -261,11 +325,12 @@
 /* Keep the model between equipment and stats, including in landscape. */
 @media(max-width:740px),(max-height:760px){
  .personal-side{gap:8px}
+ .gear-visibility button{gap:4px;padding:5px 6px;font-size:12px}
  .hero-stats img,.hand-info img{width:24px}
  .hero-stats b{font-size:14px}
 }
 @media(max-height:665px) and (min-width:520px){
- .loadout{--stage:clamp(152px,calc(100dvh - 235px),325px)}
+ .loadout{--stage:clamp(152px,calc(100dvh - 283px),311px)}
  .hero-stage strong{font-size:15px}
  .gear-slot small{font-size:11px}
  .hero-stats>div{column-gap:3px}
@@ -276,23 +341,26 @@
  #panel .stock-link img,.wardrobe-link img{width:21px;height:21px}
 }
 @media(max-height:500px) and (min-width:520px){
- .loadout{--stage:clamp(135px,calc(100dvh - 190px),290px)}
+ .loadout{--stage:clamp(110px,calc(100dvh - 251px),264px)}
+ .gear-visibility button{padding-block:3px}
  .hero-stats small,.hand-info small,.hand-info .weapon-wear,.gear-slot small{display:none}
  .hand-info{gap:3px}
  .hero-stats img,.hand-info img{width:18px}
  .hero-stage strong{font-size:13px}
  .loadout-face{height:65%}
- .trinkets{display:none}
+ .trinkets{grid-template-columns:auto repeat(6,minmax(0,27px))}
+ .trinket-label{padding:2px;font-size:12px}
 }
 @media(max-width:619px) and (min-height:666px),(max-width:519px){
  .packing:not(.searching) .inventory-columns{grid-template-columns:1fr;gap:8px}
  .packing:not(.searching) .personal-grid{width:min(100%,max(196px,calc(58dvh - 220px)));justify-self:center}
  .packing:not(.searching) .zone-head{display:flex;margin:4px 0}
- .trinkets{display:none}
+ .trinkets{grid-template-columns:auto repeat(6,minmax(0,clamp(31px,4dvh,40px)))}
+ .trinket-label{font-size:12px}
  .packing:not(.searching) .belt-title{margin-top:6px;padding:0}
  .packing:not(.searching) .cargo{min-height:24px}
  .personal-side{gap:6px}
- .loadout{--stage:clamp(150px,23dvh,260px)}
+ .loadout{--stage:clamp(135px,21dvh,242px)}
  .hero-stage strong{font-size:15px}
  .hero-stats b,.hand-info{font-size:13px}
  .hero-stats>div{column-gap:3px}
@@ -327,9 +395,13 @@
  border-radius:4px;border:1px dashed #81909c;color:#9faebb;background:repeating-linear-gradient(135deg,#263545 0 4px,#2b3d4c 4px 8px);
  font:bold 16px/1 Consolas,monospace;cursor:progress
 }
-.pack-unknown.scanning{color:#fff1c0;border:1px solid #ffdf94}
-.pack-unknown.scanning::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 55%,#fae49238 94%,#fff1be 96%);animation:seek-item .24s linear infinite}
-@keyframes seek-item{from{transform:translateY(-100%)}to{transform:translateY(12%)}}
+.pack-unknown.scanning{color:#fff1c0;border:1px solid #ffdf94;container-type:size}
+/* One turn per stack. The search clock also pauses this ring when hidden. */
+.pack-unknown.scanning::after{
+ content:"";position:absolute;inset:0;margin:auto;width:min(30px,90cqmin);aspect-ratio:1;border-radius:50%;
+ background:conic-gradient(#ffdf94 var(--scanned,0%),#516477 0);
+ mask-image:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2px))
+}
 .last-find{min-height:1.55em;line-height:1.4;text-align:center;font-size:14px;font-weight:700;letter-spacing:.03em}
 .loot-current[data-quality]{display:flex;gap:10px;align-items:center;flex:1 1 auto;min-width:0}
 .loot-current[data-quality]>div{min-width:0}
@@ -415,7 +487,8 @@
  .loot-current[data-quality]{gap:5px}
 }
 @media(prefers-reduced-motion:reduce){
- .pack-unknown.scanning::after,.new-find .find-fx::before,.new-find .find-fx::after{animation:none;display:none}
+ .pack-unknown.scanning::after{inset:auto 0 0;width:100%;height:3px;border-radius:0;mask:none;background:linear-gradient(to right,#ffdf94 var(--scanned,0%),#516477 0)}
+ .new-find .find-fx::before,.new-find .find-fx::after{animation:none;display:none}
  .pack-item.new-find,.pack-item.new-find img{animation:none}
  .new-find .find-fx{background:none;box-shadow:inset 0 0 0 2px var(--tint)}
 }
@@ -424,7 +497,7 @@
 .weapon-wear{display:grid;gap:3px;color:#a6f2d8;--life:#56d7b4;font:700 12px/1.15 Consolas,monospace;width:fit-content;max-width:100%;margin-top:4px}
 .weapon-wear.low{color:#ffb08b;--life:#ff795a}
 .weapon-wear::after{content:"";display:block;height:4px;border-radius:1px;box-shadow:0 0 0 1px #0c1926;background:linear-gradient(to right,var(--life) var(--left),#293f4e var(--left))}
-.pack-item.weapon{container-type:inline-size}
+.pack-item:has(.weapon-wear){container-type:inline-size}
 .pack-item .weapon-wear{position:absolute;bottom:4px;left:4px;right:4px;margin:0;width:auto;pointer-events:none;gap:1px}
 .pack-item .weapon-wear::after{height:3px}
 .pack-item .wear-reading{justify-self:end;background:#112332df;padding:1px 3px;border-radius:2px;font-size:clamp(9px,12cqi,11px)}
@@ -496,6 +569,8 @@
 @media(max-height:665px) and (min-width:520px){
  .shelves{max-height:calc(95dvh - 185px)}
  .storing .loot-controls{padding:0;min-height:24px}
+ .loot-transcript{font-size:13px;margin-bottom:4px}
+ .packing.searching .loot-source .loot-transcript+.pack-grid{width:min(100%,max(128px,calc(95dvh - 323px)))}
 }
 @media(max-width:620px){
  .storing .inventory-columns{gap:7px;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}

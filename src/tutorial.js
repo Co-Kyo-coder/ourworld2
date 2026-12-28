@@ -40,7 +40,7 @@ window.Tutorial=(()=>{
     const first=!s.raids||!s.returned;
     if(page==='gift'&&!visited.visit)return tip('phone','[data-go="takePhone"]','把电话带上吧，以后就能和岛上的大家联络了。');
     if(page==='sail'&&first){
-      if(!visited.route)return tip('sail','.chart [aria-label="目的地"]','选一条喜欢的航线。两座岛都能完成第一次出航。');
+      if(!visited.route)return tip('sail','.chart [aria-label="目的地"]','选一条喜欢的航线。所有岛都能完成第一次出航。');
       return tip('sail','.depart:enabled','准备好了就出发吧！没能撤离的话，随身物资会丢失。')
     }
     if(page==='bag'&&first){
@@ -54,8 +54,8 @@ window.Tutorial=(()=>{
     if(page==='result')return;
     if(!s.harvests){
       if(page||g.task||g.display||g.carry||g.tool==='hammer')return;
-      if(near?.resource)return use('gather','就是这里！按 F 采集，咱们先攒点物资。');
-      return tip('gather','resource','用 WASD 或摇杆走到这儿，靠近后按 F 采集。')
+      if(near?.resource)return use('gather','就是这里！按住 F，等圆环填满就能采集。');
+      return tip('gather','resource','用 WASD 或摇杆走到这儿，靠近后按住 F 采集。')
     }
     if(first){
       if(page==='quests')return tip('sail','[data-go="questGo:first"]','从这里也能选择航线。');

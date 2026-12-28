@@ -45,6 +45,19 @@
  <div id="hotbar" role="group" aria-label="快捷栏" data-texture="piling"></div>
  <button id="sail" data-go="sail" aria-label="出航 M"><img data-icon="ship" alt=""><span>出航 <kbd>M</kbd></span></button>
  <button id="tips" data-go="journal" aria-label="行动记录"><img data-icon="book" alt="">日志</button>
+ <section id="teamChat" aria-label="队伍聊天" hidden>
+  <div id="chatPreview" aria-live="polite"></div>
+  <button id="chatToggle" type="button" aria-label="队伍聊天 Enter" aria-controls="chatPanel" aria-expanded="false"><i aria-hidden="true"></i>聊天<kbd>Enter</kbd></button>
+  <div id="chatPanel" class="frame" hidden>
+   <header><strong>队伍聊天</strong><button id="chatClose" type="button" aria-label="关闭聊天 Esc">×</button></header>
+   <div id="chatHistory" role="log" aria-label="本次联机的消息"></div>
+   <div class="chat-compose">
+    <input id="chatText" aria-label="发给队友" placeholder="发给队友…" maxlength="160" autocomplete="off" enterkeyhint="send">
+    <button id="chatSend" type="button">发送</button>
+   </div>
+   <small id="chatError" role="status" hidden>消息没发出去，请稍后重试。</small>
+  </div>
+ </section>
  <div id="joystick"><div></div></div>
  <div id="touch">
   <button class="frame" id="dodge" aria-label="翻滚 Shift"><img data-icon="roll"></button>
@@ -55,6 +68,9 @@
 </div>
 <div id="veil" hidden><section id="panel" data-texture="piling" role="dialog" aria-modal="true" tabindex="-1" aria-label="岛屿手册"></section></div>
 <div id="toasts" role="status"></div>
+<button id="itemUse" hidden type="button" aria-label="停止使用物品" data-go="stopUse">
+ <img alt=""><span><strong></strong><i></i></span><b>停止</b>
+</button>
 <div id="mentorTip" hidden>
  <div class="guide-frame" aria-hidden="true"></div>
  <aside role="status" aria-live="polite">
@@ -63,9 +79,20 @@
   <button data-go="dismissTip" aria-label="跳过这条引导" title="跳过这条引导">×</button>
  </aside>
 </div>
+<div id="crossing" hidden>
+ <canvas aria-hidden="true"></canvas>
+ <div class="passage-title"><small></small><strong></strong></div>
+ <aside class="meeting talking" hidden>
+  <canvas width="64" height="64" data-speaker aria-hidden="true"></canvas>
+  <div class="speech"><strong>船夫</strong><div aria-live="polite"></div></div>
+ </aside>
+ <button type="button" aria-label="跳过航行演出">跳过 <kbd>Esc</kbd> »</button>
+</div>
 <div id="syncAlert" role="status" hidden></div>
 <div id="relink" hidden role="status" aria-live="polite"><section class="frame">
  <h2 id="linkTitle"></h2><strong id="linkTime"></strong><p id="linkHint"></p>
+ <div id="linkActions" hidden><button id="linkRetry" type="button" class="btn primary">重试直连</button>
+ <button id="linkLeave" type="button" class="btn warn">退出房间</button></div>
 </section></div>
 <input id="inSkin" type="file" accept=".json,application/json" hidden>
 <input id="inResident" type="file" accept=".json,application/json" hidden>

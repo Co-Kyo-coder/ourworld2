@@ -217,6 +217,21 @@ function make(name,colors={},style=''){
       head(s*6.51,16.4,-.56,2.14,1.34,2.46,'D');head(s*5.59,13.44,1.47,2.32,1.82,.82,'R');
       head(s*6.91,-1.73,-4.86,2.55,4.62,3.59,'F')
     }
+  }else if(style==='forester'){
+    head(0,9.8,-.3,17.3,4.7,15.5,'o');head(0,14.4,-.3,13.2,1.3,12.1,'p');
+    head(0,10,6.5,18,1.4,6,'m');head(0,11,7.6,3.2,2.5,.7,'p');
+    for(const s of [-1,1])head(s*8.2,3,0,2,5.7,4.8,'m')
+  }else if(style==='farmer'){
+    head(0,10,-.3,22,1.2,19,'g');head(0,11,-.3,19,1.1,17,'p');
+    head(0,11.6,-.3,16,2.1,14.8,'n');head(0,13.5,-.3,15.5,2.3,14,'p');
+    head(0,15.7,-.3,12.4,.9,10.6,'g');head(7.5,12.1,5.8,2.9,2.9,3,'o')
+  }else if(style==='sailor'){
+    head(0,10,0,17.1,3.5,15.3,'m');head(0,12.6,0,18,2.7,16.1,'W');
+    head(0,15.2,-.2,14.3,.85,12.8,'W');head(0,10.9,7.8,2.3,2.4,.8,'g');
+    for(const s of [-1,1])head(s*5.8,4,-7.8,1.9,7,1.2,'n')
+  }else if(style==='weaver'){
+    head(0,9,-7,8.6,6.7,6.8,'G');head(0,11,-7,9,1.6,7.1,'o');
+    head(0,9,0,16.4,1.2,14.5,'n');head(-6.4,8,7,3.6,2,1.6,'p')
   }else if(pilot){
     head(0,8.88,-.2,16.6,4.46,14.95,'C');head(0,13.21,-.2,14.09,1.38,13.47,'F');
     head(0,8.8,-.15,16.92,2.27,15.35,'j');
@@ -257,7 +272,14 @@ const alternates={
   peach:make('桃花雨',{C:'#743b51',F:'#c35d70',G:'#fa9b91',H:'#ffd1b6',o:'#c78ad2',m:'#4a366c',n:'#764493',p:'#ffcd99'},'cat')
 };
 const bridge=make('阿岑',{D:'#343046',C:'#493751',F:'#764563',G:'#a96476',H:'#df9583',m:'#24483f',n:'#348269',o:'#5fbd80',p:'#f2eea3'},'pilot');
-const speaker=npc=>npc.portrait==='yu'?yu:bridge;
+const speakers=new Map([
+  ['yu',yu],
+  ['forester',make('老柏',{C:'#423636',F:'#615350',G:'#897975',H:'#b69f8c',m:'#713934',n:'#b85025',o:'#e57627',p:'#ffcd56',e:'#164d44'},'forester')],
+  ['farmer',make('芦婶',{C:'#4c2f36',F:'#763d26',G:'#a85936',H:'#dd9061',m:'#742c39',n:'#b4423b',o:'#ef6554',p:'#ffda70',e:'#427659'},'farmer')],
+  ['weaver',make('阿婶',{C:'#424861',F:'#818ca0',G:'#a1aabe',H:'#d4dada',m:'#513854',n:'#844775',o:'#cd657b',p:'#fcde89',e:'#4a6880'},'weaver')],
+  ['sailor',make('阿屿',{C:'#2e2c39',F:'#433f4b',G:'#59535c',H:'#756b66',m:'#173456',n:'#2c5a8b',o:'#df5241',p:'#ffe4a4',e:'#e7ebda'},'sailor')]
+]);
+const speaker=npc=>speakers.get(npc.portrait)||bridge;
 // The skin templates include a decorative leather pouch. Replace only its
 // exact geometry when displaying a player's real equipment, including peers
 // whose skins have been serialized. Keep other custom body parts intact.
@@ -384,7 +406,8 @@ const {cos,sin,max,min,round,ceil,floor,abs}=Math;
 // Equipment is part of the depth pass but independent of the player's palette
 // and selection IDs. The origin is the grip (or the bottom of a carried box).
 const propPalette={...paint,steel:'#7194a8',edge:'#c2e6ed',ice:'#f0ffff',slate:'#40566e',
-  pond:'#278fbf',drop:'#8eeaff',grass:'#80bd4a',moss:'#589a43',lime:'#b3db66'};
+  wrought:'#737584',pewter:'#aba9a7',indigo:'#274463',blueSteel:'#5280ae',
+  pond:'#278fbf',drop:'#8eeaff',grass:'#80bd4a',moss:'#589a43',lime:'#b3db66',iris:'#9067dd',scarlet:'#e64643'};
 const propColors={};
 for(const key in propPalette)propColors[key]=parseInt(propPalette[key].slice(1),16);
 const haft=[
@@ -415,6 +438,18 @@ function turf(){
   return box
 }
 const props={
+  // Terrain sprayer, with a little glass nursery above the brass valve.
+  terraform:[[0,-3.6,0,2.3,5,2.6,'k'],[0,-3.7,0,2.6,.95,2.9,'h'],
+    [0,.9,2.1,4.3,3.8,8.4,'o'],[0,1,-2,4.55,3.6,1.5,'m'],
+    [0,4.65,.65,4.25,1,4.4,'G'],[0,5.65,.65,3.85,3.3,3.8,'p'],
+    [0,8.9,.65,3.5,.75,3.35,'n'],[0,9.6,.55,.85,1.5,.9,'moss'],
+    [-.85,10,.2,1.75,.92,1.55,'grass'],[.9,10.65,.85,2.2,1.3,1.55,'lime'],
+    ...[-1,1].flatMap(s=>[[s*1.95,6.25,.1,.22,2.3,.83,'ice'],
+      [s*2.15,1.42,.65,.55,2.6,2.6,'h'],[s*2.46,1.94,.65,.32,1.6,1.55,'G']]),
+    [0,.53,5.7,4.55,4.55,1.4,'G'],[0,1.25,8,3.1,3.1,3.3,'slate'],
+    [0,1.05,8,3.5,3.5,1,'p'],[0,.45,10.2,4.7,4.7,1.55,'h'],
+    [0,.5,11,4.6,4.6,.74,'G'],[0,1,11.5,3.6,3.6,.65,'m'],[0,1.65,11.9,2.3,2.3,.45,'p']],
+  terrainPulse:[[0,-1,0,2,2,3.9,'p'],[0,-.61,1.72,1.22,1.22,1.9,'ice']],
   collector:[[0,-1.2,0,6,4.6,6,'g'],[0,-1.5,-2.8,6.4,5.2,1.2,'slate'],
     [0,-1.4,3,6.4,5,1.2,'slate'],[0,3.42,0,3,.5,3,'drop'],
     ...[-1,1].map(s=>[s*3.5,-1.4,0,1.4,3.4,2,'k'])],
@@ -462,6 +497,8 @@ const props={
   appleSeed:[...sack(false),[0,-4,3,4,3.5,1,'r'],[1,-.5,3,2,1,1,'o']],
   bushSeed:[...sack(true),[0,-4,3,5,2,1,'m'],[-1,-2,3,3,1,1,'o'],[1,-3,3.6,1,1,1,'r']],
   snakeSeed:[...sack(true),[0,-3,3,1,4,1,'p'],...[-1,1].map(d=>[d,-4,3,1,2,1,'o'])],
+  cottonSeed:[...sack(false),[0,-4.3,3,3.9,1.8,.86,'moss'],[0,-2.9,3,2.3,2.6,1,'W'],
+    ...[-1,1].map(d=>[1.26*d,-3.4,3.1,1.7,2,.88,'ice'])],
   seed:sack(false),spore:[...sack(true),[0,-3,3,3,3,1,'r']],sulfurSeed:[...sack(false),[0,-3,3,3,3,1,'G']],wireSeed:[...sack(true),[0,-3,3,3,3,1,'ice']],block:turf(),
   drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
   grain:[[0,0,0,1,.83,1.14,'G']]
@@ -565,6 +602,93 @@ Object.assign(props,{
   anchor:[...shaft(21,'slate'),[0,-1.3,6,9,2.6,2,'G'],[0,-2,18,12,4,4,'slate'],
     ...mirrored(i=>[[i*6,-1.7,16,4,3.4,5,'steel'],[i*7,-1.3,13,2,2.6,5,'edge']])]
 });
+// Riveted iron plates with a leather rim, and a fluted steel shell with
+// inset blue trimming. The open face leaves the eyes of the skin visible.
+Object.assign(props,{
+  ironHelmet:[
+    [0,7.42,-.25,17,4.3,15.5,'wrought'],[0,11.66,-.25,15.8,1.9,14.2,'wrought'],
+    [0,13.5,-.25,12.4,1.22,11.4,'pewter'],[0,14.62,-.25,7.7,.72,8.6,'edge'],
+    [0,7.2,-.1,17.64,2,16.1,'k'],[0,9,-.1,17.85,.74,16.3,'h'],
+    [0,6.81,7.65,17.9,.92,2.3,'Q'],[0,7.72,7.67,18.2,.65,2.55,'pewter'],
+    [0,5.8,8.32,2.18,5.9,1.2,'wrought'],[0,8.39,9.04,1.3,1.31,.38,'F'],
+    [0,4.87,-7.18,15.74,2.8,1.85,'slate'],[0,4.58,-7.32,15.84,.76,2,'pewter'],
+    ...mirrored(s=>[
+      [s*8.1,2.12,.1,1.87,5.77,9.96,'k'],[s*8.7,3,.25,1.24,4.58,9.24,'wrought'],
+      [s*9.18,4.1,.72,.77,2.12,2.12,'h'],[s*6.88,8.27,8.22,1.2,1.27,.43,'F'],
+      [s*6.6,11.62,-.21,.87,2.01,10.34,'pewter']
+    ])
+  ],
+  ironArmor:[
+    [0,.48,0,9.26,6.4,7.4,'k'],[0,5.8,0,9.58,1.02,7.8,'V'],
+    [0,1.18,0,9.46,4.68,7.59,'slate'],[0,.57,0,10.1,1.43,8.1,'D'],
+    [0,.53,4.38,2.61,1.66,.89,'F'],[0,.91,4.9,1.51,.82,.3,'k'],
+    ...[0,1,2].flatMap(j=>[
+      [0,2.18+j*1.38,4.02,9.3,1.18,.96,'wrought'],[0,3+j*1.38,4.42,9.3,.42,.58,'pewter'],
+      ...mirrored(s=>[[s*3.32,2.37+j*1.38,4.79,.78,.72,.42,'F']])
+    ]),
+    ...mirrored(s=>[
+      [s*5,4.2,0,3.59,3.2,8.11,'slate'],[s*5,5.29,0,3.72,1.65,8.36,'wrought'],
+      [s*5,6.92,0,3.26,.74,7.97,'pewter'],[s*6.9,4.56,0,.72,1.36,7.6,'h'],
+      [s*2.89,2.36,-3.93,1.25,4.42,.56,'k'],[s*2.89,4.33,-4.18,1.48,1.04,.53,'F']
+    ])
+  ],
+  steelHelmet:[
+    [0,7.32,-.2,17.25,4.64,15.46,'blueSteel'],[0,10.38,-.3,16.8,2.57,14.9,'steel'],
+    [0,12.88,-.38,14.57,1.77,13.26,'edge'],[0,14.57,-.4,8.8,.78,11.6,'ice'],
+    [0,14.63,-.87,3.11,1.61,13.7,'indigo'],[0,16.21,-1.13,1.66,.76,11.63,'drop'],
+    [0,12.64,6.41,3.14,2.11,1.43,'indigo'],[0,8.84,7.46,3.2,4.15,1.14,'indigo'],
+    [0,7.19,-.2,17.8,1.94,16.1,'indigo'],[0,8.72,-.2,17.94,.66,16.24,'edge'],
+    [0,6.16,8.14,2.74,4.75,1.67,'edge'],[0,7.78,9,1.47,2.12,.74,'pond'],
+    [0,8.68,9.36,1.48,.83,.34,'drop'],[0,3.46,-7.39,15.58,4.14,1.58,'indigo'],
+    [0,3.27,-7.67,15.35,.77,1.46,'edge'],[0,5.16,-7.85,15.73,.73,1.24,'blueSteel'],
+    ...mirrored(s=>[
+      [s*8.02,1.56,-.34,2.29,6.78,12.84,'indigo'],[s*8.76,2.44,.38,1.46,5.48,11.52,'steel'],
+      [s*6.98,1.3,6.11,3.17,6.72,2.33,'blueSteel'],[s*5.58,2.43,7.15,.91,4.79,1.11,'edge'],
+      [s*4.4,6.77,7.96,6.25,.72,1.6,'edge'],[s*8.74,7.76,-2.6,1.92,3.06,8.21,'edge'],
+      [s*8.74,10.75,-5,1.72,2.14,5.39,'ice'],[s*8.74,12.84,-6.46,1.36,1.83,2.49,'edge'],
+      ...[-2,0,2].map(z=>[s*9.46,3.6,z, .35,2.68,.91,'indigo'])
+    ])
+  ],
+  steelArmor:[
+    [0,.28,0,9.62,6.6,7.54,'indigo'],[0,1.69,0,9.81,4.51,7.83,'steel'],
+    [0,.54,0,10.36,.96,8.05,'blueSteel'],[0,1.44,0,10.06,.57,8.11,'edge'],
+    [0,2.08,4.28,6.67,3.77,1.28,'edge'],[0,1.19,4.91,2.05,5.18,.55,'ice'],
+    [0,3.7,5.03,3.6,2.29,.75,'indigo'],[0,3.14,5.13,1.97,3.56,.77,'indigo'],
+    [0,3.81,5.61,1.55,2.17,.64,'drop'],[0,5.15,5.92,1.35,.65,.38,'ice'],
+    ...mirrored(s=>[
+      [s*4.85,4.11,0,4.15,3.06,8.06,'indigo'],[s*5.26,5.03,0,4.61,2.27,8.51,'blueSteel'],
+      [s*5.17,6.51,0,4.55,1.18,8.63,'edge'],[s*4.82,7.61,0,3.57,.63,7.81,'ice'],
+      [s*7.4,4.82,0,.81,1,8.17,'drop'],[s*3.31,5.2,4.58,2.46,1.14,1.14,'ice'],
+      [s*3.17,2.47,-3.84,1.37,3.66,1.01,'blueSteel'],[s*2.2,4.31,-4,2.51,1.33,1.16,'edge']
+    ])
+  ]
+});
+// Hand-sized tools sit in the same depth buffer as the fingers, armour and terrain.
+// Centre the vial on its open lip so the grip can turn around the mouth.
+const drinks={elixir:'scarlet',manaPotion:'iris',stoneSkin:'slate',vigor:'moss',stimulant:'lime'};
+for(const [k,tint] of Object.entries(drinks))props[k]=[
+  [0,-1.1,0,2.6,1.1,2.6,'ice'],[0,-2.8,0,2.1,2.1,2.1,'drop'],[0,-3.2,0,3.6,1.2,3.6,'edge'],
+  [0,-6.6,0,4.5,3.8,3.7,tint],[0,-6.5,0,3.8,3.7,4.5,tint],[0,-7,0,3.8,.75,3.7,tint],[0,-7.15,.3,3.6,.55,.57,'edge'],
+  [-1,-5.3,2.29,.77,1.8,.22,'W'],[0,-2,0,2.5,.65,2.5,'G']
+];
+Object.assign(props,{
+  salve:[[0,-2,0,4.8,3.9,4.8,'o'],[0,1.4,0,5,.77,5,'p'],[0,2.1,0,4,.55,4,'W'],
+    [0,-1.5,2.45,3.8,2.9,.33,'W'],[0,-1.1,2.69,.88,2.2,.26,'scarlet'],[0,-.4,2.69,2.3,.88,.26,'scarlet']],
+  pouch:[[0,-2.1,0,6.8,4.4,3.7,'n'],[0,1.2,0,7,1.3,3.8,'moss'],
+    [0,-1.64,2.03,1.2,3.66,.5,'W'],[0,-.44,2.03,3.8,1.2,.5,'W']],
+  dressing:[[0,-1.8,0,4.2,3.6,1.8,'W'],[0,-1.55,.93,1.1,3.1,.34,'scarlet'],[0,-.49,.93,3.1,1.1,.34,'scarlet']],
+  injector:[[0,-.75,0,6.6,1.5,1.5,'edge'],[0,-1.25,0,3.6,2.5,2.5,'scarlet'],
+    [3.18,-.54,0,1.5,1.08,1.08,'steel'],[-3.6,-1.56,0,.71,3.12,2,'r']],
+  mallet:[[0,-1.9,0,1.42,8.6,1.42,'h'],[0,2.18,0,1.48,.88,1.47,'G'],
+    [0,4.1,0,4.33,3.3,3.2,'slate'],[1.88,4,0,1.48,3.56,3.43,'edge'],[-2.14,4.3,0,1.32,2.9,2.92,'steel']],
+  filingSpark:[[0,-1.3,0,.92,2.7,.92,'G'],[0,.62,0,.95,.88,.94,'ice']],
+  aidCross:[[0,-1.94,0,1.42,3.88,1.26,'p'],[0,-.71,0,3.88,1.42,1.26,'p']]
+});
+const repairLids={repairKit:'F',helmetRepairKit:'pond',armorRepairKit:'scarlet'};
+for(const [k,tint] of Object.entries(repairLids))props[k]=[
+  [0,-1.32,0,8,2.22,4.8,'indigo'],[0,.64,0,8.16,.78,4.91,tint],
+  [0,-.93,2.51,1.28,1.91,.68,'edge'],[0,1.13,0,6.49,.88,3.88,'steel']
+];
 // Rescue props share the skin's depth pass. The hoist supports a waist
 // harness on two side ropes, leaving the head and face clear.
 Object.assign(props,{
@@ -606,7 +730,7 @@ Object.assign(props,{
   ]
 });
 const equipmentRig={parts:props,palette:propPalette};
-const helmetTop=max(...props.helmet.map(b=>b[1]+b[4]));
+const helmetTops=Object.fromEntries(['helmet','ironHelmet','steelHelmet'].map(k=>[k,max(...props[k].map(b=>b[1]+b[4]))]));
 const buffers=new Map(),compiled=new WeakMap(),crowns=new WeakMap();
 function ease(t,a,b){
   const u=max(0,min(1,(t-a)/(b-a)));
@@ -804,7 +928,7 @@ function overhead(skin,opt,angle,unit){
   if(!crowns.has(skin))crowns.set(skin,max(14,...skin.parts.head.map(b=>b[1]+b[4])));
   const bob=moving?abs(sin(time*14))*(1-air)*.86:sin(time*3.5)*.42;
   const load=ease(work,0,.25),toss=ease(work,.25,.5);
-  const crown=opt.gear?.head==='helmet'?helmetTop:crowns.get(skin);
+  const crown=helmetTops[opt.gear?.head]??crowns.get(skin);
   const y=14.65+crown+bob+air-1.35*load+3.1*toss;
   const x=(opt.side||0)*1.28;
   const z=(opt.forward||0)*1.28-2.38*load+10.64*toss;
@@ -848,7 +972,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
   const palette=modelData(skin);
   // Orthographic image of a box face is a parallelogram. Interpolate true
   // camera depth, retaining the joint and cuboid number at every visible pixel.
-  function quad(x,y,z,u,v,col,id){
+  function quad(x,y,z,u,v,col,id,triangle=false){
     const a=u[0],b=u[1],c=v[0],d=v[1],det=a*d-b*c;
     if(abs(det)<1e-6)return;
     const x0=max(0,floor(x+min(a,0)+min(c,0))),x1=min(size,ceil(x+max(a,0)+max(c,0)));
@@ -857,7 +981,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     for(let j=y0;j<y1;j++){
       let p=(x0+.5-x)*pa+(j+.5-y)*pb,q=(x0+.5-x)*qa+(j+.5-y)*qb;
       for(let i=x0;i<x1;i++,p+=pa,q+=qa){
-        if(p<-.000001||q<-.000001||p>1.000001||q>1.000001)continue;
+        if(p<-.000001||q<-.000001||p>1.000001||q>1.000001||triangle&&p+q>1.000001)continue;
         const k=j*size+i,h=z+p*u[2]+q*v[2];
         if(h<depth[k]-.00001)continue;
         depth[k]=h;pixels[k]=col;owners[k]=id
@@ -903,6 +1027,26 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     const b=min(255,((rgb&255)*light+max(0,1-light)*18)*(1-glow)+(opt.flash?255:218)*glow);
     return (255<<24)|(b<<16)|(g<<8)|r
   }
+  // Cloth attached to the machine rig. Project shared vertices
+  // once, using the same joint, depth, light and hit flash as its boxes.
+  function drawFacets(mesh,axes,px,py,pz){
+    const [a,b,c]=axes,{points,faces,screen}=mesh;
+    for(let i=0;i<points.length;i++){
+      const [x,y,z]=points[i],p=screen[i];
+      p[0]=px+x*a[0]+y*b[0]+z*c[0];
+      p[1]=py+x*a[1]+y*b[1]+z*c[1];
+      p[2]=pz+x*a[2]+y*b[2]+z*c[2]
+    }
+    const u=[0,0,0],v=[0,0,0];
+    for(const [i,j,k,key,nx,ny,nz] of faces){
+      const p=screen[i],q=screen[j],r=screen[k];
+      for(let t=0;t<3;t++){u[t]=q[t]-p[t];v[t]=r[t]-p[t]}
+      const facing=nx*a[2]+ny*b[2]+nz*c[2],side=(nx*a[0]+ny*b[0]+nz*c[0])/unit;
+      const up=tilt*facing-flat*(nx*a[1]+ny*b[1]+nz*c[1])/unit;
+      const light=.85+(facing<0?-1:1)*(.29*up-.24*side)+.16*abs(facing);
+      quad(p[0],p[1],p[2],u,v,color(palette[key],light,glow),-1,true)
+    }
+  }
   function joint(part,tx,ty,tz,yaw,lean,roll=0,partScale=1){
     const cy=cos(yaw),sy=sin(yaw),cl=cos(lean),sl=sin(lean),cr=cos(roll),sr=sin(roll);
     const rotate=(i,j,k)=>{
@@ -924,11 +1068,13 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     let baseZ=cos(angle)*tz-sin(angle)*tx;
     if(opt.reaction)[baseX,ty,baseZ]=opt.reaction(part,baseX,ty,baseZ,true);
     const px=ox+baseX*unit,py=oy+(tilt*baseZ-flat*ty)*unit,pz=tilt*ty+flat*baseZ;
+    const mesh=opt.facets?.[part];
+    if(mesh)drawFacets(mesh,axes,px,py,pz);
     const pi=partNames.indexOf(part);
     const boxes=part==='body'&&opt.gear?.back!=null?underPack(skin.parts.body):skin.parts[part]||props[part];
     if(!boxes)return;
     // Tuck hair, hats and goggles under the shell without changing skin data.
-    const cap=part==='head'&&opt.gear?.head==='helmet';
+    const cap=part==='head'&&Object.hasOwn(helmetTops,opt.gear?.head);
     for(let index=0;index<boxes.length;index++){
       const b=boxes[index],x=b[0]-b[3]*.5,y=b[1],z=b[2]-b[5]*.5;
       if(opt.charge&&part===opt.weapon&&b[6]==='e'){
@@ -943,6 +1089,9 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
         const length=cap&&i===1?min(b[4],7.66-y):b[3+i];
         return [a[0]*length,a[1]*length,a[2]*length]
       });
+      // Feed actual posed solids to the sun pass before face culling.
+      // Outlines, glints and the blade trail are visual effects only.
+      if(part!=='terrainPulse'&&part!=='filingSpark'&&part!=='aidCross')opt.occlude?.castBox?.(sx-ox,sy-oy,sz,sides,unit,tilt,flat);
       for(let i=0;i<3;i++){
         const a=sides[i],front=a[2]>0;
         quad(sx+(front?a[0]:0),sy+(front?a[1]:0),sz+(front?a[2]:0),sides[(i+1)%3],sides[(i+2)%3],color(base,light[i],part===opt.weapon?max(glow,glint):glow),id)
@@ -1068,20 +1217,37 @@ function actionPose(clip,t){
   }
   return pose
 }
+// Advance from the action clock alone. A pause in a remote snapshot cannot
+// repeat a stroke, and clearing itemUse immediately releases both hands.
+function usePose({k,elapsed:t,duration:d},steady){
+  const repair=Object.hasOwn(repairLids,k),drink=Object.hasOwn(drinks,k);
+  const blend=ease(min(t,d-t),0,min(.28,d*.31));
+  const phase=t/(repair?.66:1.02)%1;
+  const wind=ease(phase,0,.51)*(1-ease(phase,.51,.72));
+  const press=ease(phase,.5,.72)*(1-ease(phase,.76,1));
+  const sip=drink?ease(t/d,.05,.29)*(1-ease(t/d,.72,.96)):0;
+  const amount=steady?.45:1;
+  const bend=blend*(drink?.19*sip:repair?-.12+amount*(.062*wind-.08*press):-.11-.042*press*amount);
+  return {k,t,repair,drink,blend,phase,wind,press,sip,bend,
+    dip:blend*amount*(drink?.42*sip:repair?-.6+.42*wind-.77*press:-.42-.42*press),
+    turn:blend*amount*(drink?-.08:repair?.08+.21*wind-.19*press:.18-.3*press)}
+}
 function draw(ctx,skin,x,y,opt={}){
   skin=skin||builtins[0];
   if(opt.restraint)return drawRescue(ctx,skin,x,y,opt);
   if(opt.roll!=null)return drawRoll(ctx,skin,x,y,opt);
-  const gesture=opt.gesture&&!opt.moving&&!opt.air&&!opt.attack&&!opt.work&&!opt.charge&&!opt.hurt&&
+  const use=opt.itemUse&&usePose(opt.itemUse,opt.steady);
+  if(use)opt={...opt,weapon:null,tool:null,wave:false,attack:0,stroke:null,charge:null};
+  const gesture=!use&&opt.gesture&&!opt.moving&&!opt.air&&!opt.attack&&!opt.work&&!opt.charge&&!opt.hurt&&
     actionList(skin).find(a=>a.name===opt.gesture);
   const poseTime=opt.gestureTime||0;
   const offsets=gesture&&poseTime<=gesture.duration&&actionPose(gesture,poseTime/gesture.duration);
   if(offsets)opt={...opt,weapon:null,tool:null,wave:false};
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=tool==='snakeSeed'||tool==='seed'||tool==='spore'||tool==='wireSeed'||tool==='sulfurSeed'||['pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
-  const drilling=tool==='collector';
-  const equip=drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
+  const sow=['seed','spore','snakeSeed','cottonSeed','wireSeed','sulfurSeed','pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
+  const drilling=tool==='collector',terraform=tool==='terraform';
+  const equip=terraform||drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;
   const profile=window.World?.attacks?.[weapon],mode=profile?.mode;
   const bow=mode==='bow',crossbow=mode==='crossbow';
@@ -1099,7 +1265,7 @@ function draw(ctx,skin,x,y,opt={}){
   const power=cut?cut.power:0;
   const angle=facing+(cut?cut.spin:0),unit=1.425*scale;
   const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
-  const longReach=equip&&!toss||weapon;
+  const longReach=use||equip&&!toss||weapon;
   const span=offsets?106:toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
   const pulse=!equip&&attack&&!stroke?sin(release*Math.PI):0;
@@ -1109,7 +1275,8 @@ function draw(ctx,skin,x,y,opt={}){
   const punch=unarmed&&opt.stroke;
   const jab=punch?(-.24*ease(punch.wind,0,1)+1.24*ease(punch.cut,0,.68))*(1-ease(punch.recover,0,1)):
     unarmed?ease(release,.07,.44)*(1-ease(release,.52,.93)):0;
-  const walk=moving?sin(time*14)*(1-air):0,breath=sin(time*3.5)*.21;
+  const running=opt.running&&moving&&!toss&&!opt.steady;
+  const walk=moving?sin(time*(running?17:14))*(1-air):0,breath=sin(time*3.5)*.21;
   const leap=cut&&profile?.jump?power*profile.jump*(1-ease(stroke.cut,.1,.62)):0;
   // Plant the lead foot, transfer weight through the hips, then let the
   // shoulders settle. Blocking the blade compresses the stance independently
@@ -1123,22 +1290,23 @@ function draw(ctx,skin,x,y,opt={}){
   const shift=(cut?power*cut.shift:0)+jab*1.62+cast*1.32-rock*1.69;
   const slide=cut?power*cut.slide:0;
   const sink=(cut?power*cut.sink:0)+compression*1.08+rock*.51;
-  const lift=(moving?abs(walk)*.86:breath)+leap-sink;
+  const lift=(moving?abs(walk)*(running?1.31:.86):breath)+leap-sink;
   // Shoulder backswing, contact at half-time and a slower return. Use the
   // normalized action clock rather than frame time to match gameplay events.
   const feed=drilling?ease(work,0,.14)*(1-ease(work,.91,1)):0;
   const strike=drilling?feed*(.82-.18*cos(work*Math.PI*8)):equip?ease(work,.24,.5)*(1-ease(work,water?.68:.55,1)):0;
   const wind=equip&&!drilling?ease(work,0,.24)*(1-ease(work,.24,.46)):0;
   const effort=swingTool?1:toss?.66:.57;
-  const bend=(cut?cut.bend*power:(.16*wind-.31*strike)*effort+rock*.29-jab*.31-cast*.22)+compression*.087;
-  const dip=cut?bend*4:effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
-  const twist=cut?cut.twist*power:toss?0:(.34*strike-.32*wind)*effort+jab*.63-rock*.24+cast*.37;
+  const bend=use?use.bend:(cut?cut.bend*power:(.16*wind-.31*strike)*effort+rock*.29-jab*.31-cast*.22)+compression*.087;
+  const dip=use?use.dip:cut?bend*4:effort*(toss?(-1.38*wind+.56*strike):(.6*wind-1.68*strike));
+  const twist=use?use.turn:cut?cut.twist*power:toss?0:(.34*strike-.32*wind)*effort+jab*.63-rock*.24+cast*.37;
   const turn=angle+(melee&&!cut?pulse*.62:twist);
   // Velocity is expressed along the facing axis and across it. Rocks,
   // walls and braking affect the tilt even while a movement key is held.
   const forward=opt.forward??(moving?1:0),strafe=opt.side||0;
   const strength=(toss?.46:1)*(1-.32*air)*(1-.5*strike)*(1-.6*power);
-  const pitchMove=forward*strength*.36,rollMove=strafe*strength*.36;
+  const lean=strength*(running?.5:.36);
+  const pitchMove=forward*lean,rollMove=strafe*lean;
   // Swing the neck around the hips with the torso.
   const neckX=7.78*sin(rollMove),neckZ=7.78*sin(pitchMove)*cos(rollMove);
   const neckY=7.78*cos(pitchMove)*cos(rollMove);
@@ -1149,7 +1317,7 @@ function draw(ctx,skin,x,y,opt={}){
   return result;
   function pose(place){
     const joint=offsets?(part,x,y,z,yaw,lean,roll=0)=>{
-      const parent=part==='helmet'?'head':['armor','canvas','trail','survey'].includes(part)?'body':part;
+      const parent=part===opt.gear?.head?'head':part===opt.gear?.body||part===opt.gear?.back?'body':part;
       const v=offsets[parent],rad=Math.PI/180;
       if(!v)return place(part,x,y,z,yaw,lean,roll);
       place(part,x+v[0],y+v[1],z+v[2],yaw+rad*v[3],lean+rad*v[4],roll+rad*v[5])
@@ -1164,15 +1332,15 @@ function draw(ctx,skin,x,y,opt={}){
       const pack=opt.gear?.back;
       if(part==='body'&&(pack==='canvas'||pack==='trail'||pack==='survey'))joint(pack,...transform)
     }
-    dress('body',opt.gear?.body==='armor'&&'armor',slide,5.5+lift+dip*.68,.08-bend*2+shift,turn+walk*.11+rollMove*.3,
+    dress('body',opt.gear?.body,slide,5.5+lift+dip*.68,.08-bend*2+shift,turn+walk*.11+rollMove*.3,
       bend-pitchMove,-rollMove-slide*.093);
     // Keep the gaze level with the horizon while the torso leans into a step.
-    dress('head',opt.gear?.head==='helmet'&&'helmet',neckX+slide*1.46,5.5+neckY+lift+(moving?0:breath)+dip,neckZ-bend*9+shift,
+    dress('head',opt.gear?.head,neckX+slide*1.46,5.5+neckY+lift+(moving?0:breath)+dip,neckZ-bend*9+shift,
       angle+twist*.37,bend*.51,
       walk*.039-hurt*.083+twist*.14-rollMove*.26-slide*.08);
     if(load&&tool==='block')joint('block',load.x,load.y,load.z,angle,0);
     for(const sign of [-1,1]){
-      const left=sign===1,step=walk*sign,side=left?'left':'right';
+      const left=sign===1,step=walk*sign*(running?1.32:1),side=left?'left':'right';
       const swing=!equip&&wave&&left&&!moving&&!attack;
       const striking=left===bow;
       const extension=striking?pulse:0;
@@ -1186,7 +1354,7 @@ function draw(ctx,skin,x,y,opt={}){
       tx+=neckX*.45-step*sideStep*.8;
       tx+=sign*air*1.45;ty+=air*2.16;tz+=air*sign*.6;
       if(swing){ty+=6.9;tx+=1.61+sin(time*14)*1.16;tz+=1.2}
-      if(unarmed){
+      if(unarmed&&(!running||attack||punch)){
         tx=sign*(5.9-(left?.6:4.6)*jab);
         ty=10.5+lift+(left?1.3:.6*jab);
         tz=5.4+(left?-1.4:9.5)*jab+neckZ*.45
@@ -1214,7 +1382,74 @@ function draw(ctx,skin,x,y,opt={}){
         tz=3.3+4.86*pulse+4*cast;
       }
       let pitchHand=step*.28*forwardStep+extension*.24,rollHand=swing?sin(time*14)*.47:sign*(.08+air*.29);
-      if(drilling){
+      if(use){
+        const {k,t,blend:b,repair,drink,phase,wind,press,sip}=use;
+        const reach=(x,y,z,pitch=0,roll=0)=>{
+          tx+=(x+neckX*.5-tx)*b;ty+=(y+lift-ty)*b;tz+=(z+neckZ*.68-tz)*b;
+          pitchHand+=(pitch-pitchHand)*b;rollHand+=(roll-rollHand)*b
+        };
+        if(repair){
+          // The case rests on the open palm. At contact the rotated hammer
+          // face meets its metal plate, 5.8 units to the right of the grip.
+          const level=7.73-.51*press,z=10.25;
+          if(left){
+            reach(4.21,level-1.1,z,.33,-.28);
+            joint(k,tx-3.4*b,ty+1.1*b,tz,angle,0)
+          }else{
+            reach(-5.8-3.63*wind,level+4.63+2.2*(1-press)+3.35*wind,z-.91*wind,
+              -.31*press,-.18+.54*wind-.59*press);
+            joint('mallet',tx,ty,tz,angle,0,b*(-1.21+1.68*wind-.36*press));
+            if(b>.95&&phase>=.71&&!opt.steady&&!opt.reduceFlash){
+              const a=(phase-.71)/.29;
+              for(let j=-2;j<=2;j++)joint('filingSpark',tx+5.8+8*j*a,
+                ty-2.2+a*(16+5*(j%2))-9*a*a,tz+4*(2-abs(j))*a,angle,.1,-j*.73,1.26*(1-a*a))
+            }
+          }
+        }else if(drink){
+          const swallow=sip*sin(t*10),tilt=.17+1.61*sip+.12*swallow;
+          const height=9.4+6.08*sip-4.11*sip*cos(tilt),depth=8.1-3.46*sip+4.11*sip*sin(tilt);
+          if(left)reach(4.4-2.35*sip,height-1.06,depth,.36*sip,-.4);
+          else{
+            reach(-5.39+3.38*sip,height,depth,.86*sip,.49);
+            joint(k,tx+1.57*b,ty+4.11*cos(tilt)+.33,tz-4.11*sin(tilt),angle,tilt)
+          }
+        }else if(k==='adrenaline'){
+          const inject=ease(t/opt.itemUse.duration,.14,.42)*(1-ease(t/opt.itemUse.duration,.72,.96));
+          if(left)reach(4.4,9.4,8.24,.15,-.74);
+          else{
+            reach(-6.71+5*inject,10.86-1.44*inject,8.24,0,.44);
+            joint('injector',tx,ty,tz+1.4,angle,0,(inject-1)*.44)
+          }
+        }else if(left){
+          reach(6.35-.76*wind,6.9+.7*wind,7.44,.24,-.26);
+          joint(k==='med'?'salve':'pouch',tx-.2,ty+2.82*b,tz+.6,angle+.23,0)
+        }else{
+          reach(-1.3+3.5*wind-1.62*press,9.6+1.43*wind+press,8.85+wind-.75*press,.49,.37-.53*press);
+          joint('dressing',tx,ty+1.52*b,tz+1.26,angle,-.25,.42-.84*press)
+        }
+        if(left&&!repair&&!opt.steady&&b>.75){
+          const a=t/.91,side=floor(a)%2?1:-1,r=a%1;
+          joint('aidCross',side*(11.2+2.15*r),11+13*r,3.3,0,0,0,b*sin(Math.PI*r))
+        }
+      }else if(terraform&&!left){
+        const aim=ease(work,0,.25)*(1-ease(work,.62,1));
+        const kick=ease(work,.39,.53)*(1-ease(work,.53,.87));
+        tx=-9.2+2.2*aim;ty=8.5+lift+air+1.45*aim+1.5*kick;
+        tz=5.5-step*1.4+1.9*aim-3.1*kick;
+        // Aim the bore (2.8 units above the grip) at the selected block face.
+        const forward=max(1,(opt.terrainAim?.reach??2)*16.9-tz);
+        const up=(opt.terrainAim?.height??0)*16.9-ty,run=Math.hypot(tx,forward);
+        const distance=Math.hypot(run,up),yaw=-.2*(1-aim)+Math.atan2(-tx,forward)*aim;
+        const pitch=-.24*(1-aim)+(Math.atan2(up,run)-Math.asin(2.8/distance))*aim+.25*kick;
+        pitchHand=pitch*.72;
+        joint('terraform',tx,ty,tz,angle+yaw,pitch);
+        if(work>=.25&&work<.42){
+          const p=(work-.25)/.17,z=12.7+min(9,max(0,distance-13))*p;
+          const out=cos(pitch)*z-2.8*sin(pitch);
+          joint('terrainPulse',tx+out*sin(yaw),ty+sin(pitch)*z+2.8*cos(pitch),
+            tz+out*cos(yaw),angle+yaw,pitch,0,.65+sin(p*Math.PI)*.42)
+        }
+      }else if(drilling){
         // Both grips move with the housing. The cutter rotates about its own shaft.
         const pitch=(opt.drillPitch??-.28)*feed;
         tx=sign*3.7;ty=9.3+lift+dip+.11*feed*sin(work*124);
@@ -1256,17 +1491,37 @@ function draw(ctx,skin,x,y,opt={}){
       }else if(swingTool){
         tx+=1.64*strike;ty+=3.2*wind+dip;tz+=3.9*wind-4.88*strike
       }else if(water&&!left){
-        tx=-9.1+4.7*strike;ty=9.75+lift+air+1.8*wind+4.6*strike;tz=4.9-step*1.38-2*wind+4.9*strike;
-        const tilt=-.02+.28*wind-.74*strike,dir=-.75+.97*strike;
+        const reach=opt.waterReach==null?0:max(.52,opt.waterReach);
+        let tilt,dir;
+        if(reach){
+          // Farmers raise the can first, then tip it more steeply over a near plot.
+          const up=ease(work,.01,.31)*(1-ease(work,.8,1));
+          const tip=ease(work,.19,.36)*(1-ease(work,.75,.96));
+          tx=-9.1+1.2*up;ty=9.75+lift+1.8*wind+6.7*up;tz=4.9-2*wind+(6*reach-5)*up;
+          tilt=-.02+.28*wind-(1.14-.49*reach)*tip;dir=-.75+1.35*up
+        }else{
+          tx=-9.1+4.7*strike;ty=9.75+lift+air+1.8*wind+4.6*strike;tz=4.9-step*1.38-2*wind+4.9*strike;
+          tilt=-.02+.28*wind-.74*strike;dir=-.75+.97*strike
+        }
         pitchHand=tilt*.6;
         // The glove grips the back loop. Rotate the can and nozzle together.
         const offset=3*cos(tilt)+2*sin(tilt),base=ty-2*cos(tilt)+3*sin(tilt);
         joint('water',tx+sin(dir)*offset,base,tz+cos(dir)*offset,angle+dir,tilt);
-        if(work>.39&&work<.85)for(let j=0;j<6;j++){
+        const nozzle=offset+9.9*cos(tilt)-1.35*sin(tilt);
+        const height=base+9.9*sin(tilt)+1.35*cos(tilt);
+        if(reach&&work>.35&&work<.86){
+          // A tile spans about 16.9 rig units. The leading drop lands at .52.
+          const x=tx+nozzle*sin(dir),z=tz+nozzle*cos(dir);
+          for(let j=0;j<17;j++){
+            const p=(work-.35)/.17-j/8;
+            if(p<0||p>=1)continue;
+            joint('drop',x+p*((j%3-1)*2.1-x),height*(1-p*(.3+.7*p)),
+              z+p*(16.9*reach-z+sin(j*7)*1.45),angle,0)
+          }
+        }else if(!reach&&work>.39&&work<.85)for(let j=0;j<6;j++){
           const p=((work-.39)*3.7+j/6)%1;
           if(p>(work-.39)*5||p<(work-.7)*5)continue;
-          const out=offset+9.9*cos(tilt)-1.35*sin(tilt)+p*2.6;
-          const height=base+9.9*sin(tilt)+1.35*cos(tilt);
+          const out=nozzle+p*2.6;
           joint('drop',tx+out*sin(dir)+(j%3-1)*p*3,height*(1-p*p),tz+out*cos(dir)+sin(j*7)*1.5*p,angle,0)
         }
       }else if(sow&&!left){

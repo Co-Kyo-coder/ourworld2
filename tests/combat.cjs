@@ -5,6 +5,7 @@ global.window = global;
 require('../src/raster.js');
 require('../src/attacks.js');
 require('../src/world.js');
+require('../src/damage.js');
 require('../src/combat.js');
 
 const actor = (x,z) => ({x,z,hp:100,maxHp:100,dx:1,dz:0,inv:0});
@@ -26,7 +27,7 @@ for(const [theme,hp] of [['snow',[55,60,168]],['forest',[44,48,134]],['lab',[44,
   const c=Combat.create({w:10,h:10,theme,enemies});
   assert.deepEqual(c.enemies.map(e=>e.maxHp),hp);
   assert.equal(Combat.spawn(c,4,1).hp,hp[0],'alarm reinforcements use the same balance');
-  assert.equal(Combat.spawn(c,5,1,'frostEye').hp,920)
+  assert.equal(Combat.spawn(c,5,1,'frostEye').hp,1440)
 }
 function run(c,env,frames=1) {
   for(let i=0;i<frames;i++) {
@@ -37,6 +38,70 @@ function run(c,env,frames=1) {
       assert(!env.solid(a.x,a.z), 'solid cell entered');
     }
   }
+}
+
+// The same stage applies to deployed enemies, alarms and restored encounters.
+// Co-op HP and the snow bonus remain independent of the stage.
+for(const stage of [1,2,3]){
+  const hp=1.3**(stage-1),damage=1.2**(stage-1);
+  assert.deepEqual(Combat.stageStats(stage),{hp,damage});
+  const c=Combat.create({stage,w:10,h:10,theme:'snow',enemies:[{kind:'frostEye',x:4,z:4}]},true);
+  assert.equal(c.enemies[0].hp,Math.round(1440*hp)*1.5);
+  assert.equal(Combat.spawn(JSON.parse(JSON.stringify(c)),8,8).hp,Math.round(44*1.25*hp));
+  const env=user(4,5.3);
+  run(c,env,95);assert.equal(env.player.hp,100-Math.round(48*damage));
+  const field=Combat.create({stage,w:10,h:10}),actor=user(4,5);
+  const crab=Combat.spawn(field,4,4);
+  assert.equal(crab.maxHp,Math.round(44*hp));
+  run(field,actor,50);assert.equal(actor.player.hp,100-Math.round(10*damage));
+}
+{
+  const c=arena();delete c.stage;
+  const env=user(4,5);
+  assert.equal(Combat.spawn(c,4,4).maxHp,44);
+  run(c,env,50);assert.equal(env.player.hp,90,'legacy combat snapshots use stage one')
+}
+for(const [kind,distance,skill,trophy,n] of [
+  ['stag',3.5,'dash','pelt',3],['stag',1,'bite','pelt',3],['sawbot',2.5,'sweep','iron',2],
+  ['thornboar',1.8,'maul','fang',2],['thornboar',4,'dash','fang',2],
+  ['reaper',4.8,'barrage','core',1],['tern',3.5,'dash','plume',3],['reefcrab',2.7,'pincer','carapace',5]
+]){
+  let c=Combat.create({stage:2,w:10,h:10,enemies:[{kind,x:4,z:2}]});
+  const env=user(4,2+distance);
+  run(c,env,28);
+  const q=c.enemies[0].charge;
+  assert.equal(q.skill,skill,kind);assert.equal(env.player.hp,100);
+  if(kind==='reefcrab')assert.equal(q.marks.length,2);
+  if(kind==='reaper'){
+    for(let t=0;t<60&&!c.shots.length;t++)run(c,env);
+    assert.equal(c.shots.length,5);assert(c.shots[0].dx*c.shots.at(-1).dx<0)
+  }
+  // Restore mid-tell or with a fan of projectiles in flight.
+  c=JSON.parse(JSON.stringify(c));
+  for(let t=0;t<120&&env.player.hp===100;t++)run(c,env);
+  assert.equal(env.player.hp,100-Math.round(Combat.types[kind].damage*1.2),kind);
+  const e=c.enemies[0];
+  if(kind==='tern'){
+    run(c,env,14);
+    assert(e.z>env.player.z+.75,'dive passes the target');
+  }
+  e.hp=1;Combat.poison(e);e.poisonNext=0;run(c,env);
+  assert.equal(env.drops[0][trophy],n,kind+' trophy')
+}
+for(const [kind,part,n] of [['sawbot','bearing',2],['reaper','sealRing',1],['reefcrab','conch',1]]){
+  assert.equal(World.monsterDrop(kind,()=>.1)[part],n)
+}
+// A neighbouring plateau can be visible but separated by an impassable
+// edge. Paint the same boundary that blocks the rush, sweep or projectile.
+for(const kind of ['stag','sawbot','reaper']){
+  const c=Combat.create({stage:2,w:10,h:10}),e=Combat.spawn(c,4,2,kind);
+  e.charge={skill:Combat.types[kind].skill,total:1,left:.3,distance:5};
+  const solid=()=>false;
+  solid.connected=(x,z,u,v)=>(z<3.5)===(v<3.5);
+  const ctx={save(){},restore(){},fillRect(){}};
+  const points=[];
+  Combat.drawFX(ctx,c,(x,z)=>{points.push(z);return [x,z]},0,()=>true,solid);
+  assert(points.length>0&&points.every(z=>z<3.5),kind+' warning crossed a cliff')
 }
 
 // The archive guardian locks the cast when it starts. Running out, dashing
@@ -50,7 +115,7 @@ for(const defense of ['none','move','dash','cover']){
   if(defense==='dash')env.player.inv=1;
   if(defense==='cover')env.solid=(x,z)=>z>4.4&&z<4.9;
   run(c,env,55);
-  assert.equal(env.player.hp,defense==='none'?72:100);
+  assert.equal(env.player.hp,defense==='none'?52:100);
   assert.equal(e.lastSkill,'nova');
 }
 {
@@ -94,7 +159,7 @@ for(const defense of ['none','move','dash','cover']){
   env.player.x=1;
   run(c,env,60);
   assert.equal(env.player.hp,100,'the locked position stays behind');
-  assert.equal(env.partner.player.hp,78,'the other player is hit once');
+  assert.equal(env.partner.player.hp,59,'the other player is hit once');
   for(let i=0;!c.shots.length&&i<110;i++)run(c,env);
   assert.equal(c.shots.length,7,'overload widens the volley');
   assert.equal(env.sounds.filter(s=>s==='overload').length,1);
@@ -144,7 +209,7 @@ for(const spell of ['wisp','sentinel','slime']){
   assert.equal(env.player.shield,40);assert.equal(mate.player.shield,40);
   assert.equal(env.player.mana,43);
   const e=Combat.spawn(c,1,2);e.dx=0;e.dz=-1;e.charge={left:.01,total:.01,distance:1};
-  run(c,env);assert.equal(env.player.shield,31);assert.equal(env.player.hp,85);
+  run(c,env);assert.equal(env.player.shield,30);assert.equal(env.player.hp,85);
 }
 // A weapon may override its type. An unfamiliar type uses the first three tags.
 {

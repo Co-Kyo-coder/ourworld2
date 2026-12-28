@@ -6,7 +6,18 @@ window.Ground=(()=>{
  const grass=[0x78ac47,0x85b94d,0x8fc350,0x98c954,0x9fcf5c,0xa5d45b,0xafd966,0xbadc68];
  const ice=[0xbecfe6,0xc9d9ed,0xd6e5f5,0xdeedfb,0xe4f2ff,0xeaf6ff,0xeff9ff,0xf6fdff];
  const packed=[0x8da6c8,0x9fb8d6,0xaac2dd,0xb1c9e3,0xb7cde7,0xbdd3eb,0xc4d9ef,0xcfe1f5];
+ const soilColors={dirt:[0x985838,0xa96a3f,0xd6975e,0xc6804c],wet:[0x593636,0x663e34,0x90533a,0x754237]};
+ const soak=new Map(soilColors.dirt.map((c,i)=>[pix(c)>>>0,pix(soilColors.wet[i])]));
  const earth=[0xb97d44,0xce9651,0xdca75d,0xe4b264,0xeab96b,0xedc277,0xf1cb81,0xf7d680];
+ const landPalettes={
+   goldrealm:{base:[0x32444a,0x3e554c,0x506349,0x637443,0x6a8048,0x76904f,0x8c9757,0xa6a75c],
+     lane:[0x6d4551,0x805451,0x956253,0xa57753,0xb79060,0xc69e6d,0xd9b478,0xe3c27e]},
+   timberland:{base:[0x827334,0x92843b,0xa29840,0xaba248,0xb4ab50,0xc0b454,0xccba59,0xd7c461],
+     lane:[0x89553a,0x9f6342,0xb47a4d,0xc38654,0xcf975f,0xdaaa6e,0xe6b578,0xf1ca89]},
+   windfarm:{base:[0x829a36,0x93a03d,0xa3b143,0xaebf4b,0xbcc85b,0xc5d062,0xccd972,0xd4dd7d],lane:earth},
+   whitebay:{base:[0x529250,0x61a856,0x68b458,0x73c464,0x7dcc71,0x88d375,0x93de7c,0xa4e986],
+     lane:[0x986749,0xb68054,0xc69164,0xcea372,0xd9ad7b,0xe4b981,0xeabb88,0xf2c793]}
+ };
  // Use the same translucent silhouette for terrain and foreground props.
  function silhouette(pixels,i,size){
    const edge=!pixels[i+1]||!pixels[i-1]||!pixels[i+size]||!pixels[i-size];
@@ -129,22 +140,42 @@ window.Ground=(()=>{
        }
      }
    }
-   return {paint,actor,covers,beginCloseUp}
+   return {paint,actor,covers,beginCloseUp,heights}
  }
  // Store texture samples in world space once. A camera turn only changes
  // the projection of these samples and the visible faces in the viewport.
  const T=24,Y=Iso.Y,ceil=Math.ceil,seas=new WeakMap();
- function shore(w,snow){
+ const {seaLevel}=World,{landmarkShadow,lightMap,sunlight}=Lighting;
+ // When a house is moved or an inland block dug out, the coastline
+ // normally does not change. Compare occupied cells, including offshore
+ // fill at sea level, before rebuilding the full water distance field.
+ const homeSeas=new WeakMap();
+ function homeShore(w,s){
+   const bounds=World.bounds(w),{left,top,width,height}=bounds;
+   const previous=homeSeas.get(s),mask=new Uint8Array(width*height);
+   for(const t of w.tiles){
+     if(t.base!==null||w.get(t.x,t.z).includes(0))mask[(t.z-top)*width+t.x-left]=1
+   }
+   if(previous&&left===previous.left&&top===previous.top&&width===previous.width&&height===previous.height&&
+      mask.every((value,i)=>value===previous.mask[i]))return previous.sea;
+   const sea=shore(w,false,bounds,mask);
+   homeSeas.set(s,{...bounds,mask,sea});
+   return sea
+ }
+ function shore(w,snow,bounds,mask){
    if(w.theme==='lab')return {x0:0,z0:0,W:0,L:0,SEA:1,deep:pix(0x080d17),effects:[]};
    if(w.map&&seas.has(w.map))return seas.get(w.map);
    const SEA=w.home?10:5;
-   const {left,top,width,height}=World.bounds(w);
+   const {left,top,width,height}=bounds||World.bounds(w);
    const margin=7.5,x0=left-margin,z0=top-margin;
    const W=round((width-1+2*margin)*SEA),L=round((height-1+2*margin)*SEA);
    const water=(snow?[0xf4feff,0x9bdbef,0x68afcf,0x4696bf,0x297aa8,0x236895,0x185582]:
      [0xfffce0,0x9ef3da,0x69e3cf,0x3accc5,0x1cb8bf,0x11a4b6,0x138fad]).map(pix);
    const dist=new Uint16Array(W*L).fill(600),color=new Uint32Array(W*L),effects=[];
    for(const t of w.tiles){
+     // Only a block crossing the waterline displaces the sea. Excavated
+     // inland tiles stay dry even when their floor lies below sea level.
+     if(mask&&!mask[(t.z-top)*width+t.x-left])continue;
      const x=round((t.x-.5-x0)*SEA),z=round((t.z-.5-z0)*SEA);
      for(let j=z;j<z+SEA;j++)dist.fill(0,j*W+x,j*W+x+SEA)
    }
@@ -189,7 +220,7 @@ window.Ground=(()=>{
      }
      return out
    }
-   const result={W,L,x0,z0,color,effects:w.home?effects:[],nearby,deep:water[6],SEA};
+   const result={W,L,x0,z0,color,water:w.home?dist:null,effects:w.home?effects:[],nearby,deep:water[6],SEA};
    if(w.map)seas.set(w.map,result);
    return result
  }
@@ -201,10 +232,19 @@ window.Ground=(()=>{
    return [.5*(1-t)**2,.5+t*(1-t),.5*t*t]
  });
  const sill=t=>t.kind==='planks'||t.kind==='clinicTile'||t.kind==='guide';
+ // Buried finishes still paint exposed sides, but cannot spill their
+ // path or sand fringe onto the grass at the foot of the column.
+ function exposedFinish(w,x,z,y){
+   const kind=w.home&&w.finish?.(x,z,y);
+   return kind&&!w.get(x,z)?.includes(y+1)?kind:undefined
+ }
  function roadSamples(w,x,z,y){
+   const slope=!w.home&&w.tile(x,z)?.incline;
    function road(i,j){
      const t=w.home?w.byCell[key(i,j)]:w.tile(i,j);
-     if(t?.y!==y)return 0;
+     const finish=exposedFinish(w,i,j,y);
+     if(finish)return +(finish==='path');
+     if(!t||t.y!==y&&!slope&&!t.incline)return 0;
      if(t.kind==='snowpath'||t.kind==='path'||t.kind==='bridge')return 1;
      return w.theme==='snow'&&sill(t) ? .8 : 0
    }
@@ -234,14 +274,13 @@ window.Ground=(()=>{
  }
  // The snow blown onto the deck has the same colour and degree of
  // compaction as the approach. Sample both from the same world coordinates.
- function pathColor(snow,coverage,{r,rn,fine,band},shore,dx,dz){
-   const base=snow?ice:grass,path=snow?packed:earth;
+ function pathColor(snow,coverage,{r,rn,fine,band},shore,dx,dz,palette){
+   const base=palette?palette.base:snow?ice:grass,path=palette?palette.lane:snow?packed:earth;
    const tone=band*.85+(fine-.5)*1.4+(rn-.5)*.9;
    let col=base[r<.018?0:max(1,min(7,floor(4.2+tone)))];
    if(shore){
      const n=shore[abs(dx)>abs(dz)?(dx>0?0:1):(dz>0?2:3)],t=.5-max(abs(dx),abs(dz));
-     if(!n&&t<.055)col=0x628f45;
-     if(n?.kind==='sand'&&t<.04+rn*.1+band*.03)col=0xffe5a1
+     if(n==='sea'&&t<.055)col=0x628f45;
    }
    if(coverage<=.04)return col;
    const wear=coverage+band*.036+(fine-.5)*.14+(rn-.5)*.11+(r-.5)*.09;
@@ -472,12 +511,49 @@ window.Ground=(()=>{
    }
    return mix>.28?rn<.065?0xa99763:0x8bb34d:base
  }
+ // Distance from water in whole tiles. Interpolate it like path coverage so
+ // the high-tide line stays continuous around inlets and under camera turns.
+ const beaches=new WeakMap();
+ function sandBanks(map){
+   if(beaches.has(map))return beaches.get(map);
+   const {grid,w,h}=map,d=new Uint8Array(w*h);
+   for(let j=0,n=0;j<h;j++)for(let i=0;i<w;i++,n++){
+     if(grid[j][i]!=='~')d[n]=1+min(i?d[n-1]:0,j?d[n-w]:0,6)
+   }
+   for(let j=h-1,n=d.length-1;j>=0;j--)for(let i=w-1;i>=0;i--,n--){
+     d[n]=min(d[n],1+(i<w-1?d[n+1]:0),1+(j<h-1?d[n+w]:0))
+   }
+   beaches.set(map,d);
+   return d
+ }
+ // Only cache raw, immutable terrain. Blended joins use a private copy
+ // and watered plots have their own mutable textures. At most 9 MiB of
+ // pixel data can survive a rebuild, even after repeated digging.
+ const homeTiles=new Map();
+ function rememberTile(id,tex){
+   if(homeTiles.size>=4096)homeTiles.delete(homeTiles.keys().next().value);
+   homeTiles.set(id,tex)
+ }
  function fieldTexture(w,cell,damage){
-   const {x,z,y,kind}=cell,tex=new Uint32Array(T*T),noise={};
+   const {x,z,y,kind}=cell;
    const rock=kind==='glacier'||kind==='crag',snow=w.theme==='snow';
    const road=rock?null:roadSamples(w,x,z,y);
+   let tileId;
+   if(w.home){
+     // Nine path samples, the painted centre and four exposed sea edges
+     // completely determine the grassy texture at this layer.
+     let bits=+cell.paintedPath;
+     for(const value of road)bits=bits*2+value;
+     for(const edge of cell.edge)bits=bits*2+(edge==='sea');
+     tileId=cell.layerKey+':'+bits;
+     const cached=homeTiles.get(tileId);
+     if(cached)return cached
+   }
+   const tex=new Uint32Array(T*T),noise={};
+   const tile=!w.home&&w.tile(x,z),incline=tile?.incline;
    const trail=kind==='grass'&&!w.home&&w.tile(x,z)?.footpath;
    const transition=!w.home&&!rock&&verge(w,x,z);
+   const palette=landPalettes[w.map?.id],banks=cell.bank;
    let frozen,shadow,cracks;
    if(snow&&!rock){
      const tiles=[],shade=[];
@@ -489,7 +565,7 @@ window.Ground=(()=>{
        frozen=tiles;shadow=shade;cracks=damage.get(x+z*65536)
      }
    }
-   const shore=w.home&&[w.byCell[key(x+1,z)],w.byCell[key(x-1,z)],w.byCell[key(x,z+1)],w.byCell[key(x,z-1)]];
+   const shore=w.home&&cell.edge;
    for(let j=0,i=0;j<T;j++){
      const dz=(j+.5)/T-.5;
      const [a,b,c]=weights[j];
@@ -498,7 +574,8 @@ window.Ground=(()=>{
      const right=road&&a*road[2]+b*road[5]+c*road[8];
      for(let k=0;k<T;k++,i++){
        const dx=(k+.5)/T-.5;
-       const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,y);
+       const height=incline?y+incline.grade*(incline.run.dx*dx+incline.run.dz*dz):y;
+       const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,height);
        if(rock){
          const vein=band*.65+rn+fine*.45;
          tex[i]=pix(snow?(vein<-.7?0x7289a8:vein<-.36?0x96b4d0:vein<.2?0xc2def0:vein<.78?0xe2f5ff:0xf7fdff):
@@ -506,7 +583,36 @@ window.Ground=(()=>{
          continue
        }
        const [l,m,h]=weights[k],coverage=left*l+mid*m+right*h;
-       let col=pathColor(snow,coverage,noise,shore,dx,dz);
+       // Give an isolated painted path a dirt centre while keeping the same
+       // spline value on either side of its boundary with grass.
+       const centre=cell.paintedPath?min(1,1.6-3.2*max(abs(dx),abs(dz))):0;
+       let wear=max(coverage,centre);
+       if(incline){
+         // A meandering compressed centre, with windblown shoulders. Fade
+         // back into the original path at both ends of the flight.
+         const {run,i,j}=incline,{width,length}=run;
+         const along=i+.5+dx*run.dx+dz*run.dz;
+         const across=j+floor(width/2)+.5+dz*run.dx-dx*run.dz-width/2;
+         const drift=abs(across+.16*sin(along*1.37+run.x)+band*.065);
+         const bank=max(0,min(1,(drift-width*.5+.69)*1.54));
+         const weight=min(1,along*1.4,(length-along)*1.4);
+         wear+=weight*(max(wear,snow?.62:.56)*(1-bank*.87)-wear)
+       }
+       let col=pathColor(snow,wear,noise,shore,dx,dz,palette);
+       if(banks){
+         const dist=weight(banks,a,b,c,l,m,h),d=dist+.28*band+.32*(fine-.5)+.35*(rn-.5);
+         const foam=dist+.13*band+.15*(fine-.5);
+         const sand=foam<1?0xe4c298:foam<1.13?0xf4d7a8:r<.018?0xd5af81:r>.97?0xfffff1:
+           band+fine<-.23?0xf7debb:rn<.28?0xffebc4:0xfff2d1;
+         col=blend(col,sand,min(1,(4.85-d)*1.28)*(1-.83*wear))
+       }
+       if(cell.crop){
+         // Broad sunlit crowns alternate with narrow furrows of bare earth.
+         const edge=abs(dx+.026*band+.06*(rn-.5));
+         const soil=edge>.445?0x8a5738:edge>.365?0xb47337:edge>.3?0xd59732:
+           r<.063?0xc68527:r>.945?0xffef9d:band+fine<-.4?0xdba038:rn<.39?0xf3b93e:0xfbc950;
+         col=blend(soil,col,wear)
+       }
        if(transition){
          const f=weight(transition,a,b,c,l,m,h);
          if(f>.015)col=wornEdge(snow,f,x+dx,z+dz,noise,col)??(snow?0x716976:0xb6a67a)
@@ -553,15 +659,99 @@ window.Ground=(()=>{
            col=blend(col,blend(rim,blue,(cover-.65)*3.05),(cover-.12)*4.3)
          }
        }
+       if(incline?.run.kind==='stairs')col=treadColor(tile,w.theme,dx,dz,col,noise);
        tex[i]=pix(col)
      }
    }
+   if(tileId)rememberTile(tileId,tex);
    return tex
  }
- function textures(w,cut,s,tiles=w.tiles,atlas=null,objects=w.objects,damage){
-   const cells=[null],deco=[],walls=[],snow=w.theme==='snow',port=w.map?.id==='tideport';
-   const grove=new Set(),clear=new Set(),noise={};
-   for(const o of objects){
+ // Work in world texels, before projection or lighting. Mix only touching
+ // treads, leaving the actual block IDs and cliff silhouettes untouched.
+ function mixPair(a,i,b,j,f){
+   // Both texels are opaque. Strip alpha before mixing the packed channels.
+   const l=a[i]&0xffffff,r=b[j]&0xffffff;
+   a[i]=0xff000000|blend(l,r,f);
+   b[j]=0xff000000|blend(r,l,f)
+ }
+ function softenJoins(w,cells,atlas){
+   const tops=new Map(),half=T/2;
+   for(let i=1;i<cells.length;i++){
+     const cell=cells[i];
+     if(cell.id===i&&cell.kind!=='dirt'&&cell.kind!=='wet')tops.set(cell.layerKey,cell)
+   }
+   function writable(c){
+     // Keep the raw texture pristine for later changes to neighbouring tiles.
+     if(!c.mixed){
+       let raw=atlas.get(c.layerKey);
+       if(!raw){raw=fieldTexture(w,c);atlas.set(c.layerKey,raw)}
+       c.tex=raw.slice();c.mixed=true;
+       if(c.tread)cells[c.id+1].tex=c.tex
+     }
+     return c.tex
+   }
+   function join(a,b,alongX){
+     if(!b||a.kind===b.kind)return;
+     // Grass and earth paths already share one continuous coverage function.
+     if(fieldKinds.has(a.kind)&&fieldKinds.has(b.kind))return;
+     const da=alongX?1:T,step=alongX?T:1;
+     for(const sign of [-1,1]){
+       const t=sign*.25;
+       const ha=w.surface(a.x+(alongX ? .25 : t),a.z+(alongX ? t : .25),a.y);
+       const hb=w.surface(b.x+(alongX ? -.25 : t),b.z+(alongX ? t : -.25),b.y);
+       if(ha!==hb)continue;
+       const left=writable(a),right=writable(b),start=sign<0?0:half;
+       for(let j=start;j<start+half;j++){
+         const q=j*step,noise=(H(a.x*T+(alongX?T:j),a.z*T+(alongX?j:T),81)-.5)*.10;
+         for(let d=0;d<3;d++){
+           mixPair(left,q+(T-1-d)*da,right,q+d*da,.44-.115*d+noise)
+         }
+       }
+     }
+   }
+   for(const cell of tops.values()){
+     const {x,z,y}=cell;
+     join(cell,tops.get(World.finishKey(x+1,z,y)),true);
+     join(cell,tops.get(World.finishKey(x,z+1,y)),false)
+   }
+ }
+ // Continue the surface under the stairs. Wind fills the outer treads
+ // with snow, while wear exposes stone towards the centre of park steps.
+ function treadColor(tile,theme,u,v,base,{band,rn,fine}){
+   const {run,i,j}=tile.incline,{dx,dz,width}=run;
+   const s=i+.5+u*dx+v*dz,t=j+floor(width/2)+.5+v*dx-u*dz;
+   const edge=min(t,width-t)+band*.09+(fine-.5)*.19;
+   const nose=s*2%1;
+   const snow=theme==='snow',lab=theme==='lab';
+   if(snow){
+     const fill=blend(base,0xe6f3fa,(.57-edge)*1.7);
+     if(edge<.18)return fill;
+     if(nose<.12)return blend(fill,0xf4fcff,rn*.45+.34);
+     if(nose>.85)return blend(fill,0x7794b3,.31+fine*.31);
+     return fill
+   }
+   if(!lab){
+     const seam=(t+floor(2*s)*.5)%1.5;
+     const stone=seam<.045?0x69736d:band<-.8?0x909987:rn<.35?0xa5a69b:0xb1b4a8;
+     const park=tile.kind==='grass';
+     base=blend(base,stone,park?(edge-.06)*2.4:tile.kind==='avenue'?.64:.26);
+     if(park&&edge<.3)return base
+   }
+   return nose<.12?blend(base,lab?0xafd5dc:0xe3dbc7,.57):
+     nose>.88?blend(base,lab?0x223c50:0x58605b,.52):base
+ }
+ function edgeHeight(t,u,v,base){
+   if(!t?.incline)return base;
+   const {run,grade}=t.incline,d=u*run.dx+v*run.dz;
+   return t.y+grade*(run.kind==='stairs'?(d<0?0:.5):d)
+ }
+ function textures(w,cut,s,tiles=w.tiles,atlas=null,objects=w.objects,damage,base){
+   const cells=[null],walls=[],dry=[],snow=w.theme==='snow',port=w.map?.id==='tideport';
+   let deco=[],column;
+   const details=[deco],columns=w.home?new Map():null;
+   const woodland=w.map?.id==='timberland',beach=w.map?.id==='whitebay'&&sandBanks(w.map);
+   const grove=base?.grove||new Set(),clear=base?.clear||new Set(),noise={};
+   if(!base)for(const o of objects){
      const tree=o.kind==='pine'||o.kind==='apple',x=round(o.x),z=round(o.z);
      if(o.portrait==='yu')deco.push({x:x+1,z:z+1,y:o.y,kind:'herb2',v:2,scale:.76});
      const range=tree?2:w.home?1:o.loot||o.kind==='exit'?1:0;
@@ -569,7 +759,7 @@ window.Ground=(()=>{
        const t=w.home?w.byCell[key(i,j)]:w.tile(i,j);
        if(!t)continue;
        if(tree&&(x!==i||z!==j))grove.add(t);
-       else if(!w.home||World.overlaps(i,j,'tile',o))clear.add(t)
+       else if(!w.home||w.intersects(i,j,'tile',o))clear.add(t)
      }
    }
    // A sideways extension can leave an open gap. Keep the floor below it
@@ -589,33 +779,79 @@ window.Ground=(()=>{
    let highest=-Infinity;
    for(const tile of tiles){
      let {x,z,kind}=tile,y=tile.layer??w.visible(x,z,cut);if(y==null)continue;
+     if(w.home&&tile.layer==null){
+       column={first:cells.length,wall:walls.length,group:details.length};
+       columns.set(tile,column);
+       details.push(deco=[])
+     }
      highest=max(highest,y);
      if(y<0||y<tile.y)kind='rock';
+     const natural=kind,finish=w.home&&w.finish?.(x,z,y);
+     if(finish)kind=finish;
      const soil=w.home?s.plots[key(x,z)]:null;
-     if(soil&&soil.y===y)kind=soil.water?'wet':'dirt';
+     if(soil&&soil.y===y)kind='dirt';
      const id=cells.length;
+     const shape=w.home&&w.shape?.(x,z,y),stair=shape&&World.stairDirs[shape];
      const deck=port&&timber(tile);
-     const sideMaterial=deck?'jetty':port&&kind==='quaypath'?'masonry':kind;
+     const bank=beach&&!y&&(kind==='grass'||kind==='path')&&beach[x+z*w.map.w];
+     const sideMaterial=bank&&bank<4?'sand':deck?'jetty':port&&['quaypath','avenue'].includes(kind)?'masonry':
+       w.theme==='lab'?'bulkhead':snow&&y>0&&['snow','snowpath'].includes(kind)?'glacier':kind;
+     const riser=snow?'snowStep':w.theme==='lab'?'steelStep':'paving';
      const edge=[];
      let mask=0;
      for(const [mx,mz] of [[1,0],[-1,0],[0,1],[0,-1]]){
        const adjacent=w.visible(x+mx,z+mz,cut);
-       const adj=adjacent??min(-.57,y-.56);
        const neighbour=w.home?w.byCell[key(x+mx,z+mz)]:w.tile(x+mx,z+mz);
-       const n=neighbour?.kind||'sea';
+       const n=exposedFinish(w,x+mx,z+mz,y)||neighbour?.kind||'sea';
        edge.push(n);
        if(kind==='rug'||kind==='wall'||kind==='bridge')mask=mask*2+(n===kind?0:1);
        if(w.home){
          const col=w.get(x,z),other=w.get(x+mx,z+mz);
+         // A block placed offshore can cover water without filling the
+         // column below it. Never expose the bank down to bedrock there.
+         const shoreEdge=adjacent==null||neighbour.base===null;
          for(let h=y;col.includes(h);h--){
-           if(adjacent!=null&&h<=adjacent&&other.includes(h))continue;
-           const top=h,bottom=adjacent==null?max(adj,h-1):h-1;
-           if(top<=bottom)continue;
-           walls.push({x:x+mx*.5,z:z+mz*.5,mx,mz,top:top*Y,bottom:bottom*Y,id,kind:h<0?'rock':sideMaterial,level:h})
+           const touching=adjacent!=null&&h<=adjacent&&other.includes(h);
+           const neighbourShape=touching&&w.shape?.(x+mx,z+mz,h);
+           if(touching&&!neighbourShape)continue;
+           const bottom=shoreEdge?max(seaLevel,h-1):h-1;
+           if(h<=bottom)break;
+           // A finish belongs to one block, including when its top is buried.
+           const side=h===y?kind:w.finish?.(x,z,h)||(h<0?'rock':natural);
+           const wall={x:x+mx*.5,z:z+mz*.5,mx,mz,id,kind:side,level:h};
+           if(!neighbourShape&&!(h===y&&shape)){
+             walls.push({...wall,top:h*Y,bottom:bottom*Y});
+             continue
+           }
+           // A stair can expose only half of a neighbour's side. Sample
+           // both sides of the shared edge at the centre of each half.
+           for(const t of [-.25,.25]){
+             const a=wall.x+t*abs(mz),b=wall.z+t*abs(mx);
+             const high=w.surface(a-mx*.25,b-mz*.25,h);
+             const low=neighbourShape?w.surface(a+mx*.25,b+mz*.25,h):bottom;
+             if(high>low)walls.push({...wall,top:high*Y,bottom:low*Y,start:t-.25,end:t+.25})
+           }
          }
          continue
        }
        // The near lip can become lower than its neighbour in the mine cutaway.
+       const adj=adjacent??min(seaLevel,y-.56);
+       if(tile.incline||neighbour?.incline){
+         if(tile.incline&&tile.incline.run===neighbour?.incline?.run&&
+            (tile.incline.run.kind==='ramp'||tile.incline.i===neighbour.incline.i))continue;
+         // Only exposed flanks need subdivision. End faces have constant height.
+         const along=t=>t?.incline&&(t.incline.run.dx*mz||t.incline.run.dz*mx);
+         const slices=along(tile)||along(neighbour)?T/2:1;
+         for(let k=0;k<slices;k++){
+           const start=k/slices-.5,end=(k+1)/slices-.5,t=(start+end)/2;
+           const a=t*abs(mz),b=t*abs(mx);
+           const high=edgeHeight(tile,a+mx*.5,b+mz*.5,y);
+           const low=edgeHeight(neighbour,a-mx*.5,b-mz*.5,adj);
+           if(high>low+1e-6)walls.push({x:x+mx*.5,z:z+mz*.5,mx,mz,top:high*Y,bottom:low*Y,id,
+             kind:tile.incline?.run.kind==='stairs'&&!along(tile)?riser:sideMaterial,start,end})
+         }
+         continue
+       }
        if(kind!=='promenade'&&!tile.cuts&&(adj<y||w.map?.mine&&y>0&&adj>0))walls.push({x:x+mx*.5,z:z+mz*.5,mx,mz,top:y*Y,bottom:adj*Y,id,kind:sideMaterial})
      }
      // Trim the corners of the last plank to the curved steel hull. Using
@@ -645,22 +881,59 @@ window.Ground=(()=>{
      const sink=paved&&H(x,z,713)<.035&&cracks&&!tile.road?.walk;
      const weed=paved&&H(x,z,318);
      const kerb=paved&&edge.map(e=>e===(tile.road?'quaypath':'avenue')?.5:3);
+     const layerKey=w.home?World.finishKey(x,z,y):null;
+     const incline=tile.incline,steps=incline?.run.kind==='stairs';
      let tex=null;
      if(!fieldKinds.has(kind)){
-       const tag=trim||landing||w.theme==='lab'||kind==='quaypath'||kind==='avenue'||kind==='bridge'||kind==='mine'||kind==='compass'||kind==='saloon'?tile:
+       const tag=w.home?layerKey:trim||landing||w.theme==='lab'||kind==='quaypath'||kind==='avenue'||kind==='bridge'||kind==='mine'||kind==='compass'||kind==='saloon'?tile:
          atlas&&kind+(kind==='rug'?tile.room?.role:tile.stripe||'')+':'+mask+':'+floor(H(x,z,19)*(mask?3:24));
-       tex=atlas?.get(tag);
+       const reusable=!w.home||kind!=='dirt'&&kind!=='wet';
+       if(reusable)tex=atlas?.get(tag);
+       const tileId=w.home&&reusable?layerKey+':'+kind:null;
+       if(!tex&&tileId)tex=homeTiles.get(tileId);
        if(!tex){
          tex=new Uint32Array(T*T);
          for(let j=0,i=0;j<T;j++)for(let k=0;k<T;k++){
            const dz=(j+.5)/T-.5;
            const f=landing?weight(landing.road,...weights[j],...weights[k]):transition&&weight(transition,...weights[j],...weights[k]);
-           tex[i++]=trim&&abs(z+dz-w.map.liner.z)>widths[k]-.075?0:sample((k+.5)/T-.5,dz,f)
+           const dx=(k+.5)/T-.5;
+           const color=trim&&abs(z+dz-w.map.liner.z)>widths[k]-.075?0:sample(dx,dz,f);
+           // pix swaps red and blue for the canvas buffer. Swap them back
+           // before applying local wear to an existing paving or steel tile.
+           tex[i++]=steps?pix(treadColor(tile,w.theme,dx,dz,pix(color&0xffffff)&0xffffff,noise)):color
          }
-         atlas?.set(tag,tex)
+         if(tileId)rememberTile(tileId,tex)
        }
+       if(reusable)atlas?.set(tag,tex)
      }
-     cells.push({x,z,y,plane:y,kind,tex,id});
+     const cell={x,z,y,plane:shape==='slab'?y-.5:y,kind,tex,id};
+     if(bank&&bank<=6){
+       cell.bank=[];
+       for(let j=z-1;j<=z+1;j++)for(let i=x-1;i<=x+1;i++)cell.bank.push(beach[i+j*w.map.w]||0)
+     }
+     if(incline){
+       const {run,grade}=incline,{dx,dz}=run;
+       if(steps){
+         cells.push({...cell,tread:{dx:-dx,dz:-dz}},{...cell,plane:y+grade*.5,tread:{dx,dz}});
+         walls.push({x,z,mx:-dx,mz:-dz,top:(y+grade*.5)*Y,bottom:y*Y,id,kind:riser,riser:true})
+       }else cells.push({...cell,ramp:{gx:dx*grade,gz:dz*grade}});
+       continue
+     }
+     if(w.home){
+       cell.layerKey=layerKey;
+       if(!tex){cell.edge=edge;cell.paintedPath=finish==='path'}
+     }
+     cells.push(cell);
+     if(stair){
+       // Both treads use one texture in block coordinates. Keep their
+       // integer layer for tools, and their own plane for depth and light.
+       const dx=-stair.dx||0,dz=-stair.dz||0;
+       cell.tread=stair;
+       cells.push({...cell,plane:y-.5,tread:{dx,dz}});
+       walls.push({x,z,mx:dx,mz:dz,top:y*Y,bottom:(y-.5)*Y,id,kind,level:y,riser:true})
+     }
+     if(column){column.end=cells.length;column.wallEnd=walls.length}
+     if(soil&&soil.y===y)dry.push({cell,soil,id:key(x,z)});
      function sample(dx,dz,coverage){
        const {r,rn,fine,band}=surfaceNoise(noise,x+dx,z+dz,y);
        const edgeDir=abs(dx)>abs(dz)?(dx>0?0:1):(dz>0?2:3);
@@ -722,8 +995,8 @@ window.Ground=(()=>{
            return pix(min(t,abs(dx),abs(dz))<.022?0x677778:0x9bacab)
          }
          case 'wet':case 'dirt':{
-           let wet=k==='wet',furrow=abs((dz+.5)*4%1-.5);
-           return pix(t<.058?(wet?0x593636:0x985838):furrow<.14?(wet?0x663e34:0xa96a3f):r<.12?(wet?0x90533a:0xd6975e):wet?0x754237:0xc6804c)
+           const furrow=abs((dz+.5)*4%1-.5);
+           return pix(soilColors[k][t<.058?0:furrow<.14?1:r<.12?2:3])
          }
          case 'rock':return pix(r<.07?0x676782:band<-.7?0x8a8794:rn<.18?0xb0a6a2:0x99939c);
          case 'bridge':{
@@ -788,9 +1061,9 @@ window.Ground=(()=>{
            const faded=r<.092||rn+.105*band<.181||wet< -2;
            if(lip<.14)return pix(lip<.056?0x344052:0x424d56);
            if(lip<.24&&lip>.16&&!faded)return pix(industrial?0xe2a952:0xdaceb1);
-           if(!q.junction){
-             if(q.walk&&margin>.36&&abs(u-round(u))<.47&&abs(v*1.67-round(v*1.67))<.31&&!faded)return pix(r<.19?0xc3c8b9:0xf4ebd0);
-             if(!q.walk&&q.r===2&&v<.074&&u%3.5<1.94&&!faded)return pix(0xffc665);
+           if(!q.junction&&!steps){
+             if(q.walk&&!incline&&margin>.36&&abs(u-round(u))<.47&&abs(v*1.67-round(v*1.67))<.31&&!faded)return pix(r<.19?0xc3c8b9:0xf4ebd0);
+             if((!q.walk||incline)&&q.r===2&&v<.074&&u%3.5<1.94&&!faded)return pix(0xffc665);
              if(lip<.5&&u%7>6.2)return pix(lip<.18||lip>.43||u*8%1<.39?0x344151:0x788489)
            }
            const shade=band*.12+.32*fine+.36*rn+.082*wet;
@@ -824,6 +1097,17 @@ window.Ground=(()=>{
            const bolt=abs(abs(dx)-.38)<.04&&abs(abs(dz)-.38)<.04;
            return pix(t<.035?0x263849:bolt?0xccdae1:k==='guide'&&seam<.055?0x60f7e6:
              t<.075?0x899dae:k==='guide'?0x397981:rn<.16?0x5b7389:0x627c92)
+         }
+         case 'paving':{
+           // Offset alternate courses by half a stone. Local coordinates keep
+           // the joints aligned on both sides of the island origin.
+           const row=floor((dz+.5)*2),a=dx+.5+row*.5;
+           const u=a-floor(a),v=dz+.5-row*.5,edge=min(u,1-u,v,.5-v);
+           const stone=H(x+floor(a),z*2+row,302);
+           if(edge<.036||min(u,1-u)+min(v,.5-v)<.117)return pix(0x606776);
+           if(u<.077||v<.077)return pix(0xe4e0ce);
+           if(edge<.077)return pix(0x888d96);
+           return pix(r<.035?0x979aa0:rn<.11?0xd3d4c8:stone<.34?0xb8bbbc:stone<.65?0xc9c8bd:0xb2babb)
          }
          case 'planks':{
            const grain=floor((dz+.5)*T),row=floor(grain/8);
@@ -892,14 +1176,25 @@ window.Ground=(()=>{
          }
        }
      }
-     if(kind==='grass'||kind==='snow'||kind==='sand'){
+     if(!shape&&(kind==='grass'||kind==='snow'||kind==='sand'&&!finish)){
        const n=H(x,z,455);
+       if(kind==='grass'&&w.map?.fields?.some(([a,b,u,v])=>x>=a&&x<=u&&z>=b&&z<=v)){
+         cell.crop=true;
+         if(!clear.has(tile))for(const i of [-1,1])deco.push({x:x+.1*(n-.5),z:z+.24*i,y,
+           kind:'wheat',v:floor(H(x,z,46+i)*8),scale:.84+.22*n});
+         continue
+       }
+       if(bank&&bank<4){
+         if(!clear.has(tile)&&n<.18)deco.push({x,z,y,kind:n<.13?'shells':'shingle',v:floor(H(x,z,346)*8)});
+         continue
+       }
        // Fixed world seeds make the same fallen bough reappear after a
        // chunk reload. These sprites never enter collision or network lists.
        if(!tile.porch&&!clear.has(tile)&&(!tile.footpath||abs(tile.footpath.across)>1.7)){
          const roll=H(x,z,322),coast=kind==='sand'||edge.includes('sea'),wood=grove.has(tile);
          let detail;
          if(coast&&roll<.34)detail=kind==='sand'?'shells':'shingle';
+         else if(woodland&&roll>(wood?.29:.81))detail='leaves';
          else if(roll<(wood?.115:.029))detail=snow?'frostTwig':'twig';
          else if(wood&&roll<.166)detail=snow?'cones':'caps';
          else if(snow&&roll>.935)detail='sedge';
@@ -920,16 +1215,101 @@ window.Ground=(()=>{
    }
    // Wall pixels use the same depth test and ID buffer as horizontal tops.
    // Other tools still see the owning tile; placement also gets the hit face.
+   if(w.home){
+     softenJoins(w,cells,atlas);
+     softenSides(w,walls)
+   }
    const topCount=cells.length;
    if(w.home)for(const wall of walls){
      const cell=cells[wall.id];
      wall.id=cells.length;
-     cells.push({...cell,face:{dx:wall.mx,dz:wall.mz,y:wall.level}})
+     const face={dx:wall.mx,dz:wall.mz,y:wall.level};
+     if(wall.riser)face.riser=true;
+     cells.push({...cell,kind:wall.kind,face})
    }
-   return {cells,topCount,highest,deco,walls}
+   return {cells,topCount,highest,details,walls,dry,columns,grove,clear}
+ }
+ // A finish changes colours and grass tufts, never geometry. Keep the
+ // original IDs for picking, including split stairs and buried side faces.
+ function paintColumns(w,cut,s,region,atlas,previous){
+   const targets=new Set(),sample=new Set();
+   for(const id of new Set([...Object.keys(previous||{}),...Object.keys(s.finishes||{})])){
+     if(previous?.[id]===s.finishes?.[id])continue;
+     const [x,z,y]=id.split(',').map(Number);
+     // Only a change to path coverage alters raw textures next door.
+     // Include the joins around those textures and read one more ring
+     // to reproduce their outer edges and corners.
+     const native=w.byCell[key(x,z)];
+     const road=kind=>kind?kind==='path':native?.y===y&&native.kind==='path';
+     const radius=road(previous?.[id])!==road(s.finishes?.[id])?2:1;
+     const reach=radius+1;
+     for(let i=x-reach;i<=x+reach;i++)for(let j=z-reach;j<=z+reach;j++){
+       const tile=w.byCell[key(i,j)];
+       if(!region.columns.has(tile))continue;
+       const d=max(abs(x-i),abs(z-j));
+       sample.add(tile);
+       if(d<=radius)targets.add(tile);
+       if(d<radius)atlas.delete(World.finishKey(i,j,y))
+     }
+   }
+   // Preserve the original order: two joins can touch the same corner texel.
+   const tiles=[...sample].sort((a,b)=>region.columns.get(a).first-region.columns.get(b).first);
+   const patch=textures(w,cut,s,tiles,atlas,null,null,region);
+   const dirty=[];
+   for(const tile of targets){
+     const from=patch.columns.get(tile),to=region.columns.get(tile);
+     region.details[to.group]=patch.details[from.group];
+     for(let n=from.first;n<from.end;n++){
+       const id=to.first+n-from.first,cell=patch.cells[n];
+       // Watering owns the plot and its existing texture.
+       if(cell.kind==='dirt')continue;
+       cell.id+=to.first-from.first;
+       region.cells[id]=cell;
+       dirty.push(id)
+     }
+     for(let n=from.wall;n<from.wallEnd;n++){
+       const index=to.wall+n-from.wall,id=region.topCount+index;
+       const face=patch.walls[n],cell=patch.cells[face.id];
+       cell.id+=to.first-from.first;
+       face.id=id;
+       region.walls[index]=face;
+       region.cells[id]=cell;
+       dirty.push(id)
+     }
+   }
+   return dirty
  }
  // Material strips run down the sides of blocks. They are shared by all
  // columns and lit per side, independent of the direction of rotation.
+ function sideTexture(w,{kind,mx,mz}){
+   const side=w.home&&kind==='path'?'earthPath':w.home&&kind==='planks'?'timber':
+     kind==='wall'&&w.theme==='lab'?'bulkhead':kind;
+   return strip(side,mx>0?.77:mx<0?.95:mz>0?1:.84)
+ }
+ // Only join exposed coplanar faces. Keep stair risers, corners and the
+ // outer silhouette sharp, and never edit a shared material strip.
+ function softenSides(w,walls){
+   const faces=new Map();
+   const id=(x,z,h,normal)=>x+','+z+','+h+','+normal;
+   for(const a of walls)if(!a.riser&&a.start==null&&a.kind!=='dirt'){
+     faces.set(id(a.x,a.z,a.level,a.mx+2*a.mz),a)
+   }
+   const rows=ceil(Y);
+   const copy=a=>a.tex??=sideTexture(w,a).slice(0,rows*T);
+   for(const a of faces.values()){
+     const {x,z,level,mx,mz}=a,normal=mx+2*mz;
+     const b=faces.get(id(x+abs(mz),z+abs(mx),level,normal));
+     if(b&&b.kind!==a.kind&&a.top===b.top&&a.bottom===b.bottom){
+       const left=copy(a),right=copy(b);
+       for(let q=0;q<rows*T;q+=T)for(let d=0;d<2;d++)mixPair(left,q+T-1-d,right,q+d,.39-d*.16)
+     }
+     const above=faces.get(id(x,z,level+1,normal));
+     if(above&&above.kind!==a.kind&&above.bottom===a.top){
+       const low=copy(a),high=copy(above);
+       for(let i=0;i<T;i++)for(let d=0;d<2;d++)mixPair(low,i+d*T,high,i+(rows-1-d)*T,.39-d*.16)
+     }
+   }
+ }
  const strips=new Map();
  function strip(kind,shade){
    const id=kind+':'+shade;
@@ -940,12 +1320,19 @@ window.Ground=(()=>{
      const seam=dep+sin(u*.38+dep*.08)*2+r*2;
      const col=kind==='glacier'?(seam<5?0xe8faff:seam<10?0xb2dcf6:seam<16?0x749ac4:
        (seam+u*.17)%23<3?0x425370:r<.27?0x526d91:0x6585a0):
+       kind==='steelStep'?(dep===0?0x86a4b1:dep<3?0x364e60:r<.25?0x435e71:0x4a687e):
+       kind==='snowStep'?(seam<2.4?0xd7ecf8:seam<4.5?0xb0cde5:r<.38?0x91b1ce:0x9ebfd9):
        kind==='seam'?(seam<3?0xb0c9df:seam<6?0x61738b:(seam+u*.34)%13<2?0x2c2f49:r<.25?0x5e6074:0x434860):
        kind==='crag'?(seam<4?0x81995c:seam%16<3?0x484d64:0x7a7d89):
        kind==='bulkhead'?(dep<2?0xabc5d0:dep<5?0x213548:dep===5?0x86ced6:
          dep<8||dep>21?0x263448:dep===8?0x8da6b9:dep>19?0x475671:
          u<2?0x2b3e52:u===2?0x93aaba:u<6?0x596d83:dep>14&&dep<18&&u>9&&u<20?0x384859:0x6b8198):
        kind==='wall'?((k<2||(u+floor(dep/9)*6)%12===0||k===10)?0x354158:0x6e8194):
+       kind==='paving'?(dep%10===0||(u+12*floor(dep/10))%24===0?0x495567:
+         dep%10===1?0xc4c8be:r<.4?0x878995:0x9499a2):
+       kind==='timber'?(dep%6===0?0x623939:dep%6===1?0xe5a863:
+         (u===2||u===21)&&dep%6===3?0x553435:r<.24?0x9f5c3d:0xb87546):
+       kind==='earthPath'?(k<3?0xd59c52:k<5?0x91613a:k>15?0x805033:0xaf7040):
        kind==='planks'||kind==='foundation'?(k<3?0xd49d5f:0x64403b):
        kind==='masonry'?(dep<1?0xd4ceab:dep<3?0x8c927d:dep===3?0x505956:
          dep+r*2>9?r<.38?0x476350:0x52695e:(u+floor(dep/7)*11)%24<2||dep===7?0x535b58:r<.44?0x8a8a74:0x999882):
@@ -960,301 +1347,48 @@ window.Ground=(()=>{
    strips.set(id,out);
    return out
  }
- // Sample light in world space, including the sea. Subdivide each tile so
- // shadows follow the viewer continuously and lamp falloff crosses tile edges.
- // Keep vertical faces on their owning tile, even at a fractional camera yaw.
- function lightMap(W,L,ox,oy,ids,heights,cells,cache,highest){
-   const Y=Iso.Y;
-   const N=5,r=(N-1)/2,canvas=canv(W,L),ctx=canvas.getContext('2d');
-   const img=ctx.createImageData(W,L),pixels=new Uint32Array(img.data.buffer);
-   const [ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
-   const [a,b]=Iso.inverse(.5-ox,.5-oy);
-   // Include snow peaks as well as the island's deepest tunnels.
-   const span=max(128,ceil(highest*Y));
-   const left=floor(N*(a+min(0,W*ex)+min(0,L*fx)-span*abs(fx)))-1;
-   const top=floor(N*(b+min(0,W*ez)+min(0,L*fz)-span*abs(fz)))-1;
-   const stride=ceil(N*(W*abs(ex)+(L+span*2)*abs(fx)))+4;
-   const rows=ceil(N*(W*abs(ez)+(L+span*2)*abs(fz)))+4;
-   const keys=new Uint32Array(W*L),alpha=new Uint32Array(stride*rows),used=[];
-   for(let j=0,i=0;j<L;j++){
-     let x=a+j*fx,z=b+j*fz;
-     for(let k=0;k<W;k++,i++,x+=ex,z+=ez){
-       const t=cells[ids[i]],h=t?heights[i]:-.57*Y;
-       let u=round((x+h*fx)*N),v=round((z+h*fz)*N);
-       if(t){
-         u=max(t.x*N-r,min(t.x*N+r,u));
-         v=max(t.z*N-r,min(t.z*N+r,v))
-       }
-       const key=keys[i]=(v-top)*stride+u-left;
-       if(!alpha[key]){used.push(key);alpha[key]=1}
-     }
+ // Hammered tiles, an eight-rayed sun and inlaid borders lead from all
+ // three gates to the throne. Pattern coordinates stay on the floor.
+ function royalTile(hall,x,z,tex){
+   const u=x-hall.x,v=z-hall.z,leaf=new Uint32Array(T*T);
+   for(let j=0,i=0;j<T;j++)for(let k=0;k<T;k++,i++){
+     const a=abs(u+(k+.5)/T-.5),b=abs(v+(j+.5)/T-.5);
+     const r=Math.sqrt(a*a+b*b),q=max(a,b),p=min(a,b);
+     const ray=min(q+3*p,(a+b+3*abs(a-b))*.707);
+     const grain=H(x*T+k,z*T+j,318),tile=(u+v)&1;
+     const seam=!j||!k;
+     let c=seam?0x8d512c:tile?0xbd7931:0xcc8b3c;
+     if(r<6.35){
+       // Eight turquoise lozenges, split rays and a ruby set in antique
+       // gold. Keep this recessed seal dimmer than the attacks above it.
+       const axis=min(p,abs(a-b)*.707),gem=abs(r-5.55)+axis*.67;
+       if(r>4.75)c=r>6.24||r<4.88?0x582733:r>6.08||r<5.01?0xe4b14d:
+         gem<.26?0x397d7e:gem<.40?0xf7c561:axis<1.31&&abs(gem-.65)<.074?0xb47939:0x62323d;
+       else if(r<1.14)c=r>1.03?0x572934:r>.84?0xd49340:r>.68?0x592235:
+         a+b<.58?0xb54d39:0x7a2b3c;
+       else c=ray<4.31?(p*2.414>q?0xd99b41:0xb57232):ray<4.54?0xf4c55c:
+         ray<4.72?0x652e32:r<4.41?0x873f2c:0xaa6331
+     }else if(a<2.53||b<1.66){
+       const edge=a<2.53?2.53-a:1.66-b;
+       const braid=abs(edge-.4)+abs(q-round(q))*.55;
+       c=edge<.1?0x582035:edge<.21||edge>.59&&edge<.66?0xe5af4e:
+         braid<.11?0xffd272:braid<.19||edge<.59?0x652039:
+         abs(a-round(a))+abs(b-round(b))<.092?0xc76746:0x942b40
+     }else if(abs(q+p-round(q+p))<.035)c=0xda9e42;
+     leaf[i]=tex[i]?pix(grain<.035?Iso.shade(c,.91):grain>.958?Iso.shade(c,1.08):c):0
    }
-   let last;
-   return (target,sight,x,y)=>{
-     if(sight!==last){
-       // At a fixed viewpoint only the projection changes during a turn.
-       // Keep a bounded square of exact world samples until sight changes.
-       const reuse=cache.sight===sight,side=max(stride,rows)*2;
-       if(!reuse||left<cache.x||top<cache.z||left+stride>cache.x+cache.side||top+rows>cache.z+cache.side){
-         if(cache.side!==side)cache.values=new Uint16Array(side*side);
-         else cache.values.fill(0);
-         cache.side=side;cache.sight=sight;
-         cache.x=left-floor((side-stride)/2);cache.z=top-floor((side-rows)/2)
-       }
-       const samples=cache.values;
-       for(const key of used){
-         const u=key%stride+left,v=floor(key/stride)+top;
-         const i=(v-cache.z)*cache.side+u-cache.x;
-         const light=samples[i]||(samples[i]=1+round(255*sight.at(u/N,v/N)));
-         alpha[key]=(256-light)<<24
-       }
-       for(let i=0;i<keys.length;i++)pixels[i]=alpha[keys[i]];
-       ctx.putImageData(img,0,0);
-       last=sight
-     }
-     target.drawImage(canvas,x,y)
-   }
+   return leaf
  }
- // A soft core, a finer split ray and a broad halo. The long axis runs
- // from the canopy to the sunlit patch, fading at both ends.
- let shaft;
- function lightShaft(){
-   if(shaft)return shaft;
-   shaft=canv(96,144);
-   const ctx=shaft.getContext('2d'),img=ctx.createImageData(96,144);
-   for(let j=0,i=0;j<144;j++)for(let k=0;k<96;k++,i+=4){
-     const t=j/144,u=(k-48)/(27+18*t),fall=sin(Math.PI*t);
-     const glow=Math.exp(-4*u*u),core=Math.exp(-36*u*u),split=Math.exp(-170*(u+.38)**2);
-     img.data[i]=255;img.data[i+1]=215;img.data[i+2]=126;
-     img.data[i+3]=255*fall*(.4*glow+.48*core+.25*split)
-   }
-   ctx.putImageData(img,0,0);
-   return shaft
- }
- // Orthographic shadow map shared by the ground, trees and actors. Work
- // in the sun's projection, so a camera turn needs no new caster geometry.
- function sunlight(w,region,objects,cut){
-   const N=Iso.shadowScale,snow=w.theme==='snow';
-   let sun;
-   const {cells,topCount,walls}=region;
-   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
-   for(let i=1;i<topCount;i++){
-     const {x,z}=cells[i];
-     x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)
-   }
-   if(topCount<=1)return null;
-   const pad=ceil(2.15*max(5,region.highest))+1;
-   const W=(x1-x0+2*pad)*N,L=(z1-z0+2*pad)*N;
-   const map=Iso.buffer(W,L,true),{depth}=map;
-   const point=(x,z,h)=>[(x-x0+pad+h*sun.x)*N,(z-z0+pad+h*sun.z)*N,h];
-   function stamp({key,x,z,y}){
-     const m=Iso.sunShadow(key,sun),[u,v]=point(x,z,y);
-     const left=round(u)-m.ox,top=round(v)-m.oy,stride=m.width;
-     const start=max(0,-left),end=min(stride,W-left);
-     for(let j=max(0,-top);j<min(m.height,L-top);j++){
-       let dest=left+start+(top+j)*W,src=j*stride+start;
-       for(let i=start;i<end;i++,src++,dest++){
-         const h=m.depth[src]+y;
-         if(h>depth[dest])depth[dest]=h
-       }
-     }
-   }
-   const trees=[],casters=[];
-   function cast(key,x,z,y=0){
-     if(x<x0-12||x>x1+12||z<z0-12||z>z1+12)return;
-     casters.push({key,x,z,y})
-   }
-   for(const o of objects){
-     const {x,z,kind:k,y=0}=o;
-     if(o.gone||o.storey||o.room||y>cut||w.houseAt?.(x,z))continue;
-     if(k==='pine'||k==='apple'||k==='bush'||k==='rock'){
-       if(k==='pine'||k==='apple')trees.push(o);
-       cast(Nature.modelKey(snow&&k==='pine'?'snowpine':k,World.variant(o)),x,z,y)
-     }else if(k==='fence'||World.isHomeDoor(k)){
-       cast(k+':'+(o.open?'open':'closed')+':'+Number(!!w.turned?.has(o)),x,z,y)
-     }else if(k==='lamp'&&o.roadside){
-       cast(o.broken?'prop:'+o.broken+':'+o.turn:snow?'prop:snowLamp':'prop:quayLamp',x,z,y)
-     }else if(o.site||World.size[k]&&k!=='ore'&&k!=='dock'){
-       cast(o.exterior||k,x,z,y)
-     }
-   }
-   for(const car of w.vehicles||[])cast(car.key,car.x,car.z);
-   for(const b of w.houses||[]){
-     if(b.style==='liner'||b.x+b.w<x0-12||b.x-b.w>x1+12||b.z+b.d<z0-12||b.z-b.d>z1+12)continue;
-     Buildings.street(b,snow,false,0,0,cast)
-   }
-   function advance(minute){
-     // About one pixel of travel on a treetop. Keep geometry and buffers
-     // between ticks, even when the player is standing perfectly still.
-     const tick=round(minute/3)*3;
-     if(sun?.minute===tick)return false;
-     sun=Iso.sunAt(tick);
-     depth.fill(-1e5);
-     for(let i=1;i<topCount;i++){
-       const {x,z,plane:h}=cells[i];
-       if(!h)continue;
-       const [u,v]=point(x-.5,z-.5,h);
-       for(let j=round(v);j<round(v)+N;j++){
-         for(let k=j*W+round(u),end=k+N;k<end;k++)if(depth[k]<h)depth[k]=h
-       }
-     }
-     for(const {x,z,mx,mz,top,bottom} of walls){
-       if(mx*sun.x+mz*sun.z<=0)continue;
-       const a=(s,h)=>point(x+s*mz,z+s*mx,h/Y);
-       map.face([a(-.5,top),a(.5,top),a(.5,bottom),a(-.5,bottom)],0,true)
-     }
-     for(const caster of casters)stamp(caster);
-     return true
-   }
-   // Filter visibility comparisons, not heights. A blended height at a
-   // roof edge would wrongly shadow points above the eaves.
-   function shade(x,z,h){
-     const u=(x-x0+pad+h*sun.x)*N-.5,v=(z-z0+pad+h*sun.z)*N-.5;
-     if(u<0||v<0||u>=W-1||v>=L-1)return 0;
-     const i=(u|0)+(v|0)*W,dx=u-(u|0),dz=v-(v|0),bias=h+.13;
-     const a=depth[i]>bias,b=depth[i+1]>bias,c=depth[i+W]>bias,d=depth[i+W+1]>bias;
-     return (a+(b-a)*dx)*(1-dz)+(c+(d-c)*dx)*dz
-   }
-   // Recover each visible surface point from the same height buffer used
-   // for picking. Preserve texel detail in both sun and cool sky fill.
-   function expose(data,width,heights,ox,oy,x=0,z=0,y=0,model=false){
-     const [ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1),unit=Iso.Y;
-     const warm=sun.warmth*(snow?.24:1),contrast=model?.42:snow?.53:.68;
-     for(let j=0,i=0;i<heights.length;j++){
-       let wx=x+(.5-ox)*ex+(j+.5-oy)*fx,wz=z+(.5-ox)*ez+(j+.5-oy)*fz;
-       for(let k=0;k<width;k++,i++,wx+=ex,wz+=ez){
-         const sea=heights[i]===-128;
-         if(sea&&model)continue;
-         const h=sea?(w.home?0:-.57):heights[i]/unit;
-         const shadow=shade(wx+h*unit*fx,wz+h*unit*fz,y+h);
-         if(sea&&!shadow)continue;
-         const direct=sea?0:warm*(1-shadow)*(model?.68:1),dark=(sea?.38:contrast)*shadow;
-         const p=4*i,r=data[p],g=data[p+1],b=data[p+2];
-         const light=direct*min(1,(r+g)/310)*min(1,max(.18,.5+(g-b)/138));
-         data[p]=r+light*(255-r)*.52+dark*(19-r);
-         data[p+1]=g+light*(195-g)*.16+dark*(23-g);
-         data[p+2]=b+light*(68-b)*.18+dark*((snow?55:29)-b)
-       }
-     }
-   }
-   const sprites=new WeakMap();
-   function drawModel(ctx,o,m,x,y,power){
-     let cache=sprites.get(o);
-     const angle=Iso.projection();
-     if(!cache||cache.img.width!==m.canvas.width||cache.img.height!==m.canvas.height){
-       const {width,height}=m.canvas,ctx=canv(width,height).getContext('2d');
-       cache={ctx,img:ctx.createImageData(width,height)};
-       sprites.set(o,cache)
-     }
-     if(cache.model!==m||cache.angle!==angle||cache.sun!==sun){
-       const {img,ctx}=cache;
-       new Uint32Array(img.data.buffer).set(m.pixels);
-       expose(img.data,img.width,m.elevation,m.ox,m.oy,o.x,o.z,o.y||0,true);
-       ctx.putImageData(img,0,0);cache.model=m;cache.angle=angle;cache.sun=sun
-     }
-     const a=ctx.globalAlpha;
-     if(power<1)ctx.drawImage(m.canvas,x-m.ox,y-m.oy);
-     ctx.globalAlpha=a*power;
-     ctx.drawImage(cache.ctx.canvas,x-m.ox,y-m.oy);
-     ctx.globalAlpha=a
-   }
-   // Project the articulated pose before terrain clipping. The depth
-   // channel separates vertical rise from motion towards the viewer.
-   const radius=96,stride=2*radius;
-   const ink=canv(stride,stride).getContext('2d'),pose=ink.createImageData(stride,stride);
-   const silhouette=new Uint32Array(pose.data.buffer);
-   function actor(ctx,mask,o,worldU,worldV,x,y,feet,lift,power,clip){
-     return (pixels,depth,size,cx,cy,unit,tilt,flat)=>{
-       const [dx,dy]=project(sun.x,sun.z),[ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
-       let left=radius,right=-radius,top=radius,bottom=-radius;
-       silhouette.fill(0);
-       for(let j=0,n=0;j<size;j++)for(let i=0;i<size;i++,n++){
-         if(!pixels[n]||depth[n]<-999)continue;
-         const rise=flat*(tilt*depth[n]*unit+flat*(cy-j-.5)),h=lift+max(0,rise/Iso.Y);
-         const a=i-cx+.5,b=j-cy+.5+rise;
-         const shadow=shade(o.x+a*ex+b*fx,o.z+a*ez+b*fz,feet+h);
-         const c=pixels[n],warm=sun.warmth*power*(1-shadow),k=1-.28*power*shadow;
-         const r=min(255,(c&255)*(k+.09*warm)+7*warm);
-         const g=min(255,(c>>8&255)*(k+.03*warm)+3*warm);
-         pixels[n]=(c&0xff000000)|((c>>16&255)*(k-.06*warm)<<16)|(g<<8)|r;
-         if(shadow>.5)continue;
-         const u=floor(a+dx*h),v=floor(b+dy*h);
-         if(u<1-radius||u>=radius-1||v<1-radius||v>=radius-1)continue;
-         const p=(v+radius)*stride+u+radius;
-         silhouette[p]=silhouette[p+1]=silhouette[p+stride]=silhouette[p+stride+1]=0xff212017;
-         left=min(left,u);right=max(right,u+2);top=min(top,v);bottom=max(bottom,v+2)
-       }
-       if(right>left){
-         const w=right-left,h=bottom-top,a=ctx.globalAlpha;
-         ink.putImageData(pose,0,0,left+radius,top+radius,w,h);
-         ctx.globalAlpha=a*power*(snow?.43:.56);
-         mask.paint(ctx,worldU,worldV,x,y,feet,max(-left,right),-top,bottom,
-           ()=>ctx.drawImage(ink.canvas,left+radius,top+radius,w,h,x+left,y+top,w,h),null,true);
-         ctx.globalAlpha=a
-       }
-       clip?.(pixels,depth,size,cx,cy,unit,tilt,flat)
-     }
-   }
-   // Look for gaps beside actual crowns. Only clear rays reaching land
-   // make a shaft, and denser groves catch more of the scattered light.
-   const gaps=[];
-   for(const tree of trees){
-     const {x,z}=tree,seed=H(x*10,z*10,95);
-     let density=0;
-     for(const t of trees)density+=max(0,1-((t.x-x)**2+(t.z-z)**2)/25);
-     if(density<1.5)continue;
-     gaps.push({tree,seed,side:seed>.5?1:-1,power:min(1,density*.17)})
-   }
-   let air,glow;
-   function scatter(lit,ox,oy){
-     const {width,height,data}=lit;
-     if(air?.width!==width||air.height!==height){
-       air=canv(width,height);
-       glow=canv(ceil(width/16),ceil(height/16)).getContext('2d')
-     }
-     const ctx=air.getContext('2d'),[dx,dy]=project(sun.x,sun.z,-1),len=Math.hypot(dx,dy);
-     ctx.clearRect(0,0,width,height);
-     // Gather bright patches at low resolution for a warm, diffuse halo.
-     // Align the samples to the world to avoid flicker as the camera pans.
-     const cols=glow.canvas.width,rows=glow.canvas.height,img=glow.createImageData(cols,rows);
-     const sx=(ox&15)-8,sy=(oy&15)-8;
-     for(let j=0,p=0;j<rows;j++)for(let i=0;i<cols;i++,p+=4){
-       let sum=0;
-       for(let v=2;v<16;v+=4)for(let u=2;u<16;u+=4){
-         const x=i*16+sx+u,y=j*16+sy+v;
-         if(x<0||x>=width||y<0||y>=height)continue;
-         const k=4*(x+y*width);
-         sum+=max(0,data[k]+data[k+1]-305)
-       }
-       img.data[p]=255;img.data[p+1]=211;img.data[p+2]=123;
-       img.data[p+3]=min(55,sum*.023)*sun.warmth*(snow?.19:1)
-     }
-     glow.putImageData(img,0,0);
-     ctx.drawImage(glow.canvas,sx,sy,cols*16,rows*16);
-     ctx.save();
-     const dist=Math.hypot(sun.x,sun.z);
-     for(const {tree,seed,side,power} of gaps){
-       const offset=side*(1.14+seed*.54)/dist;
-       const a=tree.x+sun.x*1.75+sun.z*offset,b=tree.z+sun.z*1.75-sun.x*offset;
-       const cell=w.home?w.byCell[key(round(a),round(b))]:w.tile(round(a),round(b));
-       if(!cell||cell.house||cell.room||cell.kind==='mine')continue;
-       const [u,v]=project(a,b,cell.y),x=u+ox,y=v+oy;
-       if(x<-340||x>width+340||y<-145||y>height+300)continue;
-       const clear=1-shade(a,b,cell.y);
-       if(!clear)continue;
-       const r=side*(.77+seed*.94),span=4.6+seed*2.8;
-       ctx.globalAlpha=power*clear*(snow?.19:.57)*min(1,len/29);
-       ctx.setTransform(dy*r/len,-dx*r/len,dx*span/144,dy*span/144,x,y);
-       ctx.drawImage(lightShaft(),-48,-114)
-     }
-     ctx.restore();
-     return air
-   }
-   return {advance,expose,drawModel,actor,scatter}
+ function goldTile(w,x,z,tex){
+   const hall=w.houseAt(x,z);
+   if(hall?.style==='palace')return royalTile(hall,x,z,tex);
+   const amount=Iso.goldCover(x,z),leaf=new Uint32Array(T*T);
+   for(let j=0,i=0;j<T;j++)for(let k=0;k<T;k++,i++)leaf[i]=Iso.goldLeaf(tex[i],T*x+k,T*z+j,amount);
+   return leaf
  }
  // One mutable screen buffer per world. A small border lets the camera
  // track the player without redrawing the terrain until it reaches an edge.
- function bake(w,s,cut,held,dynamic=true){
+ function bake(w,s,cut,held,dynamic=true,fieldJobs){
    // The carried prop is absent from the display, never from the saved island.
    if(held&&w.home){
      const old=w;
@@ -1265,24 +1399,86 @@ window.Ground=(()=>{
      }else w={...old,objects:old.objects.filter(o=>o.kind!==held.kind||o.x!==held.x||o.z!==held.z)}
    }
    const snow=w.theme==='snow';
-   const sea=shore(w,snow),{SEA}=sea,atlas=w.home?null:new Map();
-   const patches=new Map(),damage=snow||w.map?.id==='tideport'?fractures(w):null;
-   let region=w.home?textures(w,cut,s):null,anchorX,anchorZ,reach;
-   const canvas=canv(1,1),shadow=canv(1,1),ctx=canvas.getContext('2d',{willReadFrequently:true}),sc=shadow.getContext('2d');
-   let W=0,L=0,ox=0,oy=0,img,pixels,ids,heights,turn=-1,lighting,sun,exposed=false;
+   const sea=w.home?homeShore(w,s):shore(w,snow),{SEA}=sea,atlas=new Map(),gold=w.map?.id==='goldrealm';
+   const patches=w.home?atlas:new Map(),damage=snow||w.map?.id==='tideport'?fractures(w):null;
+   let finishes=w.home&&s.finishes;
+   let region=w.home?textures(w,cut,s,w.tiles,atlas):null,anchorX,anchorZ,reach;
+   const canvas=canv(1,1),shadow=canv(1,1),ctx=canvas.getContext('2d',{willReadFrequently:true});
+   const contact=w.home&&dynamic?canv(1,1):shadow,sc=contact.getContext('2d'),litCtx=shadow.getContext('2d');
+   let W=0,L=0,ox=0,oy=0,img,pixels,ids,heights,sides,texels,turn=-1,lighting,sun,lit,relight;
    const out={canvas,dynamic,foam:[],shimmer:[],objects:w.objects,at,update,darken,daylight};
    const buf={canvas},cache={};
-   let effects=sea.effects;
-   function daylight(target,left,top,power,minute){
+   let effects=sea.effects,pan,albedo,history;
+   function rememberLight(dx,dy){
+     history??={heights:new Int16Array(W*L),sides:new Int8Array(W*L),
+       ids:w.home?new Uint16Array(W*L):null,colors:new Uint32Array(W*L)};
+     const old=history;
+     old.left=max(0,dx);old.right=min(W,W+dx);
+     old.top=max(0,dy);old.bottom=min(L,L+dy);old.shift=dy*W+dx;
+     old.heights.set(heights);old.sides.set(sides);old.ids?.set(ids);
+     old.lit=new Uint32Array(lit.data.buffer);
+     // Exchange the unlit buffers instead of reading the canvas twice.
+     const spare=old.colors;old.colors=albedo;albedo=spare;
+     return old
+   }
+   // Reuse overlap only when depth, face and decorated colour still agree.
+   // Shade the exposed edges and changed runs with the paint-patch path.
+   function exposePan(old){
+     const pixels=new Uint32Array(lit.data.buffer);
+     for(let y=0,row=0;y<L;y++,row+=W){
+       let start=0;
+       if(y>=old.top&&y<old.bottom)for(let x=old.left;x<old.right;x++){
+         const i=row+x,prev=i-old.shift;
+         if(pixels[i]!==old.colors[prev]||heights[i]!==old.heights[prev]||
+            sides[i]!==old.sides[prev]||old.ids&&ids[i]!==old.ids[prev])continue;
+         if(start<x)strip(row,y,start,x);
+         pixels[i]=old.lit[prev];
+         start=x+1
+       }
+       if(start<W)strip(row,y,start,W)
+     }
+     function strip(row,y,left,right){
+       const data=lit.data.subarray((row+left)*4,(row+right)*4);
+       sun.expose(data,right-left,heights,ox-left,oy-y,0,0,0,false,sides,ids,W,row+left)
+     }
+   }
+   function daylight(target,left,top,power,minute,diffuse=false){
      sun??=sunlight(w,region,out.objects,cut);
      if(!sun)return;
-     if(sun.advance(minute)||!exposed){
-       const lit=ctx.getImageData(0,0,W,L);
-       sun.expose(lit.data,W,heights,ox,oy);
-       sc.putImageData(lit,0,0);
-       sun.air=sun.scatter(lit,ox,oy);
-       exposed=true
+     const changed=sun.advance(minute),repainting=!lit;
+     if(changed||!lit){
+       if(lit&&albedo&&!relight){
+         // Only the sun moved. The original colours are still in memory.
+         new Uint32Array(lit.data.buffer).set(albedo)
+       }else{
+         lit=ctx.getImageData(0,0,W,L);
+         if(sides){
+           albedo??=new Uint32Array(W*L);
+           albedo.set(new Uint32Array(lit.data.buffer))
+         }
+       }
+       if(!changed&&pan)exposePan(pan);
+       else sun.expose(lit.data,W,heights,ox,oy,0,0,0,false,sides,ids);
+       litCtx.putImageData(lit,0,0);
+       sun.air=diffuse?null:sun.bloom(lit,ox,oy);
+     }else if(relight){
+       albedo=null;
+       const [x,y,width,height]=relight,patch=ctx.getImageData(x,y,width,height);
+       sun.expose(patch.data,width,heights,ox-x,oy-y,0,0,0,false,sides,ids,W,y*W+x);
+       litCtx.putImageData(patch,x,y);
+       // Bloom samples a coarse grid aligned to the world, across patch edges.
+       for(let j=0,n=4*width;j<height;j++){
+         lit.data.set(patch.data.subarray(j*n,j*n+n),4*((y+j)*W+x))
+       }
+       sun.air=diffuse?null:sun.bloom(lit,ox,oy)
+     }else if(!diffuse&&!sun.air){
+       sun.air=sun.bloom(lit,ox,oy)
      }
+     // A continuous turn invalidates the lit image every frame. Still prepare
+     // the next sun angle so the clock tick doesn't rebuild every caster at once.
+     if(!changed)sun.prepareShadows(repainting?.25:.55);
+     if(history)history.lit=null;
+     relight=pan=null;
      target.globalAlpha=power;
      target.drawImage(shadow,left-ox,top-oy);
      target.globalAlpha=1;
@@ -1295,7 +1491,22 @@ window.Ground=(()=>{
    }
    let floorTiles,floorY,opened,deck=0,foreground=new Set(),mineCell,shipStep=0,previous;
    const parked=(w.vehicles||[]).map(car=>({car,state:''}));
-   function update(left,top,width,height,house=null,viewer,sight){
+   let conversation;
+   function update(left,top,width,height,house=null,viewer,sight,lens){
+     let dirty;
+     if(w.home&&finishes!==s.finishes){
+       dirty=paintColumns(w,cut,s,region,atlas,finishes);
+       finishes=s.finishes
+     }
+     // Keep the growth clock independent of the can. Recolour just the
+     // watered furrows and reuse the terrain, sea and shadow caches.
+     if(w.home)for(let i=region.dry.length-1;i>=0;i--){
+       const {cell,soil,id}=region.dry[i];
+       if(!soil.water||fieldJobs?.get(id)?.water)continue;
+       cell.kind='wet';
+       for(let j=0;j<cell.tex.length;j++)cell.tex[j]=soak.get(cell.tex[j]);
+       region.dry.splice(i,1);turn=-1
+     }
      // The host and guest draw from the same two replicated search flags.
      for(const slot of parked){
        const o=slot.car.storage,state=o.used?':empty':o.searched?':searched':'';
@@ -1323,6 +1534,14 @@ window.Ground=(()=>{
      }
      const pad=24,sw=width+pad*2,sh=height+pad*2;
      const heightRatio=Iso.Y/19.5,Y=Iso.Y,view=Iso.projection();
+     // The ordinary terrain cache can pan by its spare pad. A conversation
+     // cutaway also follows the speakers when they move within that pad.
+     if(lens&&(parked.length||w.houses?.length)){
+       const p=lens.post,c=conversation;
+       if(!c||c.post!==p||abs(viewer.x-c.x)+abs(viewer.z-c.z)+abs(p.x-c.px)+abs(p.z-c.pz)>.3){
+         conversation={post:p,x:viewer.x,z:viewer.z,px:p.x,pz:p.z};turn=-1
+       }
+     }else if(conversation){conversation=null;turn=-1}
      const reveal=house?.loft?round(16*max(0,min(1,((viewer?.y||0)/World.flight.top-.15)/.85))):0;
      if(deck!==reveal){deck=reveal;turn=-1}
      const ship=house?.decks?house:null,step=ship?round((viewer?.y||0)*16/World.flight.top):0;
@@ -1366,13 +1585,29 @@ window.Ground=(()=>{
        opened=house;turn=-1
      }
      if(sw!==W||sh!==L){
+       pan=albedo=history=null;
        W=canvas.width=shadow.width=sw;L=canvas.height=shadow.height=sh;
+       if(contact!==shadow){contact.width=W;contact.height=L}
        sc.imageSmoothingEnabled=ctx.imageSmoothingEnabled=false;
        img=ctx.createImageData(W,L);pixels=new Uint32Array(img.data.buffer);
        ids=new Uint16Array(W*L);heights=buf.heights=new Int16Array(W*L);
-       if(w.levels)buf.tops=new Int16Array(ceil(W/16)*ceil(L/16));
-     }else if(turn===view&&abs(left+pad-ox)<pad&&abs(top+pad-oy)<pad)return;
-     turn=view;lighting=null;exposed=false;
+       if(w.home)texels=new Uint16Array(W*L);
+       if(dynamic)sides=new Int8Array(W*L);
+       // A tall building on one side of the island should not force every
+       // bush on the other side through a per-pixel occlusion test.
+       if(w.levels||w.home)buf.tops=new Int16Array(ceil(W/16)*ceil(L/16));
+     }else if(turn===view&&abs(left+pad-ox)<pad&&abs(top+pad-oy)<pad){
+       if(dirty?.length)repaint(dirty,sight);
+       return
+     }else{
+       const dx=left+pad-ox,dy=top+pad-oy;
+       // Only a translation of the last lit frame can share its samples.
+       // A changed region creates a new sun, forcing a full exposure.
+       pan=turn===view&&lit&&albedo&&!relight&&!dirty?.length&&!house&&!floorTiles&&!mine&&
+         abs(dx)<W/2&&abs(dy)<L/2&&Number.isInteger(dx)&&Number.isInteger(dy)?
+         rememberLight(dx,dy):null
+     }
+     turn=view;lighting=lit=relight=null;
      out.ox=ox=left+pad;out.oy=oy=top+pad;
      if(!w.home){
        // The circumscribed world-space circle also covers tall sprites and
@@ -1389,8 +1624,8 @@ window.Ground=(()=>{
          if(sea.nearby)effects=sea.nearby(x,z,reach)
        }
      }
-     const {cells,highest,deco,walls}=region;
-     ids.fill(0);heights.fill(-128);
+     const {cells,highest,walls}=region;
+     ids.fill(0);heights.fill(-128);sides?.fill(0);
      const [ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
      const [ax,ay]=project(1,0),[bx,by]=project(0,1);
      // Cut a shallow notch only in rock between the camera and the
@@ -1402,14 +1637,26 @@ window.Ground=(()=>{
        return min(h,.54+max(0,(side-40)/10,(front-70)/14))
      }
      // Inverse sample the sea plane. The surf and texture rotate with the land.
-     const seaV=.5-oy-(w.home?0:.57*Y);
+     const seaV=.5-oy+seaLevel*Y,waterHeight=round(seaLevel*Y);
      const startX=((.5-ox)*ex+seaV*fx-sea.x0)*SEA;
      const startZ=((.5-ox)*ez+seaV*fz-sea.z0)*SEA;
      const stepx=ex*SEA,stepz=ez*SEA;
+     // The same water test as the foam pass, with a soft falloff in the shallows.
+     // u,v are relative to the projected origin, not the padded ground canvas.
+     if(w.home)out.seaCoverage=(u,v)=>{
+       const x=u+ox,y=v+oy,i=y*W+x;
+       if(x<0||y<0||x>=W||y>=L||ids[i]||heights[i]!==waterHeight)return 0;
+       const a=startX+x*stepx+y*fx*SEA,b=startZ+x*stepz+y*fz*SEA;
+       if(a<0||b<0||a>=sea.W||b>=sea.L)return 1;
+       return min(1,max(0,(sea.water[(b|0)*sea.W+(a|0)]/SEA-1)*.31))
+     };
      for(let j=0,i=0;j<L;j++){
        let u=startX+j*fx*SEA,v=startZ+j*fz*SEA;
        for(let k=0;k<W;k++,i++,u+=stepx,v+=stepz){
-         pixels[i]=u>=0&&v>=0&&u<sea.W&&v<sea.L?sea.color[(v|0)*sea.W+(u|0)]:sea.deep
+         const index=u>=0&&v>=0&&u<sea.W&&v<sea.L?(v|0)*sea.W+(u|0):-1;
+         pixels[i]=index<0?sea.deep:sea.color[index];
+         // Write ocean depth without making the surface a pickable block.
+         if(sea.water&&(index<0||sea.water[index]))heights[i]=waterHeight
        }
      }
      // Intersect each horizontal scan line with the two tile-coordinate
@@ -1430,24 +1677,48 @@ window.Ground=(()=>{
        // Indoor light reaches the inner wall, not the topsoil above a ceiling.
        const hidden=floorTiles&&!interior&&sight&&!sight.outdoors&&!sight.inLayer(cell);
        let tex=cell.tex;
-       if(!tex){
-         const id=x+z*65536;
+       if(!tex||gold){
+         // A floating block and the floor underneath can both be painted.
+         const id=w.home?cell.layerKey:x+z*65536;
          tex=patches.get(id);
          if(!tex){
-           if(patches.size>=3072)patches.delete(patches.keys().next().value);
-           tex=fieldTexture(w,cell,damage);
+           if(!w.home&&patches.size>=(gold?max(3072,W*L/225):3072))patches.delete(patches.keys().next().value);
+           tex=cell.tex||fieldTexture(w,cell,damage);
+           if(gold)tex=goldTile(w,x,z,tex);
            patches.set(id,tex)
          }
        }
+       if(cell.ramp){
+         // Invert the projected inclined plane. Both texture and depth
+         // use the exact point under the pixel, including at oblique yaw.
+         const {gx,gz}=cell.ramp,dyX=ay-gx*Y,dyZ=by-gz*Y;
+         const det=ax*dyZ-bx*dyX;
+         if(abs(det)<1e-7)continue;
+         const span=(abs(dyX)+abs(dyZ))*.5;
+         const right=min(W,ceil(u+tx)),bottom=min(L,ceil(v+span));
+         for(let j=max(0,ceil(v-span));j<bottom;j++)for(let k=max(0,ceil(u-tx));k<right;k++){
+           const a=((k-u)*dyZ-(j-v)*bx)/det,b=((j-v)*ax-(k-u)*dyX)/det;
+           if(abs(a)>.5000001||abs(b)>.5000001)continue;
+           const h=round((plane+a*gx+b*gz)*Y),index=j*W+k;
+           if(heights[index]>h)continue;
+           heights[index]=h;ids[index]=n;
+           pixels[index]=tex[min(T-1,((b+.5)*T)|0)*T+min(T-1,((a+.5)*T)|0)]
+         }
+         continue
+       }
+       const {tread}=cell;
+       const ux=tread?.dx?u+tread.dx*sx*.25:u,uz=tread?.dz?u+tread.dz*sz*.25:u;
+       const halfX=tread?.dx?rx*.5:rx,halfZ=tread?.dz?rz*.5:rz;
        const endY=min(L,ceil(v+ty+1e-7));
        for(let j=max(0,ceil(v-ty-1e-7));j<endY;j++){
-         const dy=j-v,cx=u-fx*dy*sx,cz=u-fz*dy*sz;
-         const x0=max(0,ceil(max(cx-rx,cz-rz)-1e-7)),end=min(W,ceil(min(cx+rx,cz+rz)+1e-7));
+         const dy=j-v,cx=ux-fx*dy*sx,cz=uz-fz*dy*sz;
+         const x0=max(0,ceil(max(cx-halfX,cz-halfZ)-1e-7)),end=min(W,ceil(min(cx+halfX,cz+halfZ)+1e-7));
          let a=((x0-u)*ex+dy*fx+.5)*T,b=((x0-u)*ez+dy*fz+.5)*T;
          for(let k=x0,i=j*W+x0;k<end;k++,i++,a+=ex*T,b+=ez*T){
            if(heights[i]>lift)continue;
-           const pixel=tex[min(T-1,b|0)*T+min(T-1,a|0)];
+           const sample=min(T-1,b|0)*T+min(T-1,a|0),pixel=tex[sample];
            if(!pixel)continue;
+           if(texels)texels[i]=sample;
            heights[i]=lift;ids[i]=hidden?0:n;pixels[i]=hidden?0xff000000:pixel
          }
        }
@@ -1460,33 +1731,56 @@ window.Ground=(()=>{
        const top=mine?lip(x-mx*.5,z-mz*.5,face.top/19.5)*Y:face.top*heightRatio;
        const bottom=mine?lip(x+mx*.5,z+mz*.5,face.bottom/19.5)*Y:face.bottom*heightRatio;
        if(top<=bottom)continue;
-       const insideY=floorTiles?.get(key(x+mx*.5,z+mz*.5));
-       const bias=insideY!=null&&face.level>insideY?floorBias(insideY):0;
+       const insideY=floorTiles?.get(face.riser?key(x,z):key(x+mx*.5,z+mz*.5));
+       // A riser or a wall beside a slab can share the floor's integer
+       // layer. Bring it through the cutaway along with the tread.
+       const indoor=insideY!=null&&(face.riser?face.level===insideY:face.level>=insideY);
+       const bias=indoor?floorBias(insideY):0;
        const dx=mx?bx:ax,dy=mx?by:ay;
        const u=ox+ax*x+bx*z-.5,v=oy+ay*x+by*z-.5;
-       const x0=max(0,ceil(u-abs(dx)*.5-1e-7)),end=min(W,ceil(u+abs(dx)*.5+1e-7));
+       const a=dx*(face.start??-.5),b=dx*(face.end??.5);
+       const x0=max(0,ceil(u+min(a,b)-1e-7)),end=min(W,ceil(u+max(a,b)+1e-7));
        if(x0>=end||v+abs(dy)*.5<bottom||v-abs(dy)*.5>=L+top)continue;
-       const tex=strip(kind==='wall'&&w.theme==='lab'?'bulkhead':kind,mx>0?.77:mx<0?.95:mz>0?1:.84);
+       const tex=face.tex||sideTexture(w,face),amount=gold&&Iso.goldCover(x,z);
        for(let k=x0;k<end;k++){
          const t=(k-u)/dx,y=v+dy*t,src=min(T-1,((t+.5)*T)|0);
          const start=max(0,ceil(y-top-1e-7)),endY=min(L,ceil(y-bottom+1e-7));
          for(let j=start,i=start*W+k;j<endY;j++,i+=W){
            const h=round(y-j)+bias;
            if(heights[i]>=h)continue;
-           pixels[i]=tex[(((top-y+j)/heightRatio)|0)*T+src];heights[i]=h;ids[i]=id
+           const sample=(((top-y+j)/heightRatio)|0)*T+src;
+           if(texels)texels[i]=sample;
+           pixels[i]=amount?Iso.goldLeaf(tex[sample],src,x*T+z*T+h,amount):tex[sample];
+           heights[i]=h;ids[i]=id;
+           if(sides)sides[i]=mx+2*mz
          }
        }
      }
      // Restore physical heights before lighting and sprite depth tests.
      if(floorTiles)for(let i=0;i<heights.length;i++){
        if(heights[i]>priority/2)heights[i]-=round(heights[i]/priority)*priority;
-       else if(!ids[i])heights[i]=-128
+       else if(!ids[i]&&heights[i]!==waterHeight)heights[i]=-128
      }
      // Bake the visible walls into the same height buffer as the terrain.
      // This also clips walking feet, arrows and cursor targets at the correct
      // depth on a diagonal, independently of sprite sorting.
      let peak=highest,faded=false,section=false;
      const focusX=viewer?ox+ax*viewer.x+bx*viewer.z:0,focusY=viewer?oy+ay*viewer.x+by*viewer.z-14:0;
+     // A wall or parked car may still cross the view during the orbit or
+     // in narrow alleys. Fade only pixels in front of the two speakers.
+     // Adding a pixel's elevation to its row recovers its ground depth.
+     const speakers=conversation&&[viewer,lens.post].map(o=>{
+       const depth=oy+ay*o.x+by*o.z;
+       return {x:ox+ax*o.x+bx*o.z,y:depth-(o.y||0)*Y-lens.unit,depth}
+     });
+     function cutaway(x,y,h){
+       let dist=1;
+       for(const a of speakers)if(y+h>a.depth){
+         const dx=(x-a.x)/(lens.unit*1.8),dy=(y-a.y)/(lens.unit*2.25);
+         dist=min(dist,dx*dx+dy*dy)
+       }
+       return round(8*min(1,(1-dist)*1.8)*min(1,lens.mix*2))
+     }
      function structure(key,x,z,y=0,upper=false){
        if(upper&&!deck)return;
        const lift=round(y*Y);
@@ -1497,7 +1791,10 @@ window.Ground=(()=>{
        const run=key.startsWith('liner:companionway:');
        const atTop=run?tier-y/World.flight.top:0;
        if(key.startsWith('liner:')&&(u<-185||u>W+185||v<-150||v>L+300))return;
-       const m=Iso.model(key),stride=m.canvas.width;
+       const palace=key.startsWith('palace:');
+       const m=Iso.structureModel(key,u,v,W,L,gold&&!palace&&Iso.goldCover(x,z));
+       if(!m)return;
+       const stride=m.canvas.width;
        const start=max(-m.r,-u),end=min(m.r,W-u);
        for(let j=max(-m.up,-v);j<min(m.down,L-v);j++){
          let dest=(v+j)*W+u+start,src=(m.oy+j)*stride+m.ox+start;
@@ -1520,6 +1817,13 @@ window.Ground=(()=>{
                continue
              }
            }
+           if(speakers&&!section){
+             const fade=cutaway(u+i,v+j,h);
+             if(fade){
+               if(fade<8)pixels[dest]=0xff000000|(((pixels[dest]&0xf8f8f8)>>>3)*fade+((m.pixels[src]&0xf8f8f8)>>>3)*(8-fade));
+               continue
+             }
+           }
            if(faded){
              // Keep the lower facade legible while revealing the street
              // around the player. The mask includes the camera's spare pad.
@@ -1530,13 +1834,14 @@ window.Ground=(()=>{
                continue
              }
            }
-           pixels[dest]=m.pixels[src];heights[dest]=h
+           pixels[dest]=m.pixels[src];heights[dest]=h;
+           if(sides)sides[dest]=0
          }
        }
-       peak=max(peak,13)
+       peak=max(peak,palace?y+m.up/Y:13)
      }
      for(const o of out.objects){
-       if(o.embedded)structure('prop:'+o.model,o.x,o.z);
+       if(o.embedded)structure('prop:'+o.model,o.x,o.z,o.y);
        if(o.berth){
          const [x,z,turn,boat]=o.berth;
          structure('liner:boat:'+turn+':'+boat,x,z);
@@ -1555,16 +1860,17 @@ window.Ground=(()=>{
      for(const {car,state} of parked){
        const [u,v]=project(car.x,car.z);
        if(u+ox<-110||u+ox>W+110||v+oy<-76||v+oy>L+146)continue;
-       structure(car.key+state,car.x,car.z)
+       structure(car.key+state,car.x,car.z,w.heightAt(car.x,car.z))
      }
      if(w.map?.liner)Buildings.hull(w.map.liner,structure);
      for(const b of w.houses||[]){
        const u=ax*b.x+bx*b.z+ox,v=ay*b.x+by*b.z+oy;
        const margin=b.style==='liner'?4:1;
        const rx=abs(ax)*(b.w+margin)+abs(bx)*(b.d+margin),ry=abs(ay)*(b.w+margin)+abs(by)*(b.d+margin);
-       if(u+rx<0||u-rx>W||v+ry<0||v-ry>L+260)continue;
+       if(u+rx<0||u-rx>W||v+ry<0||v-ry>L+(b.style==='palace'?32*Y:260))continue;
        faded=foreground.has(b);
-       Buildings.street(b,snow,b===house,vx,vz,structure)
+       const base=w.heightAt(b.x,b.z);
+       Buildings.street(b,snow,b===house,vx,vz,(key,x,z,y=0,upper)=>structure(key,x,z,base+y,upper))
      }
      if(ship){
        faded=false;section=true;
@@ -1579,7 +1885,7 @@ window.Ground=(()=>{
          }
          if(level<0){
            // The near side of the hull is sectioned away below the waterline.
-           heights.fill(-128);
+           heights.fill(-128);sides?.fill(0);
            for(let j=0;j<pixels.length;j++)pixels[j]=0xff180f0b+((pixels[j]&0xfcfcfc)>>>2)
          }
          Buildings.cabin(ship,Math.sign(level)*i,vx,vz,structure);
@@ -1604,8 +1910,10 @@ window.Ground=(()=>{
      const {foam,shimmer}=out;
      foam.length=shimmer.length=0;
      for(const e of effects){
-       const u=round(e.x*ax+e.z*bx),v=round(e.x*ay+e.z*by+Y*.57);
-       if(shipStep<0||u+ox<0||u+ox>=W||v+oy<0||v+oy>=L||heights[(v+oy)*W+u+ox]!==-128)continue;
+       const u=round(e.x*ax+e.z*bx),v=round(e.x*ay+e.z*by-Y*seaLevel);
+       if(shipStep<0||u+ox<0||u+ox>=W||v+oy<0||v+oy>=L)continue;
+       const at=(v+oy)*W+u+ox;
+       if(w.home?ids[at]||heights[at]!==waterHeight:heights[at]!==-128)continue;
        if(e.d<17)foam.push([u,v,e.d]);else shimmer.push([u,v,e.r])
      }
      // Short contact shadows remain under diffuse skylight and at night.
@@ -1614,23 +1922,24 @@ window.Ground=(()=>{
        if(o.y>cut||o.gone||o.storey||shipStep<0||floorTiles&&sight&&!sight.inLayer(o))continue;
        const u=round(ax*o.x+bx*o.z)+ox,v=round(ay*o.x+by*o.z-(o.y||0)*Y)+oy;
        if(u<-95||u>W+65||v<-45||v>L+45)continue;
-       const k=o.kind,dims=World.size[k];
+       const k=o.kind,landmark=landmarkShadow(o);
+       const dims=landmark?[3,3]:World.dimensions(k,w.home?w.turnOf(o):0);
        if(!dims&&k!=='container')continue;
        const [a,b]=o.site?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
        const tree=k==='pine'||k==='apple';
-       const tall=!dynamic&&(tree||o.site||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k));
+       const tall=!dynamic&&(tree||o.site||landmark||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k));
        mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?89:width+5,tall?38:height+2,tall?42:height+3,()=>{
          if(tall){
            sc.save();sc.translate(u,v);
            if(tree){
-             const key=Nature.treeKey(snow&&k==='pine'?'snowpine':k,World.variant(o));
+             const key=Nature.treeKey(Nature.species(w,k),World.variant(o));
              const m=Iso.treeShadow(key),a=m.scale;
              sc.transform(ax/a,ay/a,bx/a,by/a,0,0);
              sc.drawImage(m.canvas,-m.ox,-m.oy)
            }else{
              sc.transform(1,0,-.5,-.18,0,0);
-             Iso.draw(sc,o.broken?'prop:'+o.broken+':'+o.turn:k,0,0)
+             Iso.draw(sc,w.home?Buildings.homeModel(k,w.turnOf(o)):landmark||(o.broken?'prop:'+o.broken+':'+o.turn:k),0,0)
            }
            sc.restore()
          }
@@ -1639,14 +1948,54 @@ window.Ground=(()=>{
      }
      sc.globalCompositeOperation='source-in';sc.fillStyle=snow?'#132b58':'#123741';sc.fillRect(0,0,W,L);
      sc.globalCompositeOperation='source-over';
-     ctx.globalAlpha=snow?.32:.29;ctx.drawImage(shadow,0,0);ctx.globalAlpha=1;
-     for(const d of deco){
+     decorate(sight)
+   }
+   function decorate(sight,x=0,y=0,right=W,bottom=L){
+     const [ax,ay]=project(1,0),[bx,by]=project(0,1),Y=Iso.Y,mask=out.mask;
+     ctx.globalAlpha=snow?.32:.29;ctx.drawImage(contact,0,0);ctx.globalAlpha=1;
+     for(const group of region.details)for(const d of group){
        if(shipStep<0)break;
        if(floorTiles&&sight&&!sight.inLayer(d))continue;
        const u=round(ax*d.x+bx*d.z),v=round(ay*d.x+by*d.z-d.y*Y);
-       if(u+ox<-16||u+ox>=W+16||v+oy<-8||v+oy>=L+20)continue;
-       mask.paint(ctx,u,v,u+ox,v+oy,d.y,16,20,8,()=>Nature.draw(ctx,d.kind,u+ox,v+oy,d.v,d.scale))
+       if(u+ox<x-16||u+ox>=right+16||v+oy<y-8||v+oy>=bottom+20)continue;
+       mask.paint(ctx,u,v,u+ox,v+oy,d.y,16,20,8,()=>Nature.draw(ctx,d.kind,u+ox,v+oy,d.v,d.scale,0,gold&&Iso.goldCover(d.x,d.z)))
      }
+   }
+   // Each visible home pixel keeps its block ID and texture coordinate.
+   // Recolour the same samples, preserving depth, cutaways and camera padding.
+   function repaint(dirty,sight){
+     const [ax,ay]=project(1,0),[bx,by]=project(0,1);
+     const dx=ceil((abs(ax)+abs(bx))/2)+17,dy=ceil((abs(ay)+abs(by))/2)+21;
+     let left=W,top=L,right=0,bottom=0;
+     const textures=new Array(region.cells.length);
+     for(const id of dirty){
+       const cell=region.cells[id],face=region.walls[id-region.topCount];
+       const u=ox+round(ax*cell.x+bx*cell.z),v=oy+round(ay*cell.x+by*cell.z-(face?.level??cell.plane)*Iso.Y);
+       left=min(left,u-dx);right=max(right,u+dx);
+       top=min(top,v-dy);bottom=max(bottom,v+dy+ceil(Iso.Y));
+       textures[id]=face?face.tex||sideTexture(w,face):cell.tex||atlas.get(cell.layerKey)||null
+     }
+     left=max(0,left);top=max(0,top);right=min(W,right);bottom=min(L,bottom);
+     if(left>=right||top>=bottom)return;
+     for(let y=top;y<bottom;y++)for(let i=y*W+left,end=y*W+right;i<end;i++){
+       const id=ids[i];
+       let tex=textures[id];
+       if(tex===undefined)continue;
+       if(!tex){
+         const cell=region.cells[id];
+         tex=textures[id]=atlas.get(cell.layerKey)||fieldTexture(w,cell);
+         atlas.set(cell.layerKey,tex)
+       }
+       pixels[i]=tex[texels[i]]
+     }
+     const rect=[left,top,right-left,bottom-top];
+     ctx.putImageData(img,0,0,...rect);
+     ctx.save();ctx.beginPath();ctx.rect(...rect);ctx.clip();
+     decorate(sight,left,top,right,bottom);
+     ctx.restore();
+     // Several strokes may arrive between daylight passes.
+     if(relight)lit=null;
+     relight=rect
    }
    function at(u,v){
      const x=floor(u+ox),y=floor(v+oy);
@@ -1655,5 +2004,5 @@ window.Ground=(()=>{
    }
    return out
  }
- return {bake,surface,silhouette}
+ return {bake,surface,silhouette,sandBanks}
 })();

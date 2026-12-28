@@ -1,14 +1,16 @@
-// Incoming events use one streamed response. A serial POST queue preserves input order.
+// The HTTP stream owns rooms and signaling. The selected room mode owns
+// all gameplay traffic for the lifetime of the room, including retries.
 (() => {
   'use strict';
   const accountKey = 'tidehaven.account.v1';
   const encoder = new TextEncoder();
   const maxSize = 128 * 1024;
-  const available = location.protocol === 'http:' || location.protocol === 'https:';
+  let standalone = location.protocol === 'file:' || window.TIDEHAVEN_OFFLINE === true;
+  const available = () => !standalone && (location.protocol === 'http:' || location.protocol === 'https:');
   const emptyState = () => ({online:false, id:'', name:'', friends:[], requests:[], visits:[], room:null});
   let state = emptyState();
   const returnKey = 'tidehaven.google.return';
-  const returning = available && ['#google-ok','#google-failed'].includes(location.hash);
+  const returning = available() && ['#google-ok','#google-failed'].includes(location.hash);
   let result = returning ? location.hash : '';
   if (returning) {
     let query = '';
@@ -18,14 +20,10 @@
   const auth = {google:false, account:null, required:false, busy:false, message:''};
   let boundAccount;
   async function prepare() {
-    if (!available) return;
-    try {
-      const session = await api('session',AbortSignal.timeout(10000));
-      Object.assign(auth,session);
-    } catch (e) {
-      // A standalone copy can also be served from a static web server.
-      if (![404,405].includes(e.status) && !(e instanceof SyntaxError)) throw e;
-    }
+    if (!available()) return;
+    const session = await api('session',AbortSignal.timeout(10000));
+    if (standalone) return;
+    Object.assign(auth,session);
     boundAccount = auth.account?.id || '';
     return auth.account;
   }
@@ -40,6 +38,7 @@
     call(onState, state);
   }
   function offline(takenOver=false) {
+    closeLink(current);
     if (state.online) setState({...state, online:false, room:null, takenOver, visits:[],
       friends:state.friends.map(f => ({...f, online:false}))});
   }
@@ -49,11 +48,18 @@
       method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'
     };
     const res = await fetch('/api/auth/' + route, {...options, signal, cache:'no-store'});
+    // Only the initial session probe can identify a static host. A failed
+    // login, redirect, broken JSON response or lost connection cannot.
+    if (route === 'session' && !started && boundAccount === undefined && !returning && !res.redirected &&
+        ([404,405].includes(res.status) || res.ok && /^text\/html(?:\s*;|$)/i.test(res.headers.get('content-type')))) {
+      standalone = true;
+      return;
+    }
     if (!res.ok) throw Object.assign(Error('登录服务不可用'), {status:res.status});
     return res.json();
   }
   async function changeLogin() {
-    if (!auth.google || auth.busy || state.room) return;
+    if (!available() || !auth.google || auth.busy || state.room) return;
     auth.busy = true;
     auth.message = '';
     call(onState, state);
@@ -91,36 +97,59 @@
     if (room) headers['X-Room'] = room;
     return {method:'POST', cache:'no-store', signal:c.controller.signal, headers, body};
   }
-  async function drain(c) {
-    c.sending = true;
+  function drain(c) {
+    while (current === c && !c.controller.signal.aborted && !c.exclusive &&
+           c.inflight < c.window && c.queue.length) {
+      const next = c.queue[0];
+      // Room changes are barriers. Never let a leave overtake a settlement.
+      if (next.route === 'act' && c.inflight) return;
+      c.queue.shift();
+      if (next.room && next.room !== c.room) continue;
+      c.exclusive = next.route === 'act';
+      c.inflight++;
+      transmit(c, next);
+    }
+  }
+  async function transmit(c, {route, body, room}) {
+    const request = options(c, body, room);
+    if (route === 'send' && c.window > 1) request.headers['X-Send-Seq'] = String(++c.sequence);
+    const timer = setTimeout(() => c.controller.abort(), 10000);
     try {
-      while (current === c && c.queue.length && !c.controller.signal.aborted) {
-        const {route, body, room} = c.queue.shift();
-        if (room && room !== c.room) continue;
-        const timer = setTimeout(() => c.controller.abort(), 10000);
-        try {
-          const res = await fetch('/net/' + route, options(c, body, room));
-          if (!res.ok && current === c) {
-            const message = await res.text();
-            if (res.status === 401) break; // The stream delivers the replacement or disconnect.
-            if (res.status !== 409) notice(message || '未能完成联机操作');
-          }
-        } finally { clearTimeout(timer); }
+      const res = await fetch('/net/' + route, request);
+      if (!res.ok && current === c) {
+        const message = await res.text();
+        if (res.status === 401) return; // Replacement or disconnect arrives on the stream.
+        if (res.status !== 409) {
+          notice(message || '未能完成联机操作');
+          // An unaccepted sequence would otherwise block every later delta.
+          if (route === 'send') c.controller.abort();
+        }
       }
     } catch { c.controller.abort(); }
-    finally { c.sending = false; }
+    finally {
+      clearTimeout(timer);
+      c.inflight--;
+      if (route === 'act') c.exclusive = false;
+      drain(c);
+    }
+  }
+  function fitsMessage(body, limit) {
+    if (!body || body.length > limit) return false;
+    // Each UTF-16 code unit costs at most three UTF-8 bytes. Small input and
+    // frame packets fit without allocating a second copy just to count bytes.
+    return body.length * 3 <= limit || encoder.encode(body).length <= limit;
   }
   function enqueue(route, data) {
     const c = current;
     if (!state.online || !c?.session || c.controller.signal.aborted) {
-      if (route === 'act') notice(available ? '联机服务尚未连接' : '请通过联机服务器打开游戏');
+      if (route === 'act') notice(available() ? '联机服务尚未连接' : '请通过联机服务器打开游戏');
       return false;
     }
     if (route === 'send' && !c.room) return false;
     let body;
     try { body = JSON.stringify(data); }
     catch { notice('联机消息格式不正确'); return false; }
-    if (!body || encoder.encode(body).length > (route === 'send' ? maxSize : 4096)) {
+    if (!fitsMessage(body, route === 'send' ? maxSize : 4096)) {
       notice('联机消息为空或超出大小限制');
       return false;
     }
@@ -130,12 +159,166 @@
       return false;
     }
     c.queue.push({route, body, room:route === 'send' ? c.room : ''});
-    if (!c.sending) drain(c);
+    drain(c);
     return true;
+  }
+  // A channel may close after send() and before the guest processes a
+  // settlement. Keep just one outstanding result in this tab, not on the relay.
+  const endKey='tidehaven.direct.end';
+  let pendingEnd;
+  try { pendingEnd=JSON.parse(sessionStorage.getItem(endKey)||'null'); } catch {}
+  function rememberEnd(record) {
+    pendingEnd=record;
+    try {
+      if (record) sessionStorage.setItem(endKey,JSON.stringify(record));
+      else sessionStorage.removeItem(endKey);
+    } catch {}
+  }
+  function closeLink(c) {
+    if (!c?.direct) return;
+    const old=c.direct;
+    c.direct=null;
+    old.channel?.close();
+  }
+  function updateRoom(c, next) {
+    const room=next.room;
+    if (state.room?.key!==room?.key || state.room?.generation!==room?.generation || room?.away) c.probe=null;
+    if (pendingEnd && (pendingEnd.room!==c.room || room?.role!=='host')) rememberEnd(null);
+    if (!room || room.mode==='relay' || !room.mode && !c.iceServers) {
+      closeLink(c);
+      if (room) { room.mode='relay'; room.link='open'; }
+      return setState(next);
+    }
+    if (room.mode!=='p2p') {
+      closeLink(c);
+      notice('服务器返回了未知的联机方式，请重新申请拜访');
+      enqueue('act',{action:'leave',room:room.key});
+      return setState({...next,room:null});
+    }
+    const {role,key,generation}=room;
+    const old=c.direct;
+    if (old && (key!==old.key || generation!==old.generation || room.away)) closeLink(c);
+    if (room.away || room.failed) {
+      room.reason=c.direct?.reason;
+      closeLink(c);
+      room.link=room.away?'connecting':'failed';
+      return setState(next);
+    }
+    if (c.direct) {
+      room.link=c.direct.status;room.reason=c.direct.reason;
+      return setState(next);
+    }
+    const link=c.direct={key,generation,status:'connecting'};
+    room.link=link.status;
+    setState(next);
+    const active=()=>current===c && c.direct===link && !c.controller.signal.aborted;
+    const publish=()=>setState({...state,room:{...state.room,link:link.status,reason:link.reason}});
+    function failed(reason) {
+      if (!active() || link.status==='failed') return;
+      link.status='failed';link.reason=reason;
+      link.channel?.close();
+      enqueue('send',{type:'linkFailed',generation});
+      publish();
+    }
+    if (!window.PeerLink) return failed('此版本不支持直连，请刷新游戏');
+    try {
+      link.channel=window.PeerLink({
+        role,iceServers:c.iceServers,
+        signal:signal=>active() && link.status==='connecting' && enqueue('send',{type:'rtc',generation,signal}),
+        onFail:failed,
+        onOpen() {
+          if (!active() || link.status!=='connecting') return;
+          link.status='open';
+          publish();
+          if (!active() || role!=='host') return;
+          if (pendingEnd?.room===key && !link.channel.send(pendingEnd.body))
+            return failed('结算未送达，请重试直连');
+          // publish() synchronously sends resume for an active host. A
+          // delayed end notification may still belong to the old generation.
+          if (!link.atSea && (pendingEnd?.room===key || state.room?.expedition))
+            enqueue('send',{type:'voyage',generation,map:null});
+        },
+        onData(text) {
+          if (!active() || link.status!=='open') return;
+          let data;
+          try { data=JSON.parse(text); } catch { return failed('直连消息格式错误'); }
+          if (data?.type==='endAck') {
+            if (role==='host' && pendingEnd?.room===key && pendingEnd.id===data.id) rememberEnd(null);
+            return;
+          }
+          if (role==='guest' && data?.type==='end') {
+            try { onMessage(data); }
+            catch { return failed('结算未完成，请重试直连'); }
+            link.channel.send(JSON.stringify({type:'endAck',id:data.receipt}));
+          } else deliver(c,data);
+        }
+      });
+    } catch { failed('无法创建直连，请检查浏览器支持'); }
+  }
+  function send(data) {
+    const c=current,room=state.room;
+    if (!state.online || !room || !c?.room || c.controller.signal.aborted) return false;
+    if (room.mode==='relay') return enqueue('send',data);
+    // No direct channel means no game traffic. Never retry through HTTP.
+    const link=c.direct;
+    if (!link || link.status!=='open') return false;
+    const host=room.role==='host',end=host && data?.type==='end';
+    const id=end?Date.now():null;
+    let body;
+    try { body=JSON.stringify(end?{...data,receipt:id}:data); }
+    catch { notice('联机消息格式不正确');return false; }
+    if (!fitsMessage(body,maxSize)) { notice('联机消息为空或超出大小限制');return false; }
+    // A new voyage requires a fresh guest inventory. Never let a lost
+    // receipt from the last voyage settle a later start or resume.
+    if (pendingEnd && host && (data?.type==='start'||data?.type==='resume')) rememberEnd(null);
+    if (end) rememberEnd({room:c.room,id,body});
+    if (!link.channel.send(body)) return false;
+    if (host && (end || data?.type==='start' || data?.type==='resume')) {
+      link.atSea=!end;
+      enqueue('send',{type:'voyage',generation:link.generation,map:end?null:data.map});
+    }
+    return true;
+  }
+  // Measure the actual round trip to the other player, not the web page
+  // load time. The online panel samples only while it is visible.
+  const now=()=>window.performance?.now() ?? Date.now();
+  function latency() {
+    const c=current,room=state.room;
+    if (!c || !state.online || room?.link!=='open' || room.away) return null;
+    const t=now();
+    if (!c.probe || t-c.probe.start>=3000) {
+      const id=(c.probe?.id||0)+1;
+      if (send({type:'probe',id})) c.probe={id,start:t,ms:c.probe?.answered?c.probe.ms:null};
+    }
+    return c.probe?.ms ?? null;
+  }
+  function deliver(c,data) {
+    if (data?.type==='probe') {
+      if (Number.isSafeInteger(data.id)) send({type:'echo',id:data.id});
+    } else if (data?.type==='echo') {
+      if (c.probe && !c.probe.answered && c.probe.id===data.id) {
+        c.probe.answered=true;
+        c.probe.ms=Math.max(1,Math.round(now()-c.probe.start));
+      }
+    } else call(onMessage,data);
+  }
+  function act(action,id,mode='p2p') {
+    if (action==='allow') {
+      if (mode==='p2p' && !current?.iceServers) {
+        notice('服务器暂不支持直连，请更新服务器');
+        return false;
+      }
+      return enqueue('act',{action,id,mode});
+    }
+    if (action==='retry' || action==='leave')
+      return enqueue('act',{action,room:state.room?.key,generation:state.room?.generation});
+    return enqueue('act',{action,id});
   }
   function receive(c, e) {
     if (e.type === 'ready') {
       c.session = e.session;
+      if (Array.isArray(e.iceServers)) c.iceServers=e.iceServers;
+      if (Number.isInteger(e.sendWindow) && e.sendWindow > 1) c.window = Math.min(4, e.sendWindow);
       if (!e.auth) return; // A Google session must never replace the local guest credential.
       account = e.auth;
       try { localStorage.setItem(accountKey, JSON.stringify(account)); }
@@ -144,12 +327,17 @@
       c.room = e.room;
       delay = 800;
       if(e.state.room)e.state.room.key=e.room;
-      setState(e.state);
+      updateRoom(c,e.state);
     } else if (e.type === 'message') {
-      if (c.room && e.room === c.room) call(onMessage, e.data);
+      if (!c.room || e.room!==c.room) return;
+      if (state.room?.mode==='relay') deliver(c,e.data);
+      else if (e.data?.type==='rtc' && c.direct?.status==='connecting' && e.data.generation===c.direct.generation)
+        c.direct.channel?.receive(e.data.signal);
     } else if (e.type === 'notice') notice(e.text);
-    else if (e.type === 'ping') enqueue('pong', {});
+    // All authenticated requests count as heartbeats on the relay.
+    else if (e.type === 'ping' && !c.inflight) enqueue('pong', {});
     else if (e.type === 'signedOut') {
+      closeLink(c);
       if (boundAccount) { if (!auth.busy) location.reload(); return; }
       auth.account = null;
       auth.message = auth.busy ? '已退出登录' : '登录已失效，请重新登录。';
@@ -161,9 +349,10 @@
     }
   }
   async function connect() {
-    if (current || paused || replaced || !available) return;
+    if (current || paused || replaced || !available()) return;
     clearTimeout(retry);
-    const c = current = {controller:new AbortController(), session:'', room:'', queue:[]};
+    const c = current = {controller:new AbortController(), session:'', room:'', queue:[],
+      window:1, sequence:0, inflight:0, exclusive:false};
     const watch = () => {
       clearTimeout(c.timeout);
       c.timeout = setTimeout(() => c.controller.abort(), 30000);
@@ -225,6 +414,7 @@
     finally {
       clearTimeout(c.timeout);
       c.controller.abort();
+      closeLink(c);
       if (c === current) {
         current = null;
         const wasOnline = state.online;
@@ -242,7 +432,7 @@
     onMessage = messageHandler;
     onNotice = noticeHandler;
     call(onState, state);
-    if (started || !available) return;
+    if (started || !available()) return;
     started = true;
     try { account = JSON.parse(localStorage.getItem(accountKey) || 'null'); }
     catch { account = null; }
@@ -260,10 +450,13 @@
     connect();
   }
   window.Net = {
+    get standalone() { return standalone; },
     get state() { return state; },
-    get backlogged() { return !!current?.queue.length; },
+    get backlogged() {
+      if (state.room?.mode==='p2p') return current?.direct?.channel?.backlogged ?? true;
+      return !!current && (current.queue.length > 0 || current.inflight >= current.window || current.exclusive);
+    },
     start, auth, returning, changeLogin, prepare,
-    act: (action, id) => enqueue('act', {action, id}),
-    send: data => enqueue('send', data)
+    act, send, latency
   };
 })();

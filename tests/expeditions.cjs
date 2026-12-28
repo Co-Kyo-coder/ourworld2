@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const {tab,link}=require('./coop-fixture.cjs');
 require('./canvas-fixture.cjs')();
-const maps=[require('../maps/01-snowpost.json'),require('../maps/02-tideport.json')];
+const maps=require('./routes-fixture.cjs');
 const [snow,port]=maps;
 const kinds=m=>new Set(m.enemies.map(e=>e.kind));
 assert.deepEqual([...kinds(snow)].filter(k=>kinds(port).has(k)).sort(),['crawler','drone','guard','repair','security']);
@@ -14,6 +14,9 @@ for(const m of maps){
     assert.deepEqual(run,World.voyage(m,seed));
     if(!reports.has(run.report)&&reports.size<12){
       const w=World.raid(run,false);
+      for(const point of [run.spawn,run.exit,...run.objects.filter(o=>o.kind==='exit').map(o=>[o.x,o.z])]){
+        assert(onShore(run,...point)&&!w.solid(...point),run.id+' coastal access '+point)
+      }
       const [a,z,b]=m.crossings.find(([,row])=>row===run.crossing.z);
       for(let i=a;i<=b;i++)assert(!w.solid(i,z),m.id+' crossing '+i+','+z);
       assert(w.rails.some(r=>r.key.startsWith(m===snow?'post:ice:':'post:pontoon:')));
@@ -25,6 +28,12 @@ for(const m of maps){
     for(const o of run.objects.filter(o=>o.loot))for(const id of Object.keys(o.loot))assert(World.expeditionLoot.has(id),id);
     for(const e of run.enemies)assert(Combat.types[e.kind],e.kind);
     assert(run.enemies.some(e=>e.patrol));
+    if(m.stage>1){
+      assert.deepEqual(kinds(run),kinds(m),m.id+' must retain the authored roster on every departure');
+      assert(run.enemies.some(e=>e.patrol&&Combat.elite(e.kind)),m.id+' missing elite patrol');
+      for(const [j,e] of m.enemies.entries())if(Combat.elite(e.kind))
+        assert.deepEqual(run.enemies[j],e,m.id+' changed a fixed elite post')
+    }
   }
   assert.equal(reports.size,27);
   assert.equal(JSON.stringify(m),templates);
@@ -105,8 +114,12 @@ const fresh=()=>{const {g,ctx}=tab();g.start({...ctx.Maps[1],enemies:[]});return
   const take=c=>({...c.grid.items[0],key:c.key,rev:c.rev,quick:true});
   const stale=take(h.container);
   v.takeLoot(take(v.container));team.flush();
-  assert(!h.takeLoot(stale));assert.equal(h.container.goods.med,undefined);
-  assert(h.takeLoot(take(h.container)));team.flush();team.host(.1,{});team.flush();
+  assert(!h.takeLoot(stale));assert.equal(h.container.goods.med,loot.med-1);
+  assert.equal(h.container.grid.items.filter(i=>i.k==='med').length,loot.med-1);
+  for(const i of [...h.container.grid.items]){
+    assert(h.takeLoot({...i,key:h.container.key,rev:h.container.rev,quick:true}));team.flush()
+  }
+  team.host(.1,{});team.flush();
   assert.deepEqual({...h.run.loot},{...loot});
   for(const g of [h,v]){
     const {storage:o}=g.w.vehicles[0];
@@ -116,7 +129,7 @@ const fresh=()=>{const {g,ctx}=tab();g.start({...ctx.Maps[1],enemies:[]});return
 function use(g,predicate){
   const obj=g.w.objects.find(predicate);
   assert(obj);
-  Object.assign(g.p,{x:obj.x,z:obj.z+Number(obj.kind==='door'||obj.kind==='container'&&g.w.solid(obj.x,obj.z)),y:0});
+  Object.assign(g.p,{x:obj.x,z:obj.z+Number(obj.kind==='door'||obj.kind==='container'&&g.w.solid(obj.x,obj.z)),y:obj.y});
   assert.equal(g.find(),obj,obj.name);
   g.interact();
   return obj
@@ -188,10 +201,10 @@ use(g,o=>o.kind==='hatch');assert(!g.run.below);
 use(g,o=>o.grant==='isolation');g.closeSearch();
 use(g,o=>o.kind==='hatch');assert(g.run.below);
 const warden=Combat.frostEye(g.run.c);assert.equal(warden.kind,'warden');
-use(g,o=>o.requires==='clear');assert(!g.run.exiting);
+use(g,o=>o.requires==='clear');assert(!g.run.exiting&&g.run.below);
 use(g,o=>o.kind==='console');use(g,o=>o.kind==='console'&&!o.used);
 assert.equal(g.run.signals,2);assert(use(g,o=>o.kind==='door').open);
-use(g,o=>o.loot?.quarantineLog);assert(!g.container);
+use(g,o=>o.loot?.portLog);assert(!g.container);
 Object.assign(g.p,{x:34,z:14,hp:10000,maxHp:10000});
 const skills=new Set();
 for(let i=0;i<1200;i++){
@@ -200,10 +213,31 @@ for(let i=0;i<1200;i++){
   if(warden.charge)skills.add(warden.charge.skill);
 }
 for(const k of ['hook','slam','deploy','overheat','steam','dash'])assert(skills.has(k),k);
-g.run.c.enemies=[];use(g,o=>o.loot?.quarantineLog);assert(g.container);g.closeSearch();
-use(g,o=>o.requires==='clear');assert(g.run.exiting);
+g.run.c.enemies=[];use(g,o=>o.loot?.portLog);assert(g.container);g.closeSearch();
+const lift=use(g,o=>o.requires==='clear');assert(g.run.exiting&&!g.run.below);
+assert.equal(g.w.map.id,'tideport');
+assert.deepEqual([g.run.exitPoint.x,g.run.exitPoint.z],Array.from(lift.to));
+assert(onShore(g.w.map,...lift.to));
 for(let i=0;i<155;i++)g.tick(1/60,{});
 assert(g.w.home);
+// A team must assemble before the emergency lift moves either player.
+{
+  const a=tab(),b=tab(),team=link(a,b),h=a.g,v=b.g;
+  h.start(a.ctx.Maps[1]);team.flush();
+  const sync=()=>{team.host(.07,{});team.flush();team.guest(.07,{});team.flush()};
+  h.run.c.enemies=[];h.changeFloor(true);h.run.c.enemies=[];sync();
+  assert(v.run.below);
+  const lift=use(h,o=>o.requires==='clear');assert(h.run.below&&!h.run.exiting);
+  Object.assign(h.peer,{x:lift.x,z:lift.z+1});
+  h.interact();sync();
+  for(const game of [h,v]){
+    assert(!game.run.below&&game.run.exiting);
+    assert(onShore(game.w.map,game.run.exitPoint.x,game.run.exitPoint.z));
+    for(const p of [game.p,game.peer]){
+      assert(!game.w.solid(p.x,p.z));assert(World.dist(p,game.run.exitPoint)<=2.4)
+    }
+  }
+}
 for(const name of ['东堤维修船','西岸救生艇']){
   const g=fresh();
   if(name==='东堤维修船'){
@@ -225,7 +259,7 @@ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
   assert(w.solid(111,144)&&w.solid(124,148));
   for(let j=144;j<=155;j++)assert(!w.solid(118,j),'cargo aisle blocked at '+j);
   for(const fps of [30,60,144]){
-    Object.assign(p,{x:118,z:155,y:0});
+    Object.assign(p,{x:118,z:155,y:g.w.heightAt(118,155)});
     for(let i=0;i<fps;i++)g.tick(1/fps,{x:1});
     const start=p.x;
     assert(p.moving&&p.skateX>.95);
@@ -248,14 +282,16 @@ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
   for(let i=0;i<70;i++)g.tick(1/60,{});
   assert(p.x>=stopped&&p.x<109.33)
 }
-for(const i of maps.keys()){
-  const a=tab(),b=tab(),team=link(a,b);
+for(const [i,map] of maps.entries()){
+  const a=tab(undefined,{maps}),b=tab(undefined,{maps});
+  for(const {g} of [a,b])require('./route-research.cjs')(g,map);
+  const team=link(a,b);
   a.g.start(a.ctx.Maps[i]);team.flush();
   const game=a.g,world=game.w;
   game.run.c.enemies=[];
   game.run.allies.push({...game.p},{...game.p});
   const houses=world.houses.filter(h=>h.floors===2);
-  assert.equal(houses.length,i?5:4);
+  assert.equal(houses.length,map.stage===2?2:map.id==='tideport'?5:4);
   for(const h of houses){
     const {x,z,d}=h,mid=z-d+1.25,top=World.flight.top;
     const chest=world.objects.find(o=>o.kind==='container'&&o.storey===2&&world.houseAt(o.x,o.z)===h);
@@ -309,7 +345,7 @@ for(const i of maps.keys()){
     game.interact();assert(chest.searched);game.closeSearch();
     assert(world.upperSolid(x,z+d));assert(!world.solid(x,z+d))
   }
-  if(i){
+  if(map.id==='tideport'){
     const gate=world.objects.find(o=>o.name==='珠宝行卷闸');
     assert(!world.openHouse(gate.x,gate.z+1));
     gate.open=true;assert.equal(world.openHouse(gate.x,gate.z+1).name,'珠宝行')
@@ -418,8 +454,8 @@ for(const i of maps.keys()){
 // Test the actual interaction picker from a walkable square beside every
 // authored container, including the two underground areas and upper rooms.
 const fixtures=new Set();
-for(const [i,m] of maps.entries())for(const below of [false,true]){
-  const {g,ctx}=tab();g.start(ctx.Maps[i]);if(below)g.changeFloor(true);
+for(const [i,m] of maps.entries())for(const below of m.basement?[false,true]:[false]){
+  const {g,ctx}=tab(undefined,{maps});require('./route-research.cjs')(g,m);g.start(ctx.Maps[i]);if(below)g.changeFloor(true);
   g.run.c.enemies=[];g.s.minute=720;
   const w=g.w,dirs=[[1,0],[0,1],[-1,0],[0,-1]];
   const reachable=new Set();
@@ -451,12 +487,12 @@ for(const model of fixtures){
   assert(!Buffer.from(a.pixels.buffer).equals(Buffer.from(b.pixels.buffer)),model+' missing searched state')
 }
 for(const m of maps){
-  const scene=Game.create(canvas);scene.start(m);
+  const scene=Game.create(canvas);require('./route-research.cjs')(scene,m);scene.start(m);
   for(const obj of m.objects.filter(o=>o.kind==='prop'))assert(Iso.model('prop:'+obj.model).up>0);
   for(const area of m.places){
     Object.assign(scene.p,{x:area.x,z:area.z});scene.view.invalidate();scene.view.draw(scene,.1)
   }
-  scene.changeFloor(true);scene.view.draw(scene,.1);
+  if(m.basement){scene.changeFloor(true);scene.view.draw(scene,.1)}
 }
 for(const kind of Object.keys(Combat.types)){
   const c=Combat.create({w:32,h:32,enemies:[{x:15,z:14,kind}]});
@@ -473,4 +509,4 @@ for(const kind of Object.keys(Combat.types)){
   Machines.drawCorpse(ctx,e,40,60);
   Machines.drawFall(ctx,e,{contact:.4,age:.25,hit:{power:1,dx:0,dz:1},at:0,target:1,pose:e},40,60)
 }
-console.log('Both raids: ice braking, continuous stair traversal, independent co-op floors, escorts, quarantine and extractions passed.');
+console.log('Expeditions: ice braking, continuous stair traversal, independent co-op floors, escorts, quarantine and extractions passed.');

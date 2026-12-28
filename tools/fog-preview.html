@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮汐小岛 · 雾海异影</title>
+<style>
+body{margin:0;overflow:hidden;background:#1d374c;color:#fef4da;font:15px "Microsoft YaHei",sans-serif}
+canvas{width:100vw;height:100dvh;display:block;image-rendering:pixelated}
+nav{position:fixed;bottom:max(15px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;
+  padding:5px;gap:3px;border:1px solid #edcd8d;background:#0b2838ed;box-shadow:0 0 0 2px #142636,0 4px 14px #08172755}
+button{font:inherit;font-weight:600;white-space:nowrap;color:inherit;cursor:pointer;border:0;background:transparent;padding:7px 14px}
+button:hover,button:focus-visible{background:#396171}
+button[aria-pressed=true]{background:#ffd681;color:#593223;box-shadow:0 2px #b56e42}
+button.turn{font-size:21px;padding:2px 9px}
+i{width:1px;height:19px;background:#95b1b78c;margin:0 3px}
+p{display:none;position:fixed;top:0;width:100%;text-align:center;background:#142636cc;padding:8px 0}
+@media(max-width:440px){button{font-size:13px;padding:7px 8px}button.turn{padding:2px 5px}}
+@media(prefers-reduced-motion:reduce){p{display:block}}
+</style>
+</head>
+<body>
+<canvas aria-label="浓雾笼罩家园码头，暗影游过船底"></canvas>
+<p>系统已启用减少动态效果，水下暗影已隐藏。</p>
+<nav aria-label="雾海异影预览">
+  <button data-minute="956" aria-pressed="true">午后</button>
+  <button data-minute="1107" aria-pressed="false">暮色</button>
+  <button data-minute="1254" aria-pressed="false">入夜</button>
+  <i></i><button id="pause" title="空格">暂停</button><i></i>
+  <button class="turn" id="left" title="Q" aria-label="向左转动镜头">↶</button>
+  <button class="turn" id="right" title="E" aria-label="向右转动镜头">↷</button>
+</nav>
+<script>
+window.Maps=[];
+/*GAME*/
+</script>
+<script>
+(()=>{
+  const canvas=document.querySelector('canvas'),g=Game.create(canvas,{profile:{save(){return true}}});
+  const scenes=[...document.querySelectorAll('[data-minute]')],pause=document.getElementById('pause');
+  Object.assign(g.p,{x:0,z:8,y:g.w.floor(0,8)});
+  let shot=0,age=2,paused=false,last=0;
+  function draw(dt){
+    g.own.minute=Number(scenes[shot].dataset.minute)+age*2;
+    g.t=age;
+    g.view.draw(g,dt)
+  }
+  function show(index,offset){
+    shot=index;age=offset;
+    scenes.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===shot)));
+    canvas.style.opacity=offset?1:0;
+    draw(0)
+  }
+  function frame(now){
+    const dt=Math.min(.08,(now-last)/1000);
+    last=now;
+    if(!paused){
+      age+=dt;
+      if(age>=11)show((shot+1)%scenes.length,0);
+      else{
+        canvas.style.opacity=Math.min(1,age*2,(11-age)*2);
+        draw(dt)
+      }
+    }
+    requestAnimationFrame(frame)
+  }
+  scenes.forEach((b,i)=>b.onclick=()=>show(i,2));
+  pause.onclick=()=>{
+    paused=!paused;
+    if(paused)canvas.style.opacity=1;
+    pause.textContent=paused?'播放':'暂停'
+  };
+  const turn=step=>g.view.rotate(g,step);
+  document.getElementById('left').onclick=()=>turn(-.25);
+  document.getElementById('right').onclick=()=>turn(.25);
+  addEventListener('keydown',e=>{
+    if(e.code==='Space'){e.preventDefault();if(!e.repeat)pause.click()}
+    if(e.code==='KeyQ')turn(-.25);
+    if(e.code==='KeyE')turn(.25)
+  });
+  addEventListener('resize',()=>draw(0));
+  draw(1);
+  requestAnimationFrame(frame)
+})();
+</script>
+</body>
+</html>

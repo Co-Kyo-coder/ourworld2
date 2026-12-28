@@ -329,6 +329,15 @@ test('islands, character JSON with portraits, and raid checkpoints follow only t
   assert.equal(await a.profile.flush(),false);
   assert.match(a.profile.message,/已停止保存/);
   assert.equal((await read(headers)).json().island.returned,1);
+  // Clearing one account should leave a new island, not a missing save that
+  // would invite the next device to migrate its local guest island.
+  assert(await b.profile.replace(b.ctx.Inventory.prepare(b.ctx.World.initial())));
+  const reset=await device(await f.login());
+  assert(reset.profile.island);assert.equal(reset.g.own.playerId,null);
+  assert(!reset.g.own.story);assert(!reset.g.own.returned);
+  assert.equal((await read(headers,file)).status,404);
+  assert.deepEqual((await f.session(token)).account,account);
+  assert.equal((await read(otherHeaders)).json().island,null);
   await f.post('/api/auth/logout',{cookie:token});
   assert.equal((await read(headers)).status,401);
 });

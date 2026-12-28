@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>黄金卿 · 王座大厅</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#1e1224;color:#ffdf93;font:600 15px/1.35 "Microsoft YaHei",sans-serif}
+canvas{position:absolute;width:100%;height:100%;image-rendering:pixelated}
+canvas.portrait{transform:scale(1.49)}
+header,footer,nav,.keys{display:flex;align-items:center;gap:6px}
+header,footer{position:fixed;left:0;right:0;padding:15px;justify-content:space-between;pointer-events:none}
+header{top:0;background:linear-gradient(#1c0d23de,transparent)}
+footer{bottom:0;justify-content:center;padding-top:38px;background:linear-gradient(transparent,#1d0e22f5)}
+h1{font-size:20px;letter-spacing:.16em;margin:0;text-shadow:1px 2px 3px #210f20}
+h1 small{font-size:12px;display:block;letter-spacing:.1em;color:#fff3c2;white-space:nowrap}
+button,nav{color:inherit;border:1px solid #c79045;background:#2b172dec;box-shadow:0 2px #471822,0 0 0 2px #241121;pointer-events:auto}
+button{font:inherit;cursor:pointer;padding:8px 13px;white-space:nowrap;min-height:39px}
+button:hover,button:focus-visible{color:white;border-color:#fff1bc;background:#6c2643}
+button[aria-pressed=true]{color:#481631;background:#ffd675;border-color:#fff6cb;box-shadow:inset 0 -3px #c88c38}
+nav{padding:6px;gap:4px;position:relative}
+nav button{background:transparent;box-shadow:none;border-color:transparent}
+#progress{position:absolute;left:0;bottom:0;height:2px;background:#ffcd70;pointer-events:none}
+.keys button{padding-inline:11px}
+@media(max-width:930px){body{font-size:13px}header,footer{padding:10px}button,.keys button{padding:6px}h1{font-size:16px}h1 small{font-size:10px}nav{gap:0}footer{flex-wrap:wrap}}
+@media(max-width:720px){nav{display:grid;grid-template-columns:repeat(5,1fr);padding:3px}nav button{padding:3px 5px;min-height:32px}.keys button{font-size:12px;min-height:34px}header{gap:2px}.keys{gap:4px}}
+@media(max-width:435px){header,footer{padding:8px}footer{flex-wrap:nowrap}nav{width:calc(100% - 48px);padding:2px}nav button{font-size:clamp(10px,3.15vw,13px);padding:2px}.keys button{padding:5px}#cycle{min-width:36px;padding:4px}h1 small{letter-spacing:0}}
+</style>
+<canvas aria-label="黄金卿技能实时演示"></canvas>
+<header>
+ <h1>黄金卿<small id="state">黄金乡 · 王座大厅</small></h1>
+ <div class="keys">
+  <button id="left" title="向左旋转 Q" aria-label="向左旋转">◀</button>
+  <button id="right" title="向右旋转 E" aria-label="向右旋转">▶</button>
+  <button id="slow" aria-pressed="false">慢放</button>
+  <button id="pause" title="空格">暂停</button>
+  <button id="audio" aria-pressed="false">声音</button>
+ </div>
+</header>
+<footer>
+ <nav aria-label="选择招式">
+  <button data-skill="duel">实战</button>
+  <button data-skill="hall">全景</button>
+  <button data-skill="goldDrive">王拳突进</button>
+  <button data-skill="goldSweep">黄金横扫</button>
+  <button data-skill="goldFan">金箭齐射</button>
+  <button data-skill="goldRing">王座震击</button>
+  <button data-skill="goldSpire">黄金地刺</button>
+  <button data-skill="coronation">加冕</button>
+  <button data-skill="portrait">面甲</button>
+  <button data-skill="cape">披风</button>
+  <i id="progress"></i>
+ </nav>
+ <button id="cycle" aria-pressed="false">连播</button>
+</footer>
+<script>window.MAP_DATA=/*MAP*/;</script>
+<script>
+/*GAME*/
+</script>
+<script>
+(()=>{
+  const by=id=>document.getElementById(id),canvas=document.querySelector('canvas');
+  const g=Game.create(canvas,{profile:{save(){return true}}});
+  g.own.blueprints.push(...World.routeItems);
+  g.start(Maps[0]);
+  const buttons=[...document.querySelectorAll('[data-skill]')];
+  const names=Object.fromEntries(buttons.map(b=>[b.dataset.skill,b.textContent]));
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const player={...g.p},arena={...Maps[0],enemies:Maps[0].enemies.filter(e=>e.kind==='goldLord')};
+  const kit=Inventory.copy(g.pack()),sword=kit.items.find(item=>item.k==='sword');
+  const distance={goldDrive:4.85,goldSweep:2.35,goldRing:2.65,goldFan:6.5,goldSpire:6.1};
+  let c,lord,env,index,age,span,still,portraitY,duel,paused=reduced,slow=false,cycle=false,angle=0,zoom=1,last=0;
+  let carry=0,dodged;
+  Iso.rotate(-.27);
+  function choose(i){
+    index=i;
+    const skill=buttons[i].dataset.skill,spire=skill==='goldSpire';
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
+    const portrait=skill==='portrait',cape=skill==='cape';
+    portraitY=portrait?73:cape?40:0;
+    canvas.classList.toggle('portrait',portrait);
+    duel=skill==='duel';still=skill==='hall'||!!portraitY;
+    age=carry=0;dodged=null;span=duel?32:still?3.8:3;
+    // A fresh combat instance clears the previous rush, follow-up, curses,
+    // projectiles and hand timers without reloading the whole palace.
+    g.s.minute=740;g.run.seconds=0;
+    g.own.pack=Inventory.copy(kit);g.run.pack=Inventory.copy(kit);
+    g.weapon=g.own.weapon=duel&&sword?'sword':'unarmed';
+    g.own.weaponId=duel?sword?.id:undefined;
+    c=g.run.c=Combat.create(arena);
+    lord=Combat.frostEye(c);
+    Object.assign(lord,{alert:still?0:4,cooldown:duel?.35:0,
+      lastSkill:spire?'goldFan':skill==='goldSweep'?'goldRing':'',
+      enraged:spire,hp:lord.maxHp*(skill==='coronation'?.5:spire?.42:1)});
+    // Give the demonstration partner enough health to finish a round.
+    g.p={...player,x:still&&!portraitY?109:lord.x,z:portraitY?lord.z:still?85:lord.z+(distance[skill]??4.85),
+      dx:0,dz:-1,y:4,hp:900,maxHp:900};
+    env={player:g.p,pack:g.pack(),weapon:'unarmed',bag:g.own.bag,solid:g.w.solid,
+      building:g.w,sound:Sound.play,notify(){}};
+    if(portraitY)[lord.dx,lord.dz]=Iso.movement(0,cape?-1:1);
+    const next=portrait?1.74:cape?1.75:still?.7:duel?(innerWidth<600?.76:.86):.96;
+    g.view.zoom(next/zoom);zoom=next;
+    by('state').textContent=duel?'实战 · 交锋':'黄金乡 · 王座大厅';
+    by('progress').style.width='0%';
+    g.view.draw(g,1,portraitY)
+  }
+  // Only the sparring partner has a script. Movement, rolls, melee hits
+  // and the king's decisions run through the normal game and Combat.step.
+  function spar(dt){
+    const p=g.p,q=lord.charge;
+    const dx=lord.x-p.x,dz=lord.z-p.z,d=Math.hypot(dx,dz)||1;
+    const vx=dx/d,vz=dz/d;
+    const time=age%16,side=age<16?1:-1;
+    const reach=time<1.1?4.85:time<5.6?1.68:time<10.4?7.2:time<13.6?2.1:4.8;
+    let toward=Math.abs(d-reach)<.18?0:Math.sign(d-reach);
+    let across=side*(d<2.5?.24:.51),dash=false;
+    if(time<.48||p.hurt>.45)toward=across=0;
+    if(q?.skill==='goldDrive'&&q.left<.33&&p.hurt<.5){
+      toward=0;across=side;
+      if(dodged!==q&&q.left<.2){dash=true;dodged=q}
+    }else if(q?.skill==='goldSpire'&&q.left<.47){
+      toward=d>3?1:-1;across=0
+    }
+    if(age>=16&&!lord.enraged)lord.hp=lord.maxHp*.5;
+    g.tick(dt,{x:vx*toward-vz*across,z:vz*toward+vx*across,dash,
+      look:{x:vx,z:vz},attack:d<2.1&&lord.recovery>0})
+  }
+  function status(){
+    const q=lord.charge;
+    const motion=lord.rush?names.goldDrive:q?.reverse?'反手重扫':q?names[q.skill]:
+      lord.followUp?'追击':lord.recovery>0?'收招':lord.retreat?'后撤':lord.strafe?'绕步':'对峙';
+    const text=(lord.enraged?'狂暴':'实战')+' · '+motion;
+    if(by('state').textContent!==text)by('state').textContent=text
+  }
+  function frame(t){
+    const real=Math.min(.08,(t-last)/1000),dt=slow?real*.35:real;last=t;
+    if(!paused&&age>=span)choose(cycle?(index+1)%buttons.length:index);
+    if(!paused){
+      const step=1/60;
+      carry+=dt;
+      while(carry>=step){
+        carry-=step;age+=step;
+        if(duel){spar(step);continue}
+        g.t+=step;
+        if(still){c.clock+=step;continue}
+        // Let a single technique finish its entire chain before looping.
+        if(!lord.charge&&!lord.rush&&!lord.followUp&&lord.cooldown>0)lord.cooldown=10;
+        g.p.inv=Math.max(0,g.p.inv-step);
+        Combat.step(c,step,env)
+      }
+      if(duel)status();
+      by('progress').style.width=Math.min(100,100*age/span)+'%'
+    }
+    if(angle){const a=Math.sign(angle)*Math.min(Math.abs(angle),real*2);Iso.rotate(a);angle-=a}
+    g.view.draw(g,paused&&!angle?0:dt,portraitY);
+    requestAnimationFrame(frame)
+  }
+  function play(on){paused=!on;by('pause').textContent=paused?'播放':'暂停'}
+  function loop(on){cycle=on;by('cycle').setAttribute('aria-pressed',cycle)}
+  buttons.forEach((button,i)=>button.onclick=()=>{loop(false);choose(i);play(true)});
+  by('slow').onclick=()=>{slow=!slow;by('slow').setAttribute('aria-pressed',slow)};
+  by('pause').onclick=()=>play(paused);
+  by('cycle').onclick=()=>{loop(!cycle);if(cycle)play(true)};
+  by('left').onclick=()=>angle-=.5;
+  by('right').onclick=()=>angle+=.5;
+  by('audio').onclick=()=>{
+    const enabled=by('audio').getAttribute('aria-pressed')!=='true';
+    by('audio').setAttribute('aria-pressed',enabled);
+    Sound.set(enabled);if(enabled)Sound.unlock()
+  };
+  addEventListener('keydown',e=>{
+    if(e.repeat)return;
+    if(e.code==='Space'){e.preventDefault();play(paused)}
+    if(e.code==='KeyQ')angle-=.5;
+    if(e.code==='KeyE')angle+=.5
+  });
+  choose(0);play(!paused);requestAnimationFrame(frame)
+})();
+</script>
+</html>

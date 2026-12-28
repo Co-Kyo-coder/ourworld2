@@ -2,28 +2,47 @@
 window.PackUI=(g,ui,helpers)=>{
  'use strict';
  const {ico,btn,render,notice,esc}=helpers;
- const s=g.own,I=Inventory,{spec,packs,shape,kg,load,limit,cells}=I,{db}=World;
+ const s=g.own,I=Inventory,{spec,packs,shape,kg,load,cells}=I,{db}=World;
  let focus,turn,quantity,swap,drag,prev,skip,choosing,raidView,moving;
  const active=()=>ui.classList.contains('packing')&&!!ui.querySelector('.pack-grid');
  const home=()=>!g.run&&!g.guest;
  const canDisplay=k=>home()&&World.placeables.includes(k);
  const zonePack=z=>shelfIndex(z)>=0?g.container?.shelves?.[shelfIndex(z)]?.grid:z==='box'?g.container?.grid:g.pack();
  const bounds=z=>I.area(zonePack(z),z==='pocket');
- const tool=k=>k==='seed'?g.seed:k;
+ const seed=k=>Object.hasOwn(World.crops,k);
  const count=k=>(s.bag[k]||0)+(g.run?.loot[k]||0);
- const slotCount=(k,stock)=>k==='block'&&home()?World.available(s,k,stock):count(k);
- const sharedCount=i=>spec[i.k].maxDurability?(i.shared?1:0):(World.isKnife(i.k)?g.run?.knifeLoot?.[I.stackKey(i)]||0:g.run?.loot[i.k]||0);
+ const drawsFromStorage=k=>k==='block'||seed(k);
+ const slotCount=(k,stock)=>home()&&drawsFromStorage(k)?World.available(s,k,stock):count(k);
+ const sharedCount=i=>spec[i.k].maxDurability||World.isAccessory(i.k)?(i.shared?1:0):(World.isKnife(i.k)?g.run?.knifeLoot?.[I.stackKey(i)]||0:g.run?.loot[i.k]||0);
  const selected=k=>I.equipped(g.pack(),k,k===s.weapon?s.weaponId:undefined);
  const bound=k=>I.equipped(g.pack(),k,s.raidCopies?.[k]??(k===s.weapon?s.weaponId:undefined));
  const inHand=i=>i.k===s.weapon&&selected(i.k)?.id===i.id;
- const condition=i=>spec[i.k].maxDurability?' · 耐久 '+I.durability(i)+'/'+I.maxLife(i):'';
+ const meterLabel=k=>k==='med'?'药量':'耐久';
+ const condition=i=>spec[i.k].maxDurability?' · '+meterLabel(i.k)+' '+I.durability(i)+'/'+I.maxLife(i):'';
  function weaponTags(k){
    const tags=spec[k]?.tags;
    if(!tags)return '';
    return '<div class="weapon-tags" role="group" aria-label="武器标签">'+
      tags.map(tag=>'<span>'+esc(tag)+'</span>').join('')+'</div>'
  }
- function wearMeter(i,label='耐久'){
+ function damagePanel(k,copy){
+   const stats=WeaponDamage.describe(k,{profile:s,pack:g.pack(),copy,loot:g.run?.loot});
+   if(!stats)return '';
+   const {lines,action,bonuses,conditions}=stats;
+   const weapon=World.weapons.includes(k),q=weapon&&copy&&I.quality(k,copy);
+   const grade=[];
+   if(weapon&&!copy)grade.push('普通品质预览');
+   if(q?.damage&&lines.some(l=>l.type==='physical'||l.type==='spell'))grade.push('基础伤害 +'+q.damage+'%');
+   if(q?.life&&spec[k].maxDurability)grade.push('耐久上限 +'+q.life+'%');
+   return `<div class="weapon-damage" role="group" aria-label="当前属性">
+     ${lines.map(l=>'<b data-damage="'+l.type+'">'+esc(l.label+' '+l.value)+'</b>').join('')}
+     ${grade.length?'<span style="color:'+(q?.color||'var(--soft)')+'">'+grade.join(' · ')+'</span>':''}
+     ${bonuses.length?'<span class="damage-bonuses">已计入　'+esc(bonuses.join(' · '))+'</span>':''}
+     ${conditions.map(text=>'<span class="damage-condition">'+esc(text)+'</span>').join('')}
+     ${action?'<span>'+esc(action)+'</span>':''}
+   </div>`
+ }
+ function wearMeter(i,label=meterLabel(i.k)){
    const max=I.maxLife(i),remaining=I.durability(i);
    if(!max)return '';
    const value=remaining??max,fraction=value/max;
@@ -51,13 +70,18 @@ window.PackUI=(g,ui,helpers)=>{
    scan=searches.get(box.key);
    if(!scan){
      const ids=box.manual||box.packKey?[]:[...box.grid.items].sort((a,b)=>a.y-b.y||a.x-b.x).map(i=>i.id);
-     scan={pending:new Set(ids),total:ids.length,wait:.15,lit:new Map()};
+     scan={pending:new Set(ids),total:ids.length,spent:0,lit:new Map()};
      searches.set(box.key,scan)
    }
-   for(const id of scan.pending)if(!box.grid.items.some(i=>i.id===id))scan.pending.delete(id)
+   const activeId=upcoming();
+   for(const id of scan.pending)if(!box.grid.items.some(i=>i.id===id))scan.pending.delete(id);
+   // A teammate can remove the stack in progress. Its time belongs to that ID.
+   if(upcoming()!==activeId)scan.spent=0;
+   scan.rev=box.rev
  }
  const pending=id=>scan?.pending.has(id);
  const upcoming=()=>scan.pending.values().next().value;
+ const scanned=i=>Math.min(100,100*scan.spent/I.quality(i.k,i).wait).toFixed(2)+'%';
  function progress(){
    if(g.container.nearby)return g.container.grid.items.length+' 组';
    return scan.pending.size?'搜寻 '+(scan.total-scan.pending.size)+' / '+scan.total:cells(g.container.grid)+' / '+bounds('box').w*bounds('box').h+' 格'
@@ -83,20 +107,31 @@ window.PackUI=(g,ui,helpers)=>{
      ItemModels.draw(ctx,c.dataset.model,56,96,{yaw:.36+(reduceMotion?.matches?0:elapsed*.86),scale:3.25})
    }
    const box=g.container;
-   if(!scan?.pending.size||!box||window.document?.hidden)return;
-   scan.wait-=dt;
-   if(scan.wait>0||prev!==stamp())return;
-   const id=upcoming(),i=box.grid.items.find(item=>item.id===id);
-   if(!i)return;
-   const slot=ui.querySelector('[data-hidden-id="'+id+'"]');
-   if(!slot)return;
-   const q=I.quality(i.k,i);
-   scan.wait=q.wait;
-   scan.pending.delete(id);scan.lit.set(id,elapsed);
-   // Replace only the discovered stack. Drag gestures on earlier items stay live.
-   slot.outerHTML=tile(i,'box');
-   const next=ui.querySelector('[data-hidden-id="'+upcoming()+'"]');
-   if(next)next.classList.add('scanning');
+   if(!scan?.pending.size||!box||window.document?.hidden||expedition!==g.run||
+      searches.get(box.key)!==scan||scan.rev!==box.rev)return;
+   // Charge the current stack, including the first, using the actual rolled
+   // grade. Carry only the frame remainder into the next stack.
+   scan.spent+=dt*(1+World.bonus(g.pack(),'search')/100);
+   let found;
+   while(scan.pending.size){
+     const id=upcoming(),i=box.grid.items.find(item=>item.id===id);
+     const slot=ui.querySelector('[data-hidden-id="'+id+'"]');
+     if(!i||!slot)break;
+     const q=I.quality(i.k,i);
+     if(scan.spent+1e-9<q.wait){
+       if(found)slot.classList.add('scanning');
+       slot.style.setProperty('--scanned',scanned(i));
+       break
+     }
+     if(prev!==stamp())break;
+     scan.spent=Math.max(0,scan.spent-q.wait);
+     scan.pending.delete(id);scan.lit.set(id,elapsed);
+     // Replace only this stack, preserving drag gestures on earlier items.
+     slot.outerHTML=tile(i,'box');
+     Sound.play('reveal'+I.rank(i.k,i));
+     found=i
+   }
+   if(!found)return;
    ui.querySelector('[data-progress]').textContent=progress();
    // Revealing a stack can enable take/merge without interrupting a drag.
    for(const [key,enabled] of Object.entries(bulkState(box))){
@@ -104,9 +139,8 @@ window.PackUI=(g,ui,helpers)=>{
      if(button)button.disabled=!enabled
    }
    const info=ui.querySelector('.last-find');
-   info.textContent=I.qualityLabel(i.k,i)+' · '+db[i.k]+(i.n>1?' ×'+i.n:'');
-   info.style.color=q.color;
-   Sound.play('reveal'+I.rank(i.k,i))
+   info.textContent=I.qualityLabel(found.k,found)+' · '+db[found.k]+(found.n>1?' ×'+found.n:'');
+   info.style.color=I.quality(found.k,found).color
  }
  function reset(){
    shelfScroll=0;
@@ -116,11 +150,15 @@ window.PackUI=(g,ui,helpers)=>{
    focus=drag=swap=null;raidView=turn=choosing=moving=false;quantity=skip=0
  }
  function tell(t){notice(t,{bag:null},t)}
- function stamp(){return JSON.stringify([g.pack(),s.day,s.weapon,s.weaponId,s.spell,s.bookSpell,!!g.p.stoneSkin,g.run?.loot,g.p.hp,g.container&&[g.container.key,g.container.rev]])}
+ function stamp(){return JSON.stringify([g.pack(),s.day,s.weapon,s.weaponId,s.spell,s.bookSpell,!!g.p.stoneSkin,!!g.p.itemUse,g.run?.loot,g.p.hp,g.p.pinWard>=35,g.container&&[g.container.key,g.container.rev]])}
  function refresh(){if(active()&&!drag&&prev!==stamp())render()}
  function current(){
    if(!focus||focus.zone==='box'&&pending(focus.id))return;
-   if(focus.zone==='gear')return {k:g.pack().gear[focus.id],n:1,rot:false};
+   if(focus.zone==='gear'){
+     const i=I.gearItem(g.pack(),focus.id);
+     return i&&{...i,n:1,rot:false}
+   }
+   if(focus.zone==='accessory')return g.pack().accessories?.[focus.id];
    return zonePack(focus.zone)?.items.find(i=>i.id===focus.id)
  }
  function pick(zone,id){
@@ -132,41 +170,88 @@ window.PackUI=(g,ui,helpers)=>{
    if(g.guest&&!g.run)return [];
    return home()&&!(edit&&raidView)?['belt','raidBelt']:['raidBelt','raidExtra']
  }
+ const keysFor=group=>I.keysFor(s,group);
  function address(key){
-   const group=groups(true).find(a=>I.keys[a].includes(key));
-   return group&&{group,index:I.keys[group].indexOf(key)}
+   const group=groups(true).find(a=>keysFor(a).includes(key));
+   return group&&{group,index:keysFor(group).indexOf(key)}
+ }
+ function slotItem(k){
+   if(World.isAccessory(k))return boundAccessory(k);
+   if(k==='med')return g.salveItem(s.raidCopies?.med)||g.salveItem();
+   if(!I.graded(k)&&!World.fieldGoods[k]?.repairSlot)return null;
+   const slot=I.gearSlot(k);
+   return bound(k)||(slot&&g.pack().gear[slot]===k?I.gearItem(g.pack(),slot):null)
+ }
+ function slotNumber(k,stock){
+   if(!k)return null;
+   const weapon=World.armory[k];
+   if(weapon&&count(k)){
+     if(weapon.ammo)return count(weapon.ammo)+(weapon.ammo==='ammo'?count('armorRound'):0);
+     if(weapon.branch==='弓弩')return World.arrowOrder.reduce((n,id)=>n+count(id),0)
+   }
+   return k==='med'||spec[k]?.max>1?slotCount(k,stock):null
+ }
+ // Only visible bindings affect the HUD. Keep the inventory editor independent
+ // of this snapshot, including its swap highlight and alternate raid layout.
+ let beltStamp,salveLeft;
+ function updateBelt(node,stock){
+   if(!stock&&home()&&s.raidBelt.some(drawsFromStorage))stock=World.materials(s);
+   const state=[g.tool,s.weapon,s.weaponId,!!g.run,g.guest,g.display?.k,g.display?.key];
+   let salve;
+   for(const group of groups()){
+     state.push(group,keysFor(group).length);
+     for(const k of s[group]){
+       state.push(k);
+       if(!k||group==='belt')continue;
+       const item=slotItem(k);
+       if(k==='med')salve=item;
+       state.push(!!slotCount(k,stock),slotNumber(k,stock),item?.id,item?.quality)
+     }
+   }
+   const next=JSON.stringify(state);
+   const left=I.durability(salve);
+   if(next!==beltStamp){
+     node.innerHTML=beltHTML(true,stock);
+     beltStamp=next
+   }else if(salve&&salveLeft!==left){
+     // A single jar can tick many times a second. Keep every other slot mounted.
+     const meter=node.querySelector?.('.salve-level');
+     if(meter){
+       meter.style.setProperty('--left',100*left/I.maxLife(salve)+'%');
+       meter.parentElement.dataset.name=db.med+condition(salve)
+     }
+   }
+   salveLeft=left
  }
  function beltHTML(hud=false,stock){
    const display=hud&&g.display;
    const displayKey=display&&(display.key??I.keys.raidBelt[s.raidBelt.indexOf(display.k)]);
    const sections=groups(!hud),atHome=sections.includes('belt');
-   // Keep the saved groups and keyboard mapping intact. Only the presentation interleaves them.
-   function button(group,key){
-     const j=I.keys[group].indexOf(key),v=s[group][j];
+   // The four shared slots stay on the left, including when editing the belt.
+   function button(group,key,j){
+     const k=s[group][j];
      const island=group==='belt';
-     const k=island?tool(v):v;
      const off=k&&!island&&!slotCount(k,stock);
      if(hud&&group==='raidExtra'&&(!k||off))return '';
      const bare=hud&&!k&&!island&&j===s[group].findIndex(item=>!item);
      if(!atHome&&hud&&!k&&!bare)return '';
-     const n=!k?null:World.armory[k]?.ammo&&count(k)?count(World.armory[k].ammo)+(World.armory[k].ammo==='ammo'?count('armorRound'):0):
-       World.armory[k]?.branch==='弓弩'&&count(k)?World.arrowOrder.reduce((n,k)=>n+count(k),0):
-       spec[k]?.max>1?(island?World.available(s,k,stock):slotCount(k,stock)):null;
+     const n=slotNumber(k,stock);
      const label=!k?(hud?'切换空手':'空位 · 可绑定物品'):db[k]+(
-       island&&v==='seed'?' · 再按换种':World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k?' · 再按切换法术':'');
-     const copy=spec[k]?.stage?bound(k):null;
-     const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||World.weapons.includes(k)&&copy?.id===s.weaponId);
+       seed(k)?(atHome?' · 点空田播种':' · 回家园播种'):World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k?' · 再按切换法术':'');
+     const copy=slotItem(k);
+     const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||atHome&&seed(k)||World.weapons.includes(k)&&copy?.id===s.weaponId);
      const cls=[active?'active':'',!hud&&swap===key?'swap':'',off?'missing':'',!k?'empty':''].join(' ');
-     const name=label+qualityName(k,copy);
+     const name=k==='med'&&copy?label+condition(copy):label+qualityName(k,copy);
+     const meter=k==='med'&&copy?'<i class="salve-level" style="--left:'+100*I.durability(copy)/I.maxLife(copy)+'%"></i>':'';
      const binding=hud?`data-go="slot:${key}" aria-pressed="${!!active}" data-name="${name}"`:`data-belt="${key}" title="${name}"`;
      return `<button class="${cls}" data-group="${group}" ${tint(k,'',copy)} ${binding} aria-label="${label} ${key}">
-       <b>${key}</b>${k?ico(k):bare?ico('unarmed'):hud?'<span>·</span>':'<span>＋</span>'}${n===null?'':'<em>'+n+'</em>'}</button>`
+       <b>${key}</b>${k?ico(k):bare?ico('unarmed'):hud?'<span>·</span>':'<span>＋</span>'}${n===null?'':'<em>'+n+'</em>'}${meter}</button>`
    }
-   const slots=[...'1234567890XZ'].map(key=>{
-     const group=sections.find(group=>I.keys[group].includes(key));
-     return group?button(group,key):''
-   }).join('');
-   const buttons=slots&&`<div class="bar-part bar-${atHome?'home':'raid'}" aria-label="${atHome?'家园快捷栏':'出征物品'}">${slots}</div>`;
+   function part(name,groups){
+     const slots=groups.flatMap(group=>keysFor(group).map((key,j)=>button(group,key,j))).join('');
+     return slots&&`<div class="bar-part bar-${name}" role="group" aria-label="${name==='home'?'家园快捷栏':'出征物品'}">${slots}</div>`
+   }
+   const buttons=atHome?part('raid',['raidBelt'])+part('home',['belt']):part('raid',sections);
    if(hud)return buttons+(g.guest&&!g.run?'<div class="bar-part"><button data-go="bag">'+ico('bag')+'</button></div>':'');
    if(!buttons)return '';
    const full=g.run||raidView;
@@ -176,7 +261,7 @@ window.PackUI=(g,ui,helpers)=>{
      ${full?btn('清空','pack:clearRaid'):''}</div></div><div class="belt">${buttons}</div>`
  }
  function slot(key){
-   const group=groups().find(a=>I.keys[a].includes(key));
+   const group=groups().find(a=>keysFor(a).includes(key));
    if(!group&&key!=='T')return;
    if(g.display)g.cancelDisplay();
    if(key==='T'){
@@ -186,20 +271,18 @@ window.PackUI=(g,ui,helpers)=>{
      const known=World.spells.filter(id=>World.canCast(s,id));
      return g.bagOp({action:'spell',k:known[(known.indexOf(World.spellFor(s))+1)%known.length]})
    }
-   const k=s[group][I.keys[group].indexOf(key)];
-   if(group==='belt'){
-     if(k==='seed'&&g.tool===g.seed){
-       const seeds=World.seedChoices(s);
-       g.seed=seeds[(seeds.indexOf(g.seed)+1)%seeds.length];
-       tell(db[g.seed])
-     }
-     return g.select(tool(k))
+   const k=s[group][keysFor(group).indexOf(key)];
+   if(group==='belt')return g.select(k);
+   if(seed(k)){
+     if(!home())return tell('回到家园后可在农田播种');
+     if(!slotCount(k))return tell(db[k]+'已用完');
+     return g.select(k)
    }
    if(k&&!slotCount(k))return tell('未携带'+db[k]);
-   if(k==='med')return g.heal();
+   if(k==='med')return g.heal(false,slotItem(k)?.id);
    if(World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k&&bound(k)?.id===s.weaponId)return slot('T');
    if(!k||World.weapons.includes(k))return g.bagOp({action:'equip',k:k||'unarmed',id:k?bound(k)?.id:undefined});
-   const id=g.pack().items.find(i=>i.k===k)?.id;
+   const id=bound(k)?.id;
    if(World.placeables.includes(k))return g.selectCollectible(k,id,key);
    if(Object.hasOwn(World.buildingPlans,k))return home()?helpers.openIsland(World.buildingPlans[k]):tell('回岛后在木屋科技树使用');
    if(Object.hasOwn(World.diagramTargets,k))return g.bagOp({action:'useDiagram',id,k});
@@ -207,14 +290,27 @@ window.PackUI=(g,ui,helpers)=>{
    if(World.fieldGoods[k]&&!World.fieldGoods[k].auto)return g.bagOp({action:'field',k,id});
    if(World.potions.includes(k))return g.bagOp({action:'drink',id});
    if(spec[k].packType)return g.bagOp({action:'wear',slot:'back',id});
+   if(World.isAccessory(k)){
+     const p=g.pack(),slot=I.accessorySlot(p,k),item=boundAccessory(k);
+     if(!slot)return tell('饰品位已满，可在装备页拖动替换');
+     return g.bagOp({action:'wear',slot,id:p.accessories?.[slot]?.id===item?.id?undefined:item?.id})
+   }
    if(spec[k].group==='gear'){
      const slot=I.gearSlot(k);
-     return g.bagOp({action:'wear',slot,id:g.pack().gear[slot]?undefined:id})
+     return g.bagOp({action:'wear',slot,id})
    }
    tell(db[k]+' ×'+count(k))
  }
+ function boundAccessory(k){
+   const p=g.pack(),worn=p.accessories?.[I.accessorySlot(p,k)];
+   return worn?.k===k&&(s.raidCopies?.[k]===worn.id||!bound(k))?worn:bound(k)
+ }
  function saveBelt(disarm=false){
    pick(null);
+   if(home()&&!s.raidBelt.includes(g.seed)){
+     if(g.tool===g.seed)g.select(s.weapon);
+     g.seed='seed'
+   }
    if(disarm&&s.weapon!=='unarmed'){
      g.bagOp({action:'equip',k:'unarmed'});
      // Guest bindings are local even when the host handles the weapon change.
@@ -224,7 +320,7 @@ window.PackUI=(g,ui,helpers)=>{
  }
  function bind(key,k){
    const dest=address(key);
-   if(!dest||dest.group==='belt'||k!==null&&(!Object.hasOwn(spec,k)||!count(k)))return;
+   if(!dest||dest.group==='belt'||k!==null&&(!Object.hasOwn(spec,k)||!slotCount(k)))return;
    const list=s[dest.group],old=list[dest.index];
    if(k)for(const slots of [s.raidBelt,s.raidExtra]){
      const previous=slots.indexOf(k);
@@ -232,7 +328,7 @@ window.PackUI=(g,ui,helpers)=>{
    }
    list[dest.index]=k;
    if(old&&s.raidCopies)delete s.raidCopies[old];
-   if(spec[k]?.stage&&current()?.k===k&&!external(focus.zone)){
+   if((k==='med'||I.graded(k)||World.fieldGoods[k]?.repairSlot)&&current()?.id&&current()?.k===k&&!external(focus.zone)){
      s.raidCopies??={};
      s.raidCopies[k]=current().id
    }
@@ -245,34 +341,37 @@ window.PackUI=(g,ui,helpers)=>{
    if(!x||!y||(x.group==='belt')!==(y.group==='belt')){tell('请在同栏内换位');render();return}
    const left=s[x.group],right=s[y.group];
    [left[x.index],right[y.index]]=[right[y.index],left[x.index]];
-   g.changed();Sound.play('click');render()
+   saveBelt()
  }
+ const personal=zone=>zone==='main'||zone==='pocket';
  function grid(zone){
    const p=zonePack(zone),b=bounds(zone);
    const items=p.items.filter(i=>!!i.pocket===(zone==='pocket'));
    return `<div class="pack-grid" data-zone="${zone}" style="--cols:${b.w};--rows:${b.h}">
      ${Array.from({length:b.w*b.h},(_,n)=>`<div class="pack-cell" style="grid-area:${Math.floor(n/b.w)+1}/${n%b.w+1}" data-cell="${n}"></div>`).join('')}
-     ${items.map(i=>tile(i,zone)).join('')}<div class="pack-shadow" hidden></div></div>`
+     ${items.map(i=>tile(i,zone)).join('')}<div class="pack-shadow" hidden></div>
+     ${personal(zone)?'<div class="pack-shadow pack-return" hidden></div>':''}</div>`
  }
  function tile(i,zone){
    const {w,h}=shape(i),area=`grid-area:${i.y+1}/${i.x+1}/span ${h}/span ${w};`;
    if(zone==='box'&&pending(i.id)){
-     return `<div class="pack-unknown ${upcoming()===i.id?'scanning':''}" data-hidden-id="${i.id}" style="${area}" aria-label="待搜寻">?</div>`
+     const active=upcoming()===i.id;
+     return `<div class="pack-unknown ${active?'scanning':''}" data-hidden-id="${i.id}" style="${area}${active?'--scanned:'+scanned(i):''}" aria-label="待搜寻">?</div>`
    }
    const name=db[i.k]+qualityName(i.k,i)+' ×'+i.n+condition(i),chosen=focus?.zone===zone&&focus.id===i.id;
    const age=zone==='box'?elapsed-(scan.lit.get(i.id)??-Infinity):Infinity;
    // Let the glow trail into the next slot without extending the scan timer.
-   const span=I.quality(i.k,i).wait+.1,fresh=age<span;
+   const span=I.quality(i.k,i).glow,fresh=age<span;
    const style=area+(fresh?`--span:${span}s;--elapsed:-${age}s;`:'');
    const art={sword:'packedSword',wood:'packedWood',stone:'packedStone'};
    return `<button class="pack-item piece-${i.k} ${spec[i.k].group} ${chosen?'picked':''} ${i.rot?'rotated':''} ${fresh?'new-find':''}"
      data-object="${i.id}" data-source="${zone}" ${zone==='box'?'data-loot="'+i.k+'"':''} aria-label="${name}" aria-pressed="${chosen}" ${tint(i.k,style,i)}
-     title="${name} · ${w}×${h} · ${kg(I.mass(i))} kg · ${spec[i.k].max===1?'不可堆叠':'每组 '+spec[i.k].max+' 件'} · 每件 ${World.quote(s,i.k).unit} 金币">
+     title="${name} · ${w}×${h} · ${kg(I.mass(i))} kg · ${spec[i.k].max===1?'不可堆叠':'每组 '+spec[i.k].max+' 件'} · 每件 ${World.saleValue(World.quote(s,i.k).unit,i)} 金币">
      ${ico(art[i.k]||i.k)}${spec[i.k].max>1?'<b>'+i.n+'</b>':''}${(zone==='main'||zone==='pocket')&&inHand(i)?'<i></i>':''}
      ${spec[i.k].maxDurability?wearMeter(i,''):''}${fresh?'<span class="find-fx" aria-hidden="true"></span>':''}</button>`
  }
  function right(actions){
-   const p=g.pack(),b=packs[p.type],weight=load(p),worn=p.type!=='none';
+   const p=g.pack(),b=packs[p.type],weight=load(p),limit=I.capacity(p),worn=p.type!=='none';
    return `<section class="personal-grid">${actions}
      <div class="cargo"><strong>随身栏 <small>${cells(p,true)} / 6</small></strong><span class="${weight>limit*.86?'heavy':''}" title="当前负重 / 负重上限">${kg(weight)} / ${limit/1000} kg</span></div>
      ${grid('pocket')}
@@ -280,14 +379,49 @@ window.PackUI=(g,ui,helpers)=>{
      ${worn?grid('main'):'<div class="no-pack">'+ico('bag')+'仅使用随身栏</div>'}
    </section>`
  }
+ function lineValue({stat,value}){
+   return (value>0?'+':'')+(stat==='load'?value/1000:value)+World.affixes[stat].unit
+ }
+ function lineText(line){
+   return (line.boost?'★ ':'')+World.affixes[line.stat].name+' '+lineValue(line)+(line.value<0?' · 腐蚀涂层':'')
+ }
+ function affixRows(lines,summary=false){
+   return lines.map(line=>`<div class="affix-row${line.value<0?' corroded':''}">
+     <span>${line.boost?'<b title="双倍词条">★</b> ':''}${World.affixes[line.stat].name}</span>
+     ${line.value<0&&!summary?'<em>腐蚀涂层</em>':''}<strong>${lineValue(line)}</strong></div>`).join('')
+ }
+ function accessorySummary(){
+   const p=g.pack(),lines=Object.keys(World.affixes).map(stat=>({stat,value:World.bonus(p,stat)})).filter(a=>a.value);
+   return `<div class="accessory-summary"><strong>饰品 · 附加属性合计</strong>
+     <small>体力上限 ${World.maxEnergy(p)}　魔力上限 ${World.maxMana(p)}</small>
+     ${lines.length?affixRows(lines,true):'<small>当前没有附加属性加成</small>'}
+     <small>包含腐蚀涂层的减益。点选单件饰品可查看固有效果。</small>
+     ${btn('返回装备','pack:info')}</div>`
+ }
+ function accessoryButton(p,slot,index){
+   const i=p.accessories?.[slot],selected=focus?.zone==='accessory'&&focus.id===slot;
+   const label=i?[db[i.k]+qualityName(i.k,i),spec[i.k].description,...i.affixes.map(lineText)].join('\n'):'饰品位 '+(index+1)+' · 选择或拖入饰品';
+   return `<button class="trinket ${i?'worn':''} ${selected?'picked':''}" data-accessory="${slot}" data-go="pack:accessory-${slot}"
+     ${i?'data-source="accessory" '+tint(i.k,'',i):''} title="${esc(label)}" aria-label="${esc(label)}" aria-pressed="${selected}">
+     ${ico(i?.k||'accessory')}${i?.affixes.some(a=>a.value<0)?'<i aria-hidden="true"></i>':''}</button>`
+ }
+ const visibilityOptions=World.gearVisibility;
+ function visibilityControls(){
+   const buttons=Object.entries(visibilityOptions).map(([part,{flag,name}])=>
+     `<button type="button" data-go="pack:hide-${part}" aria-pressed="${!!s[flag]}"
+       title="仅隐藏${part==='equipment'?'身上的防具':name}外观，保留装备效果">隐藏${name}</button>`);
+   return '<div class="gear-visibility" role="group" aria-label="装备外观">'+buttons.join('')+'</div>'
+ }
  function equipment(){
    const p=g.pack(),bag=packs[p.type],weapon=selected(s.weapon);
-   const gear=Object.entries(I.gearSlots).map(([slot,k])=>{
-     const worn=p.gear[slot],available=p.items.some(i=>i.k===k);
-     const hint=worn?'点击卸下，或拖到空格':available?'点击穿戴':'未装备';
+   const gear=Object.entries(I.gearSlots).map(([slot,placeholder])=>{
+     const worn=p.gear[slot],available=p.items.find(i=>I.gearSlot(i.k)===slot);
+     const k=worn||available?.k||placeholder;
+     const piece=I.gearItem(p,slot);
+     const hint=worn?I.qualityLabel(k,piece)+' · '+(piece.durability?'减伤 '+I.pieceDefense(piece)+' 点'+condition(piece):'已损坏，暂时失去防护')+' · 点击卸下，或拖到空格':available?'点击穿戴':'未装备';
      return `<button class="gear-slot ${worn?'worn':available?'ready':''}" data-gear="${slot}" ${worn?'data-source="gear"':''}
        data-go="pack:gear-${slot}" title="${db[k]} · ${hint}" aria-label="${db[k]} · ${hint}">
-       <span ${tint(k)}>${ico(k)}</span><small>${slot==='head'?'头盔':'盔甲'}</small></button>`
+       <span ${tint(k,'',piece||available)}>${ico(k)}</span>${piece?'<b class="gear-life'+(piece.durability?'':' broken')+'">'+(piece.durability?piece.durability+'/'+I.maxLife(piece):'损坏')+'</b>':'<small>'+(slot==='head'?'头盔':'盔甲')+'</small>'}</button>`
    }).join('');
    const defense=I.defense(p,g.p);
    const stat=(icon,label,value)=>`<div>${ico(icon)}<small>${label}</small><b>${value}</b></div>`;
@@ -305,15 +439,16 @@ window.PackUI=(g,ui,helpers)=>{
      </div>
      <div class="hero-stats">
        ${stat('heart','生命',Math.max(0,Math.ceil(g.p.hp))+' / '+(g.p.maxHp||World.health(s)))}
-       ${stat('shield','减伤',defense+'%')}
+       ${stat('shield','减伤',defense+' 点')}
        ${stat(bag.icon,'减重',bag.relief+'%')}
      </div>
    </div>
+   ${visibilityControls()}
    <div class="hand-info">${ico(s.weapon)}<small>手持</small><b ${weapon?'style="color:'+I.quality(s.weapon,weapon).color+'"':''}>${db[s.weapon]}${World.isKnife(s.weapon)?' ×'+count(s.weapon):''}</b>
      ${weapon&&spec[s.weapon].maxDurability?wearMeter(weapon):''}</div>
-   <div class="trinkets" role="group" aria-label="饰品 · 暂未开放">
-     ${Array.from({length:6},(_,n)=>`<span data-accessory="${n+1}" title="饰品 ${n+1} · 暂未开放" aria-disabled="true">${ico('lock')}</span>`).join('')}
-     <small>饰品暂未开放</small>
+   <div class="trinkets" role="group" aria-label="饰品">
+     <button class="trinket-label" data-go="pack:bonus" title="查看附加属性合计">饰品 <span>›</span></button>
+     ${I.accessorySlots.map((slot,n)=>accessoryButton(p,slot,n)).join('')}
    </div>`
  }
  function drawHero(canvas){
@@ -373,36 +508,54 @@ window.PackUI=(g,ui,helpers)=>{
 
  function itemStats(k,i){
    const bag=packs[spec[k]?.packType];
+   if(k==='med'){
+     const bonus=World.bonus(g.pack(),'healing');
+     return bonus?'治疗效果 '+(bonus>0?'+':'')+bonus+'%':''
+   }
+   if(I.gearSlot(k))return I.durability(i)===0?'已损坏，修好后恢复防护':'每击减伤 '+I.pieceDefense(i)+' 点'+(I.quality(k,i).life?' · 耐久上限 +'+I.quality(k,i).life+'%':'');
+   const slot=World.fieldGoods[k]?.repairSlot;
+   if(slot){
+     const target=slot==='weapon'?selected(s.weapon):I.gearItem(g.pack(),slot);
+     if(!I.maxLife(target))return slot==='weapon'?'请先手持武器':slot==='head'?'请先戴上头盔':'请先穿上盔甲';
+     const {amount,cost,duration,rate}=I.repairPlan(i,target);
+     return I.quality(target.k,target).name+' '+db[target.k]+condition(target)+' · 转化率 '+rate+'%'+
+       (amount?' · 消耗 '+cost+' 点，修复 '+amount+' 点（'+duration.toFixed(1)+' 秒）':' · 无需修理')
+   }
    if(bag)return '容量 '+bag.w+'×'+bag.h+' · 减重 '+bag.relief+'%';
-   if(World.casters.includes(k))return World.knows(s,k)?'已装配'+db[World.spellFor(s,k)]:'尚未学习，无法施法';
-   if(World.crops[k])return '按 '+I.homeKey(s,'seed')+' 切换播种 · 收获'+db[World.crops[k]];
-   if(k==='sword')return AttackAnimations.describe(World.attacks.sword)+' · 伤害 '+(World.scaledDamage(World.swordDamage,I.damageBonus(i))+(World.knows(s,'strength')?5:0));
-   if(World.armory[k])return World.weaponEffect(k,I.damageBonus(i))
+   if(seed(k)){
+     const key=I.keys.raidBelt[s.raidBelt.indexOf(k)];
+     const use=key?'家园按 '+key+' 选中，点击空田播种':'绑到出征格 1～4，回家园选中播种';
+     return use+' · '+(World.saplings[k]?'长成':'收获')+db[World.crops[k]]
+   }
  }
  const external=zone=>zone==='box'||shelfIndex(zone)>=0;
  function details(i){
    if(!i?.k||moving||drag?.moving)return '';
    const {k,n}=i,def=spec[k],{w,h}=shape({...i,rot:i.rot!==turn});
-   const q=I.quality(k,i),info=itemStats(k,i),{unit,change}=World.quote(s,k);
-   const carried=!external(focus.zone),nearby=g.container?.nearby;
+   const info=itemStats(k,i),{unit,change}=World.quote(s,k);
+   const carried=!external(focus.zone),nearby=g.container?.nearby,worn=focus.zone==='accessory';
+   const accessory=World.isAccessory(k),same=accessory&&World.hasAccessory(g.pack(),k);
+   const field=World.fieldGoods[k],canUse=g.run||field?.repairSlot||k==='traumaKit';
+   const canShield=World.hasAccessory(g.pack(),'nursePin')&&(g.p.pinWard||0)<35;
    const wear=def.packType&&(carried?I.swapBag(g.pack(),null,i.id):I.swapBag(g.pack(),I.bagGrid(def.packType)));
    const blocked=wear?.error;
    const action=(text,key,off=false,on=false)=>btn(text,'pack:'+key,on?'primary':'',off);
    return `<aside class="item-popover" aria-label="${db[k]}详情">
      <button class="dismiss-item" data-go="pack:info" aria-label="关闭物品详情">×</button>
-     <div class="loot-current" ${tint(k,'',i)}>${previewModel(k)}<div><strong>${db[k]}${def.stage?'':qualityName(k)}</strong>
+     <div class="loot-current" ${tint(k,'',i)}>${previewModel(k)}<div><strong>${db[k]}${def.stage?'':qualityName(k,i)}</strong>
        ${def.stage?'<small class="weapon-grade">'+I.qualityLabel(k,i)+'</small>':''}
        ${def.maxDurability?wearMeter(i):''}
-       <small>${w}×${h} · ${kg(def.packType?I.mass(i):def.g*quantity)} kg</small>
+       <small>${World.collectibles.includes(k)?'工艺品 · ':''}${w}×${h} · ${kg(def.packType?I.mass(i):def.g*quantity)} kg</small>
        ${info?'<small>'+info+'</small>':''}
        ${blocked?'<small class="swap-error">'+blocked+'</small>':wear&&g.pack().type!=='none'?
          '<small>物品转入新包 · '+(wear.outgoing?'旧包放不下，丢在脚边':'旧空包收入新包')+'</small>':''}</div></div>
      ${weaponTags(k)}
+     ${damagePanel(k,i)}
      <div class="item-summary">
-       ${def.stage&&q.damage?'<small style="color:'+q.color+'">基础伤害 +'+q.damage+'%'+(def.maxDurability?' · 耐久上限 +'+q.life+'%':'')+'</small>':''}
-       <div class="item-description">${esc(def.description)}</div>
+       <div class="item-description">${accessory?'<b>固有效果</b>　':''}${esc(def.description)}</div>
+       ${accessory&&i.affixes.length?'<div class="item-affixes" aria-label="附加属性">'+affixRows(i.affixes)+'</div>':''}
        ${g.peer&&g.run&&World.diagrams.includes(k)&&(!carried||!s.bag[k])?'<small>消耗队伍共享的 1 张图纸，只有使用者学会。</small>':''}
-       <small>今日收购 ${unit} 金币 / 件　<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'+':''}${change}%</em>${quantity>1?' · 共 '+World.cents(unit)*quantity/100+' 金币':''}</small>
+       <small>今日收购 ${World.saleValue(unit,i)} 金币 / ${k==='med'?'罐':'件'}　<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'+':''}${change}%</em>${quantity>1?' · 共 '+World.cents(unit)*quantity/100+' 金币':''}</small>
      </div>
      ${n>1?`<div class="loot-amount">${action('−','less',quantity===1)}${action(quantity+' / '+n,'amount',false,quantity<n)}${action('＋','more',quantity===n)}</div>`:''}
      <div class="item-actions">
@@ -411,17 +564,18 @@ window.PackUI=(g,ui,helpers)=>{
        ${carried&&g.run&&quantity>sharedCount(i)?'<small>丢下的自带物品须在撤离前取回</small>':''}
        ${nearby&&!carried?'':action('移动','moveItem')}${w!==h?action('旋转 R','turn',false,turn):''}
        ${[
-         carried||World.diagrams.includes(k)?diagramButton(k):'',
+         accessory?(worn?action('卸下','unwear',false,true):action(carried&&same?'替换同名饰品':'佩戴','wear',!carried&&same,true)):'',
+         carried||World.isDiagram(k)?diagramButton(k):'',
          def.group==='weapon'?(carried&&inHand(i)&&(g.run||g.tool===k)?action('空手','unarmed'):action('手持','equip',false,true)):'',
          def.group==='gear'?action('穿戴','wear',false,true):'',
-         k==='med'?action('使用 +45','heal',g.p.hp>=g.p.maxHp,true):'',
+         k==='med'?action('涂抹药膏','heal',g.p.hp>=g.p.maxHp&&!canShield||!!g.p.itemUse,true):'',
          World.potions.includes(k)?action(k==='poisonPotion'?'饮用（中毒）':'饮用','drink',k==='stoneSkin'&&!g.run,true):'',
          carried&&World.casters.includes(k)&&World.knows(s,k)?World.spells.filter(id=>World.canCast(s,id)).map(id=>btn(db[id],'spell:'+id+':'+k,id===World.spellFor(s,k)?'chosen':'')).join(''):'',
-         carried&&World.fieldGoods[k]&&!World.fieldGoods[k].auto&&k!=='balloon'?action(g.run?'使用':'远征时使用','field',!g.run,true):'',
+         carried&&field&&!field.auto&&k!=='balloon'?action(canUse?field.repairSlot?'开始修理':'使用':'远征时使用','field',!canUse,true):'',
          carried&&g.run&&k!=='balloon'&&!def.packType&&sharedCount(i)&&count('balloon')?action('气球回收 ×'+Math.min(3,quantity,sharedCount(i)),'recover',false,true):'',
          carried&&canDisplay(k)?action('放置','display',false,true):''
        ].join('')}
-       ${(carried||!nearby)&&(g.run||home())?action('丢下 ×'+quantity,'leave'):''}
+       ${!worn&&(carried||!nearby)&&(g.run||home())?action('丢下 ×'+quantity,'leave'):''}
      </div></aside>`
  }
  // Float outside the clipped item grid without changing its cell positions.
@@ -441,7 +595,7 @@ window.PackUI=(g,ui,helpers)=>{
      }
    }
    if(!focus||moving||drag?.moving)return;
-   const popup=ui.querySelector('.item-popover'),tile=ui.querySelector('.pack-item.picked');
+   const popup=ui.querySelector('.item-popover'),tile=ui.querySelector('.pack-item.picked,.trinket.picked');
    if(!popup||!tile)return;
    const box=tile.getBoundingClientRect(),panel=ui.getBoundingClientRect();
    const clip=tile.closest('.shelves,.nearby-list')?.getBoundingClientRect()||panel;
@@ -475,7 +629,7 @@ window.PackUI=(g,ui,helpers)=>{
  }
  function view(){
    const i=pageItems();
-   return inventoryPage(`<section class="personal-side">${choosing?choices():equipment()}</section>`,beltHTML(),i)
+   return inventoryPage(`<section class="personal-side">${choosing==='bonus'?accessorySummary():choosing?choices():equipment()}</section>`,beltHTML(),i)
  }
  function bagControls(box){
    const plan=I.swapBag(g.pack(),box.grid),blocked=!!plan.error;
@@ -507,6 +661,7 @@ window.PackUI=(g,ui,helpers)=>{
  function containerContents(box,actions){
    return `<section class="loot-source${box.packKey?' ground-pack':''}${s.reduceFlash?' dim-finds':''}">${actions}
      <div class="cargo"><strong>${ico(box.nearby?'bag':box.packKey||'search')}${box.nearby?'地面物品':esc(box.name)}</strong><b data-progress>${progress()}</b></div>
+     ${box.text?'<div class="loot-transcript">'+esc(box.text)+'</div>':''}
      ${box.nearby?'<div class="nearby-list">'+grid('box')+'</div>':grid('box')}
      ${box.packKey?bagControls(box):box.nearby?'':'<div class="last-find" role="status" aria-live="polite"></div>'}
      <small class="loot-note">${hint()}</small>
@@ -534,8 +689,8 @@ window.PackUI=(g,ui,helpers)=>{
  }
  function equip(slot,id){
    const worn=g.pack().gear[slot];
-   if(id==null&&!worn){
-     id=g.pack().items.find(i=>i.k===I.gearSlots[slot])?.id;
+   if(id==null&&!worn&&!I.accessorySlots.includes(slot)){
+     id=g.pack().items.find(i=>I.gearSlot(i.k)===slot)?.id;
      if(!id)return tell('未携带对应装备')
    }
    g.bagOp({action:'wear',slot,id});pick(null);render()
@@ -567,6 +722,27 @@ window.PackUI=(g,ui,helpers)=>{
      pick(null);render();return
    }
    if(key==='turnHero'){rear=!rear;render();return}
+   if(key.startsWith('hide-')){
+     const part=key.slice(5);
+     if(!Object.hasOwn(visibilityOptions,part))return;
+     const hidden=!s[visibilityOptions[part].flag];
+     if(!g.setGearHidden(part,hidden))return;
+     // Keep the focused button, item grid, and current preview angle intact.
+     ui.querySelector('[data-go="pack:'+key+'"]')?.setAttribute('aria-pressed',String(hidden));
+     const canvas=ui.querySelector('[data-loadout]');
+     if(canvas)drawHero(canvas);
+     return
+   }
+   if(key==='bonus'){pick(null);choosing='bonus';render();return}
+   if(key.startsWith('accessory-')){
+     const slot=key.slice(10);
+     if(!I.accessorySlots.includes(slot))return;
+     if(World.isAccessory(i?.k)&&focus.zone!=='accessory')return equip(slot,id);
+     if(focus?.zone==='accessory'&&focus.id!==slot&&moving)return equip(slot,focus.id);
+     if(!g.pack().accessories?.[slot])return tell('选择一件饰品，或将它拖入此处');
+     pick(focus?.zone==='accessory'&&focus.id===slot?null:'accessory',slot);render();return
+   }
+   if(key==='unwear'&&focus?.zone==='accessory')return equip(focus.id);
    if(key==='moveItem'&&i){moving=true;render();return}
    if(key==='turn')return rotate();
    if(i&&['less','more','amount'].includes(key)){
@@ -581,7 +757,13 @@ window.PackUI=(g,ui,helpers)=>{
      const {key:source,rev}=g.container;
      pick(null);g.takeLoot({action:key,key:source,rev});return
    }
-   if(key==='wear'&&i)return equip(spec[i.k].packType?'back':I.gearSlot(i.k),id);
+   if(key==='wear'&&i){
+     if(!World.isAccessory(i.k))return equip(spec[i.k].packType?'back':I.gearSlot(i.k),id);
+     const slot=I.accessorySlot(g.pack(),i.k);
+     if(slot)return equip(slot,id);
+     if(!g.container){moving=true;render()}
+     return tell('饰品位已满，请在装备页选择要替换的饰品')
+   }
    turn=false;
    if(key==='info')pick(null);
    else if(key==='bags'){pick(null);choosing=true}
@@ -602,7 +784,7 @@ window.PackUI=(g,ui,helpers)=>{
    render()
  }
  // Prepare the same placement for live feedback and for the actual drop.
- function placement(zone,x,y){
+ function placement(zone,x,y,targetId){
    const i=current(),source=focus?.zone;
    if(!i?.k)return {error:'物资已变化'};
    const op={id:focus?.id,k:i.k,n:quantity,rot:i.rot!==turn,x,y,pocket:zone==='pocket'};
@@ -614,7 +796,7 @@ window.PackUI=(g,ui,helpers)=>{
      const plan=from===to?I.move(zonePack(source),op):I.transfer(zonePack(source),zonePack(zone),op);
      return {op,plan,loot:true}
    }
-   if(source==='gear')return {plan:I.wear(p,focus.id,null,op),op:{action:'wear',slot:focus.id,position:op}};
+   if(source==='gear'||source==='accessory')return {plan:I.wear(p,focus.id,null,op),op:{action:'wear',slot:focus.id,position:op}};
    if(source==='box'||zone==='box'){
      const box=g.container;
      if(!box||prev!==stamp())return {error:'物资已变化'};
@@ -630,11 +812,13 @@ window.PackUI=(g,ui,helpers)=>{
      const plan=op.action==='sort'?I.move(box.grid,op):I.transfer(zonePack(source),zonePack(zone),op);
      return {op,plan,loot:true}
    }
-   op.action='move';return {op,plan:I.move(p,op)}
+   op.action='move';
+   if(targetId!==undefined)op.targetId=targetId;
+   return {op,plan:I.move(p,op)}
  }
- function put(zone,x,y){
+ function put(zone,x,y,targetId){
    if(!current()?.k){render();return}
-   const {error,op,plan,loot}=placement(zone,x,y);
+   const {error,op,plan,loot}=placement(zone,x,y,targetId);
    if(error||plan.error){
      tell(error||plan.error);
      pick(null)
@@ -658,9 +842,14 @@ window.PackUI=(g,ui,helpers)=>{
    const zone=grid.dataset.zone,b=bounds(zone),rect=grid.getBoundingClientRect();
    const u=(x-rect.left)*b.w/rect.width,v=(y-rect.top)*b.h/rect.height;
    const i=current(),size=shape({...i,rot:i.rot!==turn});
-   const match=zonePack(zone).items.find(a=>a.id===+el.closest('[data-object]')?.dataset.object);
-   if(match&&I.sameStack(match,i)&&spec[i.k].max>1&&(zone!==focus?.zone||match.id!==focus.id)){
-     return {grid,zone,x:match.x,y:match.y,...shape(match)}
+   const hovered=+el.closest('[data-object]')?.dataset.object;
+   const match=hovered&&zonePack(zone).items.find(a=>a.id===hovered);
+   if(match&&(zone!==focus.zone||match.id!==focus.id)){
+     // Snap to the target's origin even when grabbing a multi-cell item at its far edge.
+     if((drag?.moving||moving)&&personal(zone)&&personal(focus.zone)){
+       return {grid,zone,x:match.x,y:match.y,targetId:match.id,...size}
+     }
+     if(I.sameStack(match,i)&&spec[i.k].max>1)return {grid,zone,x:match.x,y:match.y,...shape(match)}
    }
    const local=drag?.moving&&zone===focus?.zone;
    return {grid,zone,x:local?Math.round(u-drag.fx*size.w):Math.floor(u),
@@ -671,10 +860,18 @@ window.PackUI=(g,ui,helpers)=>{
    const note=ui.querySelector('.loot-note');
    if(note){note.textContent=hint();note.classList.remove('bad')}
  }
+ function showShadow(shadow,zone,{x,y,w,h,k,rot},amount,bad,swapping){
+   const b=bounds(zone);
+   shadow.hidden=false;shadow.classList.toggle('bad',!!bad);
+   shadow.classList.toggle('rotated',rot);
+   shadow.classList.toggle('swapping',!!swapping);
+   shadow.style.cssText=`left:${100*x/b.w}%;top:${100*y/b.h}%;width:${100*w/b.w}%;height:${100*h/b.h}%`;
+   shadow.innerHTML=ico(k);shadow.dataset.amount=amount
+ }
  function preview(cx,cy){
    hidePreview();
    const i=current();if(!i?.k)return;
-   const {zone,grid,x,y,w,h}=targetAt(cx,cy);
+   const {zone,grid,x,y,w,h,targetId}=targetAt(cx,cy);
    if(!grid){
      if(drag?.moving){
        const ghost=ui.querySelector('.loot-ghost');
@@ -683,15 +880,18 @@ window.PackUI=(g,ui,helpers)=>{
      }
      return
    }
-   const {plan,error}=placement(zone,x,y),bad=error||plan?.error;
-   const b=bounds(zone),shadow=grid.querySelector('.pack-shadow');
-   shadow.hidden=false;shadow.classList.toggle('bad',!!bad);
-   shadow.classList.toggle('rotated',i.rot!==turn);
-   shadow.style.cssText=`left:${100*x/b.w}%;top:${100*y/b.h}%;width:${100*w/b.w}%;height:${100*h/b.h}%`;
-   shadow.innerHTML=ico(i.k);shadow.dataset.amount=bad?'×':plan.stack?'+'+plan.n:quantity;
+   const {plan,error}=placement(zone,x,y,targetId),bad=error||plan?.error,other=plan?.swapped;
+   const amount=bad?'×':other?'互换':plan.stack?'+'+plan.n:quantity;
+   const front=plan?.stack?{...plan.stack,...shape(plan.stack)}:{x,y,w,h,k:i.k,rot:i.rot!==turn};
+   showShadow(grid.querySelector('.pack-shadow'),zone,front,amount,bad,other);
+   if(other){
+     const back=ui.querySelector('[data-zone="'+focus.zone+'"] .pack-return');
+     showShadow(back,focus.zone,{...other,...shape(other)},other.n,false,true)
+   }
    const note=ui.querySelector('.loot-note');
    if(note){
      note.classList.toggle('bad',!!bad);
+     if(other){note.textContent=db[i.k]+' 与 '+db[other.k]+' 互换位置';return}
      if(!bad&&g.run&&zone==='box'&&focus.zone!=='box'&&plan.n>sharedCount(i)){
        note.textContent=db[i.k]+' ×'+plan.n+' · 撤离前记得取回';return
      }
@@ -727,7 +927,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(!a)return;
    if(g.container&&prev!==stamp()){render();return}
    const r=a.getBoundingClientRect();
-   drag={el:a,id:a.dataset.gear||+a.dataset.object,zone:a.dataset.source,slot:a.dataset.belt,
+   drag={el:a,id:a.dataset.gear||a.dataset.accessory||+a.dataset.object,zone:a.dataset.source,slot:a.dataset.belt,
      pointer:e.pointerId,x:e.clientX,y:e.clientY,fx:(e.clientX-r.left)/r.width,fy:(e.clientY-r.top)/r.height}
  });
  // Keep a quick swipe over a grid from swallowing the next tap as a scroll stop.
@@ -765,16 +965,21 @@ window.PackUI=(g,ui,helpers)=>{
      if(d.slot)return exchange(d.slot,slot);
      const k=current()?.k;
      if(k&&address(slot)?.group!=='belt')return bind(slot,k);
-     const source=I.homeKey(s,Object.hasOwn(World.crops,k)?'seed':k);
+     const source=I.homeKey(s,k);
      if(source)return exchange(source,slot);
      tell('请拖到出征物品栏')
    }
+   const accessory=target.el?.closest('[data-accessory]')?.dataset.accessory;
+   if(accessory&&d.zone){
+     if(World.isAccessory(current()?.k))return equip(accessory,d.id);
+     tell('请选择饰品')
+   }
    const gear=target.el?.closest('[data-gear]')?.dataset.gear;
    if(gear&&d.zone&&d.zone!=='gear'){
-     if(gear==='back'?spec[current()?.k]?.packType:I.gearSlots[gear]===current()?.k)return equip(gear,d.id);
+     if(gear==='back'?spec[current()?.k]?.packType:I.gearSlot(current()?.k)===gear)return equip(gear,d.id);
      tell('装备不匹配')
    }
-   if(target.grid)return put(target.zone,target.x,target.y);
+   if(target.grid)return put(target.zone,target.x,target.y,target.targetId);
    swap=null;pick(null);render()
  });
  window.addEventListener('pointercancel',cancel);
@@ -805,6 +1010,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(a.dataset.object){
      const id=+a.dataset.object,i=zonePack(zone).items.find(a=>a.id===id);
      if(focus?.zone===zone&&focus.id===id)pick(null);
+     else if(i&&moving&&personal(zone)&&personal(focus?.zone))return put(zone,i.x,i.y,id);
      else if(i&&focus&&current()&&I.sameStack(i,current())&&spec[i.k].max>1)return put(zone,i.x,i.y);
      else pick(zone,id);
      render();return
@@ -822,5 +1028,5 @@ window.PackUI=(g,ui,helpers)=>{
    if(!drag)pick(a.dataset.source,+a.dataset.object);
    rotate()
  });
- return {view,search,header,drawHero,positionDetails,reset,command,rotate,refresh,update,slot,beltHTML,weaponStatus,weaponTags}
+ return {view,search,header,drawHero,positionDetails,reset,command,rotate,refresh,update,slot,updateBelt,beltHTML,weaponStatus,weaponTags,damagePanel,lineText}
 };

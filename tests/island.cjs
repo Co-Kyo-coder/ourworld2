@@ -19,6 +19,8 @@ function place(g,x,z,y=0) {
 function work(g,tool,x,z,right=false,o=null) {
   g.select(tool);
   g.work({x,z,y:g.w.visible(x,z,10),o},right);
+  // Construction and research assertions below use the post-pickup balance.
+  g.finishHomeLoot();
 }
 function build(g,kind,x,z) {
   g.build=kind;
@@ -113,7 +115,7 @@ test('only the cabin starts unlocked and all rows require the island level and t
   }
   const restored=Game.create().own;
   for(const k of ids)assert(!World.buildLock(restored,k),k);
-  assert.equal(restored.level,3)
+  assert.equal(restored.level,12)
 });
 
 test('removing the cabin blocks new research and expansion but never its own reconstruction',()=>{
@@ -177,11 +179,7 @@ test('research requires the facility, prerequisites and materials, and persists 
       }
       continue
     }
-    if(kind==='workshop'){
-      assert.deepEqual(tree.nodes,{});
-      assert(!Object.keys(World.plans).some(k=>World.recipeStation(k)===kind));
-      continue
-    }
+    if(kind==='workshop')assert(!Object.keys(World.plans).some(k=>World.recipeStation(k)===kind));
     if(kind==='factory')addFactory(g);
     else{
       assert(g.award(World.recipes[kind]));
@@ -230,7 +228,10 @@ test('research requires the facility, prerequisites and materials, and persists 
   g.start({...snow,enemies:[]});
   assert.equal(g.p.maxHp,120);
   g.p.hp=30;g.p.energy=0;g.heal();
-  assert.equal(g.p.hp,75);assert.equal(g.p.energy,0);
+  assert.equal(g.p.hp,30);assert.equal(g.p.energy,0);
+  advance(g,1);assert.equal(g.p.hp,45);
+  advance(g,2);assert.equal(g.p.hp,75);assert.equal(g.p.itemUse.left,55);
+  advance(g,3);assert.equal(g.p.hp,120);assert(!g.p.itemUse);
   g.p.energy=50;
   g.tick(.05,{attack:true,dash:true});
   assert.equal(g.p.defense,0);assert.equal(g.p.inv,.34);
@@ -296,16 +297,26 @@ test('only learned plans can be produced at their station, and the item works on
     if(World.potions.includes(item)){
       const drink=()=>g.bagOp({action:'drink',id:g.pack().items.find(i=>i.k===item)?.id});
       if(item!=='stoneSkin'&&item!=='poisonPotion'){drink();assert.equal(s.bag[item],1)}
-      g.p.hp=15;g.p.energy=0;g.p.mana=20;drink();
-      if(item==='manaPotion')assert.equal(g.p.mana,80);
+      g.p.hp=15;g.p.energy=0;g.p.mana=20;assert(drink());
       assert.equal(s.bag[item],0);
-      if(item==='elixir')assert.equal(g.p.hp,95);
-      if(item==='vigor')assert.equal(g.p.energy,100);
+      if(item==='manaPotion'){
+        advance(g,1);assert(Math.abs(g.p.mana-(20+World.mana.potion/3+World.mana.regen))<1e-6);
+        advance(g,2);assert(Math.abs(g.p.mana-(20+World.mana.potion+3*World.mana.regen))<1e-6)
+      }
+      if(item==='elixir'){
+        advance(g,2);assert.equal(g.p.hp,55);
+        advance(g,2);assert.equal(g.p.hp,95)
+      }
+      if(item==='vigor'){
+        advance(g,1);assert(Math.abs(g.p.energy-51)<1e-6);
+        advance(g,2);assert.equal(g.p.energy,100)
+      }
       if(item==='poisonPotion'){
         advance(g,1.1);assert.equal(g.p.hp,10);assert.equal(g.p.poisonTicks,4)
       }
       if(item==='stoneSkin'){
-        g.tick(.01,{});assert.equal(g.p.defense,30);
+        advance(g,2);assert.equal(g.p.defense,0);
+        advance(g,.5);assert.equal(g.p.defense,5);
         advance(g,25);assert.equal(g.p.defense,0);
       }
     }else{
@@ -558,6 +569,22 @@ test('the two roots are independent, both are required for iron arrows and the f
   assert.deepEqual(Game.create().own.learned,s.learned)
 });
 
+test('everyday cotton seeds grow into renewable padding and survive a reload',()=>{
+  const g=island(),s=g.own;
+  s.friends.push({id:s.queue.pop(),job:'trade'});
+  buildKnown(g,'market',-2,1);s.coins=100;
+  g.action('buy','cottonSeed');
+  assert.equal(s.bag.cottonSeed,4);
+  work(g,'hoe',1,2);
+  work(g,'cottonSeed',1,2);work(g,'water',1,2);
+  assert.equal(s.bag.cottonSeed,3);
+  const next=Game.create();
+  assert.equal(next.own.plots['1,2'].plant,'cotton');
+  next.tick(World.cropTime,{});work(next,'hoe',1,2);
+  assert.equal(next.own.bag.cotton,2);
+  assert.equal(next.own.bag.cottonSeed,4)
+});
+
 test('snake grass yields one renewable seed and enough leaves to brew a poison potion',()=>{
   const g=island(),s=g.own;
   buildKnown(g,'alchemy',-2,1);
@@ -759,7 +786,7 @@ test('older firearms restore paid research only after the new parent is learned'
   assert.deepEqual(s.learned,['furnace']);
   assert(!World.visibleSkill(s,'shell')&&!World.visibleSkill(s,'shotgun'));
   addFactory(g);s.blueprints.push('sulfur');
-  assert(g.award({sulfur:1,powder:1,ingot:1}));
+  assert(g.award({sulfur:1,powder:1}));
   g.action('learn','powder');g.action('learn','ammo');
   for(const k of ['gun','carbine'])assert(World.knows(s,k));
   assert(!World.visibleSkill(s,'rifle'));
@@ -829,9 +856,9 @@ test('having bow and fiber and the longbow itself never reveals its hidden node'
   assert(World.knows(Game.create().own,'longbow'))
 });
 
-test('monster rolls are rare and include every stage-one weapon, including hidden ones, without a second guard roll',()=>{
+test('monster rolls cover every stage-one weapon and accessory without a second guard roll',()=>{
   const roll=(kind,...values)=>World.monsterDrop(kind,()=>values.shift());
-  const weapons=World.weapons;
+  const weapons=World.stageGear;
   for(const [i,k] of weapons.entries()){
     assert.deepEqual(roll('crawler',.00199,(i+.5)/weapons.length),{[k]:1});
     assert.equal(Inventory.spec[k].stage,1)
@@ -890,8 +917,8 @@ test('only the boss can roll a single weapon or ammo diagram, independently of s
   const roll=(...values)=>World.monsterDrop('frostEye',()=>values.shift());
   assert.deepEqual(roll(.9,.0448,.002),{});
   assert.deepEqual(roll(.9,0,0,0,0),{wildCrossbowPlan:1,sword:1});
-  for(const [i,id] of World.diagrams.entries()){
-    const index=(i+.5)/World.diagrams.length;
+  for(const [i,id] of World.weaponPlans.entries()){
+    const index=(i+.5)/World.weaponPlans.length;
     assert.deepEqual(roll(.9,.044799,index,.002),{[id]:1});
     assert(!World.forgeLoot.includes(id)&&World.expeditionLoot.has(id))
   }
@@ -899,16 +926,33 @@ test('only the boss can roll a single weapon or ammo diagram, independently of s
     const random=()=>i/1000;
     const drops=[World.smithDrop(false,random),World.smithDrop(true,random),
       ...['crawler','drone','guard'].map(kind=>World.monsterDrop(kind,random))];
-    for(const loot of drops)assert(!Object.keys(loot).some(id=>World.diagrams.includes(id)))
+    for(const loot of drops)assert(!Object.keys(loot).some(id=>World.weaponPlans.includes(id)))
   }
+});
+
+test('ordinary containers add two wood in the unused 20% roll without replacing fixed supplies',t=>{
+  const roll=x=>World.smithDrop(false,()=>x);
+  assert.deepEqual(roll(.17199),{stoneArrow:6});
+  assert.deepEqual(roll(.172),{wood:2});
+  assert.deepEqual(roll(.37199),{wood:2});
+  assert.deepEqual(roll(.372),{});
+  assert.deepEqual(World.smithDrop(true,()=>.3),{});
+  t.mock.method(Math,'random',()=>.3);
+  const source=structuredClone(snow),fresh=World.raid(snow),restored=World.raid(snow,false);
+  for(const [i,o] of source.objects.entries()){
+    if(!o.loot)continue;
+    assert.equal((fresh.objects[i].loot.wood||0)-(o.loot.wood||0),o.kind==='container'?2:0);
+    assert.deepEqual(restored.objects[i].loot,o.loot)
+  }
+  assert.deepEqual(snow,source)
 });
 
 test('containers retain hidden equipment, and old learned diagrams survive migration',()=>{
   const roll=(...values)=>World.smithDrop(false,()=>values.shift());
   assert.deepEqual(roll(.01),{blastPlan:1});assert.deepEqual(roll(.04),{wireSeed:1});
   assert.deepEqual(roll(.5),{});
-  World.hidden.forEach((k,i)=>{
-    const index=(i+.5)/World.hidden.length;
+  World.crateGear.forEach((k,i)=>{
+    const index=(i+.5)/World.crateGear.length;
     assert.deepEqual(roll(.08,index),{[k]:1})
   });
   const old=World.initial();old.forgeVersion=1;old.learned=['furnace','fanbow','rapier'];
@@ -1021,7 +1065,7 @@ test('all inventory items have stable daily bids and the limited shelf changes a
   buildKnown(g,'market',-2,1);s.coins=2000;wh.unload(g);
   const stock=World.shelf(s),lot=stock.find(o=>o.k==='iron');
   assert.deepEqual(Object.keys(World.sell).sort(),Object.keys(Inventory.spec).sort());
-  for(const k of Object.keys(Inventory.spec))assert(World.quote(s,k).unit>0,k);
+  for(const k of Object.keys(Inventory.spec))assert(k==='cursedGold'?World.quote(s,k).unit===0:World.quote(s,k).unit>0,k);
   assert(new Set(Object.keys(Inventory.spec).map(k=>World.quote(s,k).change)).size>10);
   for(let i=0;i<lot.limit;i++){
     g.action('buy','iron');
@@ -1039,7 +1083,8 @@ test('all inventory items have stable daily bids and the limited shelf changes a
   for(let day=2;day<=26;day++){
     r.day=day;
     const offers=World.shelf(r);
-    const ordinary=offers.filter(o=>o.k!=='snakeSeed');
+    assert(offers.some(o=>o.k==='cottonSeed'));
+    const ordinary=offers.filter(o=>o.k!=='snakeSeed'&&o.k!=='cottonSeed');
     assert(ordinary.length>=4&&ordinary.length<=6);
     assert.equal(offers.some(o=>o.k==='snakeSeed'),offers.some(o=>o.k==='seed'));
     assert.equal(new Set(offers.map(o=>o.k)).size,offers.length);
@@ -1160,6 +1205,36 @@ test('queued orders survive a reload, reject early claims and leave unclaimed ba
   r.own.pack.type='canvas';assert(r.resolveOrder(r.own.orders[0]));
   assert.equal(r.own.bag.sword,3);assert.equal(r.own.orders.length,0);
   assert(Inventory.valid(r.pack(),r.own.bag))
+});
+
+test('retired ingots leave old saves without moving surviving stacks or losing the island',()=>{
+  const s=island().own;
+  s.coins=123.45;
+  s.raidBelt=['ingot','iron',null,null];
+  s.trade.sales[0]={ingot:2,iron:3};
+  s.log=[{success:true,loot:{ingot:3,wood:1}}];
+  const shelf=wh.seed(s,{goldIngot:1,steel:3}).grid;
+  const bag=Inventory.insert(Inventory.bagGrid('canvas'),{ironOre:1}).pack;
+  const old=grid=>grid.items.push({k:'ingot',n:4,id:grid.next++,x:5,y:5,rot:false,pocket:false});
+  const before=structuredClone(s.pack.items);
+  old(s.pack);old(shelf);old(bag);s.bag.ingot=4;
+  s.displays=[{kind:'display',k:'ingot',x:1,z:1,y:0},{kind:'display',k:'vase',x:0,z:2,y:0}];
+  s.drops=[{manual:true,x:1,z:2,y:0,loot:{ingot:1}},
+    {manual:true,x:1,z:3,y:0,loot:{canvasPack:1},packKey:'canvasPack',grid:bag}];
+  saves.set(Game.SAVE,JSON.stringify(s));
+  const loaded=Game.create().own;
+  assert.equal(loaded.coins,123.45);
+  assert.deepEqual(loaded.pack.items,before);
+  assert(Inventory.valid(loaded.pack,loaded.bag));
+  assert.deepEqual(loaded.raidBelt,[null,'iron',null,null]);
+  assert.deepEqual(loaded.trade.sales[0],{iron:3});
+  assert.deepEqual(loaded.log[0].loot,{wood:1});
+  assert.deepEqual(loaded.displays.map(d=>d.k),['vase']);
+  assert.equal(loaded.drops.length,1);
+  assert.deepEqual(Inventory.totals(loaded.drops[0].grid),{ironOre:1});
+  assert.deepEqual(Inventory.totals(wh.building(loaded).grid),{goldIngot:1,steel:3});
+  assert(!JSON.stringify(loaded).includes('"ingot"'));
+  assert.throws(()=>Game.decode({...loaded,bag:{...loaded.bag,unknownItem:2}}),/存档格式无效/)
 });
 
 test('old saves gain empty trade, crafting and rescue data and reject invalid new fields',()=>{
@@ -1360,6 +1435,79 @@ test('the starter sword is usable immediately and learning its recipe produces s
   assert.deepEqual(s,exhausted);
 });
 
+test('the terrain gun needs both research steps and paints only on contact',()=>{
+  const g=island(),s=g.own,tile={x:1,z:2,y:0},legacy=structuredClone(s);
+  delete legacy.finishes;
+  assert.deepEqual(Game.decode(legacy).finishes,{});
+  g.select('terraform');assert.notEqual(g.tool,'terraform');
+  g.action('learn','surfaceSand');assert(!World.knows(s,'surfaceSand'));
+  g.action('learn','terraform');g.select('terraform');
+  g.chooseFinish('sand');g.beginWork(tile);
+  assert(!g.task);assert.deepEqual(s.finishes,{});
+  g.action('learn','surfaceSand');assert.equal(g.finishType,'sand');
+  g.chooseFinish('rock');assert.equal(g.finishType,'sand');
+  const bag={...s.bag},column=[...g.w.get(1,2)];
+  for(const target of [{x:2,z:1,y:0},{x:0,z:1,y:0},{x:1,z:2,y:1},{x:8,z:2,y:0}]){
+    g.beginWork(target);assert(!g.task)
+  }
+  g.beginWork(tile);assert.equal(g.task.mode,'terraform');
+  g.tick(.1,{});assert.deepEqual(s.finishes,{});
+  g.select('hoe');g.tick(.3,{});assert.deepEqual(s.finishes,{});
+  g.select('terraform');g.beginWork(tile);g.tick(.16,{});
+  assert.equal(g.w.finish(1,2,0),'sand');
+  assert.deepEqual(g.w.get(1,2),column);
+  assert.deepEqual(s.edits,{});
+  assert.equal(Game.create().w.finish(1,2,0),'sand');
+  assert(g.finishError(tile));
+  for(const finishes of [{'1,2,0':'rock'},{'1,2,0':'unknown'},{'1,2,6':'sand'}]){
+    assert.throws(()=>Game.decode({...structuredClone(s),finishes}),/存档格式无效/)
+  }
+  g.chooseFinish('reset');g.beginWork(tile);g.tick(.4,{});
+  assert.deepEqual(s.finishes,{});
+  assert.deepEqual(s.bag,bag);
+  g.beginWork(null,true);assert.equal(g.tool,s.weapon)
+});
+
+test('shaping locks the stair orientation at swing start and keeps each finish and layer intact',()=>{
+  const g=island(),s=g.own,tile={x:1,z:2,y:0},old=structuredClone(s);
+  delete old.shapes;
+  assert.deepEqual(Game.decode(old).shapes,{});
+  g.action('learn','shapeStairs');assert(!World.knows(s,'shapeStairs'));
+  for(const k of ['shaping','shapeStairs','shapeFull','shapeSlab','terraform','surfaceSand'])g.action('learn',k);
+  g.select('terraform');g.chooseFinish('sand');g.work(tile);
+  const before={...s.bag};
+  g.select('hammer');g.chooseBuild('塑造','stairs');
+  for(const [x,z,kind] of [[0,2,'stairsX'],[2,2,'stairsNX'],[1,1,'stairsZ'],[1,3,'stairsNZ']]){
+    place(g,x,z);assert.equal(g.shapeTarget(tile).kind,kind);
+    const prev=g.w.shape(1,2,0);
+    g.beginWork(tile);assert.equal(g.task.mode,'shape');g.tick(.12,{});
+    assert.equal(g.w.shape(1,2,0),prev);
+    place(g,1,1);g.tick(.38,{});
+    assert.equal(g.w.shape(1,2,0),kind);
+    const {dx,dz}=World.stairDirs[kind];
+    assert.equal(g.w.surface(1-.25*dx,2-.25*dz,0),-.5);
+    assert.equal(g.w.surface(1+.25*dx,2+.25*dz,0),0)
+  }
+  assert.equal(Game.create().w.shape(1,2,0),'stairsNZ');
+  g.chooseBuild('塑造','slab');g.beginWork(tile);g.select('hoe');g.tick(.5,{});
+  assert.equal(g.w.shape(1,2,0),'stairsNZ');
+  g.work(tile);assert(!s.plots['1,2']);
+  g.select('hammer');g.chooseBuild('塑造','slab');
+  for(const t of [{x:0,z:1,y:0},{x:2,z:1,y:0},{x:1,z:2,y:6},{x:8,z:1,y:0},
+      {...tile,face:{dx:1,dz:0,y:-1}}]){
+    assert(g.buildError(t));g.beginWork(t);assert(!g.task)
+  }
+  assert(g.work({...tile,face:{dx:1,dz:0,y:0}}));
+  assert.equal(g.w.shape(1,2,0),'slab');assert.equal(g.w.finish(1,2,0),'sand');
+  for(const shapes of [{'1,2,0':'stairsQ'},{'1,2,-1':'slab'},{'1,2,1':'slab'}]){
+    assert.throws(()=>Game.decode({...structuredClone(s),shapes}),/存档格式无效/)
+  }
+  g.chooseBuild('塑造','full');assert(g.work(tile));
+  assert.deepEqual(s.shapes,{});assert.equal(g.w.finish(1,2,0),'sand');
+  assert.deepEqual(s.bag,before);assert.deepEqual(s.edits,{});
+  g.beginWork(null,true);assert.equal(g.tool,s.weapon)
+});
+
 test('disabled workshop recipes do not spend materials',()=>{
   const g=island(),s=g.own;
   assert(g.has('workshop'));
@@ -1368,7 +1516,7 @@ test('disabled workshop recipes do not spend materials',()=>{
   assert(World.knows(s,'furnace'));
   wh.seed(s,{ironOre:4,iron:5,wood:20,stone:10,turnip:3,core:2});
   const before=structuredClone(s);
-  for(const k of ['ingot','helmet','armor','med','pass','seed','spore','block']){
+  for(const k of ['ingot','helmet','armor','pass','seed','spore','block']){
     assert(!Object.hasOwn(World.plans,k));
     g.action('craft',k)
   }
@@ -1517,14 +1665,43 @@ test('dry plots pause growth, harvest restores seeds and a hoe can reclaim a plo
   const meds=bag.med;
   g.p.hp=22;
   g.heal();
-  assert.equal(bag.med,meds-1);
-  assert.equal(g.p.hp,67);
+  assert.equal(bag.med,meds);
+  assert.equal(g.p.hp,22);
+  advance(g,3);assert.equal(g.p.hp,67);
+  g.cancelItemUse();assert.equal(g.salveItem().durability,55);
   work(g,'seed',1,2);
   work(g,'pick',1,2);
   assert(!s.edits['1,2']);
   work(g,'hoe',1,2,true);
   assert(!s.plots['1,2']);
   assert.equal(bag.seed,seeds);
+});
+
+test('home obstacle probes preserve live order, rotated bounds and arbitrary padding',()=>{
+  const s=World.initial();
+  const gate={kind:'fenceGate',x:0,z:0},lamp={kind:'lamp',x:0,z:0};
+  const rail={kind:'fence',x:2,z:1},house={kind:'cabin',x:-3.7,z:-2.1};
+  s.objects=[{kind:'dock',x:0,z:0},gate,lamp,rail,{kind:'fence',x:2,z:2},house];
+  const w=World.home(s);
+  assert.equal(w.obstacle(0,0),gate);
+  gate.open=true;
+  assert.equal(w.obstacle(0,0),lamp);
+  lamp.x=6;
+  assert.equal(w.obstacle(0,0),undefined);
+  assert.equal(w.obstacle(6,0),lamp);
+  assert(w.turned.has(rail));
+  assert.equal(w.obstacle(2,.6,0),rail);
+  assert.equal(w.obstacle(2.4,1,0),undefined);
+  assert.equal(w.obstacle(-6,-2.1,.6),house);
+  s.objects.unshift({kind:'bench',x:6,z:0});
+  assert.equal(w.obstacle(6,0),s.objects[0]);
+  for(const pad of [-.1,0,.06,.12,.14,1,4]){
+    for(let x=-8;x<=8;x+=.5)for(let z=-4;z<=4;z+=.5){
+      const expected=s.objects.find(o=>o.kind!=='dock'&&World.size[o.kind]&&
+        !(o.open&&World.isHomeDoor(o.kind))&&w.occupies(o,x,z,pad));
+      assert.equal(w.obstacle(x,z,pad),expected)
+    }
+  }
 });
 
 function walkToPlot(g,goal){
@@ -1586,6 +1763,97 @@ test('a sealed plot becomes reachable through an opened gate and closing it rero
   assert(f.x<gate.x&&!f.moving);
   g.interact(gate);assert(gate.open);
   assert(walkToPlot(g,goal).some(p=>Math.abs(p.x-2)<.1&&Math.abs(p.z-1)<.1))
+});
+
+test('a sowing visit uses the route around a fence and never spends another seed',()=>{
+  const g=island(),s=g.own,plot={x:3,z:1,y:0,plant:null,age:0,water:false};
+  s.plots={'3,1':plot};s.friends.push({id:1,job:'farm'});
+  wh.seed(s,{seed:2});g.changed(true);
+  const f={...g.actor(3,-1),characterId:1,worker:0};
+  g.locals=[f];
+  let around=false,started=false;
+  for(let i=0;i<330;i++){
+    const {x,z}=f;
+    g.tick(1/30,{});
+    assert(Math.hypot(f.x-x,f.z-z)<=1.12/30+1e-8);
+    assert(!g.w.obstacle(f.x,f.z,.14));
+    if(Math.abs(f.z-.05)<.1&&(f.x<1.36||f.x>5.64))around=true;
+    if(f.fieldJob?.mode){
+      assert(around&&World.dist(plot,f)<=1.04&&!f.moving);
+      started=true
+    }
+    if(started&&!f.fieldJob)break
+  }
+  assert(started&&!f.fieldJob);
+  assert.equal(plot.plant,'turnip');assert.equal(wh.count(s,'seed'),1)
+});
+
+test('farmers water player crops without a warehouse and never repeat a wet plot',()=>{
+  const g=island(),s=g.own,plot={x:1,z:1,y:0,plant:'herb',age:0,water:false};
+  s.plots={'1,1':plot};s.friends.push({id:1,job:'farm'});g.changed(true);
+  assert.equal(World.warehouses(s).length,0);
+  g.tick(.02,{});
+  const f=g.locals[0];
+  assert.equal(f.fieldJob.mode,'water');assert.equal(f.fieldJob.tool,'water');
+  assert(plot.water&&!f.fieldJob.hit);
+  advance(g,.6);
+  assert(f.fieldJob.hit&&!f.fieldJob.water&&plot.age>.6);
+  advance(g,2);
+  assert(!f.fieldJob&&!g.fieldJobs.size);
+  assert(Math.abs(plot.age-2.62)<1e-6);
+  plot.water=false;g.tick(.02,{});
+  assert(f.fieldJob);
+  s.friends[0].job='idle';g.tick(.02,{});
+  assert(!f.fieldJob&&!g.fieldJobs.size&&plot.water)
+});
+
+test('rain and pre-watered ground skip the can but still allow sowing',()=>{
+  for(const rain of [true,false]){
+    const g=island(),s=g.own;
+    s.minute=rain?610:480;
+    assert.equal(World.weather(s).rain>=.1,rain);
+    s.plots={'1,1':{x:1,z:1,y:0,plant:null,age:0,water:!rain},
+      '-1,1':{x:-1,z:1,y:0,plant:'herb',age:0,water:!rain}};
+    s.friends.push({id:1,job:'farm'});wh.seed(s,{seed:1});g.changed(true);
+    g.tick(.02,{});
+    assert.equal(g.fieldJobs.size,1);assert.equal(g.locals[0].fieldJob.mode,'seed');
+    assert(!g.locals[0].fieldJob.water);
+    advance(g,1.2);
+    assert(!g.locals[0].fieldJob&&!g.fieldJobs.size);
+    assert(Object.values(s.plots).every(p=>p.plant&&p.water))
+  }
+});
+
+test('a single farmer finishes all eight starting plots in order, even after a long queue',()=>{
+  const g=island(),s=g.own;
+  for(const plot of Object.values(s.plots))Object.assign(plot,{plant:null,age:0,water:false});
+  s.friends.push({id:1,job:'farm'});wh.seed(s,{seed:8});g.changed(true);
+  const events=[];
+  for(let i=0;i<30*30;i++){
+    g.tick(1/30,{});
+    const a=g.locals[0].fieldJob;
+    if(a?.hit&&events.at(-1)!==a.id+a.mode)events.push(a.id+a.mode);
+    if(!g.fieldJobs.size)break
+  }
+  assert.equal(events.length,16);
+  for(const id of Object.keys(s.plots)){
+    const i=events.indexOf(id+'seed');
+    assert(i>=0&&events[i+1]===id+'water')
+  }
+  assert.equal(wh.count(s,'seed'),0);assert(!g.fieldJobs.size)
+});
+
+test('farmers claim separate plots and release invalid jobs',()=>{
+  const g=island(),s=g.own;
+  s.plots=Object.fromEntries([-1,1].map(x=>[x+',1',{x,z:1,y:0,plant:null,age:0,water:false}]));
+  s.friends.push({id:1,job:'farm'},{id:2,job:'farm'});
+  wh.seed(s,{seed:2});g.changed(true);g.tick(.02,{});
+  const [first,second]=g.locals;
+  assert.notEqual(first.fieldJob.id,second.fieldJob.id);
+  delete s.plots[first.fieldJob.id];
+  g.tick(.02,{});assert(!first.fieldJob&&second.fieldJob);
+  assert.equal(wh.count(s,'seed'),0);
+  assert(!JSON.stringify(s).includes('"fieldJob"'))
 });
 
 test('farmers sow only warehouse seeds, water, harvest and replant all four crop types',()=>{
@@ -1732,9 +2000,10 @@ test('failed crafting and an invalid placement spend neither stored nor carried 
   g.action('craft','pass');
   work(g,'block',0,1);
   assert.deepEqual(s,before);
-  assert(wh.move(g,{id:s.pack.items.find(i=>i.k==='med').id}));
+  assert.equal(Inventory.totals(s.drops[0].grid).med,2);
+  assert(wh.move(g,s.pack.items.find(i=>i.k==='med')));
   g.start({...snow,enemies:[]});g.p.hp=10;g.heal();
-  assert.equal(g.p.hp,10);assert.equal(wh.count(s,'med'),3);
+  assert.equal(g.p.hp,10);assert.equal(wh.count(s,'med'),1);
   g.action('craft','stoneArrow');assert.equal(wh.count(s,'stone'),wh.count(before,'stone'))
 });
 
@@ -1798,25 +2067,55 @@ test('terracing, shaft, traversable tunnel, cutaway, bedrock and protection',()=
   assert(s.bag.ironOre>0);
 });
 
-test('island expansion preserves terrain edits, charges once and stops at level three',()=>{
+test('twelve expansions preserve the shore, edits and pier and charge exactly once',()=>{
   const g=island(),s=g.s;
   const boat=s.objects.find(o=>o.kind==='boat');
   work(g,'block',1,2);
-  g.award({wood:40,stone:30,core:3});
-  for(let i=0;i<3;i++) {
-    const count=g.w.tiles.length, cost=g.expandCost(), before={...s.bag};
+  assert.equal(World.islandLevels.length,13);
+  for(let i=0;i<12;i++) {
+    const previous=g.w.tiles, cost=g.expandCost();
+    assert.deepEqual(cost,{wood:3*(i+2),stone:2*(i+2),...(i?{core:i}:{})});
+    wh.seed(s,cost);
+    const stock=k=>World.available(s,k);
+    const before=Object.fromEntries(Object.keys(cost).map(k=>[k,stock(k)]));
     g.action('expand');
     assert.equal(s.level,i+1);
-    assert(g.w.tiles.length>count);
-    for(const [k,v] of Object.entries(cost)) assert.equal(s.bag[k],before[k]-v);
+    assert(g.w.tiles.length>previous.length);
+    assert.equal(g.w.tiles.length,World.landArea(i+1));
+    for(const {x,z,y} of previous)assert.equal(g.w.get(x,z).at(-1),y);
+    for(const [k,v] of Object.entries(cost)) assert.equal(stock(k),before[k]-v);
     assert.equal(g.w.floor(1,2),1);
     assert.equal(g.w.floor(boat.x,boat.z),null,'boat stranded by expansion');
+    assert.equal(Game.create().s.level,i+1)
   }
-  const before={...s.bag};
+  assert.equal(g.expandCost(),undefined);
+  const before=structuredClone(s);
   g.action('expand');
-  assert.equal(s.level,3);
-  assert.deepEqual(s.bag,before);
-  assert.equal(Game.create().s.level,3);
+  assert.deepEqual(s,before);
+  assert.throws(()=>Game.decode({...before,level:13}))
+});
+
+test('new island edges support construction, farming, digging, fill and save reload',()=>{
+  const g=island(),s=g.s;
+  s.level=12;g.changed(true);
+  place(g,24,0);
+  assert(!World.outside(25,0,s.level)&&World.outside(25,0,3));
+  buildKnown(g,'fence',26,0);
+  assert.equal(g.w.obstacle(26,0)?.kind,'fence');
+  work(g,'hoe',24,1);
+  assert(s.plots['24,1']);
+  work(g,'pick',23,0);
+  assert.equal(g.w.floor(23,0),-1);
+  const edge=Math.max(...g.w.tiles.filter(t=>t.z===0).map(t=>t.x));
+  place(g,edge,0);
+  work(g,'block',edge+1,0);
+  assert.equal(g.w.floor(edge+1,0),0);
+  const restored=Game.create();
+  assert.equal(restored.w.obstacle(26,0)?.kind,'fence');
+  assert(restored.s.plots['24,1']);
+  assert.equal(restored.w.floor(23,0),-1);
+  assert.equal(restored.w.floor(edge+1,0),0);
+  assert.throws(()=>Game.decode({...structuredClone(s),level:3}))
 });
 
 test('shoreline reclamation is contiguous and cannot bury a player',()=>{
@@ -2052,6 +2351,7 @@ test('researching a weapon shop requires general trade research, not a built sho
 });
 test('staff and daily equipment purchases belong to individual stalls through saving, moving and demolition',()=>{
   const g=island(),s=g.own;s.marketSeed=532;s.coins=1000;
+  s.pack.type='survey';
   const shops=[-2,3].map(x=>({kind:'armsMarket',built:true,x,z:1,y:0}));
   s.objects.push(...shops);s.friends.push({id:s.queue.shift(),job:'trade'},{id:s.queue.shift(),job:'idle'});
   World.markets(s);
@@ -2061,23 +2361,45 @@ test('staff and daily equipment purchases belong to individual stalls through sa
   assert.equal(new Set(shelf.map(i=>i.k)).size,6);
   assert.equal(shelf.filter(i=>Inventory.spec[i.k].stage===World.currentStage).length,4);
   assert(shelf.some(i=>Inventory.spec[i.k].packType));
-  assert(shelf.some(i=>['helmet','armor'].includes(i.k)));
+  assert.equal(shelf.filter(i=>Inventory.gearSlot(i.k)).length,1);
   assert(!World.armsShelf(s,b).every((i,j)=>i.k===shelf[j].k));
   g.action('buy',World.armsShelf(s,b)[0].k,null,b);assert.equal(s.coins,1000);
   g.action('worker',1,'trade',a.stall);assert.equal(s.friends[1].job,'idle');
   g.action('worker',1,'trade',b.stall);
-  g.action('buy',lot.k,null,a);g.action('buy',lot.k,null,a);
-  assert.equal(s.coins,World.cents(1000-lot.price*2)/100);assert.equal(World.armsShelf(s,a)[0].left,8);
-  assert(World.armsShelf(s,b).every(i=>i.left===10));
+  const initial=s.bag[lot.k]||0;
+  for(let n=1;n<=lot.limit;n++){
+    g.action('buy',lot.k,null,a);
+    assert.equal(World.armsShelf(s,a)[0].left,lot.limit-n)
+  }
+  g.action('buy',lot.k,null,a);
+  assert.equal(s.coins,World.cents(1000-lot.price*lot.limit)/100);
+  assert.equal(s.bag[lot.k],initial+lot.limit*lot.n);
+  assert.equal(World.armsShelf(s,a)[0].left,0);
+  assert(World.armsShelf(s,b).every(i=>i.left===i.limit));
   a.z=2;g.changed(true);g.tick(.02,{});
   assert.equal(g.locals[0].x,a.x);assert.equal(g.locals[0].z,a.z-.24);
   const h=Game.create(),o=World.markets(h.own)[0];
   assert.deepEqual(World.armsShelf(h.own,o),World.armsShelf(s,a));
   assert.equal(World.trader(h.own,o).id,s.friends[0].id);
-  h.own.day++;assert(World.armsShelf(h.own,o).every(i=>i.left===10));
+  h.own.day++;assert(World.armsShelf(h.own,o).every(i=>i.left===i.limit));
+  assert(!h.own.trade.armSales);
   h.tool='pick';h.work({o,x:o.x,z:o.z,y:o.y},false,true);
   assert(!h.own.objects.includes(o));assert.equal(h.own.friends[0].job,'idle');
   assert.equal(h.own.friends[1].stall,b.stall)
+});
+test('legacy equipment purchases above the new daily limit remain sold out until tomorrow',()=>{
+  const g=island(),s=g.own,o={kind:'armsMarket',built:true,x:-2,z:1,y:0};
+  s.objects.push(o);s.marketSeed=532;s.coins=1000;
+  s.friends.push({id:s.queue.shift(),job:'trade'});
+  const {k}=World.armsShelf(s,o)[0];
+  s.trade.armSales={[o.stall]:{[k]:10}};
+  g.changed(true);
+  const restored=Game.create(),shop=World.markets(restored.own)[0];
+  assert.equal(World.armsShelf(restored.own,shop).find(i=>i.k===k).left,0);
+  restored.action('buy',k,null,shop);
+  assert.equal(restored.own.coins,1000);
+  restored.own.day++;
+  assert(World.armsShelf(restored.own,shop).every(i=>i.left===i.limit))
 });
 test('a failed weapon purchase preserves money, stock and quality, then the same offer fits after re-equipping',()=>{
   const g=island(),s=g.own;s.marketSeed=532;
@@ -2099,12 +2421,14 @@ test('a failed weapon purchase preserves money, stock and quality, then the same
 test('daily weapon offers cover the current pool with valid prices, grades and knife batches',()=>{
   const g=island(),s=g.s,o={kind:'armsMarket',x:-2,z:1,y:0};
   s.objects.push(o);s.marketSeed=734;
-  const seen=new Set(),qualities=new Set();
+  const seen=new Set(),qualities=new Set(),limits={weapon:new Set(),gear:new Set(),bag:new Set()};
   for(s.day=1;s.day<=150;s.day++){
     const offers=World.armsShelf(s,o);
     assert.deepEqual(World.armsShelf(s,o),offers);
     for(const item of offers){
-      const {k,n,quality,price}=item;
+      const {k,n,quality,price,limit,left}=item;
+      assert.equal(left,limit);
+      limits[Inventory.spec[k].packType?'bag':Inventory.gearSlot(k)?'gear':'weapon'].add(limit);
       assert(price>0&&Number.isFinite(price));
       assert.equal(n,World.isKnife(k)?World.count[k]:1);
       if(!World.weapons.includes(k))continue;
@@ -2113,5 +2437,6 @@ test('daily weapon offers cover the current pool with valid prices, grades and k
     }
   }
   assert.deepEqual(seen,new Set(World.weapons.filter(k=>Inventory.spec[k].stage===World.currentStage)));
+  for(const values of Object.values(limits))assert.deepEqual(values,new Set([2,3]));
   assert.deepEqual([...qualities].sort(),[0,1,2,3,4])
 });

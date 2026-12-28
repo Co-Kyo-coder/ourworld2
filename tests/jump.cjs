@@ -22,6 +22,28 @@ function platform(height){
   return g
 }
 const grounded=p=>assert.deepEqual([p.lift,p.vy],[0,0]);
+test('stairs let players walk up and down two half-steps, but not through the high end',()=>{
+  const g=platform(1),p=g.p;
+  g.s.shapes['1,1,1']='stairsX';g.changed(true);
+  const height=()=>g.w.surface(p.x,p.z,p.y)+p.lift;
+  run(g,11,{x:1});grounded(p);assert.equal(height(),.5);
+  run(g,8,{x:1});grounded(p);assert.equal(height(),1);
+  run(g,8,{x:-1});grounded(p);assert.equal(height(),.5);
+  run(g,11,{x:-1});grounded(p);assert.equal(height(),0);
+  g.s.shapes['1,1,1']='stairsNX';g.changed(true);
+  run(g,20,{x:1});assert(p.x<.5);grounded(p);assert.equal(height(),0)
+});
+
+test('a slab supports walking, jumping and landing at the half-block height',()=>{
+  const g=platform(1),p=g.p;
+  g.s.shapes['1,1,1']='slab';g.changed(true);
+  run(g,14,{x:1});grounded(p);
+  assert.equal(g.w.surface(p.x,p.z,p.y),.5);
+  g.tick(dt,{jump:true});assert(p.lift>0);
+  run(g,70);grounded(p);assert.equal(g.w.surface(p.x,p.z,p.y),.5);
+  run(g,11,{x:-1});grounded(p);assert.equal(p.y,0)
+});
+
 test('a roll travels the same distance at 30, 60 and 120 Hz, even when the aim reverses',()=>{
   for(const hz of [30,60,120]){
     const g=Game.create();g.start(snow);

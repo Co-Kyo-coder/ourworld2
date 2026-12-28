@@ -1,5 +1,5 @@
 'use strict';
-// Small LAN relay. The only game file served is the self-contained index.html.
+// Room membership and signaling are shared. Only relay rooms forward game packets.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -9,6 +9,7 @@ const {createAuth} = require('./auth.cjs');
 const secret = () => crypto.randomBytes(32).toString('base64url');
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const limit = 128 * 1024;
+const sendWindow = 4;
 const remove = (list, id) => list.filter(v => v !== id);
 const known = id => typeof id === 'string' && /^[1-9]\d{6}$/.test(id);
 class Rejected extends Error {
@@ -54,6 +55,13 @@ function gamePage(file) {
 function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__dirname, '.tide-server'),
   pulseMs = 5000, graceMs = 180000, fetchGoogle} = {}) {
   const serveGame = gamePage(path.join(__dirname, 'index.html'));
+  // STUN is used only to discover addresses. An empty setting means LAN only.
+  const stun = env.P2P_STUN_URLS ?? 'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302';
+  const iceServers = stun.split(/[,\s]+/).filter(Boolean).map(urls => {
+    if (!/^stun:(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d{1,5})?$/i.test(urls))
+      throw Error('P2P_STUN_URLS 只允许 STUN 地址');
+    return {urls};
+  });
   fs.mkdirSync(dataDir, {recursive: true, mode: 0o700});
   const file = path.join(dataDir, 'users.json');
   let users = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
@@ -94,6 +102,7 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
         friends: u.friends.map(id => ({...person(id), online: live.has(id)})),
         requests: u.requests.map(person), visits: [...s.visits].map(person),
         room: s.peer ? {role:s.role,peer:person(s.peer.id),generation:s.group.generation,
+          mode:s.group.mode,failed:s.group.failed,
           away:!!s.peer.until,remaining:s.peer.until?Math.max(0,s.group.deadline-Date.now()):0,
           expedition:s.group.start?.map||null} : null
       };
@@ -122,6 +131,8 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
     if (live.get(s.id) !== s) return;
     live.delete(s.id);
     sessions.delete(s.token);
+    for (const {res} of s.pending.values()) res.writeHead(401).end();
+    s.pending.clear();
     clearVisits(s);
     if(hold&&s.peer){
       const group=s.group;
@@ -174,7 +185,8 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
       disconnect(old,!!old.group?.start);
     }
     res.writeHead(200, {'Content-Type':'text/event-stream; charset=utf-8', 'X-Accel-Buffering':'no'});
-    const s = {id, login, token:secret(), res, last:Date.now(), visits:new Set(), room:''};
+    const s = {id, login, token:secret(), res, last:Date.now(), visits:new Set(), room:'',
+      nextSend:1, pending:new Map()};
     const seat=reserved.get(id);
     if(seat&&seat.until<=Date.now())dissolve(seat,'等待重连超时，房间已解散');
     if(seat?.peer){
@@ -182,13 +194,13 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
       const {peer,role,room,group}=seat;
       Object.assign(s,{peer,role,room,group});
       peer.peer=s;
-      group.generation++;
+      group.generation++;group.failed=false;
       if(!peer.until)group.deadline=0
     }
     live.set(id, s);
     sessions.set(s.token, s);
     res.on('close', () => disconnect(s));
-    publish(s, {type:'ready', auth:login ? null : {id, token}, session:s.token});
+    publish(s, {type:'ready', auth:login ? null : {id, token}, session:s.token, sendWindow, iceServers});
     refresh();
     if(s.role==='guest'&&s.group?.result){
       publish(s,{type:'message',room:s.room,data:s.group.result});
@@ -196,7 +208,7 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
     }
   }
 
-  function act(s, {action, id}) {
+  function act(s, {action, id, mode='p2p', room, generation}) {
     const u = users[s.id];
     if (action === 'rename') {
       const name = typeof id === 'string' ? id.trim() : '';
@@ -204,7 +216,16 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
         throw new Rejected('昵称限 1 至 12 个字符，请避开特殊符号');
       commit({...u, name});
       notify(s, '已更新昵称');
+    } else if (action === 'retry') {
+      const group=s.group;
+      if (!s.peer || room!==s.room || group.mode!=='p2p' || s.peer.until)
+        throw new Rejected('请等待同伴回到房间');
+      // Two simultaneous retries begin exactly one negotiation.
+      if (generation!==group.generation || !group.failed) return;
+      group.failed=false;
+      group.generation++;
     } else if (action === 'leave') {
+      if (room && room!==s.room) return;
       dissolve(s, '伙伴已离开，房间已解散');
     } else {
       id = String(id || '').trim();
@@ -242,6 +263,7 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
             other.visits.add(s.id);
             notify(s, '已申请加入房间');
           } else if (action === 'allow' || action === 'deny') {
+            if (action==='allow' && !['p2p','relay'].includes(mode)) throw new Rejected('请选择联机方式');
             if (!s.visits.delete(id)) throw new Rejected('来访申请已失效');
             if (action === 'allow') {
               clearVisits(s);
@@ -251,7 +273,7 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
               s.role = 'host';
               other.role = 'guest';
               s.room = other.room = secret();
-              s.group=other.group={generation:0,deadline:0,start:null};
+              s.group=other.group={mode,failed:false,generation:0,deadline:0,start:null};
             } else notify(other, u.name + ' 拒绝了来访申请');
           } else throw new Rejected('未知操作');
         }
@@ -260,6 +282,68 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
     refresh();
   }
 
+  function directControl(s, data) {
+    const group=s.group;
+    if (data?.generation!==group.generation) return false;
+    if (data.type==='voyage' && s.role==='host') {
+      if (data.map!==null && (typeof data.map!=='string' || !/^[\w-]{1,64}$/.test(data.map))) return false;
+      group.start=data.map ? {map:data.map} : null;
+      refresh();
+      return true;
+    }
+    if (s.peer.until) return false;
+    if (data.type==='linkFailed') {
+      group.failed=true;
+      refresh();
+      return true;
+    }
+    if (data.type!=='rtc' || group.failed) return false;
+    const {type,sdp,candidate}=data.signal||{};
+    let signal;
+    if (type===(s.role==='host'?'offer':'answer') && typeof sdp==='string' && sdp.length<=65536) {
+      signal={type,sdp};
+    } else if (type==='candidate' && typeof candidate?.candidate==='string' && candidate.candidate.length<=4096) {
+      const {sdpMid,sdpMLineIndex,usernameFragment}=candidate;
+      if ((sdpMid!=null && (typeof sdpMid!=='string'||sdpMid.length>256)) ||
+          (usernameFragment!=null && (typeof usernameFragment!=='string'||usernameFragment.length>256)) ||
+          (sdpMLineIndex!=null && !Number.isSafeInteger(sdpMLineIndex))) return false;
+      signal={type,candidate:{candidate:candidate.candidate,sdpMid,sdpMLineIndex,usernameFragment}};
+    } else return false;
+    publish(s.peer,{type:'message',room:s.room,data:{type:'rtc',generation:group.generation,signal}});
+    return true;
+  }
+  function relay(s, {room, data, res}) {
+    // Check membership at delivery, including for packets held behind a gap.
+    if (!s.peer || s.room !== room) return res.writeHead(409).end();
+    if (s.group.mode==='p2p') return res.writeHead(directControl(s,data)?204:409).end();
+    if (s.role === 'host' && data?.type === 'start') {
+      s.group.start = {map:data.map};
+      refresh();
+    }
+    if (s.role === 'host' && data?.type === 'end') {
+      s.group.start = null;
+      if (s.peer.until) s.group.result = data;
+    }
+    if (!s.peer.until) publish(s.peer, {type:'message', room:s.room, data});
+    if (data?.type === 'end') refresh();
+    res.writeHead(204).end();
+  }
+  function orderedSend(s, req, res, data) {
+    const packet = {room:req.headers['x-room'], data, res};
+    const header = req.headers['x-send-seq'];
+    if (header === undefined) return relay(s, packet); // Older serial clients.
+    const seq = Number(header);
+    if (!Number.isSafeInteger(seq) || seq < s.nextSend || seq >= s.nextSend + sendWindow || s.pending.has(seq))
+      throw new Rejected('联机消息序号无效');
+    // Acknowledge only after delivery. At most sendWindow - 1 packets can
+    // wait for a slow request, independently for each connected session.
+    s.pending.set(seq, packet);
+    while (s.pending.has(s.nextSend)) {
+      const next = s.pending.get(s.nextSend);
+      s.pending.delete(s.nextSend++);
+      relay(s, next);
+    }
+  }
   function post(req, res, url, body) {
     let data;
     try { data = JSON.parse(body); }
@@ -273,20 +357,7 @@ function createServer({env = process.env, dataDir = env.DATA_DIR || path.join(__
       throw new Rejected('登录已失效', 401);
     s.last = Date.now();
     if (url === '/net/act') act(s, data);
-    if (url === '/net/send') {
-      // An in-flight packet from a previous room must never reach a new partner.
-      if (!s.peer || s.room !== req.headers['x-room']) throw new Rejected('房间已解散', 409);
-      if(s.role==='host'&&data?.type==='start'){
-        s.group.start={map:data.map};
-        refresh()
-      }
-      if(s.role==='host'&&data?.type==='end'){
-        s.group.start=null;
-        if(s.peer.until)s.group.result=data
-      }
-      if(!s.peer.until)publish(s.peer, {type:'message', room:s.room, data});
-      if(data?.type==='end')refresh();
-    }
+    if (url === '/net/send') return orderedSend(s, req, res, data);
     res.writeHead(204).end();
   }
   const server = http.createServer((req, res) => {

@@ -34,6 +34,62 @@ test('reloading midway down a companionway retains the exact tread and continues
   assert.equal(h.p.y,-6);
   assert.equal(h.w.houseAt(h.p.x,h.p.z).style,'liner')
 });
+test('legacy boss arenas keep rescue flags and move only actors or loot under new cover',()=>{
+  const routes=require('./routes-fixture.cjs');
+  for(const id of ['snowpost','tideport','goldrealm']){
+    const old=structuredClone(routes.find(m=>m.id===id)),arena=old.basement||old;
+    const [first,second]=arena.objects.filter(o=>o.cover);
+    arena.objects.length=arena.objects.indexOf(first);
+    arena.layout--;
+    const {ctx,storage}=tab(undefined,{maps:[old]});
+    const g=ctx.Game.create(undefined,{resume:true,rescueRandom:()=>0});
+    require('./route-research.cjs')(g,old);
+    g.own.queue=[0];
+    g.start(old);
+    const rescue=g.w.objects.at(-1);
+    assert.equal(rescue.kind,'friend');
+    rescue.taken=true;
+    if(old.basement)g.changeFloor(true);
+    Object.assign(g.p,{x:first.x,z:first.z,y:g.w.heightAt(first.x,first.z)});
+    const boss=ctx.Combat.frostEye(g.run.c);
+    boss.hp-=100;
+    g.run.drops.push({x:second.x,z:second.z,y:g.p.y,loot:{wood:1}});
+    g.save();
+    const next=tab(storage,{maps:routes}),h=next.ctx.Game.create(undefined,{resume:true});
+    assert.equal(h.w.map.layout,arena.layout+1);
+    const restored=next.ctx.Combat.frostEye(h.run.c);
+    assert.deepEqual([restored.x,restored.z,restored.hp],[boss.x,boss.z,boss.hp]);
+    for(const p of [h.p,h.run.drops[0]]){
+      assert(!h.w.solid(p.x,p.z));
+      assert.equal(p.y,h.w.heightAt(p.x,p.z))
+    }
+    assert.equal(h.run.drops[0].loot.wood,1);
+    assert(!h.w.objects.find(o=>o.cover).taken);
+    if(old.basement)h.changeFloor(false);
+    assert(h.w.objects.at(-1).taken)
+  }
+});
+test('a saved expedition resumes without retired cargo and keeps emptied containers empty',()=>{
+  const {g,ctx,storage}=client();
+  g.start(maps[0]);g.save();
+  const saved=JSON.parse(storage.get(ctx.Game.SAVE)),{run,floors}=saved.expedition;
+  const addOld=pack=>pack.items.push({k:'ingot',id:pack.next++,n:1,x:0,y:0,rot:false,pocket:false});
+  addOld(saved.pack);saved.bag.ingot=1;addOld(run.pack);
+  run.recovered=[{k:'ingot',n:1},{k:'wood',n:1}];
+  const floor=floors[0],index=g.w.objects.findIndex(o=>o.kind==='container');
+  const row=floor.changes.find(([i])=>i===index)[1];
+  row.grid=ctx.Inventory.empty('box');addOld(row.grid);row.personal={ingot:1};
+  floor.drops.push({manual:true,loot:{ingot:1},personal:{ingot:1}});
+  storage.set(ctx.Game.SAVE,JSON.stringify(saved));
+  const h=client(storage).g;
+  assert(h.run);assert(ctx.Inventory.valid(h.run.pack,h.own.bag));
+  assert(!h.run.drops.some(d=>d.loot.ingot));
+  assert.equal(h.w.objects[index].grid.items.length,0);
+  assert(h.w.objects[index].used);
+  assert.deepEqual(Array.from(h.run.recovered,i=>i.k),['wood']);
+  h.save();assert(!storage.get(ctx.Game.SAVE).includes('"ingot"'))
+});
+
 test('vehicle cargo survives a partial take, reload and empty reopen without refilling',()=>{
   const {g,storage}=client();
   g.start(maps[1]);
@@ -45,8 +101,9 @@ test('vehicle cargo survives a partial take, reload and empty reopen without ref
   assert(g.takeLoot(first));g.save();
   const h=client(storage).g;
   assert.equal(h.find(),h.w.vehicles[0].storage);h.interact();
-  assert.deepEqual({...h.container.goods},{herb:loot.herb});
-  assert(h.takeLoot(op(h)));h.closeSearch();h.interact();
+  assert.deepEqual({...h.container.goods},{med:loot.med-1,herb:loot.herb});
+  for(let n=h.container.grid.items.length;n>0;n--)assert(h.takeLoot(op(h)));
+  h.closeSearch();h.interact();
   assert.equal(h.container.grid.items.length,0);
   assert.deepEqual({...h.run.loot},{...loot});
   h.finish(true);h.start(maps[1]);Object.assign(h.p,{x:x+.49,z,y:0});
@@ -70,6 +127,51 @@ test('legacy port checkpoints keep a rescued islander and do not duplicate old N
   assert(h.w.objects.at(-1).taken&&!h.w.vehicles[0].storage.taken);
   Object.assign(h.p,{x:npc.x,z:npc.z+1,y:0});h.interact();h.endTalk(true);
   assert.equal(h.run.drops.length,1);assert.deepEqual({...h.run.drops[0].loot},{herb:1})
+});
+test('flat raid checkpoints reattach actors and loose cargo to new terrain',()=>{
+  const {g,storage,ctx}=client();
+  g.start(maps[1]);
+  Object.assign(g.p,{x:126,z:176,y:0});
+  g.run.drops.push({x:126,z:172,y:0,manual:true,loot:{wood:1}});
+  g.save();
+  const save=JSON.parse(storage.get(ctx.Game.SAVE));
+  save.expedition.floors[0].layout=10;
+  storage.set(ctx.Game.SAVE,JSON.stringify(save));
+  const h=client(storage).g;
+  assert(h.p.y>0&&h.p.y<2);
+  assert.equal(h.p.y,h.w.heightAt(126,176));
+  assert.equal(h.run.drops[0].y,2)
+});
+test('old port landing saves rejoin the new stair without moving other decks',()=>{
+  const {g,storage,ctx}=client();
+  g.start(maps[1]);
+  Object.assign(g.p,{x:125,z:52,y:2});
+  g.run.drops.push({x:124,z:54,y:0,manual:true,loot:{wood:1}},{x:130,z:68,y:3,manual:true,loot:{med:1}});
+  g.save();
+  const save=JSON.parse(storage.get(ctx.Game.SAVE));
+  save.expedition.floors[0].layout=11;
+  storage.set(ctx.Game.SAVE,JSON.stringify(save));
+  const h=client(storage).g;
+  assert.equal(h.p.y,3.5);
+  assert.equal(h.run.drops[0].y,1.5);
+  assert.equal(h.run.drops[1].y,3)
+});
+
+test('pre-coast saves resume with their loot but cannot finish an inland evacuation',()=>{
+  for(const [map,x,z] of [[maps[0],225,173],[maps[1],127,16]]){
+    const {g,storage,ctx}=client();
+    g.start(map);
+    Object.assign(g.p,{x,z,y:0});
+    Object.assign(g.run,{exiting:true,exitPoint:{x,z},timer:.01,loot:{wood:1}});
+    g.save();
+    const save=JSON.parse(storage.get(ctx.Game.SAVE));
+    save.expedition.floors[0].layout=map.layout-1;
+    storage.set(ctx.Game.SAVE,JSON.stringify(save));
+    const h=client(storage).g;
+    h.tick(.1,{});
+    assert.equal(h.run.loot.wood,1);assert(!h.run.exiting);
+    assert.deepEqual([h.w.exit.x,h.w.exit.z],map.exit)
+  }
 });
 test('death clears pockets, worn armour, equipped bag and finds exactly once',()=>{
   const {g,ctx,storage}=client(),s=g.own;
@@ -188,6 +290,24 @@ test('host timeout fails both players and a late room update cannot rejoin',()=>
     assert(!g.run&&!g.peer);assert.equal(g.pack().type,'none');
     assert.equal(g.own.log.length,1)
   }
+});
+test('a P2P retry cannot extend the deadline or revive an expired guest before the next tick',()=>{
+  const a=client(),b=client(),{flush}=link(a,b);
+  const room=state('guest');
+  Object.assign(room.room,{mode:'p2p',key:'direct-1',link:'open'});
+  b.net.state(room);
+  a.g.start(maps[0]);flush();
+  const update=(link,generation)=>b.net.state({...room,room:{...room.room,link,generation}});
+  update('failed',0);
+  const until=b.g.reconnect.until=Date.now()+6000;
+  update('connecting',1);
+  assert.equal(b.g.reconnect.until,until);
+  b.g.reconnect.until=Date.now()-1;
+  update('open',1);
+  update('open',1);
+  assert(!b.g.peer&&!b.g.run&&!b.g.reconnect);
+  assert.equal(b.g.own.log.length,1);
+  assert.equal(b.g.pack().type,'none')
 });
 test('when both lose connection the first one back waits for the other',()=>{
   const a=client(),b=client(),{flush}=link(a,b);

@@ -49,7 +49,7 @@ window.PortraitStore=(()=>{
   }
   function discard(art){
     const id=keys.get(art);
-    if(id)transaction('readwrite',store=>store.delete(id)).catch(()=>{})
+    if(id)return transaction('readwrite',store=>store.delete(id)).catch(()=>{})
   }
   return {prepare,snapshot,restore,discard}
 })();

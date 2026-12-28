@@ -15,6 +15,121 @@ function only(client,type){
   return packet
 }
 
+test('team messages use roster names, reject invalid text and stay out of saves',()=>{
+  const {a,b,flush}=team(),chat=a.g.chat;
+  for(const text of [undefined,{},' \n\t ','\u200b','长'.repeat(161)]){
+    assert.equal(chat.send(text),false);
+    a.net.receive({type:'chat',text})
+  }
+  assert.equal(chat.messages.length,0);
+  assert.equal(a.wire.length,0);
+  assert(chat.send('  码头\n集合！ '));flush();
+  assert.equal(b.g.chat.messages[0].text,'码头 集合！');
+  for(let i=0;i<61;i++)a.net.receive({type:'chat',text:'私人消息'+i,name:'假名',mine:true});
+  assert.equal(chat.messages.length,60);
+  assert.equal(chat.messages[0].text,'私人消息1');
+  assert.equal(chat.messages.at(-1).name,'partner');
+  assert.equal(chat.messages.at(-1).mine,false);
+  a.g.save();
+  assert.doesNotMatch(a.storage.get(a.ctx.Game.SAVE),/私人消息|码头 集合/);
+  a.net.send=()=>false;
+  assert.equal(chat.send('发不出去'),false);
+  assert.equal(chat.messages.at(-1).text,'私人消息60')
+});
+
+test('visitors see the actual metal on each armour slot, including swaps and removal',()=>{
+  const {a,b,host,flush}=team(),h=a.g,v=b.g;
+  assert(h.award({ironHelmet:1,steelHelmet:1,ironArmor:1}));
+  const wear=(slot,k)=>{
+    assert(h.bagOp({action:'wear',slot,id:k&&h.pack().items.find(i=>i.k===k).id}));
+    host(.08,{});flush();
+    assert.equal(v.playerGear(true)[slot],k)
+  };
+  wear('head','ironHelmet');wear('body','ironArmor');wear('head','steelHelmet');
+  assert.equal(v.playerGear(true).body,'ironArmor');
+  wear('body');wear('head')
+});
+
+test('visitors see initial finishes, repainting and removal without gaining the host tool',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g,tile={x:1,z:2,y:0};
+  for(const k of ['terraform','surfaceSand','surfaceStone'])h.action('learn',k);
+  h.select('terraform');h.chooseFinish('sand');h.work(tile);
+  const {host,flush}=link(a,b);
+  assert.equal(v.w.finish(1,2,0),'sand');
+  v.select('terraform');assert.notEqual(v.tool,'terraform');
+  const world=v.w,island=v.s;
+  for(const kind of ['rock','reset']){
+    h.chooseFinish(kind);h.work(tile);host(.06,{});flush();
+    assert.equal(v.w,world);
+    assert.equal(v.s,island);
+    assert.equal(v.w.finish(1,2,0),kind==='reset'?undefined:kind);
+    assert.equal(Object.keys(v.own.finishes).length,0)
+  }
+});
+
+test('the guest sees rotated collision bounds and the warehouse turn without its inventory',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g;
+  Object.assign(h.own,{objects:[],plots:{}});h.own.learned.push('bench','warehouse');h.changed(true);
+  assert(h.award({wood:16,stone:8}));
+  h.select('hammer');h.chooseBuild('家具','bench');h.rotatePlacement();
+  assert(h.work({x:3,z:1,y:0}));
+  const {host,flush}=link(a,b);
+  assert.equal(v.w.obstacle(3,1.8)?.turn,1);assert(!v.w.obstacle(3.8,1));
+  assert(!v.canTurnPlacement());
+  h.select('hammer');h.chooseBuild('设施','warehouse');h.rotatePlacement();h.rotatePlacement();
+  assert(h.work({x:-2,z:1,y:0}));host(.06,{});flush();
+  const shelf=v.w.obstacle(-2,1);
+  assert.equal(shelf.turn,2);assert(!('grid' in shelf))
+});
+
+test('visitors receive the shape, orientation and restoration of the host block',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g,tile={x:1,z:1,y:0};
+  for(const k of ['shaping','shapeStairs','shapeSlab','shapeFull'])h.action('learn',k);
+  h.select('hammer');h.chooseBuild('塑造','stairs');assert(h.work(tile));
+  const {host,flush}=link(a,b);
+  assert.equal(v.w.shape(1,1,0),'stairsX');assert.equal(v.w.surface(.6,1,0),-.5);
+  v.select('hammer');v.chooseBuild('塑造','full');assert(!v.build);
+  for(const kind of ['slab','full']){
+    h.chooseBuild('塑造',kind);assert(h.work(tile));host(.06,{});flush();
+    assert.equal(v.w.shape(1,1,0),kind==='full'?null:kind);
+    assert.equal(Object.keys(v.own.shapes).length,0)
+  }
+});
+
+test('the home pier and ferry offer one departure from either side and where their ranges overlap',()=>{
+  const {g,menus}=tab();
+  // Pier only, both footprints in reach, then the shore beside only the boat.
+  for(const [x,z] of [[0,7.25],[.8,8.2],[2.2,6.1]]){
+    Object.assign(g.p,{x,z,y:g.w.floor(x,z)});
+    assert.equal(g.p.y,0);
+    const choice=g.interactionChoice();
+    assert.equal(choice.count,1,'departure choices at '+x+','+z);
+    assert.equal(g.interaction(choice.o).text,'出航');
+    assert.equal(choice.previous,null);
+    assert.equal(choice.next,null);
+    assert.equal(g.interactionChoice(1).o,choice.o);
+    g.useNearby();
+    assert.equal(menus.pop(),'sail')
+  }
+});
+
+test('the letter by the pier stays independently selectable until collected',()=>{
+  const {g,menus}=tab();
+  Object.assign(g.p,{x:0,z:5,y:0});
+  const choice=g.interactionChoice();
+  assert.equal(choice.count,2);
+  assert.equal(choice.o.kind,'paper');
+  assert.equal(g.interaction(g.interactionChoice(1).o).text,'出航');
+  g.useNearby();
+  assert.equal(menus.pop(),'sail');
+  assert.equal(g.interactionChoice(-1).o,choice.o);
+  g.useNearby();
+  assert.equal(menus.pop(),'paper');
+  assert.equal(g.interactionChoice().count,1);
+  g.useNearby();
+  assert.equal(menus.pop(),'sail')
+});
+
 test('F selection wraps, follows the selected object, and resets outside its reach',()=>{
   const {g,menus}=tab();
   const left={kind:'sign',x:-1,z:1,y:0,built:true},right={kind:'bench',x:1,z:1,y:0,built:true};
@@ -57,14 +172,16 @@ test('the first F prompt after gathering still has both wheel previews',()=>{
   const before=g.own.bag.wood||0;
   assert.equal(g.interactionChoice(-1).o,tree);
   g.useNearby();
-  for(let i=0;i<16;i++)g.tick(1/60,{});
-  assert.equal(g.own.bag.wood,before+4);
+  for(let i=0;i<87;i++)g.tick(1/60,{holdWork:true});
+  assert.equal(g.own.bag.wood,before);
   const choice=g.interactionChoice();
   assert.equal(choice.count,2);
   for(const target of [choice.o,choice.previous,choice.next])assert(g.interaction(target).text);
   assert.notEqual(choice.o,choice.next);
   assert.equal(g.interactionChoice(1).o,choice.next);
-  assert.equal(g.interactionChoice(-1).o,choice.o)
+  assert.equal(g.interactionChoice(-1).o,choice.o);
+  g.tick(1.1,{});
+  assert.equal(g.own.bag.wood,before+4)
 });
 
 test('visitors can choose either gate but cannot interact with other home objects',()=>{
@@ -207,8 +324,11 @@ test('continuous movement still sends each 55 ms snapshot and a stop immediately
     flush()
   }
   assert.equal(sent,36);
-  guest(.06,{x:1});flush();
-  guest(.06,{x:1});assert.equal(b.wire.length,0);
+  guest(.06,{x:1});const first=only(b,'input');flush();
+  // The same direction now contributes another interval of movement.
+  guest(.06,{x:1});const held=only(b,'input');flush();
+  assert.equal(held.id,first.id+1);
+  assert.deepEqual(held.moves,[[.06,1,0]]);
   guest(.06,{x:0});flush();assert.equal(a.g.remote.x,0)
 });
 
@@ -270,6 +390,40 @@ test('backpressure skips superseded positions, retaining taps, releases and orde
   guest(.06,{cancelAttack:true});flush();assert(a.g.remote.cancelAttack&&!a.g.remote.attack)
 });
 
+test('a hostile hit interrupts only the struck player and invalidates pending loot requests',()=>{
+  const {a,b,start,flush}=team();
+  start();
+  const h=a.g,v=b.g,c=h.run.c;
+  c.enemies=[];
+  const box=h.w.objects.find(o=>o.kind==='container'&&!o.needs&&!o.alarm&&o.y===0);
+  box.loot={wood:1};
+  const at={x:box.x,z:box.z+1,y:0};
+  for(const p of [h.p,h.peer,v.p])Object.assign(p,at);
+  h.useNearby();v.useNearby();flush();
+  assert(h.container&&v.container&&h.coop.searchKey);
+  const {key,rev,grid}=v.container;
+  const item=grid.items[0];
+  const grab=()=>v.send('takeLoot',{op:{action:'take',key,rev,k:item.k,id:item.id,n:1,quick:true}});
+  function hit(p){
+    c.fx.push({type:'hazard',x:p.x,z:p.z,radius:.2,age:0,life:.03,damage:9});
+    h.tick(.02,{})
+  }
+  h.p.x+=.4;
+  const cargo=JSON.stringify(h.coop.cargo);
+  hit(h.peer);
+  assert(!h.coop.searchKey&&h.container);
+  assert.equal(only(a,'interrupt').scene,h.w.map.id);
+  grab();flush();
+  assert.equal(JSON.stringify(h.coop.cargo),cargo);
+  assert.equal(b.menus.at(-1),'');assert(!v.container);
+  assert.equal(a.menus.at(-1),'search');
+  v.useNearby();flush();
+  assert.equal(b.menus.at(-1),'search');
+  hit(h.p);flush();
+  assert.equal(a.menus.at(-1),'');assert(!h.container);
+  assert.equal(b.menus.at(-1),'search');assert(v.container&&h.coop.searchKey)
+});
+
 test('a rejected send never advances the baseline or consumes a latched button',()=>{
   const {a,b,start,host,guest,flush}=team();
   start();host(.06,{});
@@ -284,4 +438,31 @@ test('a rejected send never advances the baseline or consumes a latched button',
   assert.equal(only(a,'frame').seq,first.seq+1);
   assert(only(b,'input').jump);
   flush();assert.equal(b.g.run.signals,1)
+});
+
+test('a visitor sees fresh farm work without replaying the initial fields',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g,s=h.s;
+  s.friends=[{id:s.queue.shift(),job:'farm'}];
+  s.plots={'1,1':{x:1,z:1,y:0,plant:null,age:0,water:false},
+    '2,1':{x:2,z:1,y:0,plant:'turnip',age:0,water:true}};
+  const box={kind:'warehouse',x:-7,z:0,y:0,built:true};
+  box.grid=a.ctx.Inventory.insert(a.ctx.Inventory.storeGrid(),{spore:1}).pack;
+  s.objects=[box];h.changed(true);
+  const {host,flush}=link(a,b);
+  v.tick(.02,{});assert.equal(v.fieldJobs.size,0);
+  h.tick(.02,{});host(.06,{});flush();v.tick(.02,{});
+  assert.equal(v.fieldJobs.size,1);
+  assert.equal(v.locals[0].fieldJob.plant,'herb');
+  for(let i=0;i<10;i++)v.tick(.02,{});
+  assert.equal(v.locals[0].fieldJob.tool,'spore');
+  for(let i=0;i<60;i++)v.tick(.02,{});
+  assert.equal(v.locals[0].fieldJob.mode,'water');
+  for(let i=0;i<60;i++)v.tick(.02,{});
+  assert.equal(v.fieldJobs.size,0);
+  // Water a player-sown crop without replaying a seed toss or the last visit.
+  s.plots['2,1'].water=false;
+  h.tick(.02,{});host(.06,{});flush();v.tick(.02,{});
+  assert.deepEqual([...v.fieldJobs.keys()],['2,1']);
+  assert.equal(v.fieldJobs.get('2,1').sow,false);
+  assert.equal(v.fieldJobs.get('2,1').water,true)
 });

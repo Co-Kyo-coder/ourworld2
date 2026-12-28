@@ -41,7 +41,7 @@
  $('veil').hidden=true;$('panel').replaceChildren();
  const g=Game.create(canvas,{resume:true,profile});
  const missing=!profile&&models(g.own).some(s=>s.portraitId)&&await PortraitStore.restore(models(g.own));
- const ui=Interface(g);
+ const ui=Interface(g,clear);
  if(profile){
    let syncTimer;
    profile.onStatus=(message,problem,saving)=>{
@@ -68,18 +68,32 @@
  else if(Net.returning&&!g.run)ui.open('net');
  if(g.run)Sound.scene(g.w.theme);
  const relink=$('relink');
+ $('linkRetry')?.addEventListener('click',()=>{
+   if(g.reconnect&&Net.state.room?.link==='failed')Net.act('retry')
+ });
+ $('linkLeave')?.addEventListener('click',()=>{
+   if(!g.reconnect||g.restoring||Net.state.room?.mode!=='p2p')return;
+   if(g.run&&!confirm(g.guest?'退出房间将放弃本次远征，遗失所有携带物品和装备。确定退出？':
+     '结束联机后你将独自继续远征，同伴会遗失携带物品。确定结束联机？'))return;
+   Net.act('leave')
+ });
  function linkStatus(){
    const r=g.reconnect;
    if(!r){if(!relink.hidden){relink.hidden=true;delete relink.dataset.time;clear()}return}
    if(relink.hidden){clear();document.activeElement?.blur();relink.hidden=false}
    const left=Math.max(0,Math.ceil((r.until-Date.now())/1000));
    const time=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
-   const status=[time,g.restoring,r.local,!!g.run].join('/');
+   const room=Net.state.room,direct=!g.restoring&&room?.mode==='p2p'&&!room.away;
+   const failed=direct&&room.link==='failed';
+   const status=[time,g.restoring,r.local,!!g.run,direct,failed].join('/');
    if(relink.dataset.time===status)return;
    relink.dataset.time=status;
-   $('linkTitle').textContent=g.restoring?'好友码已在另一页面登录':r.local?'正在重新连接':'正在等待同伴重连';
+   $('linkActions').hidden=!direct;
+   $('linkRetry').hidden=!failed;
+   $('linkTitle').textContent=g.restoring?'好友码已在另一页面登录':failed?'P2P 直连已断开':
+     direct?'正在重新建立直连…':r.local?'正在重新连接':'正在等待同伴重连';
    $('linkTime').textContent=g.restoring?'':time;
-   $('linkHint').textContent=g.restoring?'请在新页面继续游戏。':!g.run?'连接恢复后自动返回房间。':
+   $('linkHint').textContent=g.restoring?'请在新页面继续游戏。':!g.run?(failed?'请重试直连，或退出后重新申请拜访。':'连接恢复后自动返回房间。'):
      !r.local&&!g.guest?'远征已暂停。同伴超时后，你可以独自继续。':'远征已暂停。倒计时结束前未能恢复，将遗失所有携带物品和装备。'
  }
  let last=performance.now(),saving=0,held=new Set(),aim=null,dash=false,jump=false,click=false,offset=null,joystick=[0,0],auto=false;
@@ -98,16 +112,45 @@
  }
  Sound.set(g.own.audio);
  const keys={KeyC:'skins',KeyB:'bag',KeyM:'sail',KeyN:'net',KeyI:'friends',KeyV:'house',KeyL:'quests',KeyP:'phone',Tab:'map'};
- function clear(){cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
- function act(){if(!g.paused&&!g.counter&&!g.view.counterLayout)g.useNearby()}
+ // Only the input that started this particular job can sustain or cancel it.
+ let press=null;
+ function releaseWork(){
+   if(press?.paint)g.painting=false;
+   else if(press&&press.task===g.task&&!g.task.hit)g.cancelWork();
+   press=null
+ }
+ function beginPress(e,action){
+   if(press?.paint)releaseWork();
+   const before=g.task;
+   action();
+   if(g.task===before||!g.task?.hold)return;
+   press={task:g.task,id:e?.pointerId,button:e?.button,element:e?.currentTarget};
+   if(e&&e.currentTarget!==canvas){
+     // The tutorial prompt collapses once work starts. Keep its press area.
+     press.bounds=e.currentTarget.getBoundingClientRect();
+     e.currentTarget.setPointerCapture(e.pointerId)
+   }
+ }
+ function clear(){releaseWork();cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
+ const crossing=window.Ferry?.create(g,clear);
+ if(crossing)g.crossing=crossing;
+ function act(e){if(!g.inputLocked&&!g.counter&&!g.view.counterLayout)beginPress(e,()=>g.useNearby())}
  document.addEventListener('keydown',e=>{
    if(g.reconnect||g.restoring)return;
-   if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey)return;
-   if(['INPUT','SELECT'].includes(e.target.tagName)&&e.code!=='Escape')return;
+   if(crossing?.active){
+     if(e.code==='Escape'&&!e.repeat)crossing.jump();
+     e.preventDefault();return
+   }
+   if(e.isComposing||e.keyCode===229||e.ctrlKey||e.metaKey||e.altKey)return;
+   if(ui.chat?.keydown(e))return;
+   if(['INPUT','SELECT'].includes(e.target.tagName)&&e.code!=='Escape'&&e.code!=='F8')return;
    Sound.unlock();
    if(['Space','Tab','ArrowUp','ArrowRight','ArrowLeft','ArrowDown'].includes(e.code))e.preventDefault();
    if(e.repeat)return;
-   if(e.code==='KeyG'&&!g.paused)return ui.toggleGestures();
+   if(e.code==='F8'&&g.canGodMode()){
+     e.preventDefault();return ui.toggleGodMode()
+   }
+   if(e.code==='KeyG'&&!g.inputLocked)return ui.toggleGestures();
    if(!$('gestureMenu').hidden){
      if(e.code==='Escape')return ui.closeGestures();
      if(/^Digit[1-9]$/.test(e.code))return ui.chooseGesture(+e.code.slice(-1)-1);
@@ -120,28 +163,33 @@
      else if(ui.page==='meet'&&/^Digit[1-9]$/.test(e.code))ui.pick(+e.code.slice(-1));
      return
    }
-   if(ui.page==='search'&&e.code==='KeyF'){clear();ui.open('');return}
+   if((ui.page==='search'||ui.page==='paper')&&e.code==='KeyF'){clear();ui.open('');return}
    if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
-     if(!ui.page&&g.tool==='hammer')return g.select(g.own.weapon);
-     if(!g.paused&&(g.carry||g.task||g.p.gather||g.display||g.confirmBreak))return g.cancelWork();
+     if(g.p.itemUse){e.preventDefault();g.cancelItemUse();return}
+     if(!ui.page&&(g.tool==='hammer'||g.tool==='terraform'))return g.select(g.own.weapon);
+     if(!g.inputLocked&&(g.carry||g.task||g.p.gather||g.display||g.confirmBreak))return g.cancelWork();
      clear();ui.open(ui.page?'':'help');return
    }
    if(keys[e.code]){const page=(g.run&&e.code==='KeyM')?'map':keys[e.code];clear();ui.open(ui.page===page?'':page);return}
-   if(g.paused)return;
+   if(g.inputLocked)return;
    if(e.code==='KeyQ'||e.code==='KeyE'){turnStart=performance.now();orbit(turnStart)}
    held.add(e.code);
    if(e.code==='ShiftLeft'||e.code==='ShiftRight')dash=true;
    if(e.code==='Space')jump=true;
    if(e.code==='KeyJ')tap=true;
-   if(e.code==='KeyF'){act();if(g.paused)clear()}
-   if(e.code==='KeyR'&&!g.run)g.guest?g.send('home'):g.action('home');
+   if(e.code==='KeyF'){act();if(g.inputLocked)clear()}
+   if(e.code==='KeyR'&&!g.run){
+     if(g.canTurnPlacement())return g.rotatePlacement();
+     g.guest?g.send('home'):g.action('home')
+   }
    if(e.code==='KeyH')g.heal();
    if(e.code==='KeyX')ui.slot('X');
    if(e.code==='KeyT'||e.code==='KeyZ'&&g.run)ui.slot(e.code.slice(-1));
    if(/^Digit[0-9]$/.test(e.code))ui.slot(e.code.slice(-1))
  });
  addEventListener('keyup',e=>{
+   if(e.code==='KeyF'&&press&&press.id===undefined)releaseWork();
    if(e.code==='KeyQ'||e.code==='KeyE')orbit(performance.now());
    held.delete(e.code)
  });
@@ -149,6 +197,11 @@
  function saveBeforeLeaving(){
    if(ui.page!=='arrival'||g.own.setup?.step>1||models(g.own).length)g.save(true)
  }
+ // Another guest tab may have cleared this island while this page was hidden.
+ if(!profile)addEventListener('storage',e=>{
+   if(e.key!==Game.SAVE||e.newValue!==null||e.storageArea!==localStorage||g.restoring)return;
+   g.restoring=true;location.reload()
+ });
  addEventListener('pagehide',saveBeforeLeaving);
  document.addEventListener('visibilitychange',()=>{clear();last=performance.now();if(document.hidden)saveBeforeLeaving()});
  document.addEventListener('pointerdown',e=>{
@@ -158,33 +211,72 @@
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
  function wheel(e){
    e.preventDefault();
-   if(!e.deltaY||g.paused||g.view.counterLayout||g.counter||g.reconnect)return;
+   if(!e.deltaY||g.inputLocked||ui.chat?.writing||g.view.counterLayout||g.counter||g.reconnect)return;
    if(!e.ctrlKey&&ui.cycleInteraction(Math.sign(e.deltaY)))return;
    g.view.zoom(e.deltaY<0?1.1:1/1.1)
  }
  canvas.addEventListener('wheel',wheel,{passive:false});
  $('prompt').addEventListener('wheel',wheel,{passive:false});
- canvas.addEventListener('pointermove',e=>{offset=e;if(click)aim=g.view.pointer(e,g.p.y).aim});
- canvas.addEventListener('pointerleave',()=>{offset=null;g.pointerEvent=null});
+ // Sample the projected faces along quick strokes, including the short
+ // risers between stair treads. Never bridge a gap with invented world cells.
+ function paintTo(e,r){
+   const from=press.point;
+   const dx=e.clientX-from.clientX,dy=e.clientY-from.clientY;
+   const steps=Math.min(96,Math.ceil(Math.hypot(dx*(canvas.width||r.width)/r.width,dy*(canvas.height||r.height)/r.height)/5));
+   for(let i=1;i<steps;i++){
+     const point={clientX:from.clientX+dx*i/steps,clientY:from.clientY+dy*i/steps};
+     g.continuePaint(g.view.pointer(point,g.p.y))
+   }
+   press.point=e;
+   g.continuePaint(g.view.pointer(e,g.p.y))
+ }
+ canvas.addEventListener('pointermove',e=>{
+   if(press?.paint&&press.id!==e.pointerId)return;
+   offset=e;if(click)aim=g.view.pointer(e,g.p.y).aim
+ });
+ canvas.addEventListener('pointerleave',e=>{
+   if(press?.paint&&press.id!==e.pointerId)return;
+   if(press?.element===canvas&&press.id===e.pointerId)releaseWork();
+   offset=null;g.pointerEvent=null
+ });
+ addEventListener('pointermove',e=>{
+   if(!press||press.id!==e.pointerId)return;
+   const r=press.bounds||canvas.getBoundingClientRect();
+   if(!(e.buttons&(press.button===2?2:1))||e.clientX<r.left||e.clientX>=r.right||
+      e.clientY<r.top||e.clientY>=r.bottom)return releaseWork();
+   if(press.paint&&g.painting)paintTo(e,r)
+ });
  canvas.addEventListener('pointerdown',e=>{
-   if(g.paused||g.counter||g.view.counterLayout||![0,2].includes(e.button))return;
+   if(g.inputLocked||g.counter||g.view.counterLayout||![0,2].includes(e.button))return;
+   if(press?.paint&&press.id!==e.pointerId)return;
    if(e.button===2&&g.display)return g.dropCollectible();
    const plane=e.button===2&&g.tool==='pick'&&g.p.y<=-3;
    const tile=g.view.pointer(e,g.p.y,plane);
    if(g.run||g.heldWeapon()&&!g.task&&!g.carry&&!g.display){
-     if(e.button===2)return act();
+     if(e.button===2)return act(e);
      offset=e;tapAim=aim=tile.aim;tap=click=true;return
    }
    if(g.guest)return;
-   if(e.button===2&&World.isCombatTool(g.tool))return act();
-   g.beginWork(tile,e.button===2);offset=e
+   if(e.button===2&&World.isCombatTool(g.tool))return act(e);
+   if(!e.button&&g.tool==='terraform'&&!g.display){
+     releaseWork();
+     g.beginWork(tile);offset=e;
+     if(g.finishType){
+       g.painting=true;
+       press={paint:true,element:canvas,id:e.pointerId,button:0,point:e}
+     }
+     return
+   }
+   beginPress(e,()=>g.beginWork(tile,e.button===2));offset=e
  });
  addEventListener('pointerup',e=>{
+   if(press?.id===e.pointerId&&press.button===e.button)releaseWork();
    if(!click||e.button!==0)return;
-   if(!g.paused)tapAim=g.view.pointer(e,g.p.y).aim;
+   if(!g.inputLocked)tapAim=g.view.pointer(e,g.p.y).aim;
    click=false;aim=null
  });
- addEventListener('pointercancel',clear);
+ addEventListener('lostpointercapture',e=>{if(press?.id===e.pointerId)releaseWork()});
+ addEventListener('pointercancel',e=>{if(!press||press.id===e.pointerId)clear()});
  const joy=$('joystick');
  function steer(e){
    const r=joy.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
@@ -199,11 +291,28 @@
  $('jump').onpointerdown=()=>jump=true;
  $('attack').onpointerdown=e=>{tap=auto=true;e.currentTarget.setPointerCapture(e.pointerId)};
  $('attack').onlostpointercapture=()=>auto=false;
- $('use').onclick=act;
- $('prompt').onclick=()=>{if($('prompt').classList.contains('guided'))act()};
+ for(const id of ['use','prompt']){
+   const button=$(id),active=()=>id==='use'||button.classList.contains('guided');
+   button.onpointerdown=e=>{if(e.button===0&&active())act(e)};
+   button.onclick=e=>{if(e.detail===0&&active())act()}
+ }
+ // Only setup, save replacement and trip results can freeze solo play.
+ // Inventory, search and all other gameplay panels leave combat live.
+ let pausedWorld,pausedAge=0;
+ addEventListener('resize',()=>{pausedWorld=null});
  function frame(now){
    let dt=Math.max(.001,Math.min(.05,(now-last)/1000));last=now;
-   const controlsLocked=g.paused||g.counter||g.view.counterLayout;
+   if(crossing?.render(dt)){
+     requestAnimationFrame(frame);return
+   }
+   const inputLocked=g.inputLocked||ui.chat?.writing;
+   if(inputLocked)clear();
+   const controlsLocked=inputLocked||g.counter||g.view.counterLayout;
+   if(press?.paint){
+     if(!g.painting||controlsLocked||g.run||g.guest||g.reconnect||g.restoring||g.tool!=='terraform'||g.display)releaseWork();
+     else g.continuePaint(g.view.pointer(press.point,g.p.y))
+   }else if(press&&(controlsLocked||press.task!==g.task||g.task.hit||
+      press.id===undefined&&!held.has('KeyF')))releaseWork();
    if(!controlsLocked){
      orbit(performance.now());
      if(pendingTurn){g.view.rotate(g,pendingTurn,true);pendingTurn=0}
@@ -213,7 +322,8 @@
    const [vx,vz]=g.view.movement(x,y);
    if(!controlsLocked&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
    const look=controlsLocked?null:g.view.look(offset,g.p);
-   let input=g.paused?{cancelAttack:true}:controlsLocked?{x:vx,z:vz,cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
+   let input=inputLocked?{cancelAttack:true}:controlsLocked?{x:vx,z:vz,cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
+   if(press?.task)input.holdWork=true;
    cancelAttack=false;
    dash=jump=tap=false;tapAim=null;
    if(!g.paused||g.peer||g.counter){
@@ -221,8 +331,16 @@
      g.pointerEvent=controlsLocked?null:offset;
      network(dt,input);if(!g.reconnect)g.tick(dt,input);
      if((saving+=dt)>4){saving=0;g.save()}
-   }else clear();
-   linkStatus();g.view.draw(g,dt);if(!g.reconnect)ui.update(dt);
+   }
+   if(crossing?.active){requestAnimationFrame(frame);return}
+   linkStatus();
+   ui.chat?.update();
+   const frozen=g.paused&&!g.peer&&!g.counter&&!g.view.counterLayout&&!g.reconnect;
+   if(!frozen||pausedWorld!==g.w||pausedAge+dt>=.1){
+     g.view.draw(g,frozen?pausedAge+dt:dt);
+     pausedAge=0;pausedWorld=frozen?g.w:null
+   }else pausedAge+=dt;
+   if(!g.reconnect)ui.update(dt);
    requestAnimationFrame(frame)
  }
  requestAnimationFrame(frame)

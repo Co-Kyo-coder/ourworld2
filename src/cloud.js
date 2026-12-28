@@ -3,8 +3,9 @@
 window.Cloud = (() => {
   'use strict';
   const chunkSize = 128 * 1024;
-  async function request(account, route, data, closing) {
-    const bytes = data && new TextEncoder().encode(JSON.stringify(data));
+  const encoder = new TextEncoder();
+  async function request(account, route, json, closing) {
+    const bytes = json && encoder.encode(json);
     const headers = {'X-Account':account};
     if (bytes) headers['Content-Type'] = 'application/json';
     if (bytes?.length > chunkSize) headers['X-Upload'] = crypto.randomUUID();
@@ -26,7 +27,7 @@ window.Cloud = (() => {
   }
 
   async function open(account) {
-    const api = (route, data, closing) => request(account.id, route, data, closing);
+    const api = (route, json, closing) => request(account.id, route, json, closing);
     let {revision, island} = await api('save');
     if (!Number.isSafeInteger(revision) || revision < 0 || !!revision !== !!island) throw Error('存档版本无效');
     const ids = new WeakMap();
@@ -52,17 +53,32 @@ window.Cloud = (() => {
       clearTimeout(retry);
       status('账号或存档已变更，已停止保存。请导出备份后刷新。',true);
     }
-    async function commit({snapshot,closing}) {
-      const data = {...snapshot,appearances:{}};
-      for (const [key,skin] of Object.entries(snapshot.appearances)) {
+    function serialize(island, models) {
+      const refs = Object.fromEntries(models.map(([key,skin]) => [key,ids.get(skin)]));
+      island.appearances = refs;
+      return {refs, revision, json:JSON.stringify({revision,island})};
+    }
+    // Capture mutable game state at save time, before a pending upload can yield.
+    // Most writes already have all model IDs and can send this exact JSON.
+    function capture(data, closing = false) {
+      const {appearances, ...island} = data;
+      const models = Object.entries(appearances || {});
+      return {models, closing, ...serialize(island, models)};
+    }
+    async function commit(snapshot) {
+      const {models, refs, closing} = snapshot;
+      for (const [,skin] of models) {
         if (!ids.has(skin)) {
           if (skin.portraitId) throw Error('角色附件缺失');
-          ids.set(skin, (await api('character',skin)).id);
+          ids.set(skin, (await api('character',JSON.stringify(skin))).id);
         }
-        data.appearances[key]=ids.get(skin);
       }
       if (blocked) throw Object.assign(Error('已停止保存'),{status:409});
-      const result = await api('save',{revision,island:data},closing);
+      // Only queued writes or newly uploaded models need a refreshed envelope.
+      if (snapshot.revision !== revision || models.some(([key,skin]) => refs[key] !== ids.get(skin))) {
+        Object.assign(snapshot, serialize(JSON.parse(snapshot.json).island, models));
+      }
+      const result = await api('save',snapshot.json,closing);
       revision = result.revision;
     }
     // An explicit restore must never retry in the background after the player
@@ -70,7 +86,7 @@ window.Cloud = (() => {
     async function replace(snapshot) {
       if (!await flush()) return false;
       try {
-        await commit({snapshot});
+        await commit(capture(snapshot));
         return true;
       } catch {
         stop();
@@ -93,7 +109,7 @@ window.Cloud = (() => {
           return false;
         }
         if (err.status === 422) {
-          for (const skin of Object.values(current.snapshot.appearances)) ids.delete(skin);
+          for (const [,skin] of current.models) ids.delete(skin);
         }
         status(err.status === 413 ? '云存档空间不足，请导出备份' : '尚未同步到服务器，正在重试',true);
         retry = setTimeout(flush,5000);
@@ -109,9 +125,7 @@ window.Cloud = (() => {
     }
     function save(data,closing = false) {
       if (blocked) return false;
-      // Models are immutable after import. Freeze only mutable game state.
-      const {appearances,...state} = data;
-      pending = {closing,snapshot:{...JSON.parse(JSON.stringify(state)),appearances:{...appearances}}};
+      pending = capture(data, closing);
       if (!retry || closing) {
         status('正在保存到服务器…',false,true);
         flush();

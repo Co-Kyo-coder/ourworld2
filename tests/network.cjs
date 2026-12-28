@@ -28,14 +28,15 @@ async function until(predicate, label) {
 }
 function tab(storage = new Map(), protocol = 'http:') {
   const notices = [], messages = [], events = {}, states = [];
-  let requests = 0;
+  let requests = 0, gate;
   const window = {addEventListener:(name, fn) => { events[name] = fn; }};
   vm.runInNewContext(script, {
     window, location:{protocol}, console, TextEncoder, TextDecoder, AbortController,
     localStorage:{getItem:k => storage.get(k), setItem:(k, v) => storage.set(k, v)},
     setTimeout, clearTimeout,
-    fetch:(route, opts) => {
+    fetch:async (route, opts) => {
       requests++;
+      if (gate && route === '/net/send') await gate(opts);
       return fetch(base + route, {...opts, headers:{...opts.headers, Origin:base}});
     }
   });
@@ -43,6 +44,7 @@ function tab(storage = new Map(), protocol = 'http:') {
   assert.equal(net.state.online, false);
   net.start(s => states.push(s), m => messages.push(m), m => notices.push(m));
   const page = {net, notices, messages, states, storage, get state(){ return net.state; },
+    set sendGate(fn){ gate = fn; },
     get requests(){ return requests; }, close(){ events.pagehide?.(); }, resume(){ events.pageshow(); }};
   tabs.push(page);
   return page;
@@ -147,16 +149,34 @@ async function run() {
   async function pair(guest) {
     guest.net.act('visit', first);
     await until(() => a.state.visits[0]?.id === second, '申请加入');
-    a.net.act('allow', second);
+    a.net.act('allow', second, 'relay');
     await until(() => a.state.room?.role === 'host' && guest.state.room?.role === 'guest', '房主同意');
     assert.equal(a.state.room.peer.id, second);
     assert.equal(guest.state.room.peer.id, first);
   }
   await pair(b);
-  for (let i = 0; i < 24; i++) {
-    a.net.send({seq:i, text:'潮汐'.repeat(600)});
-    b.net.send({seq:i, text:'按键'.repeat(220)});
+  // Hold request 1 in the browser while 2–4 actually reach the relay.
+  // No partial inventory op or frame may pass the missing request.
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  const received = [];
+  const record = req => {
+    if (req.url === '/net/send') received.push(Number(req.headers['x-send-seq']));
+  };
+  server.on('request', record);
+  a.sendGate = opts => opts.headers['X-Send-Seq'] === '1' ? blocked : undefined;
+  try {
+    for (let i = 0; i < 24; i++) a.net.send({seq:i, text:'潮汐'.repeat(600)});
+    await until(() => received.length >= 3, '连续帧并行上传');
+    assert.deepEqual(received.sort(), [2,3,4]);
+    assert.equal(b.messages.length, 0);
+    assert(a.net.backlogged);
+  } finally {
+    a.sendGate = null;
+    server.off('request', record);
+    release();
   }
+  for (let i = 0; i < 24; i++) b.net.send({seq:i, text:'按键'.repeat(220)});
   assert(a.net.backlogged && b.net.backlogged);
   await until(() => a.messages.length === 24 && b.messages.length === 24 &&
     !a.net.backlogged && !b.net.backlogged, '双向连续发送');

@@ -3,10 +3,10 @@ const assert=require('node:assert/strict'),{test}=require('node:test');
 global.window=global;
 global.addEventListener=()=>{};
 global.document={hidden:false};
-for(const file of ['raster','attacks','world','inventory','pack-ui'])require('../src/'+file+'.js');
+for(const file of ['raster','attacks','world','inventory','damage','pack-ui'])require('../src/'+file+'.js');
 const I=Inventory;
 function fixture(goods,manual=false,render=()=>{}){
-  const events={},sounds=[],seen=[],ops=[];
+  const events={},sounds=[],seen=[],ops=[],rings=[];
   global.Sound={play:k=>sounds.push(k)};
   const grid=I.insert(I.empty('box'),goods).pack;
   const pack=I.insert(I.empty(),{wood:3,sword:1}).pack;
@@ -16,7 +16,7 @@ function fixture(goods,manual=false,render=()=>{}){
   const panel={classList:{contains:()=>true},addEventListener:(n,f)=>events[n]=f,
     querySelector(q){
       if(q==='[data-model]')return null;
-      return {style:{},classList:{add(){}},set outerHTML(html){seen.push(html)}}
+      return {style:{setProperty(k,v){rings.push([q,k,v])}},classList:{add(){}},set outerHTML(html){seen.push(html)}}
     }};
   const ui=PackUI(g,panel,{render,notice(){},ico:k=>'['+k+']',btn:(t,cmd)=>t+' '+cmd,esc:t=>t});
   const click=(i,shiftKey=false,zone='box')=>{
@@ -24,7 +24,7 @@ function fixture(goods,manual=false,render=()=>{}){
     events.click({shiftKey,preventDefault(){},stopPropagation(){},target:{closest:()=>({dataset,closest:()=>({dataset})})}})
   };
   ui.reset();
-  return {g,grid,ui,click,seen,sounds,ops}
+  return {g,grid,ui,click,seen,sounds,ops,rings}
 }
 
 test('all items have a display quality and basic resources stay white or green',()=>{
@@ -67,7 +67,7 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   assert(!hidden.includes('data-loot=')&&!hidden.includes('鎏金怀表'));
   click(grid.items[4],true);assert.equal(ops.length,0);
   ui.update(.12);assert.equal(sounds.length,0);
-  ui.update(.04);assert.equal(sounds.length,1);
+  ui.update(.03);assert.equal(sounds.length,1);
   click(grid.items[0],true);
   assert.equal(ops.length,1);assert.equal(ops[0].n,4);
   ui.reset();
@@ -75,9 +75,9 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   assert.equal(reopened.match(/data-loot=/g).length,1);
   assert(!reopened.includes('new-find'),'reopening does not replay an already seen effect');
   for(let j=1;j<5;j++){
-    const wait=I.qualities[j-1].wait;
+    const wait=I.qualities[j].wait;
     ui.update(wait-.01);assert.equal(sounds.length,j);
-    ui.update(.02);assert.equal(sounds.length,j+1)
+    ui.update(.01);assert.equal(sounds.length,j+1)
   }
   assert.deepEqual(sounds,['reveal0','reveal1','reveal2','reveal3','reveal4']);
   for(const [i,html] of seen.entries()){
@@ -92,11 +92,60 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   ui.update(1);assert.equal(sounds.length,5)
 });
 
+test('the first stack takes its own time, even for a one-item cache or exclusive weapon',()=>{
+  const waits=[.15,.24,.36,.52,.74,.98];
+  assert.deepEqual(I.qualities.map(q=>q.wait),waits);
+  const weapon=World.armory.gun,recipe=weapon.make;
+  // No exclusive weapon currently drops. Exercise the same rule as a future drop-only weapon.
+  try{
+    delete weapon.make;
+    for(const [rank,k] of ['wood','iron','core','whale','goldChart','gun'].entries()){
+      const {ui,grid,sounds,seen,rings}=fixture({[k]:1});
+      assert.equal(I.rank(k,grid.items[0]),rank);
+      assert.doesNotMatch(ui.search(),/data-loot=/);
+      ui.update(waits[rank]/2);
+      assert.deepEqual(rings.at(-1),['[data-hidden-id="1"]','--scanned','50.00%']);
+      ui.update(waits[rank]/2-.001);
+      assert.equal(sounds.length+seen.length,0);
+      ui.update(.001);
+      assert.deepEqual(sounds,['reveal'+rank]);
+      assert.equal(seen.length,1);
+      assert.match(seen[0],new RegExp('data-loot="'+k+'"'));
+      ui.update(2);assert.equal(sounds.length,1)
+    }
+  }finally{weapon.make=recipe}
+});
+
+test('a long frame carries its remainder across stacks and the current ring survives closing, hiding and redrawing',()=>{
+  const {ui,grid,g,sounds,rings}=fixture({watch:1,wood:1,iron:1,core:1});
+  ui.search();ui.update(.37);
+  assert.deepEqual(sounds,[]);
+  assert.match(ui.search(),/--scanned:50.00%/);
+  ui.reset();ui.update(2);
+  assert.match(ui.search(),/--scanned:50.00%/);
+  try{document.hidden=true;ui.update(2)}finally{document.hidden=false}
+  assert.deepEqual(sounds,[]);
+  g.container.rev++;
+  ui.search();ui.update(.37+.15+.12);
+  assert.deepEqual(sounds,['reveal4','reveal0']);
+  assert.deepEqual(rings.at(-1),['[data-hidden-id="'+grid.items[2].id+'"]','--scanned','50.00%']);
+  ui.update(.12+.36);
+  assert.deepEqual(sounds,['reveal4','reveal0','reveal1','reveal2'])
+});
+
+test('a rolled accessory uses its own quality, even when it follows a common material',()=>{
+  const {ui,grid,sounds}=fixture({wood:1,mageSeal:1});
+  Object.assign(grid.items[1],I.rollAccessory('mageSeal',4));
+  ui.search();ui.update(.15+.73);assert.deepEqual(sounds,['reveal0']);
+  ui.update(.01);assert.deepEqual(sounds,['reveal0','reveal4'])
+});
+
 test('different copies of a weapon reveal their own grade, stats and sound',()=>{
   const {ui,grid,click,sounds}=fixture({gun:2});
   const item=grid.items[1];item.quality=4;item.durability=479;
   assert.doesNotMatch(ui.search(),/传说|480/);
-  ui.update(.2);ui.update(.4);click(item);
+  ui.update(.2);ui.update(.68);assert.deepEqual(sounds,['reveal0']);
+  ui.update(.01);click(item);
   const details=ui.search();
   assert.deepEqual(sounds,['reveal0','reveal4']);
   assert.match(details,/第 1 阶段 · 传说/);
@@ -130,7 +179,7 @@ test('both bulk directions work without selection and search only sends revealed
   for(const key of commands)ui.command(key);
   const request={action:'bulk',key:1,rev:0,put:false,ids:[grid.items[0].id]};
   assert.deepEqual(ops.splice(0),[{...request,stack:false},{...request,stack:true}]);
-  ui.update(.4);
+  ui.update(.69);
   for(const key of commands.slice(2))ui.command(key);
   assert.deepEqual(ops.splice(0),[false,true].map(stack=>({action:'bulk',key:1,rev:0,put:true,stack})));
   g.container.rev++;
@@ -141,12 +190,13 @@ test('both bulk directions work without selection and search only sends revealed
 });
 
 test('peer changes cannot reveal a removed item or create a second discovery',()=>{
-  const {g,grid,ui,sounds}=fixture({med:2,watch:1,iron:1});
-  ui.search();ui.update(.2);
+  const {g,grid,ui,sounds}=fixture({med:1,watch:1,iron:1});
+  ui.search();ui.update(.24+.5);
   grid.items.splice(1,1);
   g.container.rev++;ui.update(.5);
   assert.deepEqual(sounds,['reveal1']);
-  ui.search();ui.update(.5);
+  ui.search();ui.update(.23);assert.deepEqual(sounds,['reveal1']);
+  ui.update(.01);
   assert.deepEqual(sounds,['reveal1','reveal1']);
   ui.reset();g.run={loot:{}};
   assert.equal(ui.search().match(/data-hidden-id=/g).length,2,'a new trip may reuse box IDs');
@@ -198,6 +248,43 @@ test('container equipment and medicines target the selected external stack even 
     click(i);assert(ui.search().includes('pack:'+key));ui.command(key);
     assert.deepEqual(ops.pop(),{key:1,rev:0,id:i.id,k,n:i.n,action})
   }
+});
+
+test('salve details, shortcuts and the live dose meter follow individual jars',()=>{
+  const {g,grid,ui,click,ops}=fixture({med:1},true);
+  Object.assign(g.p,{hp:20,maxHp:100});
+  const external=grid.items[0];
+  external.durability=22;
+  ui.search();click(external);
+  const info=ui.search();
+  assert.match(info,/药量 22\/100/);
+  assert.doesNotMatch(info,/耐久 22\/100/);
+  assert(info.includes('今日收购 '+World.saleValue(World.quote(g.own,'med').unit,external)+' 金币 / 罐'));
+  assert.match(info,/涂抹药膏 pack:heal/);
+  ui.command('heal');
+  assert.deepEqual(ops.pop(),{key:1,rev:0,id:external.id,k:'med',n:1,action:'consume'});
+  ui.reset();g.container=null;
+  const p=g.pack();
+  Object.assign(p,I.insert(p,{med:2}).pack);
+  g.own.bag=I.totals(p);
+  const [a,b]=p.items.filter(i=>i.k==='med');
+  b.durability=17;
+  g.heal=(remote,id)=>ops.push({remote,id});
+  g.salveItem=id=>id==null?b:p.items.find(i=>i.k==='med'&&i.id===id);
+  g.own.raidBelt[0]='med';
+  click(a,false,'main');ui.command('heal');
+  assert.deepEqual(ops.pop(),{remote:false,id:a.id});
+  ui.slot('1');assert.deepEqual(ops.pop(),{remote:false,id:b.id});
+  const meter={style:{setProperty(k,v){this[k]=v}},parentElement:{dataset:{}}};
+  const hud={querySelector:q=>q==='.salve-level'?meter:null};
+  ui.updateBelt(hud);
+  assert.match(hud.innerHTML,/药量 17\/100[^]*?<em>2<\/em><i class="salve-level" style="--left:17%"/);
+  b.durability=16;ui.updateBelt(hud);
+  assert.equal(meter.style['--left'],'16%');
+  assert.equal(meter.parentElement.dataset.name,'药膏 · 药量 16/100');
+  g.own.raidCopies={med:a.id};
+  ui.slot('1');assert.deepEqual(ops.pop(),{remote:false,id:a.id});
+  ui.updateBelt(hud);assert.match(hud.innerHTML,/药量 100\/100/)
 });
 
 test('the marked copy, item details, combat meter and shortcut follow the selected weapon ID',()=>{
@@ -270,6 +357,7 @@ test('grass and collectibles share a placement action that closes the bag on suc
       continue
     }
     assert.match(home,/放置 pack:display/);
+    assert.equal(home.includes('工艺品 · '),World.collectibles.includes(k),k);
     let next='bag';
     g.menu=page=>next=page;
     const bagOp=g.bagOp;

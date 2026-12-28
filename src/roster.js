@@ -5,6 +5,7 @@ window.Roster=(g,tools)=>{
   const s=g.own,C=Characters,$=id=>document.getElementById(id);
   let clips,editing=false;
   let target,preview,filter='all',pending,source,confirm,returnTo;
+  const kitPrompt=Symbol('skin kit');
   const person=()=>s.characters[target];
   const outfit=()=>C.model(s,preview);
   const title=id=>C.label(s,id)+(C.key(id)?C.resident(s,id)?' · 已入住':' · 雪松哨站':'');
@@ -52,6 +53,10 @@ window.Roster=(g,tools)=>{
   }
   function looks(){
     const actor=person();
+    if(confirm===kitPrompt){
+      return '<div class="skin-confirm">'+portrait(preview)+'<h2>要下载角色开发包吗？</h2><p>压缩包内含角色模板、三维编辑器和使用说明。</p>'+
+        row(btn('取消','cancelKit')+btn('下载','downloadKit','primary'))+'</div>'
+    }
     if(confirm!=null){
       return '<div class="skin-confirm">'+portrait(preview)+'<h2>删除外观「'+esc(outfit().name)+'」？</h2><p>删除后可通过原 JSON 文件重新导入。</p>'+
         row(btn('取消','cancelRemoval')+btn('删除外观','removeLook','warn'))+'</div>'
@@ -172,6 +177,11 @@ window.Roster=(g,tools)=>{
         beginImport(outfit(),true)
       }else if(a==='exportSkin'&&p==='skins'){
         download('Tidehaven-'+outfit().name+'.json',outfit())
+      }else if(a==='kit'&&p==='skins'&&confirm==null){
+        confirm=kitPrompt;render()
+      }else if((a==='downloadKit'||a==='cancelKit')&&p==='skins'&&confirm===kitPrompt){
+        confirm=null;render();
+        if(a==='downloadKit')download('Tidehaven-SkinKit.zip',window.SKIN_KIT)
       }else if(a==='createFromLook'&&p==='skins'&&!C.owner(s,preview)){
         beginImport(outfit())
       }else if(a==='askRemoveLook'&&p==='skins'&&s.appearances[preview]&&!C.owner(s,preview)){

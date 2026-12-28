@@ -64,10 +64,17 @@ test('gathering waits for the full action, cancels without wear and uses the las
   g.useNearby();tick(119);
   assert(!rock.gone&&g.w.solid(rock.x,rock.z)&&!g.run.drops.length);
   tick(1);
-  assert(rock.gone&&!g.p.gather&&g.container.goods.stone===4);
+  assert(rock.gone&&!g.p.gather&&!g.container);
+  assert.equal(g.run.drops[0].loot.stone,4);
+  assert(!g.run.loot.stone);
   assert.equal(g.own.weapon,'sword');
   assert.deepEqual(items(g,'collector').map(i=>i.durability),[8]);
-  g.container=null;
+  tick(60);
+  assert(!g.container&&!g.run.loot.stone);
+  assert.equal(g.find().kind,'dropped');
+  g.useNearby();
+  assert(g.container.nearby&&g.container.goods.stone===4);
+  g.closeSearch();
   approach(g,'ore');g.useNearby();tick(144);
   assert.equal(items(g,'collector')[0].durability,7);
   g.finish(true,'test');
@@ -92,7 +99,31 @@ test('a manually selected resource finishes gathering while a higher-priority dr
   assert.equal(g.interactionChoice(1).o,rock);
   g.useNearby();
   for(let i=0;i<121;i++)g.tick(1/60,{});
-  assert(rock.gone&&g.container.goods.stone===4)
+  assert(rock.gone&&!g.container);
+  assert.equal(g.run.drops.length,2);
+  g.useNearby();
+  assert(g.container.nearby&&g.container.goods.stone===4&&g.container.goods.wood===1)
+});
+
+test('an unclaimed resource pile survives a reload even if the last collector broke',()=>{
+  const {ctx}=fresh();
+  const g=ctx.Game.create(undefined,{resume:true});
+  assert(g.award({collector:1}));
+  items(g,'collector')[0].durability=1;
+  g.start(ctx.Maps[0]);
+  const rock=approach(g,'rock'),index=g.w.objects.indexOf(rock);
+  g.useNearby();
+  for(let i=0;i<121;i++)g.tick(1/60,{});
+  const h=ctx.Game.create(undefined,{resume:true});
+  assert(h.w.objects[index].gone&&!h.container&&!h.run.loot.stone);
+  assert.equal(items(h,'collector').length,0);
+  assert.equal(h.run.drops.length,1);
+  assert(h.find().nearby);
+  h.useNearby();
+  assert.equal(h.container.goods.stone,4);
+  require('./loot-actions.cjs')(h,ctx.Inventory);
+  assert.equal(h.run.drops.length,0);
+  assert.equal(h.run.loot.stone,4)
 });
 
 test('simultaneous co-op gathering charges only the player who completes the node',()=>{
@@ -106,6 +137,7 @@ test('simultaneous co-op gathering charges only the player who completes the nod
   advance();assert(v.p.gather&&v.peer.gather);
   advance();advance();advance();
   assert(node.gone&&!h.p.gather&&!h.peer.gather);
+  assert(!h.container&&!v.container);
   assert.equal(h.run.drops.length,1);
   assert.equal(items(h,'collector')[0].durability,29);
   assert.equal(items(v,'collector')[0].durability,30)
@@ -174,7 +206,7 @@ test('shared knives use the selected quality on both islands',()=>{
   a.ctx.Inventory.rollQuality=()=>4;
   const {flush,advance}=connect(a,b);
   const o=h.w.objects.find(o=>o.kind==='container');
-  o.loot={knife:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  o.loot={knife:1};Object.assign(h.p,{x:o.x,z:o.z+1,y:h.w.floor(o.x,o.z+1)});
   h.interact();transfer(h,h.container.grid.items[0],'take');advance();
   const stacks=g=>items(g,'knife').map(i=>[i.quality,i.n]);
   for(const g of [h,v])assert.deepEqual(stacks(g),[[0,2],[4,1]]);
@@ -353,6 +385,7 @@ test('anchor holds the player still, sweeps nearby targets and must be recovered
   const {g,ctx}=fresh();
   assert(g.award({anchor:1}));const weapon=items(g,'anchor')[0];weapon.durability=11;equip(g,weapon);
   g.start(map);
+  Object.assign(g.p,{x:32,z:164}); // Open ground inland of the landing.
   const {x,z}=g.p,aim={x:x+9,z};
   const near=ctx.Combat.spawn(g.run.c,x,z+1,'guard'),far=ctx.Combat.spawn(g.run.c,x+5,z,'guard');
   near.frozen=far.frozen=20;
@@ -378,6 +411,7 @@ test('anchor holds the player still, sweeps nearby targets and must be recovered
 test('anchor cannot hit twice as a continuous sweep crosses the start of a turn',()=>{
   const {g,ctx}=fresh();assert(g.award({anchor:1}));equip(g,items(g,'anchor')[0]);
   g.start(map);
+  Object.assign(g.p,{x:32,z:164});
   const {x,z}=g.p,aim={x:x+8,z};
   const hold=n=>{for(let i=0;i<n;i++)g.tick(1/60,{attack:true,aim})};
   hold(36);
@@ -409,7 +443,7 @@ test('a guest can use carried and shared diagrams in the field, teaching only th
   use('riflePlan');use('riflePlan');
   assert.equal(v.own.bag.riflePlan,1);assert.equal(h.coop.bag.riflePlan,1);
   const o=h.w.objects.find(o=>o.kind==='container');
-  o.loot={anchorPlan:1,tridentPlan:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  o.loot={anchorPlan:1,tridentPlan:1};Object.assign(h.p,{x:o.x,z:o.z+1,y:h.w.floor(o.x,o.z+1)});
   h.interact();
   transfer(h,h.container.grid.items.find(i=>i.k==='tridentPlan'),'consume');
   assert(a.ctx.World.visibleSkill(h.own,'trident'));
@@ -430,11 +464,12 @@ test('guest throws a shared anchor once and recovers the same wear for both play
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   const {flush}=connect(a,b);
   const o=h.w.objects.find(o=>o.kind==='container');
-  a.ctx.Inventory.rollQuality=()=>4;
-  o.loot={anchor:1};Object.assign(h.p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  // Expedition containers can already have a grade rolled at departure.
+  o.grades=[4];
+  o.loot={anchor:1};Object.assign(h.p,{x:o.x,z:o.z+1,y:h.w.floor(o.x,o.z+1)});
   h.interact();transfer(h,h.container.grid.items[0],'take');
   const [x,z]=map.spawn;
-  Object.assign(h.peer,{x,z});Object.assign(h.p,{x,z:z-1});
+  Object.assign(h.peer,{x,z});Object.assign(h.p,{x,z:z-1,y:h.w.heightAt(x,z-1)});
   const id=items({pack:()=>h.coop.cargo},'anchor')[0].id;
   v.bagOp({action:'equip',k:'anchor',id});flush();
   assert.equal(h.coop.weapon,'anchor');
@@ -571,6 +606,7 @@ test('nearby panels reject a stale competing pickup and both close on the last u
   Object.assign(h.peer,{x:h.p.x,z:h.p.z,y:h.p.y,hp:10});
   for(const k of ['wood','med']){
     const i=items(h,k)[0];
+    if(k==='med')i.durability=45;
     assert(h.bagOp({action:'leave',k,id:i.id,n:1}))
   }
   h.useNearby();v.useNearby();flush();
@@ -583,6 +619,9 @@ test('nearby panels reject a stale competing pickup and both close on the last u
   assert.equal(v.container.grid.items.length,1);assert(!v.container.goods.wood);
   const use=op(v,'med','consume');
   v.takeLoot(use);v.takeLoot(use);flush();
+  assert.equal(h.peer.hp,10);
+  for(let i=0;i<60;i++)h.tick(.05,{});
+  flush();
   assert.equal(h.peer.hp,55);assert.equal(h.own.bag.med,2);assert.equal(v.own.bag.med,3);
   assert(!h.container&&!v.container);assert.equal(h.groundDrops().length,0)
 });
@@ -592,7 +631,7 @@ test('a guest can stack and transfer both ways in one request, even with both pl
   const {flush}=connect(a,b);
   const o=h.w.objects.find(a=>a.kind==='container');
   o.loot={wood:10,iron:2,gun:1};
-  for(const p of [h.p,h.peer])Object.assign(p,{x:o.x,z:o.z,y:h.w.floor(o.x,o.z)});
+  for(const p of [h.p,h.peer])Object.assign(p,{x:o.x,z:o.z+1,y:h.w.floor(o.x,o.z+1)});
   h.interact();h.interact(null,true);flush();
   const bulk=(put,stack)=>{
     const {key,rev,grid}=v.container;

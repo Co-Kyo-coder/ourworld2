@@ -28,7 +28,7 @@ module.exports=function canvasFixture(overrides={}){
     c.getBoundingClientRect=()=>({left:0,top:0,width:c.width,height:c.height});
     return c
   }};
-  install({modules:'raster buildings nature icons skins attacks world inventory item-models vision carry ground impact reefs render machines combat characters quests tutorial phone game'.split(' ')});
+  install({modules:require('../tools/modules.cjs').scene});
   Sound.play=id=>sounds.push(id);
   return {motion,sounds}
 };

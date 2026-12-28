@@ -16,7 +16,7 @@ window.StoryUI=(g,tools)=>{
     const foot='<div class="arrival-save">'+(g.profile?esc(Net.auth.account?.label)+' · 服务器存档':'游客 · 本机存档')+
       login+(Net.auth.message?'　'+esc(Net.auth.message):'')+'</div></div>';
     const head='<div class="arrival"><div class="passage">'+['你的角色','你的挚友','确认故事'].map((t,i)=>
-      '<span class="'+(step===i+1?'here':'')+'">0'+(i+1)+'　'+t+'</span>').join('<i></i>')+'</div>';
+      '<span class="'+(step===i+1?'here':'')+'">0'+(i+1)+'　'+t+'</span>').join('<i></i>')+'</div>'+(tools.godButton?.()||'');
     if(step===3){
       const tile=(id,label,n)=>'<div>'+face(lookOf(id))+'<small>'+label+'</small><strong>'+esc(n)+'</strong></div>';
       return head+'<h2>从今天起，这里就是家</h2><p>漂泊五年后，你们的小船终于靠岸了。</p>'+
@@ -99,9 +99,8 @@ window.StoryUI=(g,tools)=>{
       hide();g.save()
     }else if(a==='net-visit'&&q&&!Phone.ready(s)){
       visit=k;open('gift')
-    }else if((a==='takePhone'||a==='keepPhone')&&p==='gift'&&!Phone.ready(s)){
-      Phone.give(s);
-      if(!g.save()){s.phone.unlocked=false;return true}
+    }else if((a==='takePhone'||a==='keepPhone')&&p==='gift'){
+      if(Phone.give(s)&&!g.save()){s.phone.unlocked=false;return true}
       Sound.play('friend');
       if(a==='keepPhone')open('');
       else if(visit){Net.act('visit',visit);open('net')}
@@ -134,9 +133,9 @@ window.StoryUI=(g,tools)=>{
     card.dataset.side=side;
     card.style.setProperty('--arrow',arrow+'px')
   }
-  function update(near){
+  function update(near,readingSign){
     const p=page();
-    if(g.reconnect||g.view.counterLayout&&p!=='meet'||!$('incoming').hidden||!$('boss').hidden)return hide();
+    if(readingSign||g.reconnect||g.view.counterLayout&&p!=='meet'||!$('incoming').hidden||!$('boss').hidden)return hide();
     const panel=$('panel');
     const detail=p==='bag'&&panel.querySelector('.dismiss-item');
     const equip=detail&&panel.querySelector('[data-go="pack:equip"]');

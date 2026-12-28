@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮汐小岛 · 怪物动作预览</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#ffda83;--rim:#ad8856;--panel:#20172df7}
+body{margin:0;overflow:hidden;color:#fff4d8;background:#1d1327;font:600 14px/1.3 "Microsoft YaHei",sans-serif}
+canvas{position:absolute;width:100%;height:100%;image-rendering:pixelated}
+header,footer,.row{display:flex;align-items:center;gap:7px}
+header,footer{position:fixed;left:0;right:0;justify-content:space-between;padding:18px 22px;pointer-events:none}
+header{top:0;background:linear-gradient(#130f20e8,transparent);padding-bottom:42px}
+footer{bottom:0;justify-content:center;background:linear-gradient(transparent,#150e20e8);padding-top:40px}
+h1{font-size:21px;letter-spacing:.12em;margin:0;text-shadow:0 2px 2px #150e20}
+small{font-size:12px;color:var(--gold);letter-spacing:.16em}
+button,select,.dock{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--rim);box-shadow:0 2px 0 #170d23;pointer-events:auto}
+button,select{min-height:38px;padding:7px 12px;cursor:pointer;white-space:nowrap}
+button[aria-pressed=true],button:hover,select:hover{background:var(--gold);color:#301c21;border-color:#ffecc7}
+button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset:2px}
+.dock{padding:10px 12px 12px;width:min(740px,100%);border-top:2px solid var(--gold)}
+.status{justify-content:space-between;margin-bottom:8px;color:var(--gold);font-variant-numeric:tabular-nums}
+#phase{color:#fff8df}#damage{margin-left:9px;color:#ff9880}
+.track{background:#574359;height:3px;margin-bottom:11px}
+#bar{height:100%;background:var(--gold);width:0}
+#pick{flex:1;min-width:0;background:#36243a;color:#ffe7ac}
+#controls{flex-wrap:wrap;justify-content:center}
+@media(max-width:740px){
+  body{font-size:12px}header,footer{padding:10px;gap:4px}header{padding-bottom:36px}
+  h1{font-size:17px}small{font-size:10px}.row{gap:4px}
+  button,select{padding:6px 9px;min-height:35px}.dock{padding:8px}
+  #pick{flex-basis:calc(100% - 90px)}#controls button:nth-of-type(n+3){flex:1}
+  #damage{margin-left:5px}
+}
+@media(max-height:490px){.dock{padding:5px}.track{margin-bottom:4px}.status{margin-bottom:3px}
+  header,footer{padding:4px 10px}#pick{flex-basis:140px}button,select{min-height:28px;padding:3px 6px}small{display:none}}
+</style>
+<canvas aria-label="王座大厅中的实时攻防演示"></canvas>
+<header>
+  <div><small id="count"></small><h1 id="title"></h1></div>
+  <div class="row">
+    <button id="left" title="向左旋转 Q" aria-label="向左旋转">◀</button>
+    <button id="right" title="向右旋转 E" aria-label="向右旋转">▶</button>
+    <button id="audio" aria-pressed="false">声音</button>
+  </div>
+</header>
+<footer>
+  <section class="dock">
+    <div class="row status"><div><span id="phase"></span><span id="damage"></span></div><span id="elapsed"></span></div>
+    <div class="track"><div id="bar"></div></div>
+    <div class="row" id="controls">
+      <button id="prev" title="上一个 ←" aria-label="上一个动作">❮</button>
+      <select id="pick" aria-label="选择怪物和动作"></select>
+      <button id="next" title="下一个 →" aria-label="下一个动作">❯</button>
+      <button id="again" title="R">重播</button>
+      <button id="slow" title="S" aria-pressed="false">慢放</button>
+      <button id="pause" title="空格">暂停</button>
+      <button id="step" title="单帧前进 .">逐帧</button>
+      <button id="cycle" aria-pressed="true">连播</button>
+    </div>
+  </section>
+</footer>
+<script>window.MAP_DATA=/*MAP*/;</script>
+<script>
+/*GAME*/
+</script>
+<script>
+(()=>{
+  const by=id=>document.getElementById(id),canvas=document.querySelector('canvas');
+  const g=Game.create(canvas,{profile:{save(){return true}}});
+  g.own.blueprints.push(...World.routeItems);
+  g.start(Maps[0]);
+  // Keep the sparring partner alive through a complete unarmoured combo.
+  const player={...g.p,hp:900,maxHp:900},pack=Inventory.copy(g.pack());
+  const king=Maps[0].enemies.find(e=>e.kind==='goldLord');
+  // Stage the starting position and player input. The combat simulation
+  // handles the enemy's turning, wind-up, contact and recovery.
+  const takes=[
+    ['warden','吊钩接重砸',4.45,3.05],['frostEye','冰震追击',2.12,3.45,0,'outer'],
+    ['goldLord','王拳三连',4.85,5.45,0,'fury'],['warden','过热冲撞',4.1,3.75,0,'charge'],
+    ['guard','绕背与反向',1.4,5.5,0,'circle'],['goldLord','转身迎敌',2.4,4.5,0,'behind'],
+    ['goldDigger','正反双斩',1.85,3.2],['guard','转肩直拳',1.56,2.1],
+    ['crawler','张钳夹击',1.2,1.65],['bear','起身重砸',2.28,2.35,2],
+    ['wolf','蓄力飞扑',3.4,2.3],['owl','俯冲抓击',4.4,2.45],
+    ['sawbot','回身横锯',2.55,2.3],['goldLord','默认站姿',0,4.2],
+    ['goldLord','王拳突进',4.85,4.3],['goldLord','黄金横扫',2.35,4.3],
+    ['goldGuardian','挥爪',1.9,2.6],['goldRider','长枪突刺',3.1,2.65],
+    ['goldRider','骑枪冲锋',4.75,3.1],['goldDigger','金箭齐射',4.5,2.9],
+    ['stag','鹿角冲撞',4.6,2.5],['thornboar','獠牙重击',2,2.35],
+    ['alpha','仰首长啸',3.25,1.95],['tern','掠水俯冲',4.2,2.4],
+    ['hound','扑咬',3.75,2.3],['reaper','扇形弹幕',4.5,2.5],
+    ['reefcrab','双钳合击',2.75,2.3],['riot','持盾冲撞',3.15,2.4],
+    ['fork','叉臂冲锋',4.5,2.5],['security','点射',4.7,2.6],
+    ['drone','蓄能射击',4.1,2.2],['sniper','瞄准狙击',5.4,2.75],
+    ['warden','蓄力重扫',2.7,2.35,3],['frostEye','冰霜新星',2.32,2.5],
+    ['tideRay','收翼俯冲',3.22,2.45],['tideBell','减速水弹',4,2.7],
+    ['tideMaw','双钳合击',2.05,2.65],['tideHound','骨爪突袭',3.4,2.45],
+    ['tideBloom','开瓣齐射',4.35,2.9],['tideGiant','多臂重砸',2.15,3.1]
+  ];
+  const secondStage=new Set(['sawbot','stag','reaper','thornboar','reefcrab','tern','tideHound','tideBloom','tideGiant']);
+  const models={crawler:'机械蟹',guard:'重装守卫',drone:'无人机',frostEye:'霜眼'};
+  const name=i=>models[takes[i][0]]||Combat.types[takes[i][0]].name;
+  takes.forEach(([,move],i)=>by('pick').add(new Option(name(i)+' · '+move,i)));
+  let index=0,actor,pose,age,duration,zoom=1,turn=0,last=0,carry=0,dirty=true;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let paused=reduced,cycle=!reduced,slow=false;
+  const flag=(id,on)=>by(id).setAttribute('aria-pressed',String(on));
+  function play(on){paused=!on;by('pause').textContent=on?'暂停':'播放'}
+  function autoplay(on){cycle=on;flag('cycle',on)}
+  function fit(){
+    const [, ,range]=takes[index];
+    const scale=pose?1.52:actor.kind==='goldLord'?.94:Math.min(1.8,7.7/range);
+    const next=Math.max(.55,Math.min(scale,Math.min(innerWidth,innerHeight)/(range*40+142),377/(range*48+55)));
+    g.view.zoom(next/zoom);zoom=next;dirty=true
+  }
+  function choose(i){
+    index=(i+takes.length)%takes.length;
+    const [kind,move,range,span,turnIndex=0,scenario]=takes[index];
+    age=carry=0;duration=Math.round(span*60);pose=!range;
+    g.s.minute=740;g.run.seconds=0;
+    g.run.pack=Inventory.copy(pack);g.weapon=g.own.weapon='unarmed';
+    // Guests from other islands retain their native speed in the golden hall.
+    const royal=kind.startsWith('gold');
+    const arena={...Maps[0],id:royal?'goldrealm':'practice',stage:royal||secondStage.has(kind)?2:1,
+      enemies:[{kind,x:king.x-range,z:king.z}]};
+    const c=g.run.c=Combat.create(arena);
+    actor=c.enemies[0];
+    if(Combat.tideKinds.includes(kind))actor.fromTide=true;
+    Object.assign(actor,{dx:scenario==='behind'?-1:1,dz:0,turn:turnIndex,cooldown:.38,alert:pose?0:4});
+    if(kind==='goldLord'&&range===2.35)actor.lastSkill='goldRing';
+    if(scenario==='fury'||scenario==='charge'){
+      actor.enraged=true;actor.hp=actor.maxHp/2;
+      if(scenario==='charge')actor.lastSkill='overheat'
+    }
+    if(pose)[actor.dx,actor.dz]=Iso.movement(0,1);
+    g.p={...player,x:king.x,z:king.z,y:g.w.heightAt(king.x,king.z),dx:-1,dz:0};
+    by('pick').value=index;by('title').textContent=name(index);
+    by('count').textContent='动作图鉴　'+String(index+1).padStart(2,'0')+' / '+takes.length;
+    fit();draw(1)
+  }
+  function tick(){
+    if(age===duration){choose(index+Number(cycle));return}
+    age++;
+    if(pose){g.t+=1/60;g.run.c.clock+=1/60;return}
+    const look={x:actor.x-g.p.x,z:actor.z-g.p.z};
+    if(takes[index][5]==='outer'){
+      const out=actor.charge?.skill==='nova'&&actor.charge.left<.48;
+      const back=actor.charge?.skill==='iceRing';
+      g.tick(1/60,{x:out?1:back?-1:0,z:0,look})
+    }else if(takes[index][5]==='circle'){
+      const d=Math.hypot(look.x,look.z);
+      const radial=Math.max(-.7,Math.min(.7,(d-takes[index][2])*2));
+      const side=age<duration*.6?1:-1;
+      g.tick(1/60,{x:look.z*side+look.x*radial,z:-look.x*side+look.z*radial,look})
+    }else g.tick(1/60,{x:0,z:0,look})
+  }
+  function draw(dt){
+    g.view.draw(g,dt,pose?58:0);
+    const q=actor.charge;
+    const phase=pose?'待机':actor.rush?'冲锋':q?.pivot?'转身瞄准':q&&Machines.attackMotion(actor).strike>0?'出手':
+      q?.follow||q?.reverse?'反手蓄力':q?'蓄力':
+      actor.attack>.76?'出手':actor.attack>0?'收招':actor.moving?'移步':takes[index][5]==='behind'&&actor.dx<.999?'转身':'对峙';
+    by('phase').textContent=takes[index][1]+'　·　'+phase;
+    const lost=Math.round(player.hp-g.p.hp);
+    by('damage').textContent=lost>0?'−'+lost+' HP':'';
+    by('elapsed').textContent=(age/60).toFixed(2)+' / '+(duration/60).toFixed(2)+' s';
+    by('bar').style.width=(age/duration*100)+'%';
+    dirty=false
+  }
+  function frame(now){
+    const dt=Math.min(.08,(now-last)/1000);last=now;
+    if(!paused){
+      carry+=dt*(slow?.25:1);
+      while(carry>=1/60){carry-=1/60;tick()}
+    }
+    if(turn){
+      const d=Math.sign(turn)*Math.min(Math.abs(turn),dt*2.5);
+      Iso.rotate(d);turn-=d;dirty=true
+    }
+    if(!paused||dirty)draw(paused?0:dt*(slow?.25:1));
+    requestAnimationFrame(frame)
+  }
+  function select(i){autoplay(false);choose(i);play(true)}
+  by('pick').onchange=e=>select(Number(e.target.value));
+  by('prev').onclick=()=>select(index-1);by('next').onclick=()=>select(index+1);
+  by('again').onclick=()=>select(index);
+  by('step').onclick=()=>{play(false);tick();draw(1/60)};
+  by('pause').onclick=()=>play(paused);
+  by('slow').onclick=()=>{slow=!slow;flag('slow',slow);by('slow').textContent=slow?'0.25×':'慢放'};
+  by('cycle').onclick=()=>{autoplay(!cycle);if(cycle)play(true)};
+  by('left').onclick=()=>turn-=.5;by('right').onclick=()=>turn+=.5;
+  by('audio').onclick=()=>{
+    const on=by('audio').getAttribute('aria-pressed')!=='true';
+    Sound.set(on);if(on)Sound.unlock();flag('audio',on)
+  };
+  const keys={ArrowLeft:'prev',ArrowRight:'next',KeyQ:'left',KeyE:'right',KeyS:'slow',Space:'pause',KeyR:'again',Period:'step'};
+  addEventListener('keydown',e=>{
+    if(e.altKey||e.metaKey||e.ctrlKey||e.target.tagName==='SELECT'||e.repeat&&e.code!=='Period')return;
+    const id=keys[e.code];if(id){e.preventDefault();by(id).click()}
+  });
+  addEventListener('resize',fit);
+  choose(0);play(!paused);autoplay(cycle);requestAnimationFrame(frame)
+})();
+</script>
+</html>

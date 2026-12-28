@@ -8,7 +8,16 @@ window.Vision=(()=>{
     return t*t*(3-2*t)
   }
   const daylight=minute=>smooth(min((minute-240)/130,(1260-minute)/200));
-  const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:kind==='blastFurnace'?4:0;
+  // The host moves companions in place, while the guest can receive a
+  // fresh array for the same positions. Cache light sources by their values.
+  function sameLights(previous,allies){
+    if(previous?.length!==allies?.length)return false;
+    for(let i=0;i<(allies?.length||0);i++){
+      const source=previous[i],actor=allies[i];
+      if(source.x!==actor.x||source.z!==actor.z||source.lit!==(actor.hp>0))return false
+    }
+    return true
+  }
 
   // Traverse cells crossed by the segment, excluding both endpoints. The
   // near wall itself is visible. Two touching corners leave no diagonal slit.
@@ -52,7 +61,9 @@ window.Vision=(()=>{
     }
   }
 
-  function layer(w,feet,held){
+  function layer(w,feet,held,smithyLit){
+    const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:(kind==='blastFurnace'||kind==='smithy'&&smithyLit)?4:0;
+    const heldRange=range(held?.kind);
     const {left,top,width,height}=World.bounds(w);
     const walls=w.walls?.slice()||new Uint8Array(width*height),lights=[],doors=[];
     const boundary=w.home?new Uint8Array(width*height):null;
@@ -104,8 +115,12 @@ window.Vision=(()=>{
       else if(o.lit)lights.push({x:o.x,z:o.z,radius:3.5});
       else if(o.kind==='recorder')lights.push({x:o.x,z:o.z+1,radius:6});
       else if(range(o.kind))lights.push({x:o.x,z:o.z,radius:o.roadside?6.8:range(o.kind)})
-      else if(['lift','hatch','console'].includes(o.kind))lights.push({x:o.x,z:o.z,radius:4})
+      else if(['exit','lift','hatch','console'].includes(o.kind))lights.push({x:o.x,z:o.z,radius:4})
     }
+    // The restored beacon illuminates the approach from the control stand.
+    // Its tower is surrounded by a solid plinth, which would block the light.
+    const beaconLit=!!w.beaconRadio?.used;
+    if(beaconLit)lights.push({x:w.beaconRadio.x,z:w.beaconRadio.z,radius:11});
     if(w.bridgeLights)lights.push(...w.bridgeLights);
     if(boundary)markOutside(boundary,width,height);
     const enclosed=(x,z)=>!!boundary&&inBounds(x,z)&&boundary[index(x,z)]===0;
@@ -143,10 +158,11 @@ window.Vision=(()=>{
       if(!outdoors&&o.y>=eye)return false;
       return o.y===feet||!w.roof(o.x,o.z,o.y)
     }
-    function field(px,pz,sun,carrier,outdoors,allies){
+    function field(px,pz,sun,carrier,outdoors,party){
+      const allies=party?.map(a=>({x:a.x,z:a.z,lit:a.hp>0}));
       const inLayer=o=>sameLayer(o,outdoors);
       const shaft=sun*.8**max(0,-feet);
-      const portable=carrier&&{x:carrier.x,z:carrier.z,radius:range(held.kind)};
+      const portable=carrier&&{x:carrier.x,z:carrier.z,radius:heldRange};
       function brightArea(radius){
         if(sun<1||levels||hasPassage)return false;
         if(!opaque)return true;
@@ -174,7 +190,7 @@ window.Vision=(()=>{
         }
         // A rescued islander carries the same small light away from the rescue point.
         if(allies)for(const ally of allies){
-          if(ally.hp<=0||abs(x-ally.x)>=3||abs(z-ally.z)>=3)continue;
+          if(!ally.lit||abs(x-ally.x)>=3||abs(z-ally.z)>=3)continue;
           const power=smooth(1-Math.hypot(x-ally.x,z-ally.z)/3);
           if(power>value&&reaches(ally.x,ally.z,x,z,wall))value=power
         }
@@ -186,9 +202,19 @@ window.Vision=(()=>{
         const dx=px-o.x,dz=pz-o.z,d=max(1,abs(dx),abs(dz));
         return at(o.x+dx/d,o.z+dz/d)
       }
-      return {px,pz,sun,at,light,allies,inLayer,brightArea,outdoors,enclosed,lx:carrier?.x,lz:carrier?.z,full:!opaque&&!hasPassage&&sun===1,visible:o=>light(o)>0}
+      // Open sky supplies a constant floor. At distance t in radii,
+      // smooth(1-t) = 1-t²(3-2t) <= 1-t². Outside this conservative
+      // bound even an unobstructed lamp cannot brighten a sample.
+      function outdoorLights(visit){
+        const k=Math.sqrt(1-sun);
+        for(const l of lights)if(!l.source?.taken)visit(l.x,l.z,l.radius*k);
+        if(portable)visit(portable.x,portable.z,portable.radius*k);
+        if(allies)for(const ally of allies)if(ally.lit)visit(ally.x,ally.z,3*k)
+      }
+      return {px,pz,sun,at,light,allies,inLayer,brightArea,outdoors,enclosed,lx:carrier?.x,lz:carrier?.z,
+        outdoorLights:outdoors&&!hasPassage?outdoorLights:null,full:!opaque&&!hasPassage&&sun===1,visible:o=>light(o)>0}
     }
-    return {w,feet,held,doors,field,sameLayer,opaque,enclosed}
+    return {w,feet,held,heldRange,doors,field,sameLayer,opaque,enclosed,beaconLit,smithyLit}
   }
 
   function create(g,enabled){
@@ -208,26 +234,32 @@ window.Vision=(()=>{
       }
       const held=g.guest?g.remoteHand?.held:g.carry;
       let data=cache.get(p);
-      const feet=w.home?p.y:0;
-      if(!data||data.w!==w||data.feet!==feet||
+      // Research can arrive on its own during a visit, without a layout update.
+      const feet=w.home?p.y:0,smithyLit=w.home&&World.knows(g.s,'furnace');
+      if(!data||data.w!==w||data.feet!==feet||data.smithyLit!==smithyLit||data.beaconLit!==!!w.beaconRadio?.used||
          data.held?.kind!==held?.kind||data.held?.x!==held?.x||data.held?.z!==held?.z||data.held?.y!==held?.y||
          data.doors.some(d=>!!d.o.open!==d.open)){
-        data=layer(w,feet,held);
+        data=layer(w,feet,held,smithyLit);
         cache.set(p,data)
       }
       const inside=room||roof||data.enclosed(round(p.x),round(p.z));
       // Moonlight keeps open terrain navigable. Indoor line-of-sight and
       // darkness remain separate, including when entering a roofed tunnel.
-      const outdoors=!enabled&&!inside&&!lab;
+      // The open palace gates let in ambient light. Columns inside the hall
+      // still interrupt sight, even at noon when the sky is fully bright.
+      const ambient=!enabled&&!inside&&!lab;
+      const outdoors=ambient&&w.houseAt?.(p.x,p.z)?.style!=='palace';
       const day=daylight(g.s.minute);
       const cover=w.map?.mine?w.tile(round(p.x),round(p.z))?.cover||0:0;
-      const sky=outdoors?(138+117*day)*World.weather(g.s,w.theme).light:day*(inside?85:255);
+      const sky=ambient?(138+117*day)*World.weather(g.s,w.map).light:day*(inside?85:255);
       const sun=lab?0:round(sky*(1-cover)+(70+60*day)*cover)/255;
       if(outdoors&&sun===1)return outside;
       const owner=g.guest?g.peer:g.p;
-      const carrier=range(held?.kind)&&owner&&data.sameLayer(owner,outdoors)?owner:null;
+      const carrier=data.heldRange&&owner&&data.sameLayer(owner,outdoors)?owner:null;
       const prev=data.current;
-      if(!prev||prev.allies!==g.run?.allies||prev.outdoors!==outdoors||!outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||prev.sun!==sun||prev.lx!==carrier?.x||prev.lz!==carrier?.z){
+      if(!prev||prev.outdoors!==outdoors||prev.sun!==sun||
+         !outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||
+         prev.lx!==carrier?.x||prev.lz!==carrier?.z||!sameLights(prev.allies,g.run?.allies)){
         data.current=data.field(p.x,p.z,sun,carrier,outdoors,g.run?.allies)
       }
       return data.current

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>潮汐小岛 · 工艺品图鉴</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#faf0cd;background:#0b202e;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;font:15px/1.55 "Microsoft YaHei",sans-serif}
+main{width:min(1300px,96%);margin:20px auto;padding:20px 24px;background:linear-gradient(#184354,#112f3f);border:2px solid #e5b571;box-shadow:0 0 0 3px #884d3a,inset 0 0 0 3px #0c2b37}
+header,nav,footer,.heading,.price,.turn{display:flex;align-items:center;gap:9px}
+header,footer,.heading{justify-content:space-between}
+header{margin:0 0 16px;padding-bottom:13px;border-bottom:1px solid #45616c;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1,h2{font-size:22px;letter-spacing:2px}
+h1{display:flex;align-items:center;gap:12px}
+img,canvas{image-rendering:pixelated}
+button{cursor:pointer;color:inherit;font:inherit;border:1px solid transparent;background:none;touch-action:manipulation}
+nav button,.turn button{padding:4px 12px;color:#bfdadd;font-weight:bold}
+button:hover{background:#285768}
+button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
+nav button[aria-pressed=true]{background:#ffd687;color:#703920;box-shadow:0 2px #b67242}
+.layout{display:grid;grid-template-columns:2.25fr 1fr;gap:20px}
+#shelf{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px;align-content:start}
+.piece{position:relative;padding:7px 1px 5px;display:grid;justify-items:center;align-content:center;background:linear-gradient(#132d40,#153447);border:1px solid #2b5361;box-shadow:inset 0 -3px #081d2b;min-height:110px}
+.piece img,.piece canvas{width:56px;height:52px;object-fit:contain}
+.piece strong{font-size:clamp(12px,1.09vw,14px);color:var(--tone);white-space:nowrap}
+.piece span{font:bold 13px/1.55 Consolas,monospace;color:#ebc179}
+.piece:hover{background:#20475a}
+.piece[aria-pressed=true]{background:linear-gradient(#345363,#224757);border-color:#f5cc78;box-shadow:inset 0 0 0 2px #836241}
+.piece[aria-pressed=true]:before{content:"";width:7px;height:7px;background:#ffda85;transform:rotate(45deg);position:absolute;top:9px;left:9px}
+article{padding:14px 16px 16px;background:#0d2736;border:1px solid #43707a;display:flex;flex-direction:column;gap:10px;min-width:0}
+.heading{color:#8eb6c1;font-size:13px}
+#rank{font-weight:700}
+#stage{display:block;width:100%;max-height:248px;object-fit:contain;cursor:grab;touch-action:none;background:radial-gradient(ellipse at 50% 52%,#286071,#0d2736 68%)}
+#stage:active{cursor:grabbing}
+.turn{justify-content:center;margin-top:-14px;gap:6px}
+.turn button{padding:2px 10px;font-size:13px;border:1px solid #365665}
+.price{justify-content:space-between;white-space:nowrap}
+.price b{display:flex;gap:6px;align-items:center;color:#ffda84;font:700 21px Consolas,monospace}
+#desc{color:#d5e6e3;min-height:48px;font-size:14px}
+#meta,footer{color:#97bdc4;font-size:13px}
+#meta{margin-top:auto;border-top:1px solid #305363;padding-top:9px}
+footer{margin-top:16px;flex-wrap:wrap}
+footer button{color:#ffd687;text-decoration:underline;text-underline-offset:3px}
+#bundle,#single{font-weight:bold;padding:6px 14px;text-align:center;text-decoration:none;white-space:nowrap}
+#bundle{background:#ffd687;box-shadow:0 3px #b67242;color:#703920}
+#bundle:hover{background:#ffeaaf}
+#single{color:#ffda85;border:1px solid #967744;background:#1c3944}
+#single:hover{background:#285768}
+@media(max-width:1080px){main{padding:16px}.layout{gap:12px;grid-template-columns:1.7fr 1fr}#shelf{gap:5px;grid-template-columns:repeat(6,minmax(0,1fr))}.piece strong{font-size:12px}article{padding:12px}h2{font-size:18px}}
+@media(max-width:830px){#single{grid-column:1/-1;font-size:13px}.layout{grid-template-columns:1fr}article{grid-row:1;display:grid;grid-template-columns:43% minmax(0,1fr);align-items:center;gap:6px 14px}#stage{grid-column:1;grid-row:1/5;max-height:190px}.turn{grid-column:1;grid-row:5;margin-top:0}#desc{font-size:13px}#meta{grid-column:2;grid-row:4/6;margin-top:0}#shelf{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:810px){nav{order:1;width:100%;justify-content:center}#bundle{font-size:13px;padding:5px 8px}}
+@media(max-width:540px){main{padding:12px;width:calc(100% - 10px);margin:4px auto}header{margin-bottom:8px;padding-bottom:6px}article{padding:8px;gap:5px 8px}.piece{min-height:88px}.piece img,.piece canvas{width:43px;height:42px}.price{white-space:normal}.price b{font-size:16px;gap:2px}.price img{width:18px}h2{font-size:16px;letter-spacing:0}h1{font-size:18px;gap:6px}#crest{width:30px;height:30px}nav{gap:4px;flex-wrap:wrap}nav button{padding:3px 8px}.turn button{padding:3px 5px}#meta,.heading{font-size:12px}#shelf{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:410px){.turn{gap:3px}.turn button{padding:3px;font-size:12px}#meta{font-size:11px}h2{font-size:15px}.price{gap:3px}article{padding:6px}footer{font-size:12px}#stage{grid-row:1/4}.turn{grid-row:4/6}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><img id="crest" width="38" height="38" alt="">工艺品图鉴</h1>
+    <nav aria-label="筛选品质"></nav>
+    <a id="bundle" href="data:application/zip;base64,MODELS_ZIP_BASE64" download="工艺品模型.zip">下载全部模型 · ZIP</a>
+  </header>
+  <div class="layout">
+    <section id="shelf" aria-label="全部工艺品"></section>
+    <article>
+      <div class="heading"><span id="rank"></span><span id="number"></span></div>
+      <canvas id="stage" width="224" height="170" aria-label="拖动旋转模型"></canvas>
+      <div class="turn">
+        <button id="left" aria-label="向左转动">↶</button>
+        <button id="spin"></button>
+        <button id="right" aria-label="向右转动">↷</button>
+      </div>
+      <div class="price"><h2 id="title"></h2><b><img id="coin" width="24" height="24" alt="金币"><span id="value"></span></b></div>
+      <p id="desc"></p>
+      <div id="meta"></div>
+      <button id="single">导出当前模型 · GLB</button>
+    </article>
+  </div>
+  <footer><span>均可摆放或出售 · 贸易站收购价随每日行情及近期销量变动</span><button id="mode">查看背包图标</button></footer>
+</main>
+<script>
+/*GAME*/
+</script>
+<script>
+/*GLB*/
+(()=>{
+  const el=id=>document.getElementById(id),stage=el('stage'),ctx=stage.getContext('2d');
+  const nav=document.querySelector('nav'),art=Inventory.spec,grade=k=>Inventory.qualities[art[k].quality];
+  const list=[...World.collectibles].sort((a,b)=>art[a].quality-art[b].quality||World.sell[a]-World.sell[b]);
+  const buttons=new Map();
+  let selected='portLamp',filter=-1,models=true,spin=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let yaw=.36,drag=null,last=0;
+  el('crest').src=Icons.url('crownRelic');el('coin').src=Icons.url('coin');
+  function draw(){
+    ctx.clearRect(0,0,224,170);
+    for(const [x,y,s] of [[55,43,3],[174,74,2],[38,89,1],[159,24,1],[73,19,1],[193,50,1]]){
+      ctx.fillStyle=s>1?'#ffdc88':'#77adb1';ctx.fillRect(x-s,y,s*2+1,1);ctx.fillRect(x,y-s,1,s*2+1)
+    }
+    for(const [y,r,h,color] of [[149,75,17,'#071927'],[145,71,16,'#8b4b33'],[143,72,15,'#d08943'],[139,70,15,'#613831'],[134,72,15,'#ffda82'],[133,70,14,'#276073'],[133,65,13,'#113744'],[130,37,7,'#0b2734']]){
+      ctx.fillStyle=color;
+      for(let j=-h;j<=h;j++){
+        const d=Math.round(Math.sqrt(1-j*j/(h*h))*r);
+        ctx.fillRect(112-d,y+j,2*d+1,1)
+      }
+    }
+    ItemModels.draw(ctx,selected,112,129,{scale:5.1,yaw})
+  }
+  function select(k){
+    selected=k;yaw=.36;
+    const a=art[k],q=grade(k);
+    for(const [key,b] of buttons)b.setAttribute('aria-pressed',key===k);
+    el('title').textContent=World.db[k];el('desc').textContent=a.description.replace(/可摆放或出售。$/,'');
+    const kind=World.tradeArt[k]?'通用工艺品':'地图特产';
+    el('value').textContent=World.sell[k];el('rank').textContent=q.name+' · '+kind;el('rank').style.color=q.color;
+    el('number').textContent=String(list.indexOf(k)+1).padStart(2,'0')+' / '+list.length;
+    el('meta').textContent=a.w+' × '+a.h+' 格　'+a.g+' 克';
+    draw()
+  }
+  function refresh(){
+    el('shelf').replaceChildren();buttons.clear();
+    for(const k of list){
+      const a=art[k];
+      if(filter>=0&&a.quality!==filter)continue;
+      const button=document.createElement('button'),preview=document.createElement(models?'canvas':'img');
+      button.className='piece';button.style.setProperty('--tone',grade(k).color);
+      if(models){
+        preview.width=54;preview.height=50;
+        ItemModels.draw(preview.getContext('2d'),k,27,47,{scale:1.85,yaw:.36})
+      }else{preview.src=Icons.url(k);preview.alt=''}
+      button.innerHTML='<strong>'+World.db[k]+'</strong><span>'+World.sell[k]+' 金</span>';
+      button.prepend(preview);
+      button.onclick=()=>{
+        select(k);
+        if(stage.getBoundingClientRect().top<0)stage.closest('article').scrollIntoView({block:'start'})
+      };
+      el('shelf').append(button);buttons.set(k,button)
+    }
+    for(const b of nav.children)b.setAttribute('aria-pressed',+b.value===filter);
+    select(buttons.has(selected)?selected:buttons.keys().next().value)
+  }
+  for(const q of [-1,...new Set(list.map(k=>art[k].quality))]){
+    const b=document.createElement('button');b.value=q;
+    b.textContent=q>=0?Inventory.qualities[q].name:'全部 '+list.length;
+    b.onclick=()=>{filter=q;refresh()};nav.append(b)
+  }
+  function auto(on){spin=on;el('spin').textContent=spin?'暂停旋转':'自动旋转'}
+  function turn(d){auto(false);yaw+=d;draw()}
+  stage.onpointerdown=e=>{drag=e.clientX;stage.setPointerCapture(e.pointerId);auto(false)};
+  stage.onpointermove=e=>{if(drag!=null){turn((e.clientX-drag)*.022);drag=e.clientX}};
+  stage.onlostpointercapture=()=>drag=null;
+  el('left').onclick=()=>turn(-Math.PI/4);el('right').onclick=()=>turn(Math.PI/4);
+  el('spin').onclick=()=>auto(!spin);
+  el('mode').onclick=()=>{models=!models;el('mode').textContent=models?'查看背包图标':'查看立体模型';refresh()};
+  el('single').onclick=()=>{
+    const data=encodeGLB(ItemModels.collectible(selected));
+    const url=URL.createObjectURL(new Blob([data],{type:'model/gltf-binary'}));
+    const link=document.createElement('a');
+    link.href=url;link.download=World.db[selected]+'.glb';
+    document.body.append(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000)
+  };
+  function frame(now){
+    if(spin&&now-last>=32){yaw+=Math.min(.08,(now-last)/1000)*.6;draw();last=now}
+    requestAnimationFrame(frame)
+  }
+  refresh();auto(spin);requestAnimationFrame(frame)
+})();
+</script>
+</body>
+</html>

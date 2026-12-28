@@ -1,14 +1,15 @@
-window.Interface=(g)=>{
+window.Interface=(g,clearInput)=>{
  const $=id=>document.getElementById(id),s=g.own,ui=$('panel'),veil=$('veil'),{db,recipes}=World;
  const esc=x=>String(x??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  const ico=k=>`<img draggable="false" src="${Icons.url(k)}">`;
  const btn=(text,go,cls='',disabled=false)=>`<button class="btn ${cls}" data-go="${go}" ${disabled?'disabled':''}>${text}</button>`;
  const tab=id=>`<button class="tab ${page===id?'selected':''}" aria-pressed="${page===id}" data-go="${id}">${ico(icon[id])}${title[id]}</button>`;
- const title={search:'搜刮物资',bag:'个人装备',house:'岛屿管理',craft:'制作',skins:'外观管理',friends:'角色库',newLook:'导入角色',sail:'选择航线',map:'区域地图',journal:'行动记录',help:'航行手册',net:'联机好友',result:'航行记录',leave:'放弃本次行动',settings:'设置与存档',restore:'恢复岛屿存档'};
- const icon={search:'search',bag:'bag',house:'house',craft:'hammer',skins:'shirt',friends:'people',newLook:'shirt',sail:'ship',map:'map',journal:'book',help:'book',net:'people',result:'map',leave:'ship',settings:'gear',restore:'house'};
+ const title={search:'搜刮物资',bag:'个人装备',house:'岛屿管理',craft:'制作',skins:'外观管理',friends:'角色库',newLook:'导入角色',sail:'选择航线',map:'区域地图',journal:'行动记录',help:'航行手册',net:'联机好友',result:'航行记录',leave:'放弃本次行动',settings:'设置与存档',restore:'恢复岛屿存档',clearSave:'清空存档'};
+ const icon={search:'search',bag:'bag',house:'house',craft:'hammer',skins:'shirt',friends:'people',newLook:'shirt',sail:'ship',map:'map',journal:'book',help:'book',net:'people',result:'map',leave:'ship',settings:'gear',restore:'house',clearSave:'gear'};
  const {trees,skills,productionTrees}=World;
- Object.assign(title,{arrival:'潮生岛',gift:'海岛电话',quests:'任务册',phone:'海岛电话',calling:'海岛电话'});
- Object.assign(icon,{arrival:'ship',gift:'phone',quests:'book',phone:'phone',calling:'phone'});
+ Object.assign(title,{tower:'灯塔 · 航线科技树',arrival:'潮生岛',gift:'海岛电话',quests:'任务册',phone:'海岛电话',calling:'海岛电话'});
+ Object.assign(icon,{tower:'map',arrival:'ship',gift:'phone',quests:'book',phone:'phone',calling:'phone'});
+ title.paper='拾得的纸页';title.folio='回忆录';icon.paper='book';icon.folio='memoir';
  title.market=db.market;icon.market='coin';
  icon.blastFurnace='blastFurnace';
  title.talk='交谈';title.meet='居民互动';
@@ -16,27 +17,27 @@ window.Interface=(g)=>{
  for(const [k,tree] of Object.entries(trees)){
    title[k]=db[k]+' · '+tree.name+'科技树';icon[k]=tree.icon
  }
- const grid=html=>'<div class="grid">'+html+'</div>';
  const row=html=>'<div class="row">'+html+'</div>';
  const list=(d,f)=>Object.keys(d).map(f).join('');
  const itemText=(k,label,i)=>{
+   if(i?.quality==null&&Inventory.graded(k)&&!World.exclusiveWeapon(k))
+     return World.weapons.includes(k)?'<span title="'+Inventory.qualityLabel(k)+'">'+label+'</span>':label;
    const q=Inventory.quality(k,i);
    return q?`<span class="item-name" title="${Inventory.qualityLabel(k,i)}" style="color:${q.color}">${label}</span>`:label
  };
  const gather=(bag)=>'<div class="items">'+(list(bag,k=>bag[k]?`<div class="item">${ico(k)}<span>${itemText(k,db[k])}<small>× ${bag[k]}</small></span></div>`:'')||'<p>暂无物品</p>')+'</div>';
- const card=(k,head,detail,go,active=false,off=false)=>`<button class="recipe ${active?'active':''}" data-go="${go}" ${off?'disabled':''}>${ico(k)}<span>${itemText(k,head)}<small>${detail}</small></span></button>`;
  const keyFor=tool=>Inventory.homeKey(s,tool);
  let stock;
  const materials=()=>stock??=World.materials(s);
  const afford=cost=>World.afford(s,cost,materials());
  const price=(obj,stored=materials())=>list(obj,k=>{
    const n=World.available(s,k,stored);
-   return `<span title="随身 ${s.bag[k]||0} · 仓库 ${stored[k]||0}" style="color:${n>=obj[k]?'#b1d9c9':'#ffab83'}">${db[k]} ${n}/${obj[k]}</span>`
+   return `<span title="随身 ${World.carriedMaterial(s,k)} · 仓库 ${stored[k]||0}" style="color:${n>=obj[k]?'#b1d9c9':'#ffab83'}">${db[k]} ${n}/${obj[k]}</span>`
  }).replaceAll('</span><span','</span> · <span');
  const jobIcons={farm:'seed',craft:'hammer',trade:'coin'};
  const farmHelp='种地的居民会从仓库取出种子，自动播种、浇水，收获后把作物存回仓库。';
  const canvasName=(i,name=g.skin(i).name)=>`<canvas width="40" height="40" data-skin="${i}"></canvas>${esc(name)}`;
- let page='',saved=null,bar='',avatar=-1,refresh=0,miniTurn=-1,localMap=false,destination=0;
+ let page='',saved=null,avatar=-1,refresh=0,miniTurn=-1,localMap=false,destination=0;
  document.querySelectorAll('[data-icon]').forEach(n=>n.src=Icons.url(n.dataset.icon));
  document.querySelectorAll('[data-texture]').forEach(n=>n.style.setProperty('--texture','url('+Icons.url(n.dataset.texture)+')'));
  const touch=window.matchMedia?.('(pointer:coarse)');
@@ -50,7 +51,7 @@ window.Interface=(g)=>{
  function toggleGestures(){
    const menu=$('gestureMenu');
    if(!menu.hidden)return closeGestures();
-   if(g.paused||g.reconnect||g.p.hp<=0)return;
+   if(g.inputLocked||g.reconnect||g.p.hp<=0)return;
    menu.innerHTML=Skins.actionList(g.mySkin).map(({name},i)=>
      '<button data-go="gesture:'+i+'">'+(i<9?'<kbd>'+(i+1)+'</kbd>':'')+esc(name)+'</button>').join('');
    menu.hidden=false;$('gestureToggle').setAttribute('aria-expanded','true')
@@ -116,6 +117,7 @@ window.Interface=(g)=>{
  }
  const units={thermometer:'°C',wind:' m/s',gauge:' hPa'};
  function feedback(t,cue,brief){
+   if(cue.transcript===true)return '<span class="transcript">'+esc(t)+'</span>';
    const entries=Object.entries(cue).slice(0,6);
    if(!brief&&entries.length&&entries.every(([k,n])=>Number.isFinite(n)&&n>0&&Object.hasOwn(db,k))){
      return entries.map(([k,n])=>chip(k,db[k]+' ×',n)).join('')
@@ -125,22 +127,30 @@ window.Interface=(g)=>{
    }
    const caption=brief||String(t).split(/[，。！]/,1)[0];
    const icon=entries[0]?.[0]||'book';
-   const limit=World.weapons.includes(icon)&&cue[icon]===0?20:12;
-   return chip(icon,caption.length<=limit?caption:'查看行动记录')
+   return chip(icon,caption)
  }
  function notice(t,cue={warning:null},brief){
    if(t&&recent[0]!==t){recent.unshift(String(t));if(recent.length>30)recent.pop()}
    if(cue==null||typeof cue!=='object')return;
    // Show the finished batch under the button so a toast won't cover it on phones.
    if(page==='craft'&&Object.keys(cue).some(k=>cue[k]>0&&Object.hasOwn(World.plans,k))){craftReceipt=t;return}
-   const el=document.createElement('div');
+   const el=document.createElement('div'),toasts=$('toasts');
+   if(cue.transcript===true)toasts.querySelector?.('.transcript')?.parentElement.remove();
    el.setAttribute('aria-label',t);el.innerHTML=feedback(t,cue,brief);
-   $('toasts').append(el);while($('toasts').children.length>3)$('toasts').firstChild.remove();
-   setTimeout(()=>el.remove(),cue.thermometer!=null?3900:2200)
+   toasts.append(el);while(toasts.children.length>3)toasts.firstChild.remove();
+   setTimeout(()=>el.remove(),cue.transcript===true?Math.min(12000,3500+t.length*125):cue.thermometer!=null?3900:Math.min(5500,2200+Math.max(0,(brief||t||'').length-12)*80))
  }
  const packUI=PackUI(g,ui,{ico,btn,render,notice,esc,openIsland});
- const tools={btn,ico,esc,open,render,notice,page:()=>page};
- const story=window.StoryUI?.(g,{...tools,depart:()=>g.start(Maps[destination])});
+ const chat=window.ChatUI?.(g,()=>{clearInput?.();closeGestures()});
+ const tools={btn,ico,esc,open,render,notice,godButton,page:()=>page};
+ if(g.canGodMode())$('storyTools')?.insertAdjacentHTML('beforeend',godButton());
+ let giftBelow=false;
+ const story=window.StoryUI?.(g,{...tools,depart:()=>{
+   if(waitingForLink())return open('net');
+   if(!giftBelow)return g.start(Maps[destination]);
+   if(!g.canTravelAll())return open('sail');
+   g.startBelow(Maps[destination])
+ }});
  const journal=window.QuestUI?.(g,tools),telephone=window.PhoneUI?.(g,tools);
  let management='jobs',jobFocus;
  let editingName=null;
@@ -246,7 +256,8 @@ window.Interface=(g)=>{
    powder:[3,0],ammo:[3,1],
    gun:[1,2],carbine:[3,2],shell:[5,2],rifle:[3,3],shotgun:[5,3]
  };
- const smithRoutes={'工艺树':crafts};
+ const protection={ironHelmet:[1.5,0],ironArmor:[4.5,0],steelHelmet:[1.5,1],steelArmor:[4.5,1]};
+ const smithRoutes={'工艺树':crafts,'防具':protection};
  const factoryRoutes={'火器':firearms};
  const arcana={
    book:[1.5,0],magicBook:[4.5,0],fireball:[1.5,1],castingUnit:[4.5,1],
@@ -254,29 +265,71 @@ window.Interface=(g)=>{
  };
  const support={wisp:true,sentinel:true,mend:true,barrier:true,slime:true,haste:true};
  const magicRoutes={'法器与攻击':arcana,'召唤与支援':support};
- const boards={smithy:smithRoutes,factory:factoryRoutes,enchant:magicRoutes};
+ const accessoryNodes=Object.fromEntries(Object.keys(World.accessories).map(k=>[k,true]));
+ // Short branches use the same layout as weapon research, with their
+ // children spaced evenly on the row following the parent.
+ function branchLayout(kind){
+   const ids=Object.keys(trees[kind].nodes),layout={};
+   let row=0;
+   for(const root of ids.filter(k=>!skills[k].requires)){
+     layout[root]=[3,row++];
+     const children=ids.filter(k=>skills[k].requires===root);
+     children.forEach((k,i)=>{layout[k]=[(i+.5)*6/children.length,row]});
+     row++
+   }
+   return layout
+ }
+ const boards={
+   smithy:smithRoutes,factory:factoryRoutes,enchant:magicRoutes,accessoryBench:{饰品配方:accessoryNodes},
+   alchemy:{药水配方:branchLayout('alchemy')},gym:{练体:branchLayout('gym')},workshop:{地表与塑造:branchLayout('workshop')}
+ };
  let routes=smithRoutes;
  const routeFor=k=>Object.keys(routes).find(key=>routes[key][k]);
  let forgeGroup='工艺树',pattern='furnace',previewTime=0;
  const studied=k=>World.knows(s,k);
  const revealed=k=>World.visibleSkill(s,k);
  const techIcon=k=>k==='furnace'&&!World.knows(g.s,k)?'coldFurnace':k;
- function patternButton(k,style=''){
-   const known=studied(k),ready=!known&&afford(skills[k].cost);
-   const state=known?'已学习':ready?'可学习':'缺材料';
-   const rank=World.forgeLevel(s,k);
-   const mark=known?(rank?'+'+rank:'✓'):ready?'＋':'·';
-   const ignite=k==='furnace'&&!known&&ready;
-   return `<button class="pattern ${known?'lit':'open'}" data-go="${ignite?'learn':'pattern'}:${k}"
-     ${ignite?'title="点火升级 · '+World.names(skills[k].cost)+'"':''}
-     aria-label="${db[k]} · ${state}" aria-pressed="${pattern===k}" style="${style}">
-     ${ico(techIcon(k))}<span>${k==='collector'?'采集装置':db[k]}</span><b>${mark}</b></button>`
+ // Use the same node, diagram and inspection pane for all research stations.
+ // Diagrams use 600 units across and 100 per row, independent of screen size.
+ function treeButton({action,selected,name,label=name,art,state,known,locked,ready,rank,x,y,rows,style='',cls='',hint=''}){
+   const mark=known?(rank?'+'+rank:'✓'):locked?ico('lock'):ready?'＋':'·';
+   return `<button class="pattern ${known?'lit':locked?'locked':'open'} ${cls}" data-go="${action}"
+     ${hint?'title="'+esc(hint)+'"':''} aria-label="${esc(name)} · ${esc(state)}" aria-pressed="${selected}"
+     style="left:${x/6}%;top:${y/rows}%;${style}">${art}<span>${esc(label)}</span><b>${mark}</b></button>`
+ }
+ const treePath=(d,lit)=>'<path class="'+(lit?'lit':'')+'" d="'+d+'"/>';
+ function treeDetails(art,name,state,content){
+   return `<aside class="forge-detail"><div class="forge-art">${art}</div>
+     <div class="forge-copy"><div class="row spread"><strong>${esc(name)}</strong><small>${esc(state)}</small></div>
+     ${content}</div></aside>`
+ }
+ function treeView({heading,count,rows,paths,cards,wide=false,legend,hint='',detail,cls=''}){
+   return `<div class="forge ${cls}"><div class="forge-board">
+     <div class="tabs">${heading}<small>${count}</small></div>
+     <div class="forge-map${wide?' wide':''}" style="--rows:${rows}">
+       <svg viewBox="0 0 600 ${rows*100}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>
+       ${cards}</div>
+     <div class="forge-key">${legend.map(text=>'<span>'+text+'</span>').join('')}</div>
+     ${hint?'<p class="sub">'+hint+'</p>':''}</div>${detail}</div>`
+ }
+ const skillName=k=>db[k]||skills[k].name;
+ const visibleNode=k=>page==='workshop'||revealed(k);
+ function skillState(k){
+   const known=studied(k),locked=!known&&!revealed(k),ready=!known&&!locked&&afford(skills[k].cost);
+   const state=known?'已学习':locked?World.missingSkill(s,k):ready?'可学习':'缺材料';
+   return {known,locked,ready,state}
+ }
+ function patternButton(k,x,y,rows){
+   const progress=skillState(k),ignite=k==='furnace'&&progress.ready;
+   return treeButton({...progress,action:(ignite?'learn:':'pattern:')+k,selected:pattern===k,
+     name:skillName(k),label:k==='collector'?'采集装置':skillName(k),cls:page==='workshop'&&!skills[k].requires?'root':'',art:ico(techIcon(skills[k].icon||k)),
+     rank:World.forgeLevel(s,k),x,y,rows,hint:ignite?'点火升级 · '+World.names(skills[k].cost):''})
  }
  function forgeTree(layout,nodes){
-   const guns=layout===firearms,magic=page==='enchant',branches=layout===support;
+   const guns=layout===firearms,magic=page==='enchant',branches=layout===support||layout===accessoryNodes;
    const shown=k=>nodes.includes(k);
    if(branches){
-     // Scrolls are independent. Center each row of up to three learned spells.
+     // Scrolls and independent plans only take a slot after learning.
      layout={};
      nodes.forEach((k,i)=>{
        const row=Math.floor(i/3),cols=Math.min(3,nodes.length-row*3);
@@ -293,13 +346,13 @@ window.Interface=(g)=>{
    for(const k of nodes){
      const [x,level]=layout[k],y=levels.indexOf(level);
      for(const p of skills[k].anyOf||World.parents(k)){
-       if(!shown(p)||!studied(p))continue;
+       if(!shown(p))continue;
        const [u,parentLevel]=layout[p],v=levels.indexOf(parentLevel),mid=(v+1)*100;
        const d=p==='furnace'&&level>=4?'V'+mid+' H4 V'+y*100+' H'+x*100+' V'+(y+.5)*100:
          y===v?'H'+x*100:'V'+mid+' H'+x*100+' V'+(y+.5)*100;
-       paths+='<path class="lit" d="M'+u*100+' '+(v+.5)*100+' '+d+'"/>'
+       paths+=treePath('M'+u*100+' '+(v+.5)*100+' '+d,studied(p))
      }
-     cards+=patternButton(k,'left:'+x/6*100+'%;top:'+(y+.5)/rows*100+'%')
+     cards+=patternButton(k,x*100,(y+.5)*100,rows)
    }
    function symbol(x,y,text){
      return '<i style="left:'+x+'%;top:'+y/rows+'%" aria-hidden="true">'+text+'</i>'
@@ -309,12 +362,13 @@ window.Interface=(g)=>{
    if(shown('ironArrow'))markers+=symbol(37.5,50,'→')+symbol(62.5,50,'←');
    if(shown('fiber')&&skills.fiber.anyOf.every(studied))markers+=symbol(75,200,'或');
    if(shown('longbow')&&shown('fiber')&&studied('fiber'))markers+=symbol(70.83,(levels.indexOf(2)+.5)*100,'←');
-   return `<div class="forge-map${guns||magic?' firearms':''}" style="--rows:${rows}">
-     <svg viewBox="0 0 600 ${rows*100}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>
-     ${markers}${cards}</div>`
+   return {rows,paths,cards:markers+cards,wide:guns||magic||branches||layout===protection||page==='gym'||page==='alchemy'}
  }
  function weaponInfo(k){
+   if(k==='med')return '药量 '+World.salve.capacity;
+   if(World.isAccessory(k))return '';
    const max=Inventory.spec[k]?.maxDurability;
+   if(Inventory.gearSlot(k))return '基础耐久 '+max+' · 随机品质';
    if(Inventory.spec[k]?.stage)return Inventory.qualityLabel(k)+' · '+(World.isKnife(k)?'每次投出消耗 1 把':'基础耐久 '+max);
    return max?'耐久 '+max:''
  }
@@ -323,35 +377,43 @@ window.Interface=(g)=>{
    const level=World.forgeLevel(s,k),cost=World.upgradeCost(s,k);
    const before=Inventory.qualityChances(level),after=Inventory.qualityChances(level+1);
    return `<div class="recipe-upgrade">
-     <div class="row spread"><strong>配方强化 +${level} / ${World.maxForgeLevel}</strong><small>${s.coins} 金币</small></div>
-     <div class="forge-odds">${before.map((p,i)=>`<span style="color:${Inventory.qualities[i].color}">${Inventory.qualities[i].name}<br>${p}%${cost?'<br>→'+after[i]+'%':''}</span>`).join('')}</div>
+     <strong>配方强化 +${level} / ${World.maxForgeLevel}</strong>
+     <div class="forge-odds">${before.map((p,i)=>`<span style="color:${Inventory.qualities[i].color}">${Inventory.qualities[i].name}<br>${p}%${cost?'<br><span class="next-odds">'+after[i]+'%</span>':''}</span>`).join('')}</div>
      ${cost?btn('强化至 +'+(level+1)+'　'+cost+' 金币','upgradeRecipe:'+k,'primary',s.coins<cost):'<strong>已强化至上限</strong>'}
-     <small>${cost?'箭头后为强化后概率。':''}只影响此后制作的${db[k]}。</small></div>`
+     <small>${cost?'下排为强化后的概率。':''}只影响此后制作的${db[k]}。</small></div>`
  }
  function forgeDetail(k){
-   const node=skills[k],a=World.armory[k],known=studied(k);
-   const direct=known&&(node.scroll||World.hidden.includes(k));
+   const node=skills[k],a=World.armory[k],{known,state,ready}=skillState(k);
+   const accessory=World.isAccessory(k);
+   const direct=known&&(node.scroll||World.hidden.includes(k)||accessory);
    const parents=direct?[]:(node.anyOf||World.parents(k)).filter(revealed);
-   const needs=parents.map(id=>skills[id].building!==page?'<span class="met">✓ '+db[skills[id].building]+' · '+db[id]+'</span>':'<button data-go="pattern:'+id+'" class="'+(studied(id)?'met':'')+'">'+(studied(id)?'✓ ':'○ ')+db[id]+'</button>').join(node.anyOf?' 或 ':' ＋ ');
+   const needs=parents.map(id=>skills[id].building!==page?'<span class="met">✓ '+db[skills[id].building]+' · '+skillName(id)+'</span>':'<button data-go="pattern:'+id+'" class="'+(studied(id)?'met':'')+'">'+(studied(id)?'✓ ':'○ ')+skillName(id)+'</button>').join(node.anyOf?' 或 ':' ＋ ');
    const stats=weaponInfo(k);
-   const info=(a?node.effect+(a.speed?' · 射程 ':World.attacks[k].spinThrow?' · 旋转半径 ':' · 距离 ')+a.reach+' 格':node.effect)+(stats?' · '+stats:'');
+   const detail=a?(a.speed?'射程 ':World.attacks[k].spinThrow?'旋转半径 ':'距离 ')+a.reach+' 格':
+     WeaponDamage.toxicArrow(k)?Inventory.spec[k].description:node.effect;
+   const info=accessory?World.accessories[k].description:detail+(stats?' · '+stats:'');
    const spell=Combat.magic[k],caster=World.casters.includes(k);
-   const note=spell?'消耗 '+spell.cost+' 魔力 · 间隔 '+spell.delay+' 秒':a?.ammo?(a.ammo==='ammo'?'优先使用穿甲弹，其次使用简易弹丸。':'每次消耗 1 发'+db[a.ammo]+'。'):a?.branch==='弓弩'?'每次射击消耗 '+a.pellets+' 支箭，依次使用高爆箭、淬毒铁箭、淬毒石箭、铁箭和石箭。'+(a.pellets>1?'可混用石箭，数量不足时无法齐射。':'无箭时无法射击。'):'';
-   const canLearn=!known&&afford(node.cost);
-   const learn=known?'':`<div class="forge-action"><small>${price(node.cost)}</small>${btn(k==='furnace'?'点火升级':'学习'+db[k],'learn:'+k,'primary',!canLearn)}</div>`;
-   return `<aside class="forge-detail">
-     <div class="forge-art">${a||caster||k==='furnace'||k==='sword'?'<canvas id="swing" width="144" height="120"></canvas>':ico(k)}</div>
-     <div class="forge-copy"><div class="row spread"><strong>${db[k]}</strong><small>${known?'✓ 已学习':canLearn?'可学习':'材料不足'}</small></div>
+   const note=spell?'消耗 '+Combat.spellCost(k,g.pack())+' 魔力 · 间隔 '+spell.delay+' 秒':a?.ammo?(a.ammo==='ammo'?'优先使用穿甲弹，其次使用简易弹丸。':'每次消耗 1 发'+db[a.ammo]+'。'):a?.branch==='弓弩'?'每次射击消耗 '+a.pellets+' 支箭，依次使用高爆箭、淬毒铁箭、淬毒石箭、铁箭和石箭。'+(a.pellets>1?'可混用石箭，数量不足时无法齐射。':'无箭时无法射击。'):'';
+   const learn=known?'':`<div class="forge-action"><small>${price(node.cost)}</small>${btn(k==='furnace'?'点火升级':'学习'+skillName(k),'learn:'+k,'primary',!ready)}</div>`;
+   const art=a||caster||accessory||Inventory.gearSlot(k)||k==='furnace'||k==='sword'?'<canvas id="swing" width="144" height="120"></canvas>':ico(node.icon);
+   return treeDetails(art,page==='alchemy'?node.name:skillName(k),known?'✓ 已学习':state,`
      ${packUI.weaponTags(k)}
+     ${packUI.damagePanel(k)}
      <p>${k==='furnace'&&known?'炉火已点燃。在「制作」页制作木炭和铁片。':info}${note?'<br>'+note:''}</p>
      <div class="forge-needs">${parents.length>1?'<small>'+(node.anyOf?'任选一项':'同时需要')+'</small> ':''}${needs||(direct?(spell?'已通过卷轴直接学会':'已通过图纸直接学会'):node.discovery?'采集解锁':'起始工艺')}${node.discovery&&!direct?'<p class="met">✓ 已获得'+db[node.discovery]+'</p>':''}</div>
+     ${accessory?'<p class="sub">品质决定附加属性。白、绿、蓝、紫、金依次有 '+Inventory.affixCount.join('、')+' 条。金色随机翻倍一条，腐蚀涂层也可能翻倍。</p>':''}
      ${learn}${upgradePanel(k)}
-     ${k==='saber'||k==='collector'||k==='furnace'&&studied('blastFurnace')?'<p class="sub">精钢可在高炉用 2 铁矿和 1 木炭冶炼。</p>':''}
-     </div></aside>`
+     ${k==='saber'||k==='furnace'&&studied('blastFurnace')?'<p class="sub">高炉每炼 1 精钢消耗 1 木炭，铁矿和铁片共需 2 份。</p>':''}
+     `)
+ }
+ function emptyAccessoryBench(){
+   return '<div class="no-recipes">'+miniature('accessoryBench')+'<strong>尚未学习饰品配方</strong>'+
+     '<p>搜到的饰品可直接穿戴。使用对应图纸后，即可在这里装配饰品、强化配方。</p></div>'
  }
  function forge(){
    routes=boards[page];
-   const visible=Object.keys(trees[page].nodes).filter(revealed);
+   const visible=Object.keys(trees[page].nodes).filter(visibleNode);
+   if(!visible.length&&page==='accessoryBench')return emptyAccessoryBench();
    if(!visible.length)return '<div class="inset no-recipes">'+ico('sulfur')+'<strong>尚未发现火器工艺</strong><p>'+esc(skills.powder.hint(s))+'</p></div>';
    const available=Object.keys(routes).filter(group=>visible.some(k=>routeFor(k)===group));
    if(!available.includes(forgeGroup))forgeGroup=available[0];
@@ -360,11 +422,22 @@ window.Interface=(g)=>{
    if(!ids.includes(pattern)){pattern=ids[0];previewTime=0}
    const board=forgeTree(layout,ids);
    const tabs=available.map(k=>'<button class="tab '+(k===forgeGroup?'selected':'')+'" data-go="route:'+k+'">'+k+'</button>').join('');
-   return `<div class="forge"><div class="forge-board"><div class="tabs">${tabs}<small>已学习 ${ids.filter(studied).length} / ${ids.length}</small></div>
-     ${board}<div class="forge-key"><span>✓ 已学习</span><span>＋ 可学习</span><span>· 缺材料</span></div>
-     ${page==='factory'&&studied('powder')&&!studied('furnace')?'<p class="sub">在铁匠铺完成冶铁升级后，可继续研究弹药。</p>':''}
-     ${page==='enchant'?'<p class="sub">'+(studied('magicBook')?'魔法书自带星辉弹，可研究火球术。其余法术需使用卷轴学习。按 B 装配，按 T 切换。':'回岛后可在背包中使用卷轴提前学会法术，解锁法器后即可装配。')+'</p>':''}
-     </div>${forgeDetail(pattern)}</div>`
+   const legend=page==='accessoryBench'?['✓ 已学习','＋ 配方强化等级']:['✓ 已学习','＋ 可学习','· 缺材料'];
+   if(page==='workshop')legend.push(ico('lock')+' 前置未满足');
+   let hint='';
+   if(layout===protection)hint='普通贸易站每天出售棉花种子。精钢由高炉冶炼。';
+   if(page==='factory'&&studied('powder')&&!studied('furnace'))hint='在铁匠铺完成冶铁升级后，可继续研究弹药。';
+   if(page==='enchant')hint=studied('magicBook')?'魔法书自带星辉弹，可研究火球术。其余法术需使用卷轴学习。按 B 装配，按 T 切换。':'回岛后可在背包中使用卷轴提前学会法术，解锁法器后即可装配。';
+   if(page==='gym')hint='练成强身后可学习两个分支。拆除建筑后保留已学效果。';
+   if(page==='alchemy')hint='普通贸易站出售蛇舌草种子。学会炼药 1 级和魔法书后，自动解锁魔力药水。';
+   if(page==='workshop'){
+     const shape=pattern==='shaping'||skills[pattern].requires==='shaping';
+     hint=shape?(studied('shaping')?'按 '+keyFor('hammer')+' 选建造锤，进入「塑造」。':'先研究塑造，再解锁方块形状。'):
+       (studied('terraform')?'按 '+keyFor('terraform')+' 选改造枪，按住可连续改造。':'先研究改造枪，再解锁地表外观。');
+     hint+='只在研究时消耗材料，外观和形状可以自由搭配。'
+   }
+   return treeView({...board,heading:tabs,count:'已学习 '+ids.filter(studied).length+' / '+ids.length,
+     legend,hint,detail:forgeDetail(pattern),cls:page==='accessoryBench'?'accessory-tree':''})
  }
  function frontView(draw){
    const angle=Iso.turn;
@@ -374,6 +447,21 @@ window.Interface=(g)=>{
  function drawPattern(){
    const c=$('swing');if(!c)return;
    const ctx=c.getContext('2d');
+   const slot=Inventory.gearSlot(pattern);
+   if(slot){
+     const yaw=.38+(steady?.matches?0:previewTime*.82);
+     ctx.clearRect(0,0,c.width,c.height);
+     Skins.draw(ctx,g.mySkin,72,106,{gear:{back:'none',[slot]:pattern},dx:Math.sin(yaw),dy:Math.cos(yaw),
+       pitch:.34,time:previewTime,scale:2,steady:steady?.matches});
+     return
+   }
+   if(World.isAccessory(pattern)){
+     if(c.dataset.model===pattern&&steady?.matches)return;
+     c.dataset.model=pattern;
+     ctx.clearRect(0,0,c.width,c.height);
+     ItemModels.draw(ctx,pattern,72,108,{scale:4,yaw:.36+(steady?.matches?0:previewTime*.86)});
+     return
+   }
    if(pattern==='furnace'){
      // Keep the firebox facing the viewer even when the island camera faces away.
      const model=Buildings.smithyModel(studied(pattern),previewTime)+':preview';
@@ -407,6 +495,10 @@ window.Interface=(g)=>{
  }
  function islandTree(){
    const rows=World.islandLevels,facilities=Object.keys(trees.cabin.nodes);
+   // Facility tiers keep their own rows. Continue the coast upgrades in
+   // alternating directions so the next level always adjoins the last one.
+   const tiers=rows.findLastIndex(row=>Object.keys(row.nodes).length)+1;
+   const columns=5,height=tiers+Math.ceil((rows.length-tiers)/columns);
    function progress(id){
      const level=typeof id==='number',node=level?rows[id]:skills[id];
      const known=level?id<=s.level:studied(id),need=level?id-1:node.level;
@@ -418,74 +510,74 @@ window.Interface=(g)=>{
    }
    const k=islandSelection,{level,node,known,need,locked,ready,name,state}=progress(k);
    function button(id,x,y){
-     const {level,known,locked,ready,name,state}=progress(id);
-     const mark=known?'✓':locked?ico('lock'):ready?'＋':'·';
-     return `<button class="pattern ${level?'milestone ':''}${known?'lit':locked?'locked':'open'}"
-       data-go="${level?'level':'pattern'}:${id}" aria-pressed="${k===id}" aria-label="${name} · ${state}"
-       style="left:${x/6}%;top:${y/rows.length}%;${World.isMarket(id)?'font-size:clamp(10px,1.05vw,14px)':''}">
-       ${level?ico(id===0?'house':'block'):miniature(id)}<span>${level?id+' 级':name}</span><b>${mark}</b></button>`
+     const status=progress(id);
+     const {level,need,name}=status;
+     return treeButton({...status,action:(level?'level:':'pattern:')+id,selected:k===id,x,y,rows:height,
+       label:level?id+' 级':name,art:level?ico(id===0?'house':'block'):miniature(id),cls:level?'milestone':'',
+       style:level?'':'--columns:'+Object.keys(rows[need].nodes).length+';'})
    }
-   let paths='',cards='';
-   const line=(d,lit)=>'<path class="'+(lit?'lit':'')+'" d="'+d+'"/>';
+   let paths='',cards='',previous;
    for(const [i,row] of rows.entries()){
-     const y=i*100+55,ids=Object.keys(row.nodes);
-     if(i)paths+=line('M50 '+(y-100)+'v100',i<=s.level);
-     cards+=button(i,50,y);
+     const step=Math.max(0,i-tiers),line=Math.floor(step/columns);
+     const column=line%2?columns-1-step%columns:step%columns;
+     const hub=50+column*500/(columns-1),y=Math.min(i,tiers+line)*100+55;
+     if(i)paths+=treePath('M'+previous+'L'+hub+' '+y,i<=s.level);
+     previous=hub+' '+y;
+     cards+=button(i,hub,y);
+     const ids=Object.keys(row.nodes);
+     if(!ids.length)continue;
      let branch='M50 '+y+'h50v-48H'+(600-250/ids.length);
      for(const [j,id] of ids.entries()){
        const x=100+(j+.5)*500/ids.length;
        if(skills[id].requires==='market'){
          const origin=100+(ids.indexOf('market')+.5)*500/ids.length;
-         paths+=line('M'+origin+' '+y+'v37H'+x+'V'+y,studied('market'))
+         paths+=treePath('M'+origin+' '+y+'v37H'+x+'V'+y,studied('market'))
        }
        else branch+='M'+x+' '+(y-48)+'v48';
        cards+=button(id,x,y)
      }
-     paths+=line(branch,i<=s.level)
+     paths+=treePath(branch,i<=s.level)
    }
-   const info=level?(k?'扩展岛屿海岸，可研究':'初始岛屿可研究')+'「'+Object.keys(node.nodes).map(id=>db[id]).join('、')+'」。':node.effect;
+   const unlocks=level&&Object.keys(node.nodes).map(id=>db[id]).join('、');
+   const area=level&&World.landArea(k);
+   const info=level?'天然陆地 '+area+' 格'+(k?'（增加 '+(area-World.landArea(k-1))+' 格）':'')+'。'+
+     (unlocks?'可研究「'+unlocks+'」。':''):node.effect;
    const action=level?btn('扩建至 '+k+' 级','expand:'+k,'primary',!ready):btn('解锁'+name,'learn:'+k,'primary',!ready);
    const details=known?(level?'':btn('前往建造　'+keyFor('hammer'),'construct:'+k,'primary')):
      '<small>'+(level?'扩建':'解锁')+'消耗</small><p>'+price(node.cost)+'</p>'+action+
      (locked?node.requires==='market'&&s.level>=need?btn('查看前置 · 贸易站','pattern:market'):btn('查看下一次扩建','level:'+(s.level+1)):'');
-   return `<div class="forge island-tree"><div class="forge-board">
-     <div class="tabs"><strong>岛屿等级　${s.level} / ${rows.length-1}</strong><small>已解锁 ${facilities.filter(studied).length} / ${facilities.length}</small></div>
-     <div class="forge-map" style="--rows:${rows.length}"><svg viewBox="0 0 600 ${rows.length*100}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${cards}</div>
-     <div class="forge-key"><span>✓ 已解锁</span><span>＋ 可解锁</span><span>· 缺材料</span><span>${ico('lock')} 前置未满足</span></div>
-     </div><aside class="forge-detail">
-       <div class="forge-art">${level?ico('map'):miniature(k)}</div>
-       <div class="forge-copy"><div class="row spread"><strong>${name}</strong><small>${state}</small></div>
+   return treeView({cls:'island-tree',heading:'<strong>岛屿等级　'+s.level+' / '+(rows.length-1)+'</strong>',
+     count:'已解锁 '+facilities.filter(studied).length+' / '+facilities.length,rows:height,paths,cards,
+     legend:['✓ 已解锁','＋ 可解锁','· 缺材料',ico('lock')+' 前置未满足'],
+     detail:treeDetails(level?ico('map'):miniature(k),name,state,`
        <p>${info}${k==='market'?herbalistName()+herbalistEffect:''}</p>
        ${level?'':'<div class="forge-needs"><button data-go="level:'+need+'" class="'+(s.level>=need?'met':'')+'">岛屿 '+need+' 级</button><p class="sub">每次建造　'+World.names(recipes[k])+'</p></div>'}
        ${node.hint&&!known?'<p class="sub">'+node.hint+'</p>':''}
        ${details?'<div class="forge-action">'+details+'</div>':''}
-       </div></aside></div>`
+       `)})
  }
  function emptyStation(kind,message){
    return '<div class="no-recipes">'+miniature(kind)+'<strong>'+message+'</strong></div>'
  }
  function research(){
-   if(page==='cabin')return islandTree();
-   if(boards[page])return forge();
-   const [root,...branches]=Object.keys(trees[page].nodes).filter(revealed);
-   if(!root)return emptyStation(page,'暂无可研究的科技');
-   function node(k){
-     const {name,icon,effect,cost}=skills[k],lit=studied(k);
-     return card(icon,name+' <b>'+(lit?'已点亮':'点亮')+'</b>',effect+(lit?'':'<br>'+price(cost)),'learn:'+k,lit,lit||!g.has(page)||!afford(cost))
-   }
-   const branchView=branches.length?grid(branches.map(node).join('')):'';
-   const help={
-     gym:'练成强身后可学习两个分支。拆除建筑后保留已学效果。',
-     alchemy:'普通贸易站会随萝卜种子一起出售蛇舌草种子。学会炼药 1 级和魔法书后，自动解锁魔力药水。'
-   };
-   return (help[page]?'<p>'+help[page]+'</p>':'')+'<div class="skill-tree">'+node(root)+branchView+'</div>'
+   return page==='cabin'?islandTree():forge()
  }
  let workstation,selectedPlan='',batches=1,craftTimer=null,craftReceipt='';
  function canPreview(k){
    return page==='craft'&&g.w.objects.includes(workstation)&&!World.recipeLock(s,k)&&World.recipeStation(k)===workstation.kind
  }
+ const ingredientCount=(k,id)=>World.available(s,id,materials())+
+   (k==='steel'&&id==='ironOre'?World.available(s,'iron',materials()):0);
  function maxCraft(k){
-   return Math.min(World.maxBatches,...Object.entries(World.plans[k]).map(([id,n])=>Math.floor(World.available(s,id,materials())/n)))
+   return Math.min(World.maxBatches,...Object.entries(World.plans[k]).map(([id,n])=>Math.floor(ingredientCount(k,id)/n)))
+ }
+ // Only read the saved rolls once an order has actually finished.
+ function finishedGrades(o){
+   if(!o.qualities?.length)return '';
+   const counts=new Map();
+   for(const q of o.qualities)counts.set(q,(counts.get(q)||0)+(World.count[o.k]||1));
+   return [...counts.keys()].sort((a,b)=>b-a).map(q=>
+     itemText(o.k,Inventory.qualities[q].name+' ×'+counts.get(q),{quality:q})).join(' ')
  }
  function craftQueue(orders,now,bonus){
    if(!orders.length)return '';
@@ -493,10 +585,11 @@ window.Interface=(g)=>{
    return `<div class="orders"><div class="order-summary"><b>制作队列　${orders.length} / ${World.queueSize}</b>
      ${ready?btn('全部收取 · '+ready,'collectAll','chosen'):'<small>离开后继续制作</small>'}</div>
      <div class="order-list">${orders.map((o,i)=>{
-       const done=i<ready,working=i===ready,total=World.orderTime(o,bonus);
+       const done=o.end<=now,working=i===ready,total=World.orderTime(o,bonus);
+       const grades=done&&finishedGrades(o);
        const progress=working?`<i style="--time:${total}ms;--delay:${o.end-now-total}ms"></i>`:'';
        return `<div class="order">${ico(o.k)}<div><b>${db[o.k]} ×${o.n*(World.count[o.k]||1)}</b>
-         <small>${done?'待收取':working?'制作中':'排队中'}${done?'':' <span data-deadline="'+o.end+'">'+Math.ceil((o.end-now)/1000)+' 秒</span>'}</small>${progress}</div>
+         <small${grades?' style="white-space:normal"':''}>${done?'待收取':working?'制作中':'排队中'}${grades?' · '+grades:done?'':' <span data-deadline="'+o.end+'">'+Math.ceil((o.end-now)/1000)+' 秒</span>'}</small>${progress}</div>
          ${btn(done?'收取':'取消',(done?'collect:':'cancelCraft:')+s.orders.indexOf(o),done?'chosen':'muted')}</div>`
      }).join('')}</div></div>`
  }
@@ -506,41 +599,60 @@ window.Interface=(g)=>{
    if(index!==undefined&&!orders.includes(s.orders[index]))return;
    craftReceipt='';
    if(index===undefined){
-     const collected=orders.filter(order=>order.end<=Date.now()&&g.resolveOrder(order));
-     if(collected.length>1)craftReceipt='已收取 '+collected.length+' 笔成品'
+     const receipts=[];
+     for(const order of orders)if(order.end<=Date.now()&&g.resolveOrder(order))receipts.push(craftReceipt);
+     if(receipts.length>1)craftReceipt=receipts.join('　')
    }else g.resolveOrder(s.orders[index],cancel);
    render()
  }
  function recipeNote(k){
+   if(k==='med')return '每罐 '+World.salve.capacity+' 点药量 · 每秒消耗 '+World.salve.rate+' 点 · 可分次涂抹';
+   if(World.isAccessory(k))return World.accessories[k].description;
+   if(Inventory.gearSlot(k))return '基础减伤 '+Inventory.spec[k].defense+' 点 · '+weaponInfo(k)+' · 重量 '+Inventory.kg(Inventory.spec[k].g)+' kg';
    const stats=weaponInfo(k);
    if(k==='collector')return '远征中按 F 采集，每次消耗 1 点耐久 · '+stats;
-   if(World.armory[k])return skills[k].effect+' · '+stats;
+   if(World.armory[k]||k==='sword')return stats;
    if(k==='manaPotion')return '恢复 '+World.mana.potion+' 点魔力';
-   if(World.potions.includes(k)||k==='poisonStoneArrow'||k==='poisonIronArrow')return skills[k].effect;
+   if(World.potions.includes(k))return skills[k].effect;
+   if(WeaponDamage.toxicArrow(k))return Inventory.spec[k].description;
    const use={
-     charcoal:'高炉冶炼精钢的燃料',iron:'用于锻造武器和制作弹药',steel:'用于锻造精钢长刀等武器',
+     charcoal:'高炉冶炼精钢的燃料',iron:'用于锻造武器和制作弹药',steel:'优先使用铁矿，缺少的部分用铁片等量补齐',
      stoneArrow:'弓弩用箭 · 伤害 +4',ironArrow:'优先于石箭使用 · 伤害 +10',fiber:'用于制作弓弦',
      powder:'用于制作弹丸和霰弹',ammo:'左轮、卡宾枪和步枪通用',shell:'霰弹枪专用 · 每发 5 颗弹丸',
-     book:'用于制作魔法书',castingUnit:'用于研究简易法杖',sword:AttackAnimations.describe(World.attacks.sword)
+     book:'用于制作魔法书',castingUnit:'用于研究简易法杖'
    };
    return [World.casters.includes(k)?'可在背包装配法术':use[k],stats].filter(Boolean).join(' · ')
+ }
+ function craftOdds(k){
+   const armour=Inventory.gearSlot(k),level=World.forgeLevel(s,k);
+   const odds=Inventory.qualityChances(level).map((p,i)=>{
+     const q=Inventory.qualities[i];
+     const piece=armour&&{k,quality:i};
+     const hint=piece?' title="减伤 '+Inventory.pieceDefense(piece)+' 点 · 耐久 '+Inventory.maxLife(piece)+'"':'';
+     return '<span style="color:'+q.color+'"'+hint+'>'+q.name+'<br>'+p+'%</span>'
+   }).join('');
+   const note=armour?'完工后可在制作队列查看每件防具的品质。':'每条附加属性有 '+Inventory.corrosionChance*100+'% 概率成为负值「腐蚀涂层」。';
+   return '<div class="accessory-odds"><small>配方 +'+level+' · 每件独立抽取品质</small><div class="forge-odds">'+odds+'</div><small>'+note+'</small></div>'
  }
  function production(){
    const station=workstation.kind;
    const plans=Object.keys(World.plans).filter(k=>World.recipeStation(k)===station);
+   if(station==='workshop')return '<div class="no-recipes">'+miniature(station)+'<strong>环境改造与塑造</strong>'+
+     '<p>在科技树解锁环境改造枪和建造锤的塑造功能。</p>'+row(btn('查看科技树','research:workshop','primary'))+'</div>';
    if(!plans.length)return emptyStation(station,'暂无可制作的物品');
    const ids=plans.filter(k=>!World.recipeLock(s,k));
    if(!ids.length){
+     if(station==='accessoryBench')return emptyAccessoryBench();
      return '<div class="no-recipes">'+miniature(station)+'<strong>还没有学会配方</strong>'+
        (station==='blastFurnace'?'<p>请在木屋科技树中解锁高炉。</p>':row(btn('去科技树学习','research:'+station,'primary')))+'</div>'
    }
-   if(!ids.includes(selectedPlan))selectedPlan=ids.find(k=>afford(World.plans[k]))||ids[0];
+   if(!ids.includes(selectedPlan))selectedPlan=ids.find(k=>maxCraft(k)>0)||ids[0];
    const orders=World.ordersAt(s,station),now=Date.now(),active=orders.find(o=>o.end>now);
    const duration=World.craftTime(s,selectedPlan),bonus=World.craftBonus(s);
    const busy=active?.k===selectedPlan,full=orders.length>=World.queueSize;
    if(active)craftTimer=setTimeout(()=>{Sound.play('craft');render()},Math.min(2147483647,active.end-now));
    const label=k=>db[k]+(World.count[k]?' ×'+World.count[k]:'');
-   const recipe=k=>`<button class="plan${afford(World.plans[k])?'':' short'}" data-go="craft:${k}"
+   const recipe=k=>`<button class="plan${maxCraft(k)?'':' short'}" data-go="craft:${k}"
      aria-pressed="${k===selectedPlan}">${ico(k)}<span>${itemText(k,label(k))}</span></button>`;
    const groups=new Map();
    for(const k of ids){
@@ -553,16 +665,34 @@ window.Interface=(g)=>{
    ).join('');
    const k=selectedPlan,limit=maxCraft(k);
    batches=Math.min(batches,Math.max(1,limit));
-   const cost=World.batchCost(k,batches),ready=afford(cost),note=recipeNote(k);
+   const cost=World.batchCost(k,batches),ready=batches<=limit,note=recipeNote(k);
    const missingParts=Object.keys(cost).filter(id=>World.partSources[id]&&World.available(s,id,materials())<cost[id]);
-   const output=(World.count[k]||1)*batches;
+   const output=(World.count[k]||1)*batches,assembly=Object.keys(cost).some(World.isAccessory);
    const needs=list(cost,id=>{
-     const n=World.available(s,id,materials());
-     return `<li class="${n<cost[id]?'missing':''}" title="随身 ${s.bag[id]||0} · 仓库 ${materials()[id]||0}">
-       ${ico(id)}<span>${db[id]}<b>${n} / ${cost[id]}</b></span></li>`
+     const n=ingredientCount(k,id),smelting=k==='steel'&&id==='ironOre';
+     const alt=id==='goldIngot'?World.available(s,'cursedGold',materials()):0;
+     let hint='随身 '+World.carriedMaterial(s,id)+' · 仓库 '+(materials()[id]||0),preview='';
+     if(alt)hint+=' · 可代用巫诅之金 '+alt;
+     if(smelting){
+       const ore=World.available(s,id,materials()),plates=n-ore;
+       hint='铁矿 '+ore+' · 铁片 '+plates+' · 优先消耗铁矿';
+       preview='<small>铁矿 '+ore+' · 铁片 '+plates+'</small>'
+     }
+     if(World.isAccessory(id)){
+       const used=World.assemblyInputs(s,id,cost[id]),grades={};
+       for(const {item,store} of used){
+         const q=Inventory.quality(id,item);
+         grades[item.quality]=(grades[item.quality]||0)+1;
+         hint+='\n'+[store?'仓库':'随身',q.name,...item.affixes.map(packUI.lineText)].join(' · ')
+       }
+       if(used.length)preview='<small>'+list(grades,i=>itemText(id,Inventory.qualities[i].name+' ×'+grades[i],{quality:+i})+' ')+'</small>';
+       else if(World.hasAccessory(s.pack,id))preview='<small>已佩戴，需先卸下</small>'
+     }
+     return `<li class="${n<cost[id]?'missing':''}" title="${esc(hint)}">
+       ${ico(id)}<span>${smelting?'铁矿或铁片':alt?'金锭或巫诅之金':id==='med'?'满罐药膏':db[id]}<b>${n} / ${cost[id]}</b>${preview}</span></li>`
    });
    const tool=station==='alchemy'?'elixir':station==='enchant'?'magicBook':'hammer';
-   return `<div class="workbench">
+   return `<div class="workbench${station==='accessoryBench'?' accessory-craft':''}">
      <div class="plan-list">${ids.length<=4?miniature(station==='smithy'?Buildings.smithyModel(World.knows(s,'furnace')):station):''}${recipes}</div>
      <section class="craft-detail" aria-busy="${busy}" style="--duration:${Math.max(900,Math.min(2100,duration))}ms">
        <div class="craft-stage" aria-hidden="true">
@@ -571,20 +701,26 @@ window.Interface=(g)=>{
        </div>
        <h2>${itemText(k,label(k))}</h2>
        ${packUI.weaponTags(k)}
+       ${packUI.damagePanel(k)}
        <p>随身 ${s.bag[k]||0}${note?' · '+note.split(' · ').map(part=>'<span>'+part+'</span>').join(' · '):''}</p>
-       <h3>所需材料</h3>
+       ${World.isAccessory(k)||Inventory.gearSlot(k)?craftOdds(k):''}
+       <h3>${assembly?'消耗饰品':'所需材料'}</h3>
        <ul>${needs}</ul>
+       ${cost.goldIngot?'<small class="part-source">受黄金诅咒的生物掉落巫诅之金。制作时优先按 1∶1 抵扣金锭。</small>':''}
        ${missingParts.length?'<small class="part-source">'+missingParts.map(id=>db[id]+'　'+World.partSources[id]).join('<br>')+'</small>':''}
        <div class="craft-controls">
          <div class="batch-picker">${btn('−','batches:less','',batches===1)}<b>${batches} 批</b>${btn('＋','batches:more','',batches>=limit)}${btn('最大','batches:max','muted',batches>=limit)}</div>
          ${btn(full?'队列已满':ready?'制作 ×'+output:'材料不足','make:'+k,'primary',full||!ready)}
        </div>
-       <small role="status">${craftReceipt?'<strong>✓ '+esc(craftReceipt)+'</strong>':(batches*duration/1000).toFixed(2)+' 秒'+(bonus?' · 制作速度 +'+bonus+'%':'')+' · 优先消耗随身材料，仓库补足'}</small>
+       <small role="status">${craftReceipt?'<strong>✓ '+esc(craftReceipt)+'</strong>':(batches*duration/1000).toFixed(2)+' 秒'+(bonus?' · 制作速度 +'+bonus+'%':'')+(assembly?' · 优先消耗低品质，已佩戴的饰品不参与':' · 优先消耗随身材料，仓库补足')}</small>
      </section>
    </div>${craftQueue(orders,now,bonus)}`
  }
  let marketTab='shelf',marketItem='',marketDay=0,marketFilter='',marketRank;
- const marketTabs={shelf:'今日货架',sell:'出售随身物品',quotes:'全部报价'};
+ const marketTabs={
+   market:{shelf:'今日货架',sell:'出售随身物品',quotes:'全部报价'},
+   armsMarket:{shelf:'第 '+World.currentStage+' 阶段 · 今日军备',sell:'出售装备'}
+ };
  const trend=change=>`<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'▲ +':change<0?'▼ ':'— '}${change}%</em>`;
  const forSale=(k,q)=>g.saleItems(k,q).reduce((sum,i)=>sum+i.n,0);
  function market(){
@@ -599,62 +735,76 @@ window.Interface=(g)=>{
      const state=!lot?'今日未到货':lot.left?'已上架':'已售罄';
      return `<span class="stock-effect">${e.name} · 每日 ${e.chance*100}%</span>${db[e.item]}${state}`
    }).join('<br>');
-   const goods=buying?lots:Object.keys(World.sell).filter(k=>all||s.bag[k]||k===marketItem).map(k=>({k,...World.quote(s,k)}));
-   const choices=goods.filter(({k})=>!all||db[k].includes(marketFilter));
+   const stockRule=arms?'每款装备 2～3 件，飞刀按组出售':'维修箱限购 2 只，其他每种 '+World.stockMultiplier+' 组';
+   const goods=buying?lots:Object.keys(World.sell).filter(k=>World.acceptsSale(station.kind,k)&&
+     (all||s.bag[k]||k===marketItem)).map(k=>({k,...World.quote(s,k)}));
+   const choices=goods.filter(({k})=>!all||db[k].includes(marketFilter)||
+     ('工艺品'.includes(marketFilter)&&World.collectibles.includes(k)));
    const selected=choices.find(item=>item.k===marketItem)||choices[0];
    marketItem=selected?.k||'';
    g.counter.item=marketItem;
-   const options=field?'<strong>远行物资商人</strong>':arms?'<strong>第 '+World.currentStage+' 阶段　今日军备</strong>':Object.entries(marketTabs).map(([id,label])=>
+   const salve=marketItem==='med',jars=salve&&!buying?g.saleItems('med'):[];
+   const bid=selected&&!buying?World.saleValue(selected.unit,jars[0]):null;
+   const options=field?'<strong>远行物资商人 · 每日 6 种</strong>':Object.entries(marketTabs[station.kind]).map(([id,label])=>
      `<button class="tab" aria-pressed="${id===marketTab}" data-go="trade:${id}">${label}</button>`).join('');
    const items=choices.map(({k,n,unit,change,price,left,quality})=>{
      const quantity=buying?' ×'+n:all?'':' ×'+(s.bag[k]||0);
-     const stock=buying?(left?arms?Inventory.quality(k,{quality}).name+' · 剩 '+left:'剩 '+left+' 组':'已售罄'):trend(change);
+     const stock=buying?(left?arms?Inventory.quality(k,{quality}).name+' · 剩 '+left:'剩 '+left+(k==='med'?' 罐':' 组'):'已售罄'):trend(change);
      return `<button class="plan lot${left===0?' short':''}" aria-pressed="${k===marketItem}" data-go="offer:${k}">
-       ${ico(k)}<span>${itemText(k,db[k]+quantity,arms?{quality}:undefined)}<small><b>${buying?price:unit} 金</b>　${stock}</small></span></button>`
+       ${ico(k)}<span>${itemText(k,db[k]+quantity,buying&&arms?{quality}:undefined)}<small><b>${buying?price:(k==='med'?'满罐 ':'')+unit} 金</b>　${stock}</small></span></button>`
    }).join('');
    const detail=()=>{
-     if(!selected)return '<p>'+(all?'没有匹配的物品。':'背包里没有物品，仓库存货请先取出。')+'</p>';
+     if(!selected)return '<p>'+(all?'没有匹配的物品。':arms?'背包里没有可出售的装备。':'背包里没有物品，仓库存货请先取出。')+'</p>';
      const {k,n,unit,change,price,left,limit,pressure,recent,sold}=selected;
+     const pieceUnit=salve?'罐':'件';
+     const saleUnit=salve?'罐':arms&&n===1?(World.diagrams.includes(k)?'张':'件'):'组';
      const worn=(s.bag[k]||0)-forSale(k);
-     const ranks=Inventory.spec[k].stage?[...new Set(g.saleItems(k).map(i=>Inventory.rank(k,i)))].sort():[];
+     const ranks=!buying&&Inventory.graded(k)?[...new Set(g.saleItems(k).map(i=>Inventory.rank(k,i)))].sort():[];
      if(!ranks.includes(marketRank))marketRank=ranks[0];
-     const count=forSale(k,marketRank),copy=arms?selected:marketRank==null||buying?null:{quality:marketRank};
+     const count=forSale(k,marketRank),copy=buying?(arms?selected:null):marketRank==null?null:g.saleItems(k,marketRank)[0];
      g.counter.color=Inventory.quality(k,copy)?.color;
-     const weapon=arms&&Inventory.spec[k].stage,life=weapon&&Inventory.maxLife(copy);
-     const base=k==='sword'?World.swordDamage:World.armory[k]?.damage;
-     const bonus=Inventory.damageBonus(copy),pellets=World.armory[k]?.pellets;
-     const damage=base?World.scaledDamage(base,bonus)+(pellets>1?' × '+pellets:''):'';
-     const info=weapon?Inventory.qualityLabel(k,copy)+'<br>基础伤害 '+damage+(bonus||!base?' (+'+bonus+'%)':'')+' · '+(life?'耐久 '+life:'一次性投掷'):'';
+     const weapon=copy&&World.weapons.includes(k),life=weapon&&Inventory.maxLife(copy);
+     const piece=!buying&&World.isAccessory(k)?copy:null;
+     const preview=piece?.affixes.length?'<small>下一件售出<br>'+piece.affixes.map(line=>
+       '<span style="color:'+(line.value<0?'#ff9d9d':'#b1d9c9')+'">'+esc(packUI.lineText(line))+'</span>').join('<br>')+'</small>':'';
+     const info=copy&&Inventory.gearSlot(k)?Inventory.qualityLabel(k,copy)+'<br>'+
+       (Inventory.durability(copy)?'减伤 '+Inventory.pieceDefense(copy)+' 点':'已损坏 · 减伤 0 点')+' · 耐久 '+Inventory.durability(copy)+'/'+Inventory.maxLife(copy):
+       weapon?Inventory.qualityLabel(k,copy)+' · '+(life?'耐久 '+(buying?'':Inventory.durability(copy)+'/')+life:'一次性投掷'):'';
      const needs=World.casters.includes(k)?['magicBook',...(k==='staff'?['staff']:[])].filter(id=>!World.knows(s,id)):[];
      const ammo=World.armory[k]?.ammo;
      const use=needs.length?'施法前需研究'+needs.map(id=>db[id]).join('、'):ammo?(ammo==='ammo'?'使用穿甲弹或简易弹丸':'使用'+db[ammo]):World.armory[k]?.branch==='弓弩'?'使用高爆箭、铁箭或石箭':'';
      const picker=!buying&&ranks.length?'<div class="row">'+ranks.map(q=>
        btn(itemText(k,Inventory.qualities[q].name+' ×'+forSale(k,q),{quality:q}),'saleRank:'+k+':'+q,marketRank===q?'primary':'')).join('')+'</div>':'';
      const target=k+(copy&&!buying?':'+marketRank:'');
-     const sale=count?btn('卖 1 件','sell:'+target,'primary',!g.has('market'))+
-       (count>1?btn((copy?'卖出同品质':'全卖')+' +'+World.cents(unit)*count/100,'sellAll:'+target,'',!g.has('market')):''):'';
+     const total=jars.length?jars.reduce((sum,i)=>sum+World.cents(World.saleValue(unit,i)),0):World.cents(unit)*count;
+     const sale=count?btn('卖 1 '+pieceUnit,'sell:'+target,'primary')+
+       (count>1?btn((copy?'卖出同品质':'全卖')+' +'+total/100,'sellAll:'+target):''):'';
+     const priceLabel=buying?'每'+saleUnit+'售价':salve?(jars.length?'这罐':'满罐')+'收购价':'单件收购价';
      return `<section class="trade-detail craft-detail">
        <div class="counter-icon">${ico(k)}</div>
        <h2>${itemText(k,db[k],copy)}${buying?' ×'+n:''}</h2>${picker}
        ${info?'<strong class="weapon-grade" style="color:'+g.counter.color+'">'+info+'</strong>':''}
-       ${arms||field||World.diagrams.includes(k)?'<p class="stock-description">'+esc(Inventory.spec[k].description)+'</p>':''}
+       ${weapon||WeaponDamage.toxicArrow(k)?packUI.damagePanel(k,copy):''}
+       ${preview}
+       ${salve&&jars.length?'<p>优先出售药量最少的一罐 · 药量 '+Inventory.durability(jars[0])+'/'+World.salve.capacity+'</p>':
+         salve||arms||field||World.diagrams.includes(k)||World.isAccessory(k)?'<p class="stock-description">'+esc(Inventory.spec[k].description)+'</p>':''}
        ${arms&&use?'<strong class="equipment-need">'+use+'</strong>':''}
-       <p>${buying?'今日余量 '+left+' / '+limit+' 组　随身 '+(s.bag[k]||0):'可出售 '+count+' 件'+(worn?'　已装备 '+worn+' 件':'')+'　今日已售 '+sold+' 件'}</p>
-       <div class="trade-price">${buying?'每组售价':'单件收购价'} <b>${buying?price:unit} 金币</b> ${trend(change)}</div>
-       <p>基准价 ${buying?(selected.base??World.shop[k].price):World.sell[k]} 金币${pressure?'　近三天售出 '+recent+' 件，压价 '+pressure+'%':''}</p>
-       <div class="row">${buying?btn(!left?'已售罄':s.coins<price?'金币不足':'购买 1 组','buy:'+k,'primary',!left||s.coins<price):
+       <p>${buying?'今日余量 '+left+' / '+limit+' '+saleUnit+'　随身 '+(s.bag[k]||0):'可出售 '+count+' '+pieceUnit+(worn?'　已装备 '+worn+' 件':'')+'　今日已售 '+sold+' '+pieceUnit}</p>
+       <div class="trade-price">${priceLabel} <b>${buying?price:bid} 金币</b> ${trend(change)}</div>
+       <p>${World.collectibles.includes(k)?'工艺品 · ':salve?'满罐':''}基准价 ${buying?(selected.base??World.shop[k].price):World.sell[k]} 金币${pressure?'　近三天售出 '+recent+' '+pieceUnit+'，压价 '+pressure+'%':''}</p>
+       <div class="row">${buying?btn(!left?'已售罄':s.coins<price?'金币不足':'购买 1 '+saleUnit,'buy:'+k,'primary',!left||s.coins<price):
          sale||'<small>'+(worn?'请先卸下装备或切换手持物品':'随身没有该物品')+'</small>'}</div>
        <small>${buying?(Inventory.spec[k].packType&&s.pack.type==='none'?'购入后直接穿戴':'每日零点换货，售罄后需等下次上架'):'今日收购价固定，售出越多，接下来三天价格越低'}</small>
      </section>`
    };
    return `<div class="trade-head"><div class="tabs">${options}</div><b>${chip('coin','',s.coins,' 金币')}</b></div>
      <div class="market"><section class="trade-stock">
-       ${all?'<input id="findQuote" type="search" aria-label="查找报价" placeholder="输入物品名" value="'+esc(marketFilter)+'">':''}
+       ${all?'<input id="findQuote" type="search" aria-label="查找报价" placeholder="输入物品名或工艺品" value="'+esc(marketFilter)+'">':''}
        <div class="lots">${items}</div>
-       ${buying?'<small>'+(stockNote||(arms||field?'每日零点换货 · 每种限购 '+World.stockMultiplier+' 组 · '+World.planChance*100+'% 概率上架图纸':herbalistName()+herbalistEffect))+'</small>':''}
+       ${buying?'<small>'+(stockNote||(arms||field?'每日零点换货 · '+stockRule+' · '+World.planChance*100+'% 概率上架图纸':herbalistName()+herbalistEffect))+'</small>':''}
      </section><div class="counter-pins">
        <button class="clerk-name" data-go="manageClerk" title="安排工作">值守　${esc(g.residentName(clerk.id))}</button>
-       ${selected?'<span class="price-tag">'+(buying&&!selected.left?'售罄':(buying?selected.price:selected.unit)+' 金')+'</span>':''}
+       ${selected?'<span class="price-tag">'+(buying&&!selected.left?'售罄':(buying?selected.price:bid)+' 金')+'</span>':''}
      </div><div class="offer-pane">${detail()}</div></div>`
  }
  ui.addEventListener('input',e=>{
@@ -664,12 +814,50 @@ window.Interface=(g)=>{
    render();$('findQuote').focus({preventScroll:true});$('findQuote').setSelectionRange(caret,caret);
    ui.querySelector('.lots').scrollTop=0
  });
- const shakeLevels=[0,30,60,100];
- function combatSettings(){
+ const shakeLevels=[0,30,60,100],volumeLevels=[0,25,50,75,100];
+ const volume=key=>volumeLevels.includes(s[key])?s[key]:100;
+ function applyVolumes(){
+   Sound.levels?.(volume('effectsVolume'),volume('musicVolume'))
+ }
+ applyVolumes();
+ function godButton(){
+   if(!g.canGodMode())return '';
+   return `<button class="god-switch" data-go="godMode" aria-label="上帝模式" aria-pressed="${g.godMode}" title="上帝模式 · F8">${ico('barrier')}上帝模式<b>${g.godMode?'开':'关'}</b><kbd>F8</kbd></button>`
+ }
+ function toggleGodMode(){
+   if(!g.canGodMode())return;
+   g.setGodMode(!g.godMode);
+   // Leave the character name field and its selection intact during setup.
+   for(const button of document.querySelectorAll('.god-switch')){
+     button.setAttribute('aria-pressed',String(g.godMode));
+     button.querySelector('b').textContent=g.godMode?'开':'关'
+   }
+   notice(g.godMode?'上帝模式已开启':'上帝模式已关闭',{barrier:null});
+   if(page==='settings'||page==='sail')render()
+ }
+ function saveSettings(){
+   const locked=saveLocked();
+   const source=g.profile?'岛屿和导入角色保存在当前账号。<strong id="saveStatus">'+esc(g.profile.message)+'</strong>':'游客自动保存到本机。';
+   return '<h2>岛屿存档</h2><p>'+source+' 导出的存档不含好友码和联机账户。</p>'+
+     row(btn('导出存档','save')+btn('导入存档','load','',locked)+btn('清空存档','clearSave','warn',locked))+
+     (locked?'<p>请先结束远征和联机，回到自己的岛屿后再导入或清空存档。</p>':'')
+ }
+ function settings(){
    const option=(label,go,on)=>`<button class="btn ${on?'chosen':''}" data-go="${go}" aria-pressed="${on}">${label}</button>`;
+   const volumeRow=(label,key)=>`<div role="group" aria-label="${label}"><strong>${label}</strong>${
+     row(volumeLevels.map(n=>option(n+'%',key+':'+n,volume(key)===n)).join(''))
+   }</div>`;
    const toggle=(label,key,on)=>`<div><strong>${label}</strong><button class="btn ${on?'chosen':''}" data-go="${key}" aria-label="${label} · ${on?'开':'关'}" aria-pressed="${on}">${on?'开启':'关闭'}</button></div>`;
-   return `<div class="preferences">
+   const offline=g.canGodMode()?`<h2>离线游玩</h2>
+     <div class="preferences"><div>
+       <strong>上帝模式　<kbd>F8</kbd></strong>
+       <button class="btn ${g.godMode?'chosen':''}" data-go="godMode" aria-label="上帝模式" aria-pressed="${g.godMode}">${g.godMode?'已开启':'已关闭'}</button>
+     </div></div>
+     <p>免疫伤害，生命、体力和魔力保持全满。可临时前往所有地图，重新打开游戏后自动关闭。</p>`:'';
+   return `${offline}${saveSettings()}<h2>画面与声音</h2><div class="preferences">
      ${toggle('音乐与音效','audio',!!s.audio)}
+     ${volumeRow('音效音量','effectsVolume')}
+     ${volumeRow('音乐音量','musicVolume')}
      ${toggle('动态光影','dynamicLighting',s.dynamicLighting!==false)}
      <div><strong>镜头距离</strong>${row(btn('−　缩小','out')+btn('＋　放大','in'))}</div>
      <div role="group" aria-label="命中镜头震动强度"><strong>命中镜头震动</strong>
@@ -678,8 +866,65 @@ window.Interface=(g)=>{
      ${toggle('减少闪光','reduceFlash',!!s.reduceFlash)}
    </div>`
  }
+ const chartSources=['落叶林场 · 索道值班室','风车农庄 · 泵站图纸室','白沙渔村 · 海图室']
+   .map(place=>'<span class="chart-source">'+place+'</span>').join('　');
+ let chartSelection;
+ function routeTree(){
+   const open=World.storyOpen(s),gold=open&&World.charted(s,'goldChart');
+   const total=Number(World.charted(s,'weatherLog'))+Number(World.charted(s,'portLog'));
+   const rows=4,nodes=[];
+   function documentNode(id,x,y,source){
+     const known=World.charted(s,id),count=World.available(s,id),locked=id==='goldChart'&&!open;
+     const ready=!known&&count>0&&!locked;
+     const state=known?'已收录':locked?'需先拼合航图':ready?'可提交':'待带回';
+     const action=known?'':`<div class="forge-action"><small>持有 ${count} / 1 · 优先使用背包，其次仓库</small>
+       ${btn('提交 ×1','chartRoute:'+id,'primary',!ready)}</div>`;
+     nodes.push({id,x,y,name:db[id],art:ico(id),state,known,ready,locked,
+       content:'<p>'+source+'</p><div class="forge-needs">'+(id==='goldChart'?'开通黄金乡航线':'白鸥号航图　'+total+' / 2')+'</div>'+action})
+   }
+   function island(id,icon,x,y){
+     const map=Maps.find(m=>m.id===id),reason=World.routeLock(map,s),known=!reason;
+     nodes.push({id,x,y,name:map.name,art:ico(icon),state:known?'已开通':'未开通',known,locked:!known,
+       content:`<p>${esc(reason||map.hint)}</p><div class="forge-action">${btn('查看航线','chartSail:'+id,'primary',!known)}</div>`})
+   }
+   documentNode('weatherLog',150,50,'雪松哨站 · 地下气象研究院<br>击败霜眼后搜查档案柜。');
+   documentNode('portLog',450,50,'青苔旧港 · 地下隔离中心<br>击败典狱长后搜查档案柜。');
+   nodes.push({id:'atlas',x:300,y:150,name:'白鸥号航图',art:ico('map'),known:open,locked:!open,state:open?'已拼合':total+' / 2',
+     content:'<p>'+(open?'两张图在灯下重合，铅笔线绕过风眼，分向三座岛。':'分别提交风暴档案和封存航线图，同时开通下方三条航线。')+'</p>'});
+   World.storyRoutes.forEach((id,i)=>island(id,['wood','seed','ship'][i],100+i*200,250));
+   documentNode('goldChart',150,350,'以下任一处可取得图纸<br>'+chartSources);
+   island('goldrealm','goldIngot',450,350);
+   const current=nodes.find(n=>n.id===chartSelection)||nodes.find(n=>n.ready)||nodes.find(n=>!n.known)||nodes[2];
+   chartSelection=current.id;
+   const cards=nodes.map(n=>treeButton({...n,rows,selected:n===current,action:'routeNode:'+n.id})).join('');
+   const paths=treePath('M150 50V100H300V150',World.charted(s,'weatherLog'))+
+     treePath('M450 50V100H300V150',World.charted(s,'portLog'))+
+     treePath('M300 150V250M100 250V200H500V250',open)+
+     treePath('M100 250V300H500V250M300 250V300M150 300V350',open)+treePath('M150 350H450',gold);
+   return treeView({heading:'<strong>消失的航线</strong>',count:'已收录 '+World.routeItems.filter(id=>World.charted(s,id)).length+' / '+World.routeItems.length,
+     rows,paths,cards,wide:true,legend:['✓ 已开通或收录','＋ 可提交','· 待带回',ico('lock')+' 前置未满足'],
+     hint:g.peer?'联机出航需要双方各自在家园开通航线。':'资料可分次提交。选中已开通的岛屿可查看航线。',
+     detail:treeDetails(current.art,current.name,current.state,current.content)})
+ }
+ function routeList(){
+   const stages=new Map();
+   Maps.forEach((map,n)=>{
+     const stage=map.stage??1;
+     if(!stages.has(stage))stages.set(stage,[]);
+     const cleared=s.cleared.includes(map.id)?'<span aria-label="已撤离">✓</span>':'';
+     const locked=g.routeAccess(map).lock;
+     stages.get(stage).push(`<button class="tab${map.id==='goldrealm'?' gold-route':''}" data-go="destination:${n}" aria-pressed="${n===destination}">${locked?ico('lock'):''}${esc(map.name)}${cleared}</button>`)
+   });
+   return [...stages].map(([stage,buttons])=>`<div class="route-stage" role="group" aria-label="阶段 ${stage}">
+     <b aria-hidden="true">阶段 ${stage}</b><div>${buttons.join('')}</div></div>`).join('')
+ }
+ function tideAdvisory(map,sky){
+   if(!sky.tideId)return '';
+   return map.stage>=2?'蓝雨里，提防缝脊猎犬、肉蕊花和抱臂巨躯。':'蓝雨里，提防幽帆鳐、鸣灯水母和裂潮螯。'
+ }
  function voyage(){
    const m=Maps[destination],a=World.armory[s.weapon],i=Inventory.equipped(g.pack(),s.weapon,s.weaponId);
+   const {lock,temporary}=g.routeAccess(m);
    const key=g.needsHerbalist()&&m.objects.find(o=>o.keyNpc==='herbalist');
    const life=Inventory.maxLife(i);
    const amount=life?' · 耐久 '+Inventory.durability(i)+'/'+life:World.isKnife(s.weapon)?' ×'+s.bag[s.weapon]:'';
@@ -687,22 +932,27 @@ window.Interface=(g)=>{
    const arrowCount=World.arrowOrder.reduce((n,k)=>n+(s.bag[k]||0),0);
    const arrows=a?.branch==='弓弩'?World.arrowOrder.filter(k=>s.bag[k]||k==='ironArrow'||k==='stoneArrow').map(k=>db[k]+' ×'+(s.bag[k]||0)).join('　')+
      (arrowCount<a.pellets?'　<strong>需要 '+a.pellets+' 支箭，无法射击</strong>':''):'';
-   const routes=Maps.map((map,n)=>`<button class="tab" data-go="destination:${n}" aria-pressed="${n===destination}">${esc(map.name)}${s.cleared.includes(map.id)?' ✓':''}</button>`).join('');
+   const {hp,damage}=Combat.stageStats(m.stage);
+   const forecast=World.weather(g.s,m);
+   const threat=m.stage>1?`<div class="route-threat">敌人生命 +${Math.round(100*(hp-1))}%　伤害 +${Math.round(100*(damage-1))}%</div>`:'';
    return `<div class="chart-room">
-     <section class="chart"><div class="tabs" role="group" aria-label="目的地">${routes}</div>
+     <section class="chart"><div class="routes" role="group" aria-label="目的地">${routeList()}</div>
        <canvas data-preview="${destination}" width="480" height="400" aria-label="${esc(m.name)}地形"></canvas>
-       <small>${m.w} × ${m.h} 格　·　北朝上</small>
+       <small>${m.w} × ${m.h} 格　·　北朝上　·　当地天气 <b id="destinationWeather">${forecast.name}</b><span id="destinationTide">${tideAdvisory(m,forecast)}</span></small>
      </section>
      <section class="briefing">
-       <h2>${esc(m.name)}</h2><p>${esc(m.subtitle)}</p><p>${esc(m.hint)}</p>
+       <h2>${esc(m.name)}</h2>${threat}<p>${esc(m.subtitle)}</p>
+       ${lock?`<div class="gold-route-hint"><strong>${ico('tower')}${lock}</strong>
+         <p>${m.id==='goldrealm'&&World.storyOpen(s)?'图纸任选一处取得，带回后在灯塔提交。<br>'+chartSources:'雪松哨站 · 霜眼守卫的风暴档案<br>青苔旧港 · 典狱长封存的航线图'}</p></div>`:'<p>'+esc(m.hint)+'</p>'}${m.id==='goldrealm'&&!lock?'<p class="gold-warning">黄金诅咒 · 每层降低 2% 攻速和移速，上限 20 层。返航后解除。</p>':''}
         ${key?'<p><strong>关键 NPC · '+herbalistName()+'</strong>　曙光港西侧（'+key.x+'，'+key.z+'），必定出现。'+herbalistEffect+'</p>':''}
        <div class="sail-loadout">
          <button data-go="bag">${ico(s.weapon)}${itemText(s.weapon,db[s.weapon],i)}${amount} ${ico('med')}药膏 ×${s.bag.med||0}<small>调整装备 ›</small></button>
          ${ammo||arrows?'<div>'+ (ammo||arrows)+'</div>':''}
           <div>${btn(ico('people')+'通常 NPC · '+(s.queue.length?esc(g.residentName(s.queue[0])):'无人')+' ›','friends')}${btn('联机好友 ›','net')}</div>
        </div>
-       ${btn(ico('ship')+(g.peer?'双人出航':'独自出航'),'go:'+destination,'primary depart',g.peer&&!g.coop)}
-       <small>撤离需在绿圈按 F 坚守 2.5 秒。失败或放弃将失去全部携带物品，包括随身栏、背包和护具。${g.peer?'双人需一同到达，双方都能获得本局搜获。':''}</small>
+       ${btn(lock?ico('lock')+'航线未开通':ico('ship')+(temporary?'临时出航 · 免解锁':g.peer?'双人出航':'独自出航'),'go:'+destination,'primary depart',!!lock||g.peer&&!g.coop)}
+       ${g.canTravelAll()&&m.basement?row(btn(ico('lift')+'直达'+esc(m.basement.name),'below:'+destination)):''}
+       <small>绿圈内按 F 坚守 2.5 秒撤离。失败或放弃会失去全部随身物品、背包、护具和饰品。${g.peer?'双人需一同到达，双方都能获得本局搜获。':''}</small>
      </section></div>`
  }
  function atlas(r){
@@ -715,14 +965,64 @@ window.Interface=(g)=>{
      ${r?'<p>'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>搜查警戒物资会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':!g.guest?row(btn('选择航线','sail','primary')+btn('岛屿管理','house')):''}
      </section></div>`
  }
+ // Use the same paper and marginalia in the field and in the memoir.
+ // Resolve saved IDs against the current maps, never reveal undiscovered entries.
+ let reading;
+ const paperMark={letter:'信',ledger:'簿',notice:'告'};
+ function paperBody(text){
+   if(!text.includes('\t'))return '<div class="paper-text">'+esc(text)+'</div>';
+   const [head,...rows]=text.split('\n').map(line=>line.split('\t'));
+   return '<table><thead><tr>'+head.map(label=>'<th scope="col">'+esc(label)+'</th>').join('')+
+     '</tr></thead><tbody>'+rows.map(cells=>'<tr>'+cells.map(value=>'<td>'+esc(value)+'</td>').join('')+
+       '</tr>').join('')+'</tbody></table>'
+ }
+ function paperSheet({form,place,name,text,note}){
+   return `<article class="paper-sheet ${form}">
+     <div class="paper-source"><i aria-hidden="true">${paperMark[form]}</i>${esc(place)}</div>
+     <h2>${esc(name)}</h2>
+     ${paperBody(text)}
+     ${note?'<div class="paper-note">'+esc(note)+'</div>':''}
+   </article>`
+ }
+ function paperIndex(){
+   const groups=[];
+   function add(name,papers){
+     const pages=papers?.filter(o=>World.hasReadPaper(s,o));
+     if(pages?.length)groups.push({name,pages})
+   }
+   add('潮生岛',World.homePapers);
+   for(const m of window.Maps||[]){
+     add(m.name,m.papers);
+     if(m.basement)add(m.basement.name,m.basement.papers)
+   }
+   return groups
+ }
+ function folio(){
+   const groups=paperIndex(),pages=groups.flatMap(group=>group.pages);
+   if(!pages.length)return `<div class="memoir-empty">${ico('memoir')}<strong>还没有收录纸页</strong>
+     <p>靠近闪着微光的信件、账册或告示，按 <kbd>F</kbd> 阅读。<br>读过的纸页会收进这本回忆录。</p></div>`;
+   const current=pages.find(p=>p.id===reading?.id)||pages.find(p=>p.id===s.readPapers.at(-1))||pages[0];
+   const i=pages.indexOf(current);
+   const entries=groups.map(({name,pages})=>`<div class="paper-group"><h2>${esc(name)}</h2>${pages.map(p=>
+     `<button data-go="reread:${esc(p.id)}" aria-current="${p===current}"><i>${paperMark[p.form]}</i>${esc(p.name)}</button>`).join('')}</div>`).join('');
+   const turn=(label,p)=>btn(label,p?'reread:'+p.id:'','',!p);
+   return `<div class="memoir">
+     <nav aria-label="回忆录目录">${entries}</nav>
+     <div class="memoir-page" aria-live="polite">${paperSheet(current)}
+       <div class="paper-actions">${turn('‹ 上一篇',pages[i-1])}<small>第 ${i+1} / ${pages.length} 篇</small>${turn('下一篇 ›',pages[i+1])}</div>
+     </div></div>`
+ }
  function content(){
+   if(page==='paper')return paperSheet(reading)+`<div class="paper-actions">
+     ${btn(ico('memoir')+'已收入回忆录 ›','folio')}${btn('<kbd>F</kbd> 收好','close','primary')}</div>`;
+   if(page==='folio')return folio();
    if(page==='quests')return journal.content();
    if(page==='phone')return telephone.screen();
    if(page==='calling')return telephone.conversation();
    const scene=story?.content(page);
    if(scene!==undefined)return scene;
    if(Object.hasOwn(trees,page))return research();
-   const r=g.run,locked=g.guest||!!r;
+   const r=g.run;
    switch(page){
      case 'market':return market();
      case 'search':return packUI.search();
@@ -730,45 +1030,57 @@ window.Interface=(g)=>{
      case 'house':return manageIsland();
      case 'craft':return production();
      case 'skins':case 'friends':case 'newLook':return roster.content(page);
+     case 'tower':return routeTree();
      case 'sail':return voyage();
      case 'map':return atlas(r);
      case 'journal':return (s.log.length?'<h2>最近航行</h2>'+s.log.slice(0,4).map(a=>'<p>'+esc(a.map)+' · '+esc(a.reason)+(!a.success?' · 遗失 '+Object.values(a.loot).reduce((n,x)=>n+x,0)+' 件':'')+(a.friend?' · '+esc(a.friend)+' 成为岛民':'')+'</p>').join(''):'')+
-       '<h2>行动记录</h2>'+(recent.map(t=>'<p>'+esc(t)+'</p>').join('')||'<p>还没有行动记录。收获、建造或出航后可以在这里回看。</p>');
-     case 'help':return (r?'<p><strong>'+esc(g.w.map.name)+'</strong>　'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>搜查警戒物资会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':'')+
+       '<h2>行动记录</h2>'+(recent.map(t=>'<p>'+esc(t).replaceAll('\n','<br>')+'</p>').join('')||'<p>还没有行动记录。收获、建造或出航后可以在这里回看。</p>');
+     case 'help':return '<p><strong>纸质文件</strong>　靠近闪着微光的信件、账册和告示，按 F 阅读，再按 F 收好。纸页不占背包，可在「回忆录」里按地点重读。</p>'+(r?'<p><strong>'+esc(g.w.map.name)+'</strong>　'+(g.w.map.report?'<strong>'+esc(g.w.map.report)+'</strong><br>搜查警戒物资会惊动附近机械。<br>':'')+esc(g.w.map.hint)+'</p>':'')+
        `<h2>常用操作</h2>
        <div class="guide-keys"><span><kbd>WASD</kbd> 移动</span><span><kbd>Shift</kbd> 翻滚</span><span><kbd>空格</kbd> 跳跃</span><span><kbd>F</kbd> 互动</span></div>
        <div class="guide"><details name="guide"><summary>${ico('map')}移动、视角与导航</summary>
+       <p><strong>队伍聊天</strong>　联机后按 Enter 或点左下角「聊天」，再按 Enter 发送，按 Esc 取消。家园和远征共用聊天记录，退出房间后清空。打字时游戏照常进行。</p>
        <p><strong>视角</strong>　移动鼠标让角色转向，WASD 可横移、后退。按住 Q 向左、E 向右缓慢旋转，松开即停。附近有多个 F 交互目标时，滚轮切换目标，按住 Ctrl 滚轮缩放。其他时候直接滚轮缩放。联机时各自控制视角。</p>
        <p><strong>任务和教学</strong>　按 L 打开任务册，追踪目标或领取奖励。地图上的红旗指向当前目标。跟着金框和挚友的提示操作，点 × 跳过当前提示，也可随时关闭「教学提示」。按 P 使用海岛电话，接听和回拨都不影响任务进度。</p>
-       <p><strong>导航</strong>　远征时按 Tab 查看北朝上的全图或周边。沿路灯可走过山口，科考站可直接从南门走入，靠近仪器和物资按 F。被山峰挡住时，按 Q 或 E 转动镜头。</p>
+       <p><strong>航线</strong>　在家园按 M 选岛。在家园灯塔按 F，提交风暴档案和封存航线图，开通第二阶段的三座剧情岛。离线上帝模式可临时前往全部地图。✓ 表示已从该岛成功撤离。阶段越高，敌人的生命和伤害越高。每次出航随机开放一条临时通路，并标出两处额外物资。</p>
+       <p><strong>导航</strong>　远征时按 Tab 查看北朝上的全图或周边。沿石阶和斜坡上下高地，到海边绿圈撤离。科考站可从南门走入，靠近仪器和物资按 F。被山峰挡住时，按 Q 或 E 转动镜头。</p>
        <p><strong>科考站</strong>　红顶测气象，碟形天线接收短波，蓝色拱顶存放冰芯，十字屋顶提供医疗物资，风机下能找到零件。温度、风速和气压分别以 °C、m/s 和 hPa 计。打开行动记录可回看观测值、物资和电台线索。</p>
        <p><strong>移动</strong>　按任一 Shift 沿移动方向翻滚，原地时向面朝的方向翻滚。每次消耗 32 体力，翻滚期间短暂无敌。按空格跳上家园的一格台阶。</p>
        </details><details name="guide"><summary>${ico('bag')}背包与快捷栏</summary>
-       <p><strong>背包</strong>　B 或头像打开个人页。点物品查看详情，再点空格放下。点「移动」可收起浮窗，也可以直接拖动。R 旋转，拆分后选空格，拖到同类物品上可合并。负重上限 30 kg，换包时物品自动转入新包，放不下或超重时无法更换。旧空包优先收入新包，空间或剩余负重不足时留在脚边。空包占 4～8 格，可放进背包、仓库或其他容器。装有物品时须先清空才能收纳。卸下后保留六格随身栏，背包和包内物资留在脚边。靠近按 F 存取、捡起或换上。头盔和盔甲卸下时若放不下，也会掉在脚边。</p>
-       <p><strong>装备</strong>　点击模型可转身。左侧可穿戴头盔、盔甲和背包，饰品位暂未开放。回岛后点击「外观」换装。</p>
+       <p><strong>背包</strong>　B 或头像打开个人页。点物品查看详情，再点空格放下。把整组物品拖到另一件上，放得下就能互换位置。能堆叠的物品会优先合并。点「移动」收起浮窗，按 R 旋转，拆分后选空格放下。负重上限 30 kg，换包时物品自动转入新包，放不下或超重时无法更换。旧空包优先收入新包，空间或剩余负重不足时留在脚边。空包占 4～8 格，可放进背包、仓库或其他容器。装有物品时须先清空才能收纳。卸下后保留六格随身栏，背包和包内物资留在脚边。靠近按 F 存取、捡起或换上。头盔和盔甲卸下时若放不下，也会掉在脚边。</p>
+       <p><strong>装备</strong>　点击模型可转身。左侧可穿戴头盔、盔甲和背包。饰品栏可穿戴 6 件不同的饰品，同名只能装备一件。回岛后点击「外观」换装。</p>
+       <p><strong>黄金乡</strong>　在落叶林场索道值班室、风车农庄泵站图纸室或白沙渔村海图室搜查档案柜，带回一张航线图纸交给家园灯塔，即可开通这条支线。受黄金诅咒的生物每层降低 2% 攻速和移速，最高 20 层，死亡时掉落巫诅之金。它可以等量替代金锭。搜查黄金卿遗骸可取得黄金国永生药。</p>
+       <p><strong>饰品装配桌</strong>　岛屿 1 级后在木屋科技树解锁，用建造锤在「生产」中建造。远征可搜到饰品成品或图纸，贸易站偶尔出售图纸。成品可以直接穿戴，使用图纸才会学会配方。装配桌的科技树可强化配方，最高 +20。</p>
+       <p><strong>饰品品质</strong>　固有效果不随品质变化。白、绿、蓝、紫、金分别有 ${Inventory.affixCount.join('、')} 条随机附加属性。每条有 ${Inventory.corrosionChance*100}% 概率变成负值，称为「腐蚀涂层」。传说饰品随机翻倍一条，包括负值。</p>
        <p><strong>出征物品</strong>　按 B，将任意道具或武器拖入出征格，也可先选物品再点格子。右键或连点同格清除。点「清空」或按空格对应的快捷键可切换空手，靠近敌人用左键或 J 出拳。岛上点「全部出征格」可提前配置。</p>
        <p>出征格初始为空，1、2、3、4 在家园和远征时共用。快捷栏用一个拳头代表空位，按任一空位对应的键都能切换空手。每种物品只能绑定一格，重新绑定会清空原格。${keyFor('hammer')} 建造，V 管理岛屿，C 换装，N 联机，Tab 查看区域。</p>
        <p><strong>快速转移</strong>　容器和仓库两侧都有「一键转移」和「一键堆叠」。在「取到背包」或「存入容器」下选择操作。转移会先合并同类物品，再用空格。堆叠只补对面已有的物品堆。批量存入包括随身栏，保留手持武器和穿戴装备。空间或负重不足时，剩余物品留在原处。</p>
        <p><strong>单组操作</strong>　按住 Shift 左键点击物品可快速存取，装备页在背包与随身栏之间转移。容器两侧的物品都能点「丢下」，按选定数量放在脚边。</p>
        <p><strong>木屋</strong>　靠近木屋按 F，或按 V。在「管理」中给已入住居民分配种地、制作或贸易岗位。${farmHelp}每安排 1 人制作，所有设施的制作速度提高 ${World.craftBonusPerWorker}%。切换到「科技树」，点左侧等级扩建岛屿，点右侧设施查看解锁消耗。除木屋外，每种建造项目都要先在这里解锁。</p>
-       <p><strong>连续建造</strong>　按 ${keyFor('hammer')} 选中建造锤，在快捷栏上方选分类和物品。点击带锁的项目可查看木屋科技树。数字是随身和仓库材料合计可建的数量。每点一次空地建一件，点「返回」换分类，右键、Esc 或点「×」收锤。搬迁已有设施按 ${keyFor('carry')}，拆除自建设施按 ${keyFor('pick')} 后点击，可取回全部材料。</p>
+      <p><strong>连续建造</strong>　按 ${keyFor('hammer')} 选中建造锤，在快捷栏上方选分类和物品。点击带锁的项目可查看木屋科技树。数字是随身和仓库材料合计可建的数量。按 R 或点「旋转」顺时针转 90°，每点一次空地按当前朝向建一件。点「返回」换分类，右键、Esc 或点「×」收锤。搬迁已有设施按 ${keyFor('carry')}，拆除自建设施按 ${keyFor('pick')} 后点击，可取回全部材料。</p>
        <p>在围墙上留一格装门，靠近按 F 开关。开门后圈内仍算室内。清理菜田南边的苹果树与石块可腾出枪械厂的空地。</p>
        <p><strong>仓库</strong>　在木屋科技树中解锁后，按 ${keyFor('hammer')} 建造，每座 120 格。同高度共边的仓库相连，靠近任一座按 F 打开整组。可直接换上仓库中的空包。按 ${keyFor('carry')} 搬迁时物品随仓库移动，清空后可拆除。建造、种植和制作会从已建仓库补足材料。</p>
        <p><strong>道具</strong>　白色普通、绿色优良、蓝色稀有、紫色史诗、金色传说。在背包中选中物品查看模型，选择数量后可丢下。靠近一组地面物品按 F 直接拾取，多组时打开「附近物资」，取走最后一组后自动关闭。地上的背包和残骸可单独打开。</p>
        <p><strong>工艺品</strong>　把描金瓷瓶、翡翠鲸雕或鎏金怀表放进出征格，按对应快捷键或点快捷栏选中。在自己的岛上，左键点空地摆放，按 ${keyFor('carry')} 搬运，靠近按 F 收回。也可在背包中点「放置」。远征时只能丢下，左键仍可攻击。选中后右键丢下 1 件。家园中可连续放置同类物品，直到用完、按 Esc 或切换工具。触屏点空地摆放，点快捷栏上方的「丢下 ×1」或「取消」操作。</p>
        </details><details name="guide"><summary>${ico('search')}搜刮、贸易与科技</summary>
-       <p><strong>搜刮</strong>　按 F 打开容器，物品依次显现，已显现的可以立即拿走。点选容器里的物品，可直接穿戴护具、换包、使用药品或取出并手持武器。容器、随身栏和背包可双向拖动，放到同类物品上可堆叠，也可以先选数量再点目标格。未取走的物品留在原处。</p>
-       <p><strong>科技与制作</strong>　按 ${keyFor('hammer')} 选择建造，靠近铁匠铺、枪械厂、炼药桌或附魔台按 F。「科技树」显示已学和下一步可研究的节点。选中配方，用「−」「＋」或「最大」设定批数，按「制作」扣料排队。同类设施共用队列，离开后继续制作。未完成可取消退料，完成后点「收取」或「全部收取」，背包装不下的成品会保留。</p>
+       <p><strong>远征安全</strong>　查看背包、搜刮或阅读时，敌人仍会攻击。被击中时会自动关闭页面，即使护盾挡住了伤害。</p>
+     <p><strong>搜刮</strong>　按 F 打开容器，物品依次显现，已显现的可以立即拿走。点选容器里的物品，可直接穿戴护具、换包、使用药品或取出并手持武器。容器、随身栏和背包可双向拖动，放到同类物品上可堆叠，也可以先选数量再点目标格。未取走的物品留在原处。</p>
+       <p><strong>科技与制作</strong>　按 ${keyFor('hammer')} 选择建造，靠近铁匠铺、枪械厂、炼药桌、附魔台或饰品装配桌按 F。「科技树」显示已学和下一步可研究的节点。选中配方，用「−」「＋」或「最大」设定批数，按「制作」扣料排队。同类设施共用队列，离开后继续制作。未完成可取消退料，完成后点「收取」或「全部收取」，背包装不下的成品会保留。</p>
        <p><strong>贸易站</strong>　每座站各需一名居民值守。靠近空岗按 F 安排工作，营业时按 F 选择「交易」查看柜台，点击姓名牌可以换岗。普通贸易站每天零点轮换 4～6 种限量商品。背包详情和「全部报价」显示单件收购价，涨跌幅以基准价为参照。当天价格固定，卖出的数量会影响接下来三天的行情。手持和穿戴中的装备需先卸下。</p>
        </details><details name="guide"><summary>${ico('sword')}武器、法术与远征</summary>
        <p><strong>远征失败</strong>　死亡或放弃将失去全部携带物品、背包本体与穿戴装备。仓库、金币和已学科技保留。双人倒地可按 F 救援，全队倒下才结算。</p>
        <p><strong>断线重连</strong>　行动暂停 3 分钟，使用原浏览器打开相同地址可继续。超时按放弃处理。访客放弃后岛主可继续，岛主放弃则双方失败。</p>
-       <p><strong>武器贸易站</strong>　岛屿升至 1 级后，在木屋科技树依次解锁贸易站和武器贸易站。每座武器站每天零点独立抽取当前阶段的 4 种武器、1 件护具和 1 个背包，每种限购 ${World.stockMultiplier} 组。购买时保留展示品质，配方仍需另行学习。同款传说武器的买价为普通的 20 倍，出售时各品质同价。</p>
-       <p><strong>远行物资站</strong>　解锁贸易站后可研究。安排居民值守，每日供应药品、特殊弹药、维修箱、信号弹、应急撤离信标和物资回收气球。远征时在背包使用。室外选中战利品可用气球送回最多 3 件，阵亡后仍能取回。</p>
+       <p><strong>武器贸易站</strong>　岛屿升至 1 级后，在木屋科技树依次解锁贸易站和武器贸易站。每座武器站每天零点独立抽取当前阶段的 4 种武器、1 件护具和 1 个背包，铁制和精钢防具也有机会出现。可在「出售装备」卖出闲置的武器、护具和背包。每款装备每天有 2～3 件，飞刀为 2～3 组，每组 6 把。购买时保留展示品质，配方仍需另行学习。同款传说武器或防具的买价为普通的 20 倍，出售时各品质同价。</p>
+       <p><strong>药膏</strong>　按 H 优先使用药量最少的一罐，也可在背包或容器中选一罐涂抹。每罐 ${World.salve.capacity} 点药量，每秒消耗 ${World.salve.rate} 点，剩余药膏可下次再用。在炼药桌用心心草和棉花制作。</p>
+       <p><strong>用药和维修</strong>　期间可半速移动，不能攻击、跳跃或翻滚。按 Esc 或点击进度条可停止，受击也会中断。药水和急救包开封即消耗。打开背包或容器时战斗照常进行。</p>
+       <p><strong>装备维修</strong>　在背包中选择维修箱，修理手持武器、已戴头盔或身穿盔甲。头盔每次受击损耗 1 点，盔甲损耗 2 点，耐久耗尽时失去防护，修好后恢复。</p>
+       <p><strong>远行物资站</strong>　解锁贸易站后可研究。安排居民值守，每天零点从 11 种物资中抽取 6 种。三款维修箱各限购 2 只，在家园和远征中都能用。每只自带 100 点耐久，装备品质越高，转化率越低。室外选中战利品可用气球送回最多 3 件，阵亡后仍能取回。</p>
+       <p><strong>防具品质</strong>　铁匠铺每件防具单独抽取品质，完工后在制作队列揭晓。防具品质影响耐久上限和减伤。稀有、史诗防具每击多减 1 点，传说多减 2 点。每张配方可在铁匠铺的「防具」页单独强化。</p>
        <p><strong>武器阶段与品质</strong>　阶段决定怪物掉落的武器范围。制作和搜获的每件武器独立抽取品质，飞刀每批共用一个品质。学习配方后可在对应科技树花金币强化 20 次。制作与购买最高为金色。配方传说概率从 0% 提升至 30%。各档依次为掉落与进货概率、基础伤害加成、耐久上限加成。${Inventory.qualities.slice(0,Inventory.gold+1).map(q=>'<br><span style="color:'+q.color+'">'+q.name+'</span>　'+q.chance+'%　+'+q.damage+'%　+'+q.life+'%').join('')}</p>
+       <p><strong>武器伤害</strong>　背包显示当前装备和弹药下的伤害，已计入品质、臂力和饰品加成。物理伤害与对应的近战或远程加成相加。法术伤害影响攻击法术和召唤物。毒伤属于炼金伤害，按整段计算，重复中毒只刷新时间。穿甲、叠层和对中毒目标增伤等效果在命中时判定，敌人的护甲会影响最终伤害。</p>
        <p><strong>家园练习</strong>　在背包选武器，点「手持」。用左键瞄准或按 J 试招，触屏可点攻击键。练习保留体力和魔力消耗，不扣弹药、飞刀和耐久，不伤害岛民或建筑。按 F 或右键与附近目标互动。</p>
        <p><strong>远征武器耐久</strong>　同种武器可以重复制作，每把单独计算耐久。在背包中点选想用的那一把，再选「手持」。近战每次挥击命中、远程每次发射或成功施法消耗 1 点耐久。耐久耗尽时武器损毁，优先换上同类备用武器，其次是短剑或空手。飞刀每次投出消耗 1 把。</p>
-       <p><strong>远征装备</strong>　铁匠铺可从冶铁升级或石箭起步。弓弩每射出一支箭就消耗一支，依次使用高爆箭、淬毒铁箭、淬毒石箭、铁箭和石箭。齐射可混用铁箭和石箭，箭数不足时无法射击。怪物有极低概率掉落第一阶段武器，包括隐藏武器。拿到武器本体不会解锁配方。霜眼和典狱长有小概率掉落武器或弹药图纸。三类贸易站每天各有 ${World.planChance*100}% 概率额外上架一张图纸。可在背包、仓库或远征容器中使用 1 张图纸，立即显示并解锁对应节点。法术卷轴需回岛使用。按自己设置的快捷键切换武器或饮用药水。枪械连射会偏移，停火可恢复。学会魔法书后自带星辉弹，还能在附魔台研究火球术。其余法术只能用卷轴学习。学会法术后，在背包选中魔法书或简易法杖即可装配。按 T 切换法术，左键或 J 施法。</p>
+       <p><strong>远征装备</strong>　铁匠铺可从冶铁升级或石箭起步。弓弩每射出一支箭就消耗一支，依次使用高爆箭、淬毒铁箭、淬毒石箭、铁箭和石箭。齐射可混用铁箭和石箭，箭数不足时无法射击。怪物有极低概率掉落第一阶段武器或饰品，包括隐藏装备。拿到成品不会解锁配方。霜眼和典狱长有小概率掉落武器或弹药图纸。三类贸易站每天各有 ${World.planChance*100}% 概率额外上架一张武器、弹药或饰品图纸。可在背包、仓库或远征容器中使用 1 张图纸，立即显示并解锁对应节点。法术卷轴需回岛使用。按自己设置的快捷键切换武器或饮用药水。枪械连射会偏移，停火可恢复。学会魔法书后自带星辉弹，还能在附魔台研究火球术。其余法术只能用卷轴学习。学会法术后，在背包选中魔法书或简易法杖即可装配。按 T 切换法术，左键或 J 施法。</p>
        <p><strong>火器</strong>　从雪松哨站护送${herbalistName()}回岛。${herbalistEffect}岛屿 1 级后，在木屋科技树用《${db.blueprint}》解锁枪械厂，建好后靠近按 F 研究和制作火药、弹药与枪械。收获硝磺后可学习火药。学会火药并在铁匠铺完成冶铁升级后可研究简易弹丸，再学习左轮或卡宾枪。</p>
        <p><strong>出击</strong>　M 选图。左键瞄准攻击，J 自动锁敌。短剑每次向前挥砍。近战武器可连按或按住打出整套动作。精钢长刀依次使出横劈、竖劈、回旋劈。H 用药，靠近绿圈按 F 撤离，队友倒地时靠近按 F 救援。</p>
        <p><strong>${db.anchor}</strong>　${skills.anchor.effect}每次掷出消耗 1 点耐久，撤离前记得捡回。</p>
@@ -776,27 +1088,39 @@ window.Interface=(g)=>{
        </details><details name="guide"><summary>${ico('house')}岛屿生活与建造</summary>
        <p><strong>与居民交谈</strong>　靠近按 F，点击头顶气泡或按数字键选择分配工作、聊天。对话时按 F 继续，按 Esc 或走远退出。远征中交谈时请留意周围的敌人。</p>
        <p><strong>居民救援</strong>　关键 NPC ${herbalistName()} 在雪松哨站的曙光港西侧等候，成功护送回岛前每次都会出现。${rescueTip}按 I 或从木屋「居民救援」导入角色 JSON，选择创建角色后排在首位。未遇到或护送失败时，名单保留。按 I 可为任意角色改名、换外观，按 C 可直接为自己换装。每套外观只能由一个人使用。</p>
-       <p><strong>搬运</strong>　X，左键拿起工艺品、树木、设施或地表方块，再点一次放下。蓝绿色可放，红色不可放。放下前原位保留，右键、Esc 或换工具取消。物件保留原尺寸，码头和船固定。</p>
+      <p><strong>搬运</strong>　按 ${keyFor('carry')}，左键拿起工艺品、树木、设施或地表方块，再点一次放下。搬起设施后，按 R 或点「旋转」调整朝向，也能转好后原地放下。蓝绿色可放，红色不可放。右键、Esc 或换工具取消，物件留在原位并保留原朝向。码头和船固定。</p>
        <p><strong>特殊设施</strong>　在木屋科技树中，解锁枪械厂需要《${db.blueprint}》，解锁高炉需要《${db.blastPlan}》，解锁温室需要聚光镜片。材料可放在背包或仓库中。</p>
-       <p><strong>高炉与采集</strong>　岛屿 1 级后可研究高炉。按 ${keyFor('hammer')} 单独建造高炉，靠近按 F 冶炼精钢。学会短剑后，可用 1 精钢和 1 木材研究精钢长刀。简易采集装置是铁匠铺的起始工艺，消耗 1 精钢即可解锁。制作后随身携带，远征时靠近资源按 F 开始采集。灌木需 1.2 秒，树木 1.6 秒，石块 2 秒，矿石 2.4 秒。完成一次消耗 1 点耐久，耗尽后装置损坏。移动、攻击、受击或再按 F 会中断采集。</p>
-       <p><strong>昼夜与天气</strong>　时钟旁显示当地天气，天气变化约需 12 秒。夜里可沿路灯行动。雨水会浇灌岛上已播种的农田。雨、雪、雾会缩短室外远程辅助瞄准和敌人警戒距离，仍可手动瞄准远处。</p>
-       <p><strong>采集与拆除</strong>　${keyFor('pick')} 持镐，左键采集树木、灌木或岩石。松树、苹果树和灌木各掉落 1 份对应种子，也可从普通贸易站购买。完成冶铁升级后，在铁匠铺的「制作」页将铁矿炼成铁片。点击设施拆除，左右键均可。拆初始木屋、工坊和灯塔需在 3 秒内再点一次。主要建筑和自建设施返还材料，初始装饰不返还。</p>
-       <p><strong>种田</strong>　${keyFor('hoe')} 开垦，${keyFor('seed')} 播种，重复按 ${keyFor('seed')} 切换白萝卜、心心草和已获得的特殊种子，${keyFor('water')} 浇水。浇水后需 ${World.cropTime/60} 分钟成熟，全程有温室时需 ${World.cropTime/World.greenhouseRate/60} 分钟。木屋休息不会加快生长。按 F 查看长势或收获，右键锄头能复原农田。树木和灌木种子需手动播种，成熟后原地长成，取代这格农田。</p>
+       <p><strong>高炉与采集</strong>　岛屿 1 级后可研究高炉。按 ${keyFor('hammer')} 单独建造高炉，靠近按 F 冶炼精钢。每份精钢消耗 1 木炭和 2 铁矿，铁矿不足时可用铁片等量代替。学会短剑后，可用 1 精钢和 1 木材研究精钢长刀。简易采集装置是铁匠铺的起始工艺，消耗 1 铁片即可解锁。用 1 木材和 8 铁片制作。随身携带后，远征时靠近资源按 F 开始采集。完成后材料落在地上，靠近再按 F 拾取。灌木需 1.2 秒，树木 1.6 秒，石块 2 秒，矿石 2.4 秒。完成一次消耗 1 点耐久，耗尽后装置损坏。移动、攻击、受击或再按 F 会中断采集。</p>
+       <p><strong>昼夜与天气</strong>　各岛天气独立变化，每种天气持续 4～8 个游戏小时，交替时渐变约 12 秒。出航前可在航线图查看当地天气。家园下雨时自动浇灌已播种的农田。雨、雪、雾会缩短室外远程辅助瞄准和敌人警戒距离，仍可手动瞄准远处。</p>
+       <p><strong>采集与拆除</strong>　${keyFor('pick')} 持镐，按住左键或靠近按住 F 采集树木、灌木或岩石。圆环填满后完成，提前松开或移动会取消。家园里的材料会先散落在地，再自动飞入背包。松树、苹果树和灌木各掉落 1 份对应种子，也可从普通贸易站购买。完成冶铁升级后，在铁匠铺的「制作」页将铁矿炼成铁片。按住左键或右键拆除设施。初始木屋、工坊和灯塔需要先点一下，再于 3 秒内按住同一目标。主要建筑和自建设施返还材料，初始装饰不返还。</p>
+       <p><strong>种田</strong>　${keyFor('hoe')} 开垦，${keyFor('water')} 浇水。按 B 把种子拖到蓝绿色出征格 1～4，按对应键或点格子选中，再点空田播种。靠近空田按 F 也能播下所选种子。浇水后需 ${World.cropTime/60} 分钟成熟，全程有温室时需 ${World.cropTime/World.greenhouseRate/60} 分钟。木屋休息不会加快生长。按 F 查看长势或收获，右键锄头能复原农田。树木和灌木种子需手动播种，成熟后原地长成，取代这格农田。</p>
        <p><strong>自动种地</strong>　先用锄头开垦农田，把种子存进仓库。居民会轮流播种仓库里有的种子，收获后优先补种原作物。缺种时空田会等到补货，仓库放不下收成时作物会留在田里。远征期间居民照常工作。</p>
-       <p><strong>地形</strong>　${keyFor('pick')} 持镐左键下挖，地下右键横挖。选中草土块，像工艺品一样从背包点「放置」或使用快捷格。点击顶面向上堆叠，点击侧面从该层向外铺设，也可沿岸填海。四周有两格高的坑壁时按室内计算视野和光照。按 R 回岛心。</p>
+       <p><strong>方块塑造</strong>　到工坊研究塑造和对应形状。按 ${keyFor('hammer')} 选建造锤，点「塑造」，选形状后左键敲击方块。楼梯从你站的一侧向上，换边再敲可以转向。台阶为半格高，选完整方块可恢复原形。塑造保留原有外观。</p>
+       <p><strong>环境改造</strong>　靠近工坊按 F，在科技树研究改造枪，再分别解锁外观。${studied('terraform')?'按 '+keyFor('terraform')+' 选枪，':'解锁后从家园工具栏选枪，'}选中外观后点击方块，或按住左键拖动，连续改造。选择「还原」也能连续恢复原貌。改造不消耗材料，不影响挖掘产出。右键、Esc 或点 × 收枪。</p>
+      <p><strong>地形</strong>　${keyFor('pick')} 持镐，按住左键下挖，在地下按住右键横挖。选中草土块，像工艺品一样从背包点「放置」或使用快捷格。点击顶面向上堆叠，点击侧面从该层向外铺设，也可沿岸填海。四周有两格高的坑壁时按室内计算视野和光照。未建造或搬运设施时，按 R 回岛心。</p>
        </details></div>`;
-     case 'settings':return '<h2>画面与声音</h2>'+combatSettings()+
-       '<h2>岛屿存档</h2><p>'+(g.profile?'岛屿和导入角色保存在当前账号。<strong id="saveStatus">'+esc(g.profile.message)+'</strong>':'游客自动保存到本机。')+' 导出的存档不含好友码和联机账户。</p>'+
-       row(btn('导出存档','save')+btn('导入存档','load','',locked||g.peer));
+     case 'settings':return settings();
+     case 'clearSave':{
+       const label=window.Net?.auth?.account?.label;
+       const target=g.profile?(label?'账号「'+esc(label)+'」的云存档':'当前账号的云存档'):'本机游客存档';
+       return '<h2>确定清空'+target+'？</h2>'+
+         '<p>第 '+s.day+' 天 · 岛屿 '+s.level+' 级</p>'+
+         '<p>岛上的建筑、物品、居民、导入角色和游戏进度都会清空。你将回到角色选择页。</p>'+
+         '<p>'+(g.profile?'本机游客存档':'云存档')+'、账号和联机好友都会保留。</p>'+
+         '<p class="save-warning" role="status" id="clearStatus">清空后无法撤销。需要保留进度，请先导出备份。</p>'+
+         row(btn('取消','settings','primary')+btn('导出备份','save')+btn('确认清空','confirmClear','warn'))
+     }
      case 'restore':return '<p>用导入的岛屿覆盖'+(g.profile?'此账号的服务器':'本机')+'存档？当前存档会先下载备份。</p>'+row(btn('取消','settings')+btn('备份并恢复','confirmRestore','warn'));
      case 'net':return online();
      case 'result':{
        const a=s.log[0];return `<div class="return-log">
          ${ico(a.success?'ship':'anchor')}<h1>${esc(a.reason)}</h1><p>${esc(a.map)} · ${a.success?'物资已带回':'随身栏、背包和穿戴装备已遗失，岛上仓库与金币保留'}</p>
+         ${a.success&&World.routeItems.some(id=>a.loot[id]&&!World.charted(s,id))?'<p>航线资料已带回，前往家园灯塔提交。</p>':''}
+         ${a.success&&a.loot.quarantineLog?'<p>隔离记录已归档 · 缺失的七页</p>':''}
          ${a.friend?'<h2>'+esc(a.friend)+' 搬上了小岛</h2><p>按 V 打开「安排工作」，为新居民选择岗位。</p>'+(a.herbalist?'<p>'+herbalistName()+herbalistEffect+'播种浇水，收获硝磺后可研究火药。</p>':''):''}</div>
          <h2>${a.success?'带回物资':'遗失物资'}</h2>${gather(a.loot)}${row(btn(g.guest?'继续做客':'回到岛上','close','primary')+(g.guest?'':btn('岛民','friends')))}`
      }
-     case 'leave':return '<p>放弃后将失去全部携带物品，包括随身栏、背包本体、背包内容和护具。'+(g.peer?(g.guest?'岛主可以继续行动。':'两人都会失去携带物品并返回岛屿。'):'')+'</p>'+row(btn('继续行动','close','primary')+btn('确认放弃','abandon','warn'))
+     case 'leave':return '<p>放弃后将失去全部携带物品，包括随身栏、背包本体、背包内容、护具和饰品。'+(g.peer?(g.guest?'岛主可以继续行动。':'两人都会失去携带物品并返回岛屿。'):'')+'</p>'+row(btn('继续行动','close','primary')+btn('确认放弃','abandon','warn'))
    }
    return ''
  }
@@ -811,22 +1135,49 @@ window.Interface=(g)=>{
    return '<div class="login-panel"><div class="row"><strong>'+esc(auth.account?.label||(auth.required?'联机账号':'游客'))+'</strong>'+button+'</div>'+
      '<p>'+hint+'</p><div role="status">'+esc(auth.busy?'请稍候…':auth.message)+'</div></div>'
  }
+ let visitMode='p2p';
+ function waitingForLink(){
+   const room=window.Net?.state?.room;
+   return room?.mode==='p2p'&&(!g.peer||room.link!=='open'||room.away)
+ }
+ function roomPanel(room){
+   const name=esc(room.peer.name),direct=room.mode==='p2p';
+   const mode=direct?'P2P 直连':'服务器中转';
+   if(waitingForLink()&&!g.run){
+     const failed=!room.away&&room.link==='failed';
+     const status=room.away?'等待好友重新上线':failed?'直连失败':'正在建立直连…';
+     const hint=failed?'<p>'+esc(room.reason||'暂时无法连接好友，请检查网络后重试。')+'</p>':'';
+     return '<h2>'+name+'</h2><div role="status" class="link-status">'+mode+' · '+status+'</div>'+hint+
+       row((failed?btn('重试直连','net-retry','primary'):'')+btn('退出房间','net-leave','warn'))
+   }
+   return '<h2>'+name+(g.guest?' 的岛屿':' 正在做客')+'</h2><div class="link-status">'+mode+' · <span id="linkLatency">测量延迟中…</span></div>'+
+     '<p>按 <kbd>Enter</kbd> 或点左下角「聊天」给队友发消息。聊天和打开菜单时游戏照常进行。</p>'+
+     '<p>岛主可按 M 选择双人航线。做客期间可自由参观，家园设施由岛主操作。</p>'+
+     row(btn('回到游戏','close','primary')+btn(g.run?'放弃行动':'结束联机',g.run?'leave':'net-leave','warn')+
+       (!g.guest&&!g.run?btn('双人出航','sail','',!g.coop):''))
+ }
  function online(){
    const n=Net.state;
    if(!n.online&&Net.auth?.google)return '<div class="offline"><div>'+ico('ship')+
      '<h2>'+(Net.auth.required&&!Net.auth.account?'登录后开启联机':'连接联机服务')+'</h2></div><section>'+
      loginPanel()+row(btn('返回游戏','close','primary'))+'</section></div>';
    if(!n.online)return `<div class="offline">
-     <div>${ico('ship')}<h2>${location.protocol==='file:'?'当前是离线版':'尚未连接联机服务'}</h2></div>
+     <div>${ico('ship')}<h2>${Net.standalone?'当前是离线版':'尚未连接联机服务'}</h2></div>
      <section><h2>邀请好友出航</h2><p>在完整项目目录双击「联机启动.cmd」或运行 <code>node server.cjs</code>。两位玩家在同一局域网打开服务窗口显示的同一个网址。</p>
      <p>互加好友后，申请拜访。岛主同意后就能一起出航。可在存档设置中迁移单机进度。</p>
      ${row(btn('返回游戏','close','primary')+btn('存档设置','settings'))}</section></div>`;
    let html=`<div class="online"><section>${loginPanel()}<strong>我的好友码</strong><code>${esc(n.id)}</code>${row('<input id="nick" aria-label="昵称" maxlength="12" value="'+esc(n.name)+'" placeholder="昵称">'+btn('改名','rename'))}`;
-   if(n.room)html+='<h2>'+esc(n.room.peer.name)+(g.guest?' 的岛屿':' 正在做客')+'</h2><p>岛主可按 M 选择双人航线。做客期间可自由参观，家园设施由岛主操作。联机打开菜单时游戏继续运行。</p>'+row(btn('回到游戏','close','primary')+btn(g.run?'放弃行动':'结束联机',g.run?'leave':'net-leave','warn')+(!g.guest&&!g.run?btn('双人出航','sail'):''));
+   if(n.room)html+=roomPanel(n.room);
    if(!n.room)html+=row('<input id="code" aria-label="好友码" maxlength="7" inputmode="numeric" placeholder="对方的 7 位好友码">'+btn('添加好友','add','primary'));
    html+='</section><section>';
+   if(n.room||!n.visits.length)visitMode='p2p';
+   if(!n.room&&(n.friends.length||n.visits.length))html+='<p class="link-note">岛主选择联机方式。P2P 直连时，双方可能看到彼此的公网 IP。</p>';
    for(const [group,label,yes,no] of [['requests','好友申请','accept','decline'],['visits','拜访申请','allow','deny']]){
      if(n[group].length)html+='<h2>'+label+'</h2>';
+     if(group==='visits'&&n.visits.length&&!n.room){
+       const choice=(mode,text)=>`<button class="btn ${visitMode===mode?'chosen':''}" aria-pressed="${visitMode===mode}" data-go="visitMode:${mode}">${text}</button>`;
+       html+='<div class="row visit-mode" role="group" aria-label="联机方式">'+choice('p2p','P2P 直连')+choice('relay','服务器中转')+'</div>'
+     }
      html+=n[group].map(a=>row('<b>'+esc(a.name)+'</b>　'+esc(a.id)+btn('同意','net-'+yes+':'+a.id,'primary',!!g.run&&yes==='allow')+btn('拒绝','net-'+no+':'+a.id))).join('')
    }
    return html+'<h2>我的好友</h2>'+(n.friends.map(a=>row('<b>'+esc(a.name)+'</b> '+(a.online?'在线':'离线')+' · '+esc(a.id)+btn('申请拜访','net-visit:'+a.id,'',!a.online||g.run||n.room)+btn('移除','net-remove:'+a.id,'',!!n.room))).join('')||'<p>还没有好友。把好友码告诉一起玩的伙伴。</p>')+'</section></div>'
@@ -841,7 +1192,7 @@ window.Interface=(g)=>{
  function handbook(body){
    const r=g.run;
    return `<div class="handbook"><nav aria-label="游戏菜单">
-     ${btn('继续游戏','close','primary')}${tab('help')}${tab('journal')}${tab('settings')}
+     ${btn('继续游戏','close','primary')}${tab('help')}${tab('journal')}${tab('folio')}${tab('settings')}
      ${s.story?tab('quests')+(Phone.ready(s)?tab('phone'):''):''}
      ${!r&&!g.guest?btn(ico('house')+'岛屿管理','house')+tab('friends'):''}
      ${btn(ico('people')+'联机好友','net')}
@@ -914,24 +1265,28 @@ window.Interface=(g)=>{
    ui.classList.toggle('searching',page==='search');
    ui.classList.toggle('storing',page==='search'&&!!g.container?.warehouse);
    stock=null;
+   const memoirScroll=page==='folio'?ui.querySelector('.memoir nav')?.scrollTop:0;
    const planScroll=page==='craft'?ui.querySelector('.plan-list')?.scrollTop:0;
    const orderScroll=page==='craft'?ui.querySelector('.order-list')?.scrollTop:0;
    const marketScroll=page==='market'?ui.querySelector('.lots')?.scrollTop:0;
+   const forging=!!trees[page]||page==='tower';
+   const treeScroll=forging?ui.querySelector('.forge')?.scrollTop:0;
    const y=ui.scrollTop,body=content();
    const kind=page==='craft'?workstation.kind:page==='house'?'cabin':page,paired=kind==='cabin'||productionTrees.includes(kind);
-   ui.classList.toggle('forging',!!boards[page]||page==='cabin');
+   ui.classList.toggle('forging',forging);
    ui.classList.toggle('sailing',page==='sail');
    const heading=page==='newLook'&&roster.editingActions()?'编辑动作':page==='market'?db[g.counter.station.kind]:page==='search'&&g.container?.nearby?'附近物资':page==='search'&&g.container?.warehouse?'仓库':page==='search'&&g.container?.packKey?'地上背包':paired||page==='craft'?db[kind]:title[page];
    const book=['help','settings','journal'].includes(page);
-   const controls=page==='bag'?packUI.header():paired?stationTabs(kind):'';
+   const controls=page==='bag'?packUI.header():page==='sail'?godButton():paired?stationTabs(kind):'';
    const topic=`<div class="topic">${ico(book?'book':techIcon(icon[kind]||icon[page]))}<h1>${book?'潮汐小岛':heading}</h1></div>`;
-   ui.innerHTML=(page==='arrival'?'':`<header>${topic}${controls}<button class="close" data-go="close" aria-label="关闭">×</button></header>`)+(book?handbook(body):body);
+   const balance=forging?`<output class="forge-balance">${ico('coin')}金币 <b>${s.coins.toLocaleString('zh-CN')}</b></output>`:'';
+   ui.innerHTML=(page==='arrival'?'':`<header>${topic}${controls}${balance}<button class="close" data-go="close" aria-label="关闭">×</button></header>`)+(book?handbook(body):body);
    story?.draw(ui);roster.draw(ui);
    for(const c of ui.querySelectorAll('[data-skin]'))Skins.draw(c.getContext('2d'),g.skin(+c.dataset.skin),20,35,{time:1,scale:.8,pitch:.29,dx:.38,dy:1});
    for(const c of ui.querySelectorAll('[data-loadout]'))packUI.drawHero(c);
    for(const c of ui.querySelectorAll('[data-preview]')){
      const map=Maps[+c.dataset.preview],p={x:map.spawn[0],z:map.spawn[1],dx:1,dz:0};
-     const w={map,theme:map.theme,objects:[],exit:{kind:'exit',name:'撤离点',x:map.exit[0],z:map.exit[1]}};
+     const w={map,theme:map.theme,objects:[],exit:{kind:'exit',name:map.exitName||'撤离点',x:map.exit[0],z:map.exit[1]}};
      Mini.draw(c,{w,p,t:0},true)
    }
    if($('atlas'))drawAtlas();
@@ -942,12 +1297,21 @@ window.Interface=(g)=>{
        if(nav.scrollWidth>nav.clientWidth)nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.offsetWidth)/2
      }
    }
+   if(page==='folio'){
+     const index=ui.querySelector('.memoir nav');
+     if(index){
+       index.scrollTop=memoirScroll||0;
+       const current=index.querySelector('[aria-current="true"]');
+       if(current)current.scrollIntoView({block:'nearest',inline:'nearest'})
+     }
+   }
    if(page==='skins')initModel();
    if(ui.querySelector('canvas[data-mini]'))drawMiniatures(ui);
    if(boards[page])drawPattern();
    if(planScroll&&page==='craft')ui.querySelector('.plan-list')?.scrollTo(0,planScroll);
    if(orderScroll)ui.querySelector('.order-list')?.scrollTo(0,orderScroll);
    if(marketScroll)ui.querySelector('.lots')?.scrollTo(0,marketScroll);
+   if(treeScroll)ui.querySelector('.forge')?.scrollTo(0,treeScroll);
    ui.scrollTop=y;
    if(page==='bag'||page==='search')packUI.positionDetails()
  }
@@ -967,17 +1331,31 @@ window.Interface=(g)=>{
    return h.name+(g.p.y<.01?' · 一楼':g.p.y<World.flight.top-.01?' · 楼梯':' · 二楼 '+h.loft)
  }
  let returnFocus,fromEquipment=false;
+ function saveLocked(){
+   return !!(g.run||g.guest||g.peer||g.reconnect||g.restoring||window.Net?.state?.room)
+ }
  function open(next,facility){
+   if(g.restoring&&ui.inert)return;
+   signpost=null;
+   if(next==='clearSave'&&(page!=='settings'||saveLocked()))return;
    closeGestures();
    if(page==='arrival'&&!s.story&&next!=='arrival')return;
    if(next==='arrival'&&s.story)return;
+   if(next==='paper'){
+     if(!facility||!World.hasReadPaper(s,facility))return;
+     reading=facility
+   }
    if(['quests','gift','phone','calling'].includes(next)&&!s.story)return;
    if(next==='calling'&&!telephone?.connected())return;
+   if(next==='tower'&&(g.run||g.guest||facility?.kind!=='tower'||!g.w.objects.includes(facility)))return;
+   if(next==='sail'&&waitingForLink())next='net';
+   if(next==='net'&&page!=='net')visitMode='p2p';
    if(next==='sail'&&facility?.route){
      const i=Maps.findIndex(m=>m.id===facility.route);if(i>=0)destination=i
    }
-   if(next==='phone'&&!Phone.ready(s))return notice('首次出航或申请拜访前可启用海岛电话',{phone:null},'出发前启用电话');
+   if(next==='phone'&&!Phone.ready(s))return notice('出航或拜访前可启用电话。',{phone:null},'出发前启用电话');
    if(next==='gift'&&(g.run||g.guest))return;
+   if(next==='gift')giftBelow=!!facility?.below;
    if(next==='build'){
      if(g.run||g.guest)return;
      if(page)open('');
@@ -1036,7 +1414,7 @@ window.Interface=(g)=>{
    if(facility!==workstation)selectedPlan='';
    packUI.reset();ui.classList.remove('packing','searching','storing');
    if(!next||next==='close'){
-     page='';story?.onOpen(page);telephone?.onOpen(page);veil.hidden=true;g.paused=false;ui.innerHTML='';
+     page='';story?.onOpen(page);telephone?.onOpen(page);veil.hidden=true;g.paused=g.modal=false;ui.innerHTML='';
      returnFocus?.focus({preventScroll:true});returnFocus=null;return
    }
    if(!page)returnFocus=document.activeElement;
@@ -1052,20 +1430,32 @@ window.Interface=(g)=>{
      ui.style?.setProperty('--trade-in','0');
      $('hud')?.append?.(ui)
    }
+   if(next==='tower')chartSelection=null;
    if(next==='cabin'&&islandSelection==null)islandSelection=s.level;
    workstation=next==='craft'||productionTrees.includes(next)?facility:null;
    fromEquipment=page==='bag'&&next==='skins';
    localMap=false;page=next;roster.enter(page,facility);story?.onOpen(page);telephone?.onOpen(page);
    if(page==='quests')journal?.onOpen();
-   veil.hidden=!!g.counter;g.paused=!g.counter;$('toasts').replaceChildren();ui.scrollTop=0;render();
+   // Gameplay panels own the controls while the world clock keeps ticking.
+   // A conversation still allows walking away from the speaker.
+   g.modal=!g.counter;
+   g.paused=['arrival','result','restore','clearSave'].includes(page);
+   veil.hidden=!!g.counter;$('toasts').replaceChildren();ui.scrollTop=0;render();
    ui.focus?.({preventScroll:true});Sound.play('click')
  }
  function download(name,data){
    const link=document.createElement('a');link.href=typeof data==='string'?data:URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1200)
  }
  function go(code){
+   if(code==='stopUse'){g.cancelItemUse();return}
+   if(g.restoring&&ui.inert)return;
    let [a,k,tool,postId]=code.split(':');
    if(g.counter&&!inRange())return open('');
+   if(a==='reread'&&page==='folio'){
+     const p=paperIndex().flatMap(group=>group.pages).find(item=>item.id===k);
+     if(p){reading=p;render();Sound.play('click')}
+     return
+   }
    if(a==='gestures')return toggleGestures();
    if(a==='gesture')return chooseGesture(+k);
    if(page==='meet'){
@@ -1077,12 +1467,28 @@ window.Interface=(g)=>{
    }
    if(story?.action(a,k)||telephone?.action(a,k)||journal?.action(a,k)||roster.action(a,k))return;
    if((k===undefined&&Object.hasOwn(title,a))||a==='close')return open(a);
+   if(a==='visitMode'){
+     if(page==='net'&&!Net.state.room&&['p2p','relay'].includes(k)){
+       visitMode=k;render();
+       ui.querySelector('.visit-mode [aria-pressed=true]')?.focus({preventScroll:true})
+     }
+     return
+   }
+   if(a==='net-allow'){
+     if(page==='net'&&!g.run&&!Net.state.room&&Net.state.visits.some(p=>p.id===k))Net.act('allow',k,visitMode);
+     return
+   }
+   if(a==='net-retry'){
+     const room=Net.state.room;
+     if(page==='net'&&room?.mode==='p2p'&&!room.away&&room.link==='failed')Net.act('retry');
+     return
+   }
    if(a.startsWith('net-')){Net.act(a.slice(4),k);return}
    switch(a){
      case 'advance':return advanceTalk();
      case 'manageClerk':if(page==='market')open('house',g.counter.station);return;
      case 'trade':
-       if(page!=='market'||g.counter.station.kind!=='market'||!Object.hasOwn(marketTabs,k))return;
+       if(page!=='market'||!Object.hasOwn(marketTabs[g.counter.station.kind]||{},k))return;
        marketTab=k;marketRank=undefined;marketItem=marketFilter='';render();
        ui.querySelector('.lots')?.scrollTo(0,0);return;
      case 'offer':
@@ -1094,7 +1500,7 @@ window.Interface=(g)=>{
      case 'sell':case 'sellAll':case 'buy':
        if(page!=='market'||k!==marketItem||(a==='buy')!==(marketTab==='shelf'))return;
        if(s.day!==marketDay){render();return}
-       if(a!=='buy'&&Inventory.spec[k].stage&&+tool!==marketRank)return;
+       if(a!=='buy'&&Inventory.graded(k)&&+tool!==marketRank)return;
        g.action(a,k,marketRank,g.counter.station);render();return;
      case 'management':if(page==='cabin'&&k==='cabin')open('house');return;
      case 'worker':{
@@ -1157,19 +1563,33 @@ window.Interface=(g)=>{
      case 'route':
        if(!Object.hasOwn(routes,k)||k===forgeGroup)return;
        forgeGroup=k;pattern='';previewTime=0;render();return;
-     case 'upgradeRecipe':
+     case 'upgradeRecipe':{
        if(pattern!==k||skills[k]?.building!==page||!studied(k))return;
-       g.action(a,k);render();return;
+       const detailScroll=ui.querySelector('.forge-detail')?.scrollTop;
+       g.action(a,k);render();
+       if(detailScroll)ui.querySelector('.forge-detail')?.scrollTo(0,detailScroll);
+       return
+     }
      case 'pattern':
        if(!trees[page]||!Object.hasOwn(trees[page].nodes,k))return;
        if(page==='cabin'){islandSelection=k;render();return}
-       if(!revealed(k))return;
+       if(!visibleNode(k))return;
        if(!routes[forgeGroup]?.[k])forgeGroup=routeFor(k);
        pattern=k;previewTime=0;render();return;
      case 'spell':g.bagOp({action:'spell',k,tool});render();return;
      case 'chart':localMap=k==='local';render();return;
+     case 'routeNode':
+       if(page==='tower'){chartSelection=k;render()}return;
+     case 'chartRoute':
+       if(page==='tower'&&chartSelection===k){g.action(a,k);render()}return;
+     case 'chartSail':
+       if(page==='tower'&&chartSelection===k&&[...World.storyRoutes,'goldrealm'].includes(k)&&!World.routeLock({id:k},s))open('sail',{route:k});
+       return;
      case 'destination':
-       if(page==='sail'&&Maps[+k]){destination=+k;render()}
+       if(page==='sail'&&Maps[+k]){
+         destination=+k;render();
+         ui.querySelector('.route-stage [aria-pressed=true]')?.focus({preventScroll:true})
+       }
        return;
      case 'pose':fitting.pose=k;fitting.elapsed=0;render();return;
      case 'googleAuth':
@@ -1182,55 +1602,81 @@ window.Interface=(g)=>{
      case 'cancelDisplay':g.cancelDisplay();return;
      case 'import':if(page==='skins'||page==='arrival')$('inSkin').click();return;
      case 'importResident':if(rescuePage())$('inResident').click();return;
-     case 'kit':download('Tidehaven-SkinKit.zip',window.SKIN_KIT);return;
-     case 'save':download('Tidehaven-save.json',s);return;
-     case 'load':$('inSave').click();return;
-     case 'confirmRestore':
-       if(!saved||g.peer||g.run)return;
-       restoreSave(saved);return;
+     case 'save':download('Tidehaven-save.json',g.homeSnapshot());return;
+     case 'load':if(page==='settings'&&!saveLocked())$('inSave').click();return;
+     case 'confirmRestore':if(saved)replaceSave(saved);return;
+     case 'confirmClear':replaceSave(null);return;
      case 'in':case 'out':g.view.zoom(a==='in'?1.12:1/1.12);return;
      case 'audio':s.audio=!s.audio;Sound.set(s.audio);g.save();render();return;
+     case 'effectsVolume':case 'musicVolume':
+       if(page!=='settings'||!k||!volumeLevels.includes(+k))return;
+       s[a]=+k;applyVolumes();
+       if(a==='effectsVolume'&&s.audio&&s[a])Sound.play('click');
+       g.save();render();return;
+     case 'godMode':return toggleGodMode();
      case 'shake':
        if(!shakeLevels.includes(+k))return;
        s.shake=+k;g.save();render();return;
      case 'reduceFlash':s.reduceFlash=!s.reduceFlash;g.save();render();return;
      case 'dynamicLighting':s.dynamicLighting=s.dynamicLighting===false;g.save();render();return;
-     case 'go':if(page==='sail'&&+k===destination)g.start(Maps[destination]);return;
+     case 'go':case 'below':
+       if(waitingForLink())return open('net');
+       if(page!=='sail'||+k!==destination||g.routeAccess(Maps[destination]).lock)return;
+       if(a==='below')return g.startBelow(Maps[destination]);
+       return g.start(Maps[destination]);
      case 'abandon':if(!g.run)return;if(g.guest){Net.act('leave');g.settle(false,'主动放弃',g.run.loot)}else g.finish(false,'主动放弃');return;
+     case 'finish':return g.chooseFinish(k);
      case 'buildGroup':return g.chooseBuild(k);
+    case 'rotatePlacement':return g.rotatePlacement();
+    case 'cancelCarry':if(g.carry)g.cancelWork();return;
      case 'build':
        if(k&&g.tool==='hammer'&&World.buildGroups[g.buildGroup]?.includes(k)&&World.buildLock(s,k)){
          g.chooseBuild(g.buildGroup);
          return openIsland(k)
        }
        return k?g.chooseBuild(g.buildGroup,k):open('build');
-     case 'exitBuild':if(g.tool==='hammer')g.select(s.weapon);return;
+     case 'exitBuild':if(g.tool==='hammer'||g.tool==='terraform')g.select(s.weapon);return;
      default:
        if(a==='learn'&&(skills[k]?.building!==page||!revealed(k)))return;
        if(a==='learn'&&k==='furnace')pattern=k;
        g.action(a,['priority','candidate','removeCandidate'].includes(a)?Number(k):k);
        if(a==='home'||a==='sleep')open('');else render()
    }
-   bar=''
+   refresh=0
  }
- async function restoreSave(data){
-   if(g.restoring)return;
+ // Only a deliberate confirmation on the matching page may replace an island.
+ async function replaceSave(data){
+   const clear=data===null;
+   const allowed=()=>!saveLocked()&&(clear?page==='clearSave':page==='restore'&&saved===data);
+   if(!allowed())return;
+   const status=clear&&$('clearStatus');
+   function failed(message){
+     g.restoring=false;ui.inert=false;
+     if(status)status.textContent=message;
+     else notice(message)
+   }
    try{
-     for(const skin of Object.values(data.appearances))await PortraitStore.prepare(skin.portrait,!g.profile);
-     if(saved!==data||page!=='restore'||g.peer||g.run)return;
-     download('Tidehaven-backup.json',s);
-     if(g.profile){
-       g.restoring=true;ui.inert=true;
-       if(!await g.profile.replace(data)){
-         g.restoring=false;ui.inert=false;
-         notice('未能确认云存档，请刷新检查');return
-       }
-     }else{
-       Game.persist(data);g.restoring=true;
-       for(const skin of Object.values(s.appearances))PortraitStore.discard(skin.portrait)
+     if(!clear){
+       for(const skin of Object.values(data.appearances))await PortraitStore.prepare(skin.portrait,!g.profile);
+       if(!allowed())return;
+       download('Tidehaven-backup.json',g.homeSnapshot())
      }
-     location.reload()
-   }catch{g.restoring=false;ui.inert=false;notice('未能恢复，请检查存档文件和可用空间')}
+     // Lock autosaves before touching storage, including pagehide during reload.
+     g.restoring=true;ui.inert=true;
+     if(status)status.textContent='正在清空存档…';
+     if(g.profile){
+       // An empty cloud island keeps account ownership and does not trigger guest migration.
+       const replacement=clear?Inventory.prepare(World.initial()):data;
+       if(!await g.profile.replace(replacement))return failed('未能确认云存档状态，请刷新后检查。')
+     }else{
+       if(clear)localStorage.removeItem(Game.SAVE);
+       else Game.persist(data);
+       await Promise.allSettled(Object.values(s.appearances).map(async skin=>PortraitStore.discard(skin.portrait)))
+     }
+   }catch{
+     return failed(clear?'未能清空存档，请检查存储权限或网络连接。':'未能恢复，请检查存档文件和可用空间')
+   }
+   location.reload()
  }
  const rescuePage=()=>page==='friends'||page==='house'&&management==='rescue';
  $('inResident').onchange=$('inSkin').onchange=async e=>{
@@ -1272,9 +1718,9 @@ window.Interface=(g)=>{
    let b=e.target.closest('[data-go]');if(b&&!b.disabled)go(b.dataset.go);
    if(e.target===veil)open('')
  });
- function slot(key){packUI.slot(String(key));bar=''}
- const buildingInfo={warehouse:'120 格 · 相邻连通',cabin:'管理与科技树',workshop:'奇趣物件',blastFurnace:'冶炼精钢',
-   greenhouse:'作物加速',tower:'扩岛',market:'需要居民负责贸易',armsMarket:'每日轮换武器与装备',supplyMarket:'远行物资商人',woodDoor:'关门遮光',fenceGate:'透光'};
+ function slot(key){packUI.slot(String(key));refresh=0}
+ const buildingInfo={warehouse:'120 格 · 相邻连通',cabin:'管理与科技树',workshop:'环境改造与塑造',accessoryBench:'装配饰品与强化配方',blastFurnace:'冶炼精钢',
+   greenhouse:'作物加速',tower:'航线科技树',market:'需要居民负责贸易',armsMarket:'每日轮换武器与装备',supplyMarket:'远行物资商人',woodDoor:'关门遮光',fenceGate:'透光'};
  const miniature=k=>`<canvas data-mini="${k}" aria-hidden="true"></canvas>`;
  function buildButton(k,supplies){
    const cost=recipes[k],lock=World.buildLock(s,k);
@@ -1289,17 +1735,75 @@ window.Interface=(g)=>{
    </button>`
  }
  let bindings,displayActions,buildBar,buildStamp;
+ function rotateButton(){
+   const turn=g.carry?g.carry.turn:g.buildTurn;
+   return '<button class="build-turn" data-go="rotatePlacement" title="顺时针旋转 90° (R)">'+
+     '<span aria-hidden="true">'+(turn==null?'↻':turn*90+'°')+'</span>'+(touch?.matches?'':'R ')+'旋转</button>'
+ }
+ function shapeButton(kind){
+   const {skill,name,effect}=kind?World.shapes[kind]:{skill:'shaping',name:'塑造',effect:'改变方块的形状'};
+   const locked=!studied(skill),hint=locked?'前往工坊研究'+name:effect;
+   const action=kind?'build:'+kind:'buildGroup:塑造';
+   const active=kind?' aria-pressed="'+(g.build===kind)+'"':'';
+   return '<button class="finish-choice'+(locked?' locked':'')+'" data-go="'+action+'"'+active+' aria-label="'+name+'，'+hint+'">'+
+     '<span class="finish-icon">'+ico(skill)+(locked?'<b>'+ico('lock')+'</b>':'')+'</span>'+name+
+     '<span class="build-note"><strong>'+name+'</strong>'+hint+'</span></button>'
+ }
+ function surfaceBar(){
+   const choice=(id,name,art,locked=false)=>{
+     const hint=locked?'前往工坊研究'+name:id==='reset'?'按住拖动可连续还原':'按住拖动可连续改造';
+     return `<button class="finish-choice${locked?' locked':''}" data-go="finish:${id}" aria-pressed="${g.finishType===id}" aria-label="${name}，${hint}">
+       <span class="finish-icon">${art}${locked?'<b>'+ico('lock')+'</b>':''}</span>${name}
+       <span class="build-note"><strong>${name}</strong>${hint}</span></button>`
+   };
+   const choices=Object.entries(World.surfaces).map(([id,{skill,name}])=>choice(id,name,ico(skill),!studied(skill)));
+   return choices.join('')+choice('reset','还原','↶')+
+     '<button class="build-close" data-go="exitBuild" aria-label="收起环境改造枪" title="收枪 (Esc)">×</button>'
+ }
+ function buildMenuStamp(group,supplies){
+   if(!group)return 'root'+studied('shaping');
+   const state=[group,g.build,g.buildTurn];
+   if(group==='塑造'){
+     for(const {skill} of Object.values(World.shapes))state.push(studied(skill))
+   }else{
+     for(const k of World.buildGroups[group]){
+       const lock=World.buildLock(s,k);
+       state.push(lock);
+       if(lock)continue;
+       // The tooltip distinguishes carried and stored ingredients even when
+       // the total stays constant. Substitutes can also change availability.
+       for(const id of Object.keys(recipes[k])){
+         state.push(World.carriedMaterial(s,id),supplies[id]||0,World.available(s,id,supplies))
+       }
+     }
+   }
+   return JSON.stringify(state)
+ }
  function updateBuildBar(supplies){
-   buildBar.hidden=g.tool!=='hammer'||g.guest||!!g.run;
+   const painting=g.tool==='terraform',turnable=g.canTurnPlacement(),carrying=g.tool==='carry'&&turnable;
+   setHidden(buildBar,!painting&&!carrying&&g.tool!=='hammer'||g.guest||!!g.run);
    if(buildBar.hidden)return;
+   if(carrying){
+     const stamp='carry:'+g.carry.turn;
+     if(stamp!==buildStamp){
+       buildStamp=stamp;
+       buildBar.innerHTML=rotateButton()+'<button data-go="cancelCarry" title="取消搬运 (Esc)">取消</button>'
+     }
+     return
+   }
+   if(painting){
+     const stamp=JSON.stringify(['terraform',g.finishType,...Object.values(World.surfaces).map(({skill})=>studied(skill))]);
+     if(stamp!==buildStamp){buildBar.innerHTML=surfaceBar();buildStamp=stamp}
+     return
+   }
    const group=g.buildGroup;
-   const stamp=group?JSON.stringify([group,g.build,s.bag,supplies,s.blueprints,s.learned]):'root';
+   const stamp=buildMenuStamp(group,supplies);
    if(stamp===buildStamp)return;
    buildStamp=stamp;
    const choices=group?'<button data-go="build" class="build-back"><span aria-hidden="true">↩</span>返回</button>'+
-     World.buildGroups[group].map(k=>buildButton(k,supplies)).join(''):
-     list(World.buildGroups,name=>`<button data-go="buildGroup:${name}">${miniature(World.buildGroups[name][0])}${name}</button>`);
-   buildBar.innerHTML=choices+'<button class="build-close" data-go="exitBuild" aria-label="退出建造" title="退出建造 (Esc)">×</button>';
+     (group==='塑造'?Object.keys(World.shapes).map(shapeButton):World.buildGroups[group].map(k=>buildButton(k,supplies))).join(''):
+     list(World.buildGroups,name=>`<button data-go="buildGroup:${name}">${miniature(World.buildGroups[name][0])}${name}</button>`)+shapeButton();
+   buildBar.innerHTML=choices+(turnable?rotateButton():'')+'<button class="build-close" data-go="exitBuild" aria-label="退出建造" title="退出建造 (Esc)">×</button>';
    drawMiniatures(buildBar)
  }
  function drawMiniatures(container){
@@ -1311,27 +1815,33 @@ window.Interface=(g)=>{
      }
    })
  }
- function updateHotbar(supplies=!g.run&&!g.guest&&World.materials(s)){
+ function updateHotbar(){
    // Keep placement controls mounted across inventory and network refreshes.
    if(!bindings){
      const hotbar=$('hotbar');
-     hotbar.innerHTML='<div class="build-bar" role="group" aria-label="建造" hidden></div>'+
+     hotbar.innerHTML='<div class="build-bar" role="group" aria-label="建造、塑造与环境改造" hidden></div>'+
        '<div class="bar-bindings"></div><div class="display-actions" hidden>'+
        btn('丢下 ×1','dropCollectible')+btn('取消','cancelDisplay')+'</div>';
      buildBar=hotbar.querySelector('.build-bar');
      bindings=hotbar.querySelector('.bar-bindings');
      displayActions=hotbar.querySelector('.display-actions');
    }
+   if(g.display&&!g.displaySource())g.cancelDisplay();
+   // A recipe list, block placement and the belt can share one live count.
+   // Ordinary tools, shaping and painting do not require a warehouse scan.
+   const recipesVisible=g.tool==='hammer'&&g.buildGroup&&g.buildGroup!=='塑造';
+   const supplies=!g.run&&!g.guest&&(recipesVisible||g.display?.k==='block')?World.materials(s):null;
    updateBuildBar(supplies);
-   const r=g.run,d=g.display;
-   if(d&&!g.displaySource())g.cancelDisplay();
-   displayActions.hidden=!g.display;
-   const next=JSON.stringify([s.belt,s.raidBelt,s.raidExtra,s.bag,supplies&&World.available(s,g.seed,supplies),supplies&&World.available(s,'block',supplies),g.tool,g.seed,s.spell,s.bookSpell,!!r,g.guest,r?.loot,g.display]);
-   if(next!==bar){bar=next;bindings.innerHTML=packUI.beltHTML(true,supplies)}
+   setHidden(displayActions,!g.display);
+   packUI.updateBelt(bindings,supplies);
+   return supplies
  }
  // Avoid replacing text and restarting transitions on every HUD refresh.
  function setText(node,value){
    if(node.textContent!==value)node.textContent=value
+ }
+ function setHidden(node,value){
+   if(node.hidden!==value)node.hidden=value
  }
  function meter(k,n,m){
    const node=$(k),value=Math.max(0,Math.min(m,n)),width=value/m*100+'%';
@@ -1343,19 +1853,34 @@ window.Interface=(g)=>{
    setText(node.nextElementSibling,text)
  }
  const bossHints={
+   goldDrive:'王拳突进 · 横移',goldSweep:'黄金横扫 · 翻滚或绕背',
+   goldFan:'金箭齐射 · 侧移',goldSpire:'黄金地刺 · 走出标记',goldRing:'王座震击 · 贴近或远离',coronation:'加冕 · 进入狂暴',
    hook:'吊钩 · 侧移',sweep:'机械臂横扫',slam:'液压重砸',crate:'货箱坠落',deploy:'呼叫维修',overheat:'过热 · 趁机攻击',dash:'履带冲撞',steam:'蒸汽泄压',
-   nova:'冰震 · 拉开距离',barrage:'冰锥齐射 · 侧移',hail:'落冰 · 走出红圈',overload:'过载 · 趁机攻击'
+   iceRing:'冰环 · 靠近霜眼',nova:'冰震 · 拉开距离',barrage:'冰锥齐射 · 侧移',hail:'落冰 · 走出红圈',overload:'过载 · 趁机攻击'
  };
+ function bossAction(e){
+   if(e.charge?.skill==='goldSweep'&&e.charge.reverse)return '反手重扫 · 留意停顿';
+   if(e.charge)return bossHints[e.charge.skill];
+   if(e.rush)return e.kind==='warden'?bossHints.dash:bossHints.goldDrive;
+   if(e.followUp)return '留意追击';
+   if(e.recovery>.25)return '收招 · 可反击';
+   if(e.kind==='goldLord'){
+     return e.enraged?'王冠燃烧':'王座守卫'
+   }
+   if(Combat.braced(e))return '正面装甲 · 绕背';
+   return e.enraged?'核心过载':e.kind==='warden'?'强制收容':'档案库守卫'
+ }
  function showBoss(e){
    const hud=$('boss');
    if(!e&&hud.hidden)return;
-   hud.hidden=!e||!Combat.eyeInView(e,g.p,g.sight());
+   setHidden(hud,!e||!Combat.eyeInView(e,g.p,g.sight()));
    if(hud.hidden)return;
    hud.classList.toggle('enraged',!!e.enraged);
    hud.classList.toggle('charging',!!e.charge);
-   $('bossName').textContent=e.kind==='warden'?'典狱长':'霜眼';
-   $('bossAction').textContent=e.charge?bossHints[e.charge.skill]:e.enraged?'核心过载':e.kind==='warden'?'强制收容':'档案库守卫';
-   $('bossValue').textContent=Math.ceil(e.hp)+'/'+e.maxHp;
+   hud.classList.toggle('gilded',e.kind==='goldLord');
+   setText($('bossName'),Combat.types[e.kind].name);
+   setText($('bossAction'),bossAction(e));
+   setText($('bossValue'),Math.ceil(e.hp)+'/'+e.maxHp);
    $('bossHp').style.width=e.hp/e.maxHp*100+'%'
  }
  const craftFlags=$('craftFlags');
@@ -1381,7 +1906,7 @@ window.Interface=(g)=>{
    while(craftFlags.children.length>placed.length)craftFlags.lastElementChild.remove()
  }
  function promptCue(o,boss){
-   if(boss&&o.kind==='container'&&(o.loot?.weatherLog||o.loot?.quarantineLog)){
+   if(boss&&o.kind==='container'&&(o.loot?.weatherLog||o.loot?.portLog)){
      const text=boss.kind==='warden'?'先击败典狱长':'先击败霜眼';
      return {icon:'lock',label:text,text,locked:true}
    }
@@ -1392,9 +1917,9 @@ window.Interface=(g)=>{
      '<span class="scroll-dir">'+(up?'▲':'▼')+'</span>'+chip(techIcon(cue.icon),cue.text,cue.n)+'</span>'
  }
  function canCycleInteraction(){
-   return !g.paused&&!g.counter&&!g.view.counterLayout&&!g.reconnect&&g.p.hp>0&&
-     !g.display&&!g.confirmBreak&&!g.p.gather&&!g.run?.exiting&&
-     (g.run||g.guest||g.tool!=='hammer'&&g.tool!=='carry')
+   return !g.inputLocked&&!g.counter&&!g.view.counterLayout&&!g.reconnect&&g.p.hp>0&&
+     !g.p.itemUse&&!g.display&&!g.confirmBreak&&!g.task?.hold&&!g.p.gather&&!g.run?.exiting&&
+     (g.run||g.guest||g.tool!=='hammer'&&g.tool!=='carry'&&g.tool!=='terraform')
  }
  function cycleInteraction(direction){
    if(!canCycleInteraction())return false;
@@ -1402,7 +1927,33 @@ window.Interface=(g)=>{
    refresh=0;
    return true
  }
+ let wasUsing=false;
+ function updateUse(){
+   const el=$('itemUse'),u=g.p.itemUse;
+   // Return movement controls when the action starts, including after
+   // host confirmation. The player can still reopen the bag during use.
+   if(u&&!wasUsing&&(page==='bag'||page==='search'))open('');
+   wasUsing=!!u;
+   if(!el)return;
+   setHidden(el,!u);
+   if(!u)return;
+   const icon=el.querySelector('img');
+   if(icon.dataset.item!==u.k){
+     icon.dataset.item=u.k;icon.src=Icons.url(u.k)
+   }
+   const label=u.k==='med'?'涂抹药膏　药量 '+u.left+'/'+World.salve.capacity:
+     u.slot?'修理'+db[u.target]+'　+'+u.done+' / '+u.amount:'使用'+db[u.k];
+   const left=Math.max(0,u.duration-u.elapsed).toFixed(1);
+   setText(el.querySelector('strong'),label+'　'+left+' 秒');
+   el.querySelector('i').style.transform='scaleX('+Math.min(1,u.elapsed/u.duration)+')';
+   setText(el.querySelector('b'),touch?.matches?'停止':'Esc 停止')
+ }
+ function drawMini(){
+   miniTurn=Iso.turn;
+   Mini.draw($('mini').querySelector('canvas'),g)
+ }
  function update(dt){
+   updateUse();
    if(g.view.craftSigns?.length||craftFlags?.childElementCount)updateCraftFlags();
    if(g.counter&&!inRange())return open('');
    if(g.counter){
@@ -1424,16 +1975,20 @@ window.Interface=(g)=>{
    if(page==='newLook')roster.drawImport(dt);
    if(page==='skins'){fitting.elapsed+=Math.min(.05,dt);drawModel()}
    const {p,w,run:r}=g;
-   const boss=r?.below&&Combat.frostEye(r.c),charge=boss?.charge;
+   const boss=(r?.below||r?.c.goldrealm)&&Combat.frostEye(r.c),charge=boss?.charge;
    // Keep the tell on the combat clock, independent of the slower inventory refresh.
    if(charge)$('bossCast').style.transform='scaleX('+(1-charge.left/charge.total)+')';
    refresh-=dt;
-   if(refresh>0&&bar){
+   if(refresh>0){
      story?.position();
-     if(miniTurn!==Iso.turn){miniTurn=Iso.turn;Mini.draw($('mini').querySelector('canvas'),g)}
+     if(miniTurn!==Iso.turn)drawMini();
      return
    }
-   miniTurn=Iso.turn;refresh=.09;
+   refresh=.09;
+   if(page==='net'&&$('linkLatency')){
+     const ms=Net.latency?.();
+     setText($('linkLatency'),ms==null?'测量延迟中…':'往返 '+ms+' ms')
+   }
    if(!s.story&&!page&&!g.run&&!g.guest&&story)open('arrival');
    journal?.update();telephone?.update();
    if(page==='craft'&&craftTimer!==null){
@@ -1443,32 +1998,60 @@ window.Interface=(g)=>{
    showBoss(boss);
    if(page==='search'&&(!g.container||p.hp<=0))open('');
    if(page==='bag'||page==='search')packUI.refresh();
-   meter('hp',p.hp,p.maxHp);meter('en',p.energy,100);
-   meter('mana',Math.floor(p.mana),World.mana.max);
-   const minute=Math.floor(g.s.minute),p2=n=>String(n).padStart(2,'0');
-   const clock=$('clock'),weather=World.weather(g.s,w.theme);
-   setText(clock.querySelector('b'),'第 '+g.s.day+' 天 · '+weather.name);
-   setText(clock.querySelector('time'),p2(Math.floor(minute/60))+':'+p2(minute%60));
-   const light=clock.querySelector('img'),src=Icons.url(Vision.daylight(minute)<.5?'moon':'sun');
-   if(light.src!==src)light.src=src;
-   clock.title=weather.visibility===1?weather.name:w.home?(weather.rain>=.1?'雨水自动浇灌已播种的农田':weather.fog?'浓雾降低室外能见度':weather.name):
-     '室外远程辅助瞄准和敌人警戒距离为平时的 '+Math.round(weather.visibility*100)+'%';
+   const pack=g.pack();
+   meter('hp',p.hp,p.maxHp);meter('en',p.energy,World.maxEnergy(pack));
+   meter('mana',Math.floor(p.mana),World.maxMana(pack));
+   updateClock(w);
    const station=w.roomAt?.(p.x,p.z)||w.houseAt?.(p.x,p.z);
    setText($('mini').querySelector('span'),station?floorName(station):r?w.map.name:g.guest?'好友小岛':'潮生岛');
-   Mini.draw($('mini').querySelector('canvas'),g);
+   drawMini();
    if(page==='map'&&$('atlas'))drawAtlas();
-   if(avatar!==g.mySkin){let c=$('portrait').querySelector('canvas'),ctx=c.getContext('2d');ctx.clearRect(0,0,36,36);Skins.draw(ctx,g.mySkin,18,38,{time:1,scale:.88,pitch:.27,dx:.27,dy:1});avatar=g.mySkin}
-   const supplies=!r&&!g.guest&&World.materials(s);
-   updateHotbar(supplies);
-   $('sail').hidden=!!r||g.guest;$('tools').querySelector('i').className=Net.state.requests.length||Net.state.visits.length?'on':'';
+   if(avatar!==g.mySkin){
+     const ctx=$('portrait').querySelector('canvas').getContext('2d');
+     ctx.clearRect(0,0,36,36);
+     Skins.draw(ctx,g.mySkin,18,38,{time:1,scale:.88,pitch:.27,dx:.27,dy:1});
+     avatar=g.mySkin
+   }
+   const supplies=updateHotbar();
+   setHidden($('sail'),!!r||g.guest);
+   $('tools').querySelector('i').className=Net.state.requests.length||Net.state.visits.length?'on':'';
+   const target=updatePrompt(station,boss,supplies);
+   updateStatus(station,boss,pack);
+   story?.update(target,!!signpost)
+ }
+ function updateClock(w){
+   const minute=Math.floor(g.s.minute),p2=n=>String(n).padStart(2,'0');
+   if(page==='sail'){
+     const map=Maps[destination],forecast=World.weather(g.s,map);
+     setText($('destinationWeather'),forecast.name);
+     setText($('destinationTide'),tideAdvisory(map,forecast))
+   }
+   const clock=$('clock'),weather=World.weather(g.s,w.map);
+   const warning=weather.kind==='tideWarning';
+   clock.classList.toggle('tide-warning',warning);
+   clock.classList.toggle('high-tide',weather.kind==='highTide');
+   setText(clock.querySelector('b'),warning?'大涨潮 · '+weather.seconds+' 秒后':'第 '+g.s.day+' 天 · '+weather.name);
+   setText(clock.querySelector('time'),p2(Math.floor(minute/60))+':'+p2(minute%60));
+   const light=clock.querySelector('img'),src=Icons.url(warning?'warning':weather.kind==='highTide'||Vision.daylight(minute)<.5?'moon':'sun');
+   if(light.src!==src)light.src=src;
+   clock.title=warning?'大涨潮将至，蓝雨会遮挡视野':weather.kind==='highTide'?
+     '大涨潮 · 蓝雨遮挡视野，留意从四周靠近的生物':
+     weather.visibility===1?weather.name:w.home?(weather.rain>=.1?'雨水自动浇灌已播种的农田':weather.fog?'浓雾降低室外能见度':weather.name):
+     '室外远程辅助瞄准和敌人警戒距离为平时的 '+Math.round(weather.visibility*100)+'%';
+ }
+ function updatePrompt(station,boss,supplies){
+   const {p,run:r}=g;
    const {o,index,count,previous,next}=g.interactionChoice(),carrying=!r&&!g.guest&&g.tool==='carry';
    const offset=g.view.carryShift||0,prompt=$('prompt');
    prompt.classList.toggle('indoors',!!station&&!g.display);
    prompt.classList.toggle('display-guide',!!g.display);
    prompt.classList.toggle('carry-guide',carrying);
    prompt.style.marginTop=(offset*100)+'vh';
+   if(signpost&&(o!==signpost||page||p.hp<=0||p.gather||r?.exiting))signpost=null;
+   prompt.classList.toggle('reading-sign',!!signpost);
    let hint='',label='';
    if(p.hp<=0)hint=chip('med','等待救援');
+   else if(p.itemUse)hint='';
    else if(r&&p.gather){
      const a=p.gather;
      label='采集'+db[a.kind]+' · 耐久 '+a.durability+'/'+Inventory.spec.collector.maxDurability;
@@ -1476,7 +2059,8 @@ window.Interface=(g)=>{
        (touch?.matches?'再按取消':'<kbd>F</kbd>取消')
    }
    else if(r?.exiting)hint=chip('exit','撤离中',+Math.max(0,r.timer).toFixed(1),'秒');
-   else if(g.confirmBreak)hint=chip('warning','再点拆除',Math.ceil(g.confirmBreak.until-g.t),'秒');
+   else if(g.task?.hold)hint='';
+   else if(g.confirmBreak)hint=chip('warning','再按住拆除',Math.ceil(g.confirmBreak.until-g.t),'秒');
    else if(g.display){
      const {k,dropOnly}=g.display;
      const verb=k==='block'?'贴面放置':'放置'+db[k];
@@ -1486,12 +2070,23 @@ window.Interface=(g)=>{
        (touch?.matches?' · 点取消退出':' · 右键丢下 · Esc 退出');
      hint=chip(k,label)
    }
+   else if(!buildBar.hidden&&g.tool==='terraform')label=g.finishType==='reset'?'点击或按住拖动还原外观':
+     g.finishType?'点击或按住拖动改为'+World.surfaces[g.finishType].name:'到工坊研究地表外观';
+   else if(!buildBar.hidden&&g.buildGroup==='塑造')label=g.build?'点击方块塑造成'+World.shapes[g.build].name:'选择方块形状';
+   else if(!buildBar.hidden&&carrying)label='点击地面放下'+db[g.carry.kind];
    else if(!buildBar.hidden)label=g.build?'点击地面建造'+db[g.build]:'选择建造项目';
    else if(carrying){if(offset<=.16)hint=chip(g.carry?.kind==='display'?g.carry.o.k:'carry',g.carry?'放下':'拿起')}
+   else if(signpost){
+     const name=signpost.name||'路牌';
+     label=name+'，'+signpost.text+'，再按 F 收起';
+     hint='<span class="sign-copy" role="status"><strong>'+ico('map')+esc(name)+
+       '<small><kbd>F</kbd> 收起</small></strong>'+esc(signpost.text)+'</span>'
+   }
    else if(o&&(r||!g.guest||World.isHomeDoor(o.kind))){
      const cue=promptCue(o,boss);
-     label=cue.label;
-     hint=(cue.locked||touch?.matches&&o.kind!=='display'?'':'<kbd>F</kbd>')+chip(techIcon(cue.icon),cue.text,cue.n)
+     const hold=!r&&o.resource?'按住':'';
+     label=hold?hold+' F '+cue.label:cue.label;
+     hint=hold+(cue.locked||touch?.matches&&o.kind!=='display'?'':'<kbd>F</kbd>')+chip(techIcon(cue.icon),cue.text,cue.n)
    }
    g.interactionMarker=null;
    if(o&&count>1&&canCycleInteraction()){
@@ -1502,12 +2097,21 @@ window.Interface=(g)=>{
    }
    if(label)prompt.setAttribute('aria-label',label);else prompt.removeAttribute('aria-label');
    if(hint!==lastHint){prompt.innerHTML=hint;lastHint=hint}
+   return o
+ }
+ function updateStatus(station,boss,pack){
+   const {p,w,run:r}=g;
    let status='';
    if(r){
-     status=chip('bag','搜获',Object.values(r.loot).reduce((a,b)=>a+b,0))+packUI.weaponStatus();
-     const equipped=World.armory[s.weapon];
+     status+=chip('bag','搜获',Object.values(r.loot).reduce((a,b)=>a+b,0))+packUI.weaponStatus();
+     const equipped=World.armory[s.weapon],held=r.c.hands[Number(!!g.guest)];
+     const pose=g.guest&&g.coopView?g.coopView.hands[1]:held;
+     if(held?.tasselUntil>r.c.clock&&World.hasAccessory(pack,'captainTassel'))status+=chip('captainTassel','剑穗',held.tassel,'/5');
+     if(p.heater?.left>0)status+=chip('pocketHeater','回暖',Math.ceil(p.heater.left),'秒');
+     if(p.resentment>0&&World.hasAccessory(pack,'brokenCuffs'))status+=chip('brokenCuffs','怨恨',p.resentment,'/3');
+     if(p.frostMana>=40&&World.hasAccessory(pack,'frostPupil'))status+=chip('frostPupil','冰冻就绪');
      if(s.weapon==='anchor'){
-       const swing=r.c.hands[Number(!!g.guest)].swing;
+       const swing=pose.swing;
        status+=chip('bolt',swing?.spent?'体力耗尽 · 松手掷出':swing?'旋转中 · 松手掷出':'按住旋转')
      }
      if(equipped?.branch==='弓弩'){
@@ -1516,7 +2120,7 @@ window.Interface=(g)=>{
        const total=World.arrowOrder.reduce((n,k)=>n+count(k),0);
        if(equipped.pellets>1)status+=total<equipped.pellets?chip('warning','箭矢不足',total,'/'+equipped.pellets):chip(arrow,'箭矢',total);
        else status+=total?chip(arrow,db[arrow],count(arrow)):chip('warning','没有箭矢');
-       const draw=r.c.hands[Number(!!g.guest)].charge;
+       const draw=pose.charge;
        if(draw)status+=draw.level===1?chip(s.weapon,'蓄满 · 松开发射'):chip(s.weapon,'蓄力',Math.floor(draw.level*100),'%')
      }
      const round=equipped?.ammo==='ammo'&&(s.bag.armorRound||r.loot.armorRound)?'armorRound':equipped?.ammo;
@@ -1525,10 +2129,10 @@ window.Interface=(g)=>{
      if(World.casters.includes(s.weapon)&&!World.knows(s,s.weapon))status+=chip(s.weapon,'未学习 · 无法施法');
      else if(World.casters.includes(s.weapon)){
        const spell=World.spellFor(s);
-       status+=chip(spell,db[spell]+' · T 切换',Combat.magic[spell].cost,' 魔力')
+       status+=chip(spell,db[spell]+' · T 切换',g.godMode?0:Combat.spellCost(spell,pack),' 魔力')
      }
      if(p.haste>0)status+=chip('haste','神行术',Math.ceil(p.haste),'秒');
-     if(p.shield>0)status+=chip('barrier','护盾',p.shield);
+     if(p.shield>0||p.ward>0)status+=chip('barrier','护盾',Math.ceil((p.shield||0)+(p.ward||0)));
      const summon=r.c.summons.find(a=>a.slot===Number(g.guest));
      if(summon)status+=chip(summon.kind,db[summon.kind],Math.ceil(summon.life),'秒');
      for(const k of ['stimulant','adrenaline'])if(p[k]>0)status+=chip(k,db[k],Math.ceil(p[k]),'秒');
@@ -1536,7 +2140,7 @@ window.Interface=(g)=>{
      if(!r.below&&r.beacon)status+=chip('beacon','临时撤离',Math.ceil(r.beacon.left),'秒');
      if(p.stoneSkin>0)status+=chip('stoneSkin','石肤',Math.ceil(p.stoneSkin),'秒');
      if(r.below){
-       if(w.map.id==='quarantine')status+=r.signals<2?chip('monitor','授权',r.signals,'/2'):boss?chip('lock','中央收容区'):chip('exit','东北逃生舱已开放');
+       if(w.map.id==='quarantine')status+=r.signals<2?chip('monitor','授权',r.signals,'/2'):boss?chip('lock','中央收容区'):r.loot.portLog?chip('lift','东北升降机通往西岸'):chip('portLog','取走封存航线图');
        else if(r.loot.weatherLog)status+=chip('lift','返回地面');
        else if(r.signals<2)status+=chip('monitor','信号',r.signals,'/2');
        else if(!boss)status+=chip('weatherLog','取走风暴档案');
@@ -1545,18 +2149,29 @@ window.Interface=(g)=>{
      else if(r.allies.length)for(const a of r.allies)status+=chip('heart',g.residentName(a.characterId),Math.ceil(a.hp));
      else if(!station)status+=chip('exit','绿圈撤离')
    }
+   if(p.running)status+=chip(World.hasAccessory(pack,'dialRunShoes')?'dialRunShoes':'runShoes','奔跑');
+   if(p.goldCurse)status+=chip('cursedGold','黄金诅咒',p.goldCurse,'层 · 攻速和移速 −'+(p.goldCurse*2)+'%');
    if(p.poisonTicks)status+=chip('poisonPotion','中毒',p.poisonTicks,'秒');
    if(g.peer)status+=chip('people','队友',r?Math.max(0,Math.ceil(g.peer.hp)):null);
    if(status!==lastStatus){$('target').innerHTML=status;lastStatus=status}
-   story?.update(o)
  }
- let lastHint='',lastStatus='';
+ let lastHint='',lastStatus='',signpost=null;
  g.menu=(next,facility)=>{
-   if(next==='house'&&facility?.kind==='tower'&&g.has('cabin'))return openIsland();
-   open(next==='cabin'?'house':productionTrees.includes(next)?'craft':next,facility)
+   chat?.close();
+   // Expand the interaction hint in place. Leaving range or switching
+   // targets folds it away without ever locking movement or pausing combat.
+   if(next==='sign'){
+     signpost=signpost===facility?null:facility;
+     if(signpost)notice((signpost.name||'路牌')+'\n'+signpost.text,null);
+     refresh=0;
+     return
+   }
+   signpost=null;
+   if(!next&&!page)return closeGestures();
+   open(next==='cabin'?'house':next!=='workshop'&&productionTrees.includes(next)?'craft':next,facility)
  };
  g.notice=notice;g.dirty=network=>{
-   bar='';
+   refresh=0;
    if(!network)return;
    if(page==='net')render();
    if(page==='arrival'){
@@ -1568,5 +2183,5 @@ window.Interface=(g)=>{
      }
    }
  };
- return {open,slot,pick,cycleInteraction,toggleGestures,chooseGesture,closeGestures,update,updateHotbar,notice,advanceTalk,rotate:packUI.rotate,get page(){return page}}
+ return {chat,open,slot,pick,cycleInteraction,toggleGodMode,toggleGestures,chooseGesture,closeGestures,update,updateHotbar,notice,advanceTalk,rotate:packUI.rotate,get page(){return page}}
 };

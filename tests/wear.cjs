@@ -51,10 +51,21 @@ assert.deepEqual(Skins.carryPoint(base,carrying),Skins.carryPoint(custom,carryin
 require('../src/raster.js');
 require('../src/attacks.js');
 require('../src/world.js');
+for(const metal of ['iron','steel']){
+  const head=metal+'Helmet',body=metal+'Armor',gear={head,body};
+  for(const pose of [{},{dy:-1},{roll:.55,dx:1},{gesture:'歪头',gestureTime:.5}]){
+    const both=frame(base,{gear,...pose});
+    assert(!both.equals(frame(base,{gear:{head},...pose})));
+    assert(!both.equals(frame(base,{gear:{body},...pose})));
+    assert(!both.equals(frame(base,{gear:suit,...pose})))
+  }
+  assert(frame(base,{gear}).equals(frame(custom,{gear})));
+  assert.deepEqual(Skins.carryPoint(base,{...carrying,gear}),Skins.carryPoint(custom,{...carrying,gear}))
+}
 const rig=Skins.weaponRig();
 assert.equal(rig,Skins.weaponRig());
 const models=new Set();
-for(const k of [...World.weapons,'helmet','armor','canvas','trail','survey']){
+for(const k of [...World.weapons,...Object.keys(World.forgedGear),'helmet','armor','canvas','trail','survey']){
   const boxes=rig.parts[k];
   assert(boxes?.length,k+' missing mesh');
   for(const box of boxes){
@@ -96,6 +107,7 @@ assert.deepEqual(swing('sweep',.38,{...contact,age:.18}),miss,'impact expires');
 
 // A follow-up must start at the exact pose where the previous recovery was
 // interrupted. Compare full rasters so an idle hand, foot or trail pop fails.
+require('../src/damage.js');
 require('../src/combat.js');
 // Verify the actual nocked arrow, weapon flash and tremor in the preview raster.
 for(const weapon of ['bow','fanbow','longbow','crossbow','wildCrossbow']){

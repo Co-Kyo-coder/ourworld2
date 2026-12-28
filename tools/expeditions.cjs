@@ -1,8 +1,115 @@
-// Authoring tool only. Regenerate the two built-in expeditions with
+// Authoring tool only. Regenerate all built-in expeditions with
 // node tools/expeditions.cjs. The shipped game reads the resulting JSON.
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
 const {abs,min,max,hypot,sin,cos,round}=Math;
+
+// Door signs belong to the local occupants. Directions use map north, not the camera.
+const entranceSigns={
+  snowpost:{
+    猎人木屋:'弓放门边，箭收进西边的猎具柜。',
+    雪松锯木场:'木料在西边工作台登记。\n送货的雪橇别堵住门。',
+    越冬宿舍:'一楼　更衣处\n二楼　夜班寝室，白天请轻声',
+    科考队食堂:'一楼领餐，二楼烘焙间。\n要留夜宵的，午饭前报个数。',
+    旧图书室:'还书请把借书卡插回西边的卡柜。',
+    驻军营房:'一楼　装备柜\n二楼　值班室，楼梯在北墙边',
+    靶场器械库:'箭用完捡齐，交回西侧装备柜。',
+    安置点:'药品在屋内西侧。\n往南到港湾搜救站，沿岸可去曙光港。',
+    极光科考中心:'一楼　西翼冰芯室　东翼调度室\n二楼　极光观测台\n往白岩矿井请出东门，沿路北行。'
+  },
+  tideport:{
+    潮声渔具店:'补网　换线　修竿\n取网请带存根。',
+    海鲜餐厅:'今日例汤　鱼头萝卜汤\n赶早班船的客人可自带饭盒。',
+    旅馆:'一楼　住宿登记　行李寄存\n二楼　海景套间',
+    旧公寓:'楼梯在北墙边，通二楼书房。\n搬家具的当心碰头。',
+    洗衣店:'船工的油布衣单洗。\n送洗前请掏清口袋。',
+    幼儿园:'各班已去社区厨房吃午饭。\n接孩子请往东走。',
+    社区厨房:'幼儿园的碗单放一层。\n送餐车停在门外，别推进来。',
+    海员住宅:'更衣柜按船名分。\n下船换班的请把湿衣服晾在外头。',
+    邮局:'末班邮袋随渡船发出。\n封袋后收的信，次日再寄。',
+    活动室:'今晚停映。椅子都借给候船厅了。',
+    杂货铺:'针线　火柴　灯芯　煤油\n打油请自带瓶子。',
+    裁缝铺:'改衣　织补　绣姓名\n幼儿园的名条按班领取。',
+    旧钟表店:'修表　配发条　校船钟\n本店照港务台报时对表。',
+    小花店:'代养盆花，请在盆底写好门牌号。',
+    便利店:'热水免费，自带杯子。\n买船票请往北去候船大厅。',
+    药房:'绷带、药膏在西侧药柜。\n夜间急诊请往西北去临时医疗中心。',
+    五金行:'铁丝　船钉　铰链\n船机送东边修理厂。',
+    旧银行:'一楼　保管室　金库\n二楼　档案室',
+    花店:'鲜花按枝卖，花盆另计。\n要寄养的请去居民街那家小花店。',
+    玩具店:'木船下水前先上漆。\n掉了桅杆的，带船来配。',
+    珠宝行:'卷闸已落锁。\n备用钥匙寄存于街对面的银行保管室。',
+    面包房:'面包在一楼出炉。\n送面粉的走北墙边的楼梯，上二楼。',
+    临时医疗中心:'一楼西翼　护士站（领港区通行证）\n一楼东翼　药房　　二楼　康复病区\n东门外　隔离中心升降机',
+    候船大厅:'北门　远洋号登船口\n西北角　广播室\n东侧　行李寄存',
+    修理厂:'西边零件台收旧件。\n维修船加油请往东北去泵站。',
+    发电站:'高压危险，非值班电工请止步。\n加油泵站在本站北面。',
+    货运办公室:'港区通行证存放在西侧货单柜。\n往北穿过堆场，可到维修船坞。',
+    港务大楼:'西厅　码头监控\n东厅　封港记录\n北门外通防波堤'
+  },
+  timberland:{
+    伐木工宿舍:'夜班住二楼。上楼前把钉靴脱了。',
+    山脚食堂:'早班先吃，夜班留饭。\n饭盒请写工号。',
+    木材检尺房:'先量小头，再记材长。\n未盖检尺印的原木不得下河。',
+    林区诊所:'急救柜在屋内西侧。\n抬担架的请走南门。',
+    护林小屋:'封存木场的钥匙收在档案柜里。\n当班领走，交班归还。',
+    巡山队哨所:'一楼　巡山队\n二楼　山火瞭望室',
+    绞盘修理所:'这里只修绞盘。\n放排请上东边的高架锯台。',
+    索道值班室:'货筐严禁载人。\n旧图纸和交班簿存西侧档案柜。',
+    锯片工房:'待磨的锯片平放。\n放排绞盘在东边锯台下。',
+    旧工头的家:'我退下来两年了。\n要签提货单，上西南边的运材行去。',
+    运材行:'提货请带原单。\n过南桥往西是放排场。'
+  },
+  windfarm:{
+    佃户小院:'留种的放二楼种箱里，别送去磨。',
+    麦香食铺:'早饭有麦饼，收麦时加开夜灶。',
+    牧场诊室:'大牲口拴在外头。急救柜在屋里西侧。',
+    挤奶工宿舍:'清早换班，别敲门。钥匙各自带好。',
+    洗种房:'洗好的种子分袋装，写明田号。',
+    西渠宿舍:'值闸的都住这儿。\n西闸在洗种房西北边。',
+    育种室:'试验田的种子单独存放，严禁混种。',
+    农事档案室:'西柜存历年田册和水闸记录。\n泵站图纸请到东边水利员宿舍查阅。',
+    磨粉间:'磨麦从南门进。空袋请带走。',
+    齿轮间:'先刹停两架风车，再拆齿轮。',
+    东堤泵房:'东渠水闸在泵房东南。\n开闸前先清走渠里的杂草。',
+    机耕队工棚:'收割机停稳熄火，再清刀口。\n去东堤货船请往东走。',
+    水利员宿舍:'一楼　宿舍\n二楼　泵站图纸室，楼梯靠北墙',
+    谷物中转站:'粮仓在西边双风车台。\n东西两渠都通水后才开仓。'
+  },
+  whitebay:{
+    补网婆婆家:'补网按破洞大小算钱。\n急着出海的，前一晚就把网送来。',
+    船工饭铺:'楼下卖热汤，二楼存鱼干。\n上楼记得关门，防猫。',
+    鱼市冰库:'整块冰从南门出，碎冰自带桶装。\n停电请去北边的发电房。',
+    旧鱼行:'过秤先沥水，筐钱另算。',
+    海堤药局:'船用药箱在此补药。\n遇风暴请往北去避风所。',
+    岸防所:'往东　海难避风所\n往西沿海堤可到潮汐学堂。',
+    海难避风所:'进门登记姓名、船名。\n请给担架留条道。',
+    气象联络点:'风讯转报处\n西南方有避风所，往西可到北堤。',
+    潮汐学堂:'一楼　学堂\n二楼　海图室，借图当日归还',
+    灯塔守望室:'灯塔电源　东岸发电房\n备用电缆　南边修船铺\n接通一路即可上山检修。',
+    水手宿舍:'湿铺盖晾在外头，别搭在灯线上。',
+    船底修理铺:'刮底　捻缝　补板\n灯塔备用电缆在铺子南边。',
+    帆具行:'量帆请报桅高。旧帆也补，按尺计。',
+    晒盐人家:'往东北去封潮盐仓。\n灯塔亮了，仓门才开。'
+  },
+  goldrealm:{
+    摆渡人小屋:'去西港搭采砂船，去北岸搭驳船。\n东港御船须等两处钟响。',
+    拾金药房:'收铜钱，不收砂金。',
+    淘金客栈:'楼下投宿，楼上称金。\n入店先称行李，再称人。',
+    采砂泵房:'清泵先断水。泵底余金一并交秤。',
+    砂金称量所:'砂金晾干再称。每袋各开一张磅单。',
+    远航商会:'一楼　船货结算\n二楼　遗物寄存处',
+    御船卫所:'日钟、月钟都响过，方可解缆。\n御船泊在东堤。',
+    帆匠的小院:'只补布帆。镀金的帆请送熔炼坊。',
+    熔炼坊:'日钟在坊外东南角。\n敲钟人当值时须戴厚手套。',
+    祈祷所:'月钟在西南角。\n日钟在王城另一头的熔炼坊。',
+    近卫医馆:'近卫在此换药。卸甲后入内。',
+    圣油作坊:'圣油按盏领。旧盏交回才换新的。',
+    石像匠之家:'刻像须本人到场。来前请想好姿势。',
+    授勋所:'领勋者请除去旧章。\n取不下的，先去西边熔炼坊。'
+  }
+};
+
 function plan(info,seed){
   const {w,h,spawn,exit}=info,grid=Array.from({length:h},()=>Array(w).fill('~'));
   const objects=[],enemies=[],places=[],houses=[],used=new Set([String(spawn),String(exit)]);
@@ -14,9 +121,17 @@ function plan(info,seed){
     used.add(x+','+z);objects.push({kind,x,z,...extra});
     for(const p of extra.alarm||[])used.add(String(p))
   }
-  function enemy(kind,x,z){
+  function enemy(kind,x,z,extra={}){
     if(!empty(x,z))throw Error([info.id,kind,x,z]);
-    used.add(x+','+z);enemies.push({kind,x,z})
+    used.add(x+','+z);enemies.push({kind,x,z,...extra})
+  }
+  // Add sentries after the scenery rolls so a new post never renumbers a
+  // searched container or tree in an existing expedition checkpoint.
+  function patrol(...posts){
+    for(const [kind,x,z] of posts)enemy(kind,x,z,{patrol:true})
+  }
+  function sentries(...posts){
+    for(const [kind,x,z] of posts)enemy(kind,x,z,{sentry:true})
   }
   function rect(x0,z0,x1,z1,c){
     for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)grid[z][x]=c
@@ -92,8 +207,7 @@ function plan(info,seed){
     }
     grid[z][x]='.';put(kind,x,z)
   }
-  // Keep the entire playable surface level. Only impassable ice and rock
-  // rise above it, with low edges so peaks do not bury the adjacent path.
+  // Sculpt the rock first. Terraces are added after the roads and sites.
   function elevation(){
     const snow=info.theme==='snow',peak=snow?12:7;
     const depth=Uint8Array.from(grid.flat(),c=>c==='^'?peak:0);
@@ -147,7 +261,7 @@ function plan(info,seed){
     for(const [dx,dz] of [[2,1],[-2,-3],[info.theme==='snow'?-2:2,-8]])put('lamp',x+dx,z+dz);
     enemy('guard',x-4,z-7)
   }
-  function finish(crossings=[]){
+  function finish(crossings=[],keepClear=()=>false){
     const snow=info.theme==='snow',port=!!info.liner;
     // The wharves are paved all the way to the walls. Trace narrower streets
     // through those aprons, leaving room around the shops and freight stacks.
@@ -209,7 +323,7 @@ function plan(info,seed){
         put('lamp',i,j,{park:true,low:true})
       }
     }
-    const shoulder=(x,z)=>!lane.has(x+','+z)&&(grid[z]?.[x]==='.'||port&&grid[z]?.[x]===':')&&
+    const shoulder=(x,z)=>!keepClear(x,z)&&!lane.has(x+','+z)&&(grid[z]?.[x]==='.'||port&&grid[z]?.[x]===':')&&
       !crossings.some(([a,b,c])=>x>=a-1&&x<=c+1&&abs(b-z)<=1)&&
       !houses.some(b=>abs(x-b.x)<=b.w&&abs(z-b.z)<=b.d||abs(x-b.x)<=2&&abs(abs(z-b.z)-b.d)<=2||
         abs(abs(x-b.x)-b.w)<=2&&abs(z-b.z)<=1);
@@ -267,7 +381,7 @@ function plan(info,seed){
       const [sx,sz]=spawn;
       const safe=objects.filter(o=>['hatch','door','friend','npc','radio','container','station'].includes(o.kind));
       for(let z=1;z<h-1;z++)for(let x=1;x<w-1;x++){
-        if(grid[z][x]!=='.'||!empty(x,z)||hypot(sx-x,sz-z)<6||hypot(exit[0]-x,exit[1]-z)<6)continue;
+        if(grid[z][x]!=='.'||!empty(x,z)||keepClear(x,z)||hypot(sx-x,sz-z)<6||hypot(exit[0]-x,exit[1]-z)<6)continue;
         const ridge=sin(.13*x+.081*z)+cos(.28*z-.17*x)+sin(.37*x+.29*z);
         if(random()>(ridge>.55?.21:ridge<-.75?.024:.076))continue;
         if(safe.some(o=>max(abs(o.x-x),abs(o.z-z))<(o.kind==='station'?6:3)))continue;
@@ -314,11 +428,11 @@ function plan(info,seed){
       }
     }
     const terrain=info.theme==='lab'?{}:{elevation:elevation(),roads,crossings};
-    return {...info,layout:port?9:houses.length?6:3,grid:grid.map(r=>r.join('')),...terrain,places,
+    return {...info,stage:info.stage||1,layout:port?9:houses.length?6:3,grid:grid.map(r=>r.join('')),...terrain,places,
       ...(houses.length?{houses}:{}),objects,enemies}
   }
   // Free-standing interiors use the expedition collision grid, including windows and doors.
-  function room(x,z,w,d,name,style){
+  function room(x,z,w,d,name,style,upperRoom){
     rect(x-w,z-d,x+w,z+d,'#');
     rect(x-w+1,z-d+1,x+w-1,z+d-1,'i');
     rect(x-1,z+d,x+1,z+d,':');
@@ -336,15 +450,9 @@ function plan(info,seed){
       旧银行:['档案室','books',{wire:3,core:1}],
       面包房:['面粉库','cafe',{turnip:4,seed:3}]
     };
-    const loft=lofts[title];
-    const guide={
-      极光科考中心:'一楼西翼分析冰芯，东翼调度救援。沿北墙楼梯上二楼看极光观测台，出东门沿路北行去白岩矿井。',
-      临时医疗中心:'西翼护士站有备用通行证。东翼是药房，东门外有隔离井。沿北墙楼梯上楼是康复病区。',
-      候船大厅:'正前方通往远洋号，北侧两边是售票窗。广播室在左前方，行李寄存在东侧。',
-      港务大楼:'西厅可调阅监控，东厅可查封港记录。北门通往防波堤撤离点。'
-    };
-    put('sign',x+2,z+d+1,{name:title,text:guide[title]|| (loft?'进门后走到北墙左端，沿楼梯往东上楼。楼上是'+loft[0]+'。':
-      title+'的入口在左侧。')});
+    const loft=upperRoom||lofts[title];
+    const text=entranceSigns[info.id]?.[title]||(loft?'二楼　'+loft[0]+'\n楼梯靠北墙。':'入口在南门。');
+    put('sign',x+2,z+d+1,{name:title,text});
     if(w>6){
       // Door spans are shared by collision, facade bays and the camera.
       house.gates=style==='polar'?[0,3,3,3]:style==='clinic'?[0,3,3,0]:[5,0,3,0];
@@ -478,7 +586,7 @@ function plan(info,seed){
     }
     throw Error('No spot for '+kind+' '+x+' '+z)
   }
-  return {grid,shapes,rect,trail,base,put,enemy,vault,site,finish,places,houses,room,scatter,objects,used,empty,info}
+  return {grid,shapes,rect,trail,base,put,enemy,patrol,sentries,vault,site,finish,places,houses,room,scatter,objects,used,empty,info}
 
 }
 
@@ -512,9 +620,9 @@ function institute(){
   put('container',30,4,{model:'files',name:'风暴档案柜',text:'最后一张等压线图，标出了风暴中唯一的安全航道。',loot:{weatherLog:1,core:5,iron:14,ammo:36}});
   put('container',7,37,{model:'meds',name:'低温药柜',loot:{med:5,herb:6}});
   put('container',53,37,{model:'work',name:'工程工具车',loot:{iron:8,ammo:18}});
-  put('sign',32,43,{name:'疏散图',text:'西翼测风，东翼测压。先恢复两路信号，再去北侧档案库。'});
+  put('sign',32,43,{name:'地下三层索引',text:'西翼　风洞实验室　　东翼　气压舱\n北侧　档案库\n风洞和气压舱都有信号，库门才能开。'});
   put('radar',30,24);put('fan',8,10);put('fan',12,10);
-  put('radio',30,27,{name:'预报大厅 · 最后一班',text:'地面听得见吗？气压还在下降。把图带出去，别让船队穿过第二个风眼。',loot:{med:2,core:1}});
+  put('radio',30,27,{name:'预报大厅 · 最后一班',text:'“地面站，快叫船队掉头！气压又往下掉了。看图，第二个风眼正好压在航线上。”',loot:{med:2,core:1}});
   for(const [x,z] of [[30,42],[30,36],[30,30],[30,23],[30,17],[30,11],[30,5],[33,46],
     [25,5],[35,5],[25,11],[35,11],[28,8],[32,8],
     [24,26],[36,26],[24,20],[36,20],[24,32],[36,32],[18,20],[42,20],[18,32],[42,32],
@@ -522,7 +630,17 @@ function institute(){
     [9,37],[51,37],[14,39],[46,39],[20,39],[40,39],[26,39],[34,39],[12,11],[48,11]])put('lamp',x,z);
   for(const [x,z] of [[12,16],[6,16],[48,16],[54,16],[24,24],[36,24],[26,7],[34,7],[49,35],[53,35],[6,35],[10,35],[27,43],[33,43]])put('tank',x,z);
   for(const [x,z,k] of [[26,26,'guard'],[34,26,'drone'],[9,18,'crawler'],[51,18,'drone'],[9,32,'crawler'],[51,32,'guard'],[30,9,'frostEye']])enemy(k,x,z);
-  return m.finish()
+  // Both side routes meet a sentry before reaching their supply caches.
+  m.sentries(['drone',15,40],['crawler',45,40]);
+  const map=m.finish();
+  // Extend the pressure banks on the north side. Leave both outer loops
+  // and the five-wide aisle from the interlock to the archive unobstructed.
+  for(const x of [27,33]){
+    put('tank',x,7,{cover:true});
+    put('prop',x,11,{model:'engine',cover:true})
+  }
+  map.layout++;
+  return map
 }
 
 function whiteRock(m){
@@ -574,11 +692,11 @@ function whiteRock(m){
   m.rect(124,70,130,71,'.');
   m.rect(127,69,129,69,'.');
   grid[71][124]=grid[59][109]=':';
-  put('radio',115,57,{name:'矿井配电柜',text:'北巷的钻机重新运转。东采场传来了金属刮擦声。',loot:{wire:4,ironOre:8},alarm:[[131,57],[130,63]]});
+  put('radio',115,57,{name:'矿井配电柜',text:'北巷钻机通电。东采场传来一阵铁链拖地的响声。',loot:{wire:4,ironOre:8},alarm:[[131,57],[130,63]]});
   put('container',134,54,{model:'samples',name:'深层矿样架',loot:{ironOre:15,core:2}});
-  put('sign',124,71,{name:'白岩矿井',text:'沿轨道往北，左转到配电房，右转到东采场。西侧检修口通往风蚀岭。'});
-  put('sign',109,59,{name:'西检修口',text:'顺主轨向东是南口，走北支线可到钻机和矿样库。'});
-  put('sign',123,64,{name:'调车牌',text:'东线存放深层矿样。西边的绞盘后有一条返回配电房的检修道。'})
+  put('sign',124,71,{name:'白岩矿井南口',text:'沿轨道往北，到岔道分线。\n西线　配电房、西检修口\n东线　采场、矿样库'});
+  put('sign',109,59,{name:'白岩矿井西检修口',text:'往东　配电房\n北支线通钻机，主轨通南口。\n出井往西北　风蚀岭'});
+  put('sign',123,64,{name:'矿车调度牌',text:'矿样车走东线。\n去配电房抄西边绞盘后的检修道。'})
 }
 // Only tip existing props. Containers, quest equipment and object indices
 // stay put, and loose objects on the floor don't occupy a collision cell.
@@ -617,19 +735,19 @@ function snow(){
   trail([[83,38],[87,64],[95,94],[100,114]]);
   trail([[145,91],[151,118],[137,138],[129,149]]);
   m.site(37,76,'dome');
-  put('sign',35,78,{name:'雪线站',text:'穿过山口，沿北侧灯带找到旧气象台。'});
+  put('sign',35,78,{name:'雪线站',text:'往北过山口　旧气象台\n往东过桥　守桥人营地'});
   m.places.push({x:37,z:76,name:'雪线站'});
   vault(201,57,'brassKey','哨站军械库','向守桥人阿岑领取黄铜钥匙。','哨长的保险柜',{blueprint:1,core:1,pass:1,iron:4,spore:3});
   put('container',34,163,{model:'pack',name:'登岸补给包',loot:{med:3,iron:2,ammo:12}});
   put('container',37,78,{model:'aid',name:'高山观测站 · 救援背包',loot:{med:3,core:2,ammo:16}});
-  put('sign',34,167,{text:'东行沿南栈桥去曙光港。北上穿过林场找阿岑，向东过桥可到宿舍。'});
-  put('npc',72,112,{name:'守桥人 · 阿岑',text:'昨晚旧气象台又在重播那段求救录音。十二年了，里面还说着明早就来换班。\n要去调查，先到东北的军械库补给。黄铜钥匙能开那扇门。',giftText:'我得留下来守桥。钥匙和两份药膏，我放在你脚边了。',loot:{brassKey:1,med:2}});
-  put('radio',42,53,{name:'旧气象台',grant:'well',text:'旧录音：风蚀岭的雷达还在转。雷达东南有一块带黄黑条纹的井盖。把最后一张图带出去。',loot:{core:1,iron:3},alarm:[[48,55],[39,50]]});
+  put('sign',34,167,{name:'白帆湾栈桥',text:'往东上岸　白帆湾地面站\n岔路向北　雪松林场、守桥人营地\n向东过南吊桥　冰湖、曙光港'});
+  put('npc',72,112,{name:'守桥人 · 阿岑',text:'旧气象台那段求救录音，你听过没？末了小林喊的就是我。十二年前的事了。\n去气象台，过了雪线站往北走。东北边的军械库锁着，得用黄铜钥匙。',giftText:'钥匙给你。这两份药膏揣里兜，搁外头冻硬了抹不开。',loot:{brassKey:1,med:2}});
+  put('radio',42,53,{name:'旧气象台',grant:'well',text:'“地面站，我是小林。图拿到了，派个人来接我！风蚀岭，雷达东南边，黄黑条纹的井盖底下。阿岑？阿岑！”',loot:{core:1,iron:3},alarm:[[48,55],[39,50]]});
   put('radar',40,52);put('radar',81,36);put('hatch',84,39,{name:'打开检修井盖'});
-  put('sign',88,37,{text:'B3　非值班人员请勿搭乘检修升降机。'});
+  put('sign',88,37,{name:'风蚀岭检修井',text:'西南侧井盖下为检修升降机。\n直达地下三层　气象研究院\n限值班人员乘用。'});
   put('friend',217,170,{keyNpc:'herbalist'});
   m.site(28,158);m.site(44,51);m.site(74,110);m.site(148,36);m.site(215,182);
-  put('sign',26,160,{name:'白帆湾地面站',text:'红屋顶朝南开门。按 F 取用药品和弹药。'});
+  put('sign',26,160,{name:'白帆湾地面站',text:'南门内西侧　急救箱\n南门内东侧　补给柜（弹药）\n往北穿过雪松林场，到守桥人营地。'});
   const {rect,room,scatter}=m;
   const cabin=(x,z,name,style,loot)=>{
     rect(x-5,z-5,x+5,z+5,'.');const house=room(x,z,4,3,name,style);
@@ -646,7 +764,7 @@ function snow(){
   cabin(177,42,'驻军营房','barracks',{ammo:16,shell:6});
   cabin(163,58,'靶场器械库','barracks',{iron:6,stoneArrow:15});
   cabin(207,151,'安置点 · 救济物资','clinic',{med:3,herb:6});
-  put('sign',94,121,{name:'宿舍便签',text:'蛋糕藏在食堂第二层柜子里。等最后一个观测员回来再点蜡烛。'});
+  put('sign',94,121,{name:'宿舍门后的便签',text:'蛋糕放食堂二楼了。\n给小林留一块，别又全分了。'});
   trail([[105,110],[109,106],[109,101]],2);trail([[94,91],[132,91],[136,87]]);
   trail([[125,91],[126,81],[122,74]]);
   whiteRock(m);
@@ -654,8 +772,8 @@ function snow(){
   m.places.push({x:109,z:91,name:'极光科考中心'});
   put('container',98,85,{model:'samples',name:'冰芯样品架',loot:{ironOre:6,wire:2}});
   put('container',120,97,{model:'gear',name:'搜救队装备柜',loot:{med:2,ammo:8}});
-  put('radio',118,85,{name:'矿井调度台',text:'白岩矿井运矿车停在南口，失电后改用西侧检修道。出东门沿路北上，跟着轨道找配电柜。',loot:{wire:1}});
-  put('sign',105,83,{name:'楼层索引',text:'沿木梯向东上楼。档案室在二层西翼，观测台在东翼。'});
+  put('radio',118,85,{name:'矿井调度台',text:'“检修班，出东门往北走。矿车堵在南口了，从西边的检修道进去，先查配电柜。”',loot:{wire:1}});
+  put('sign',105,83,{name:'二楼索引',text:'西翼　档案室、观测日志柜\n东翼　极光观测台、光学维修台'});
   // Two bays joined by a narrow spit of snow. Keep the north-south route
   // and the spur to the east on the same level as the frozen surface.
   for(let z=136;z<=163;z++)for(let x=97;x<=137;x++){
@@ -686,7 +804,7 @@ function snow(){
     if(m.grid[z][x]==='.')put('pine',x,z)
   }
   put('container',117,149,{model:'pod',name:'运输机 · 空投舱',loot:{ammo:22,core:2,med:2}});
-  put('sign',108,151,{name:'飞行记录',text:'最后一次通话：别往第二个风眼飞。重复，立刻返航！'});
+  put('sign',108,151,{name:'机组通话记录',text:'机组　冰湖上空，已经飞出风眼。\n塔台　你前面还有一个！立即返航！\n塔台　收到请回答。'});
   put('container',126,151,{model:'pack',name:'飞行员的随身包',loot:{wire:3,iron:4}});
   for(const [x,z,name] of [[38,128,'雪松林场'],[100,114,'科考生活区'],[121,58,'白岩矿井'],[115,149,'冰湖残骸'],[169,48,'驻军营地']])m.places.push({x,z,name});
   // The approach from the southern bridge stays open below the lake.
@@ -714,13 +832,34 @@ function snow(){
   // The south rail starts east of the snowy lip of the western landing.
   m.grid[92][59]=m.grid[92][60]=':';
   const map=m.finish([[58,88,93,'雪线冰桥'],[184,108,206,'白桦浮冰'],[143,134,161,'南峡冰桥']]);
+  // Watch the far landing of the southern bridge and the northern pass.
+  m.patrol(['plow',106,164],['bear',62,53]);
+  // Hunt on the southern trail, cover the weather station and guard the east approach.
+  m.sentries(['wolf',46,167],['boar',67,167],['wolf',55,141],['owl',45,84],
+    ['hound',45,58],['security',63,37],['crawler',94,90],['drone',105,110],
+    ['wolf',124,102],['hound',150,164],['drone',178,148],['sled',207,144]);
   // A wide trail can graze the water without crossing it. Keep those
   // slivers as packed bank, and give each rescue landing a full deck
   // after the seeded placement pass, preserving saved object indices.
   for(const [x,z,u,v] of [[146,29,148,30],[90,79,91,80],[92,88,92,88],[197,143,199,145],[150,160,154,163]]){
     for(let j=z;j<=v;j++)for(let i=x;i<=u;i++)if(m.grid[j][i]==='=')m.grid[j][i]=':'
   }
-  map.landings=[[67,19,69,20],[122,183,124,184],[152,160,154,162]];
+  // Extend the two original trailheads to the sea after scattering, so
+  // checkpoints still refer to the same trees, supplies and rescue NPCs.
+  map.layout=7;
+  map.spawn=[7,168];map.exit=[223,190];
+  Object.assign(map.places.find(p=>p.name==='白帆湾'),{x:7,z:168});
+  Object.assign(map.places.find(p=>p.name==='曙光港'),{x:223,z:190});
+  function move(x,z,u,v,extras){
+    const obj=map.objects.find(o=>o.x===x&&o.z===z);
+    Object.assign(obj,{x:u,z:v},extras)
+  }
+  move(68,20,68,19);move(123,183,123,184);
+  move(34,163,9,167,{lit:true});
+  move(34,167,13,166,{lit:true});
+  move(23,166,23,165);move(224,180,225,179);move(222,182,221,182);
+  rect(10,166,31,167,':');rect(222,175,224,184,':');
+  map.landings=[[67,19,69,20],[122,183,124,184],[152,160,154,162],[3,162,8,168],[9,166,9,168],[222,185,224,190]];
   for(const [x,z,u,v] of map.landings)rect(x,z,u,v,'=');
   map.grid=m.grid.map(row=>row.join(''));
   // Rail coordinates follow the outside edges, including the dog-leg at
@@ -734,7 +873,9 @@ function snow(){
     ['timber',144.8,129.7,150.8,122.7,-1],['timber',151.5,159.5,154.5,159.5,1],
     ['alpine',184.8,113.35,203,131.85,1],['alpine',203,131.85,205.5,138.5,1],
     ['alpine',182.5,116.7,198.65,133.7,-1],['alpine',198.65,133.7,202.14,140.5,-1],
-    ['timber',121.5,182,121.5,184.5],['timber',124.5,182,124.5,184.5]
+    ['timber',121.5,182,121.5,184.5],['timber',124.5,182,124.5,184.5],
+    ['timber',2.5,162,2.5,168.5],['timber',2.5,161.5,8.5,161.5],
+    ['timber',221.5,185,221.5,190.5],['timber',224.5,185,224.5,190.5]
   ];
   map.events=[
     {x:24,z:128,name:'猎人木屋',loot:{herb:6,med:2}},
@@ -779,7 +920,7 @@ function snow(){
 }
 function quarantine(){
   const m=plan({id:'quarantine',name:'地下隔离中心',theme:'lab',w:69,h:61,
-    subtitle:'第七码头 · 收容区',hint:'在病房与机房分别解除封锁。北侧是收容区，击败典狱长可从应急通道撤离。',spawn:[34,54],exit:[34,57]},28);
+    subtitle:'第七码头 · 收容区',hint:'在病房与机房分别解除封锁。击败北侧的典狱长后，可乘应急升降机到西岸登艇撤离。',spawn:[34,54],exit:[34,57]},28);
   const {rect,grid,put,enemy,places}=m;
   for(const r of [[22,3,46,21],[25,26,43,49],[29,48,39,58],[4,24,17,53],[51,24,64,53]])rect(...r,'.');
   for(const r of [[33,21,35,30],[15,29,52,32],[14,44,54,46],[33,30,35,55]])rect(...r,':');
@@ -792,13 +933,26 @@ function quarantine(){
   for(const z of [26,34,38,42,49])for(const x of [6,15,53,62])put('prop',x,z,{model:x<30?'cot':'engine'});
   for(const z of [5,19,27,38,47])for(const x of [26,42])put('lamp',x,z);
   for(const x of [28,40])for(const z of [9,16])put('tank',x,z);
-  put('exit',43,6,{name:'应急逃生舱',requires:'clear'});
-  put('container',34,5,{model:'files',name:'隔离记录柜 · 交班档案',text:'交班日志：西门反锁，记录缺了七页。',loot:{quarantineLog:1,core:4,watch:1,iron:9}});
+  put('lift',43,6,{name:'应急升降机 · 西岸撤离',requires:'clear',to:[16,104]});
+  put('container',34,5,{model:'files',name:'航线图档案柜 · 封存航线图',text:'白鸥号离港后改过三次航向。航线图上没有标出风暴的位置。',loot:{portLog:1,core:4,watch:1,iron:9}});
   put('container',8,51,{model:'meds',name:'无菌柜',loot:{med:5,herb:6}});
   put('container',58,50,{model:'work',name:'维修工作台',loot:{ammo:12,iron:8}});
-  put('sign',36,52,{text:'分别启动两翼终端，再走中央通道。南侧电梯可随时返回医院。'});
+  put('sign',36,52,{name:'隔离中心通行须知',text:'北侧收容区须经两处终端授权。\n西翼　隔离病房　　东翼　机房\n南侧升降机通往临时医疗中心。'});
   for(const [x,z,k] of [[30,42,'security'],[38,42,'crawler'],[9,33,'medic'],[56,39,'fork'],[59,34,'repair'],[13,46,'sweeper'],[34,12,'warden']])enemy(k,x,z);
-  return m.finish()
+  // Watch the two cross-corridors, away from the interlock and the boss.
+  m.sentries(['sweeper',26,29],['security',42,29]);
+  const map=m.finish();
+  // Paired lockers break up the line to the records desk. The generators
+  // on the entry side leave more room for evading the warden's charge.
+  for(const s of [-1,1]){
+    for(const u of [3,4])put('prop',34+s*u,8,{model:'barracks',cover:true});
+    put('prop',34+s*4,16,{model:'engine',turn:s,cover:true});
+    put('prop',34+s*9,12,{model:'barracks',turn:-s,cover:true});
+    for(const u of [3,8,11])put('lamp',34+s*u,12);
+    put('lamp',34,12+s*5)
+  }
+  map.layout++;
+  return map
 }
 // Stations along the keel store the half-beam and the rise of the sheer.
 // Use the same profile for the walkable deck and the curved steel plating.
@@ -858,7 +1012,7 @@ function port(){
   moor(129,206,131.6,206,1,'rescue');
   spot(126,201,'南部渔港');
   bin(129,201,'pack','水手行囊',{med:3,ammo:10,seed:3});
-  note(123,199,'港区导览','西路通民居和医院，直行去候船厅，东路通工业区。西岸救生艇与北堤可直接撤离。');
+  note(123,199,'南部渔港','西　居民街、临时医疗中心、西岸救生艇\n北　候船大厅、远洋号、北部防波堤\n东　工业区、货运码头');
   for(const [x,z] of [[121,204],[132,194],[114,198],[139,197]])prop(x,z,'nets');
   stash(111,187,'潮声渔具店','nets',{wire:4,iron:3});
   stash(141,187,'海鲜餐厅','cafe',{herb:4,turnip:5});
@@ -869,7 +1023,7 @@ function port(){
     const style=['lodge','lodge','engine','books','cafe','lodge','books','cafe','shop','shop','timber','shop'][i];
     stash(x,z,name,style,i%3===0?{med:1,herb:3}:i%3===1?{wire:2,seed:3}:{wood:4,turnip:2},4,3);
   }
-  note(42,137,'门框上的字','我们在港口等你。记得把窗台上那盆花也带来。');
+  note(42,137,'门框上的粉笔字','去候船厅找我们，靠东边寄存处。\n窗台上的天竺葵也带上。');
   spot(126,146,'商业街');
   for(const [i,[name,style,loot]] of [
     ['便利店','cafe',{turnip:4,seed:4}],['药房','clinic',{herb:5,med:3}],
@@ -877,22 +1031,22 @@ function port(){
     ['花店','shop',{seed:7,herb:3}],['玩具店','shop',{lacquer:5,wood:6}],
     ['珠宝行','shop',{lacquer:4,core:2}],['面包房','cafe',{turnip:6,herb:3}]
   ].entries())stash([96,113,139,156][i%4],i<4?141:157,name,style,loot,6,5);
-  put('radio',156,139,{name:'银行保管室',text:'珠宝行保险柜的钥匙仍在押运袋里。警报已触发。',loot:{brassKey:1},alarm:[[153,149],[163,146]]});
+  put('radio',156,139,{name:'银行保管室',text:'押运袋封签　珠宝行卷闸钥匙一把。拆封即报警。',loot:{brassKey:1},alarm:[[153,149],[163,146]]});
   put('door',139,162,{name:'珠宝行卷闸',key:'brassKey',hint:'去银行保管室查找黄铜钥匙。'});
   grid[162][138]=grid[162][140]='#';
   spot(47,92,'临时医疗中心');
   room(47,89,17,10,'临时医疗中心','clinic');
   put('npc',43,103,{name:'采药人 · 小榆',portrait:'yu',
-    text:'小心脚下！这丛心心草是从柏油缝里长出来的。我头一回来时，它才两片叶子。\n那天夜里，十七张病床一齐空了。你要找封锁那晚的记录，去楼里的护士站看看。\n门口那两辆救护车，后门的锁早锈掉了。缺药就去车尾翻翻。要是天黑了，沿着这条路往西走，码头还有艘救生艇。',
-    giftText:'这五株心心草和两份药膏，放你脚边了。替我留着缝里那一株吧，明年还能结籽。',loot:{herb:5,med:2}});
+    text:'哎，脚往边上挪挪。缝里那棵心心草我留着结籽呢。\n你也来找人的？封港那晚空了十七张床。我在西边护士站翻了半天，也没找着他们转去哪儿了。\n门口两辆救护车，药都搁在车尾。要走的话，顺着这条路往西，有艘救生艇。',
+    giftText:'这几棵是我早上采的，你拿去吧。药膏盖子有点松，别倒着装。',loot:{herb:5,med:2}});
   for(const x of [35,40,53,58])for(const z of [84,90,95])prop(x,z,'cot');
   bin(32,94,'trolley','护士站 · 护理推车',{pass:1,med:2});
   bin(59,83,'meds','密封药柜',{med:5,herb:6});
-  note(43,83,'值班笔记','凌晨三点，十七张床都空了。谁替他们办的出院？');
-  put('radio',49,83,{name:'医生办公室 · 隔离权限',text:'已取得隔离中心权限。升降机在医院东侧。',loot:{med:2,wire:2},grant:'isolation'});
+  note(43,83,'护士交班簿','03:00　查房，空床十七张。\n转院单和出院单都没收到。\n早班请跟东门核对人数。');
+  put('radio',49,83,{name:'医生办公室 · 隔离权限',text:'准予进入地下隔离中心。请从医院东门外的升降机下楼。',loot:{med:2,wire:2},grant:'isolation'});
   put('hatch',67,96,{name:'进入隔离中心'});
   put('exit',19,106,{name:'西岸救生艇'});
-  moor(16,103,12.8,103,-1,'rescue');
+  moor(16,103,12.8,99.3,-1,'rescue');
   spot(126,113,'中央候船厅');
   room(126,114,19,11,'候船大厅','seats');
   for(const x of [111,118,132,139])for(const z of [109,115,121]){
@@ -900,7 +1054,7 @@ function port(){
     const [model,name]=[['pack','旅客背包'],['case','遗落行李箱'],['schoolbag','儿童书包']][(z-109)/6];
     bin(x+2,z,model,name,z===109?{wire:2}:z===115?{lacquer:3}:{seed:4});
   }
-  put('radio',121,106,{name:'候船厅广播',text:'请勿拥挤。所有居民均会得到妥善安置……请勿拥挤。',loot:{core:1},alarm:[[126,118],[127,108]]});
+  put('radio',121,106,{name:'候船厅广播',text:'“抱孩子的往前走。大件行李请寄存在东边柜台。穿红毛衣的小姑娘，你妈妈在广播室等你。”',loot:{core:1},alarm:[[126,118],[127,108]]});
   // Bring both outer piers alongside. Leave water ahead of the stem and astern.
   spot(liner.x,liner.z,'远洋号');
   rect(65,56,183,85,'~');
@@ -935,8 +1089,8 @@ function port(){
   for(const x of [90,96,155,160])for(const s of [-1,1])prop(x,69+s*(x===160?3:5),'capstan');
   for(const x of [94,158])prop(x,69,'mastFoot');
   for(const x of [92,117,135,157])for(const z of [63,75])put('lamp',x,z,{low:true});
-  note(123,72,'宴会厅','北侧西梯向东上船长室，东梯向西下客舱。客舱北侧再向西下到动力舱。\n开船后第一支舞，请留给我。——十二年前的节目单');
-  put('radio',114,68,{name:'自动钢琴',text:'发条缓缓转动。十二年后，宴会厅再次响起第一支舞曲。',loot:{lacquer:3},music:true});
+  note(123,72,'远洋号宴会厅','北墙西梯　上行至船长室\n北墙东梯　下行至客舱\n往动力舱请在客舱换梯下行。');
+  put('radio',114,68,{name:'自动钢琴',text:'曲目卡　远洋号离港舞会　第一支舞《离岸》',loot:{lacquer:3},music:true});
   for(const x of [91,105,147,159])bin(x,70,x<147?'case':'pack','远洋号 · 客舱行李',{wire:3,med:1});
   // All four decks occupy the same footprint. Keep the fore-and-aft aisle
   // and the two landings at either end of each companionway clear.
@@ -969,7 +1123,7 @@ function port(){
   stash(216,158,'发电站','engine',{core:1,wire:5});
   stash(196,143,'货运办公室','books',{pass:1,wire:3});
   bin(219,143,'fuel','维修船油桶',{wire:2,iron:3});
-  put('radio',213,143,{name:'泵站 · 远程加油',text:'东堤维修船供油完成，启动时会触发警报。',grant:'fuel',loot:{scrap:2}});
+  put('radio',213,143,{name:'泵站 · 远程加油',text:'东堤维修船已加满油。防盗器未解除，发动时会鸣笛报警。',grant:'fuel',loot:{scrap:2}});
   spot(203,119,'集装箱堆场');
   for(let i=0;i<6;i++)for(const z of [115,126]){
     const x=187+i*7;
@@ -977,18 +1131,18 @@ function port(){
     bin(x,z+2,['work','pack','seeds','aid','gear','safe'][i],['装配台','补给背包','育苗架','医疗背包','电子设备柜','封存保险柜'][i],
       [{iron:4},{wood:6},{seed:5},{med:2},{wire:5},{core:1}][i])
   }
-  note(210,111,'烧焦的货单','货号 M-07。低温、避光。收货单位一栏已被刮去。');
-  put('exit',234,106,{name:'东堤维修船',requires:'fuel'});moor(237,107,240.6,107,1,'trawler');
+  note(210,111,'烧焦的货单','货号　M-07　　冷藏，避光\n收货单位　〔字迹被刮去〕');
+  put('exit',234,106,{name:'东堤维修船',requires:'fuel'});moor(237,107,240.6,103.6,1,'trawler');
   spot(199,67,'货运码头');
   for(const x of [193,212]){prop(x,63,'crane');bin(x,67,'gear','吊机工具柜',{scrap:5,iron:4})}
   spot(125,39,'港务大楼');
   room(125,40,16,10,'港务大楼','books');
-  note(114,39,'白鸥号维修单','三年前。左舷修补完成，更换主帆。船员提到去林场采购木材。');
-  put('radio',136,37,{name:'封港记录 · 隔离权限',text:'最后一艘船已离港。不要再派船过来。重复……〔杂音〕　已取得地下通行权限。',grant:'isolation',loot:{core:2},alarm:[[129,47],[132,40]]});
-  put('radio',117,44,{name:'凌晨三点 · 监控回放',text:'只有 03:17 的码头录像还读得出来。远处有人影，画面到这里就断了。',loot:{wire:2},film:true});
-  bin(125,34,'files','航线图档案柜',{portLog:1,core:1});
+  note(114,39,'白鸥号维修单','左舷补板两块，换主帆一面。\n试航合格，准予离港。\n下一港　落叶林场（装木料）');
+  put('radio',136,37,{name:'封港记录 · 隔离权限',text:'“末班船已离港。各船听清，谁也别再靠岸。医院的人走东门，隔离中心的升降机给你们开了。”',grant:'isolation',loot:{core:2},alarm:[[129,47],[132,40]]});
+  put('radio',117,44,{name:'凌晨三点 · 监控回放',text:'栈桥 C-07　03:17:00 至 03:17:07　七人走向码头。后续录像损坏。',loot:{wire:2},film:true});
+  put('container',125,34,{model:'files',name:'隔离记录柜 · 交班档案',text:'记录缺了七页。最后一行写着，病人离开海水后，疼痛明显减轻。但增生速度似乎更快了。',loot:{quarantineLog:1,core:1}});
   for(const x of [112,121,130,138])prop(x,42,'books');
-  spot(127,16,'北部防波堤');moor(128,11,128,7,0,'rescue');
+  spot(127,16,'北部防波堤');moor(128,11,131,7.2,0,'rescue');
   const groups={
     crawler:[[135,192],[120,184],[53,141],[110,135],[66,109],[167,104],[205,125],[221,114],[190,84],[114,49],[106,65]],
     drone:[[125,166],[63,139],[128,123],[199,145],[199,73],[94,70],[112,25]],
@@ -1144,13 +1298,38 @@ function port(){
     if(!finish)throw Error('缺少旧港建筑外观 '+b.name);
     distressRoom(m,b,finish,interiors[b.name])
   }
-  return {...m.finish(crossings),footpaths,spans,vehicles,events,returnAt:[67,98],basement:quarantine()}
+  const map=m.finish(crossings);
+  // The fork crosses the western junction. The two streets beyond it
+  // lead separately to the rescue boat and to the medical centre.
+  m.patrol(['fork',88,181],['riot',27,136],['medic',86,144]);
+  // Flank the fish docks, pair units on the main concourse and secure the freight road.
+  m.sentries(['gull',105,197],['crawler',147,196],['sweeper',79,181],
+    ['scanner',60,166],['sweeper',69,135],['drone',44,128],['crawler',86,137],
+    ['sweeper',126,152],['security',144,133],['guard',125,101],['scanner',143,50],
+    ['fork',164,181],['crawler',178,171],['security',195,166],['sweeper',208,158]);
+  // Keep road and scenery generation anchored at the original junctions.
+  map.layout=11;
+  map.spawn=[126,208];map.exit=[127,9];
+  Object.assign(places.find(p=>p.name==='南部渔港'),{z:208});
+  Object.assign(places.find(p=>p.name==='北部防波堤'),{z:9});
+  Object.assign(map.objects.find(o=>o.name==='西岸救生艇'),{x:16,z:104});
+  Object.assign(map.objects.find(o=>o.name==='东堤维修船'),{x:237,z:108});
+  Object.assign(map.objects.find(o=>o.name==='水手行囊'),{z:207,lit:true});
+  return {...map,footpaths,spans,vehicles,events,returnAt:[67,98],basement:quarantine()}
 }
-for(const [file,map] of [['01-snowpost',snow()],['02-tideport',port()]]){
+const terraces=require('./terraces.cjs');
+const routes=[snow(),port(),...require('./stage-two.cjs')(plan)];
+const papers=require('./field-papers.cjs');
+for(const [i,map] of routes.entries()){
+  const file=String(i+1).padStart(2,'0')+'-'+map.id;
+  if(!map.inclines)terraces(map);
+  if(map.basement){map.basement.stage=map.stage;terraces(map.basement)}
+  // Paper locations never participate in seeded object rolls or saved indices.
+  for(const floor of [map,map.basement])if(papers[floor?.id])floor.papers=papers[floor.id];
   // Keep one grid row or placed object per line for straightforward diffs.
   function encode(m,indent='  '){
     const rows=Object.entries(m).map(([key,val])=>{
-      const lines=['grid','elevation','roads','spans','vehicles','places','houses','objects','enemies'].includes(key);
+      const lines=['grid','elevation','roads','spans','vehicles','places','houses','objects','enemies','papers'].includes(key);
       const encoded=lines?'[\n'+val.map(o=>indent+'  '+JSON.stringify(o)).join(',\n')+'\n'+indent+']':
         key==='basement'?encode(val,indent+'  '):JSON.stringify(val);
       return indent+JSON.stringify(key)+': '+encoded

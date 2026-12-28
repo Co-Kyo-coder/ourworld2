@@ -10,21 +10,28 @@ require('../src/buildings.js');
 require('../src/pack-ui.js');
 require('../src/roster.js');
 require('../src/ui.js');
-const workshopRecipes=['helmet','armor','med','pass','seed','spore','block'];
+const workshopRecipes=['helmet','armor','pass','seed','spore','block'];
 
 function station(kind,t){
   if(t)t.mock.timers.enable({apis:['setTimeout','Date'],now:100000});
   const g=Game.create(),s=g.own;
   g.originalSkin=g.skin;
   if(kind==='cabin')Object.assign(g.p,{x:-3.7,z:-.4});
+  else if(kind==='tower')Object.assign(g.p,{x:-7,z:3.2});
   else{
     s.learned.push(kind);
-    wh.seed(s,World.originalRecipes[kind]);
-    assert(g.award(Object.fromEntries(Object.entries(World.originalRecipes[kind]).map(([k,v])=>[k,v*2]))));
+    if(!World.originalRecipes[kind])wh.seed(s,World.recipes[kind]);
+    else{
+      wh.seed(s,World.originalRecipes[kind]);
+      assert(g.award(Object.fromEntries(Object.entries(World.originalRecipes[kind]).map(([k,v])=>[k,v*2]))))
+    }
     const factory=kind==='factory';
     if(factory){
       Object.assign(g.p,{x:4,z:3});
-      for(const [x,z] of [[6,4],[4,5]])g.interact(g.w.obstacle(x,z));
+      for(const [x,z] of [[6,4],[4,5]]){
+        g.interact(g.w.obstacle(x,z));
+        g.tick(g.task.duration,{holdWork:true})
+      }
       g.p.z=2
     }
     g.tool='hammer';g.build=kind;
@@ -34,7 +41,7 @@ function station(kind,t){
   }
   assert.equal(g.find()?.kind,kind);
 
-  const panel={addEventListener(){},querySelector:()=>null,querySelectorAll:()=>[],classList:{toggle(){},remove(){}}};
+  const panel={addEventListener(type,fn){if(type==='input')this.oninput=fn},querySelector:()=>null,querySelectorAll:()=>[],classList:{toggle(){},remove(){}}};
   const buildBar={querySelectorAll:()=>[]};
   const hotbar={querySelector:q=>q==='.build-bar'?buildBar:{}};
   const elements={panel,hotbar,buildBar,veil:{},inSkin:{},inResident:{},inSave:{},toasts:{replaceChildren(){},append(){},children:[]}};
@@ -72,6 +79,7 @@ function station(kind,t){
     assert.deepEqual(ids.filter(id=>/^(learn|pattern|equip|spell):/.test(id)),[]);
     if(kind!=='workshop')assert(!ids.includes('production:workshop'));
     assert(!ids.includes('craft:ingot'));
+    if(kind!=='alchemy')assert(!ids.includes('craft:med'));
     for(const k of workshopRecipes)assert(!ids.includes('craft:'+k),k);
     return new Set(ids.filter(id=>id.startsWith('craft:')).map(id=>id.slice(6)));
   }
@@ -84,20 +92,96 @@ function station(kind,t){
   return {g,s,ui,click,fire,tabs,research,recipes,actions,button,elements,make};
 }
 
+test('all research stations share the diagram, selected node, legend and inspection pane',t=>{
+  global.Maps=require('./routes-fixture.cjs');
+  t.after(()=>{delete global.Maps});
+  for(const kind of [...Object.keys(World.trees),'tower']){
+    const {g,s,ui,click,elements:{panel}}=station(kind);
+    if(kind==='accessoryBench'){
+      assert(g.award({runShoesPlan:1}));
+      assert(g.bagOp({action:'useDiagram',id:s.pack.items.find(i=>i.k==='runShoesPlan').id}))
+    }
+    if(kind==='factory')s.blueprints.push('sulfur');
+    s.coins=12345.67;
+    g.useNearby();
+    if(ui.page!==kind)click('research:'+kind);
+    assert.equal(ui.page,kind);
+    assert.match(panel.innerHTML,/<header>.*class="forge-balance".*金币 <b>12,345\.67<\/b>.*<\/header>/,kind);
+    for(const name of ['forge-board','forge-map','forge-key','forge-detail','forge-art','forge-copy'])
+      assert(panel.innerHTML.includes('class="'+name),kind+' '+name);
+    assert.equal((panel.innerHTML.match(/<button class="pattern [^>]*aria-pressed="true"/g)||[]).length,1,kind);
+    assert.doesNotMatch(panel.innerHTML,/undefined|NaN|skill-tree|surface-research|route-tree/,kind)
+  }
+});
+
+test('research shows the current balance and the button price without a forecast or shortfall',()=>{
+  const {g,s,click,button,elements:{panel}}=station('smithy');
+  s.learned.push('furnace','sword');
+  s.coins=45.99;
+  g.useNearby();
+  assert.doesNotMatch(panel.innerHTML,/forge-balance/);
+  click('research:smithy');click('pattern:sword');
+  assert.match(panel.innerHTML,/金币 <b>45\.99<\/b>/);
+  assert.match(panel.innerHTML,/强化至 \+1　20 金币/);
+  assert.doesNotMatch(panel.innerHTML,/强化后剩余|还差/);
+  click('upgradeRecipe:sword');
+  assert.equal(s.coins,25.99);
+  assert.match(panel.innerHTML,/金币 <b>25\.99<\/b>/);
+  assert.match(panel.innerHTML,/强化至 \+2　26 金币/);
+  assert.doesNotMatch(panel.innerHTML,/强化后剩余|还差/);
+  assert.match(button('upgradeRecipe:sword'),/disabled/);
+  s.forgeLevels.sword=World.maxForgeLevel-1;
+  s.coins=World.upgradeCost(s,'sword');
+  click('pattern:sword');
+  click('upgradeRecipe:sword');
+  assert.match(panel.innerHTML,/金币 <b>0<\/b>/);
+  assert.match(panel.innerHTML,/已强化至上限/);
+});
+
+test('the lighthouse accepts either document first and spends each route cost only once',t=>{
+  global.Maps=require('./routes-fixture.cjs');
+  t.after(()=>{delete global.Maps});
+  const {g,s,ui,button,click,fire,elements:{panel}}=station('tower');
+  g.useNearby();assert.equal(ui.page,'tower');
+  assert.match(panel.innerHTML,/航线科技树/);
+  assert.match(button('chartRoute:weatherLog'),/disabled/);
+  wh.seed(s,{weatherLog:1,portLog:1});
+  assert(g.award({portLog:1,goldChart:2}));
+  g.useNearby();
+  click('routeNode:goldChart');assert.match(button('chartRoute:goldChart'),/disabled/);
+  fire('chartRoute:goldChart');assert.equal(s.bag.goldChart,2);
+  click('routeNode:portLog');assert.equal(s.bag.portLog,1);
+  click('chartRoute:portLog');assert(!s.bag.portLog);assert.equal(wh.count(s,'portLog'),1);
+  fire('chartRoute:portLog');assert.equal(wh.count(s,'portLog'),1);
+  for(const id of World.storyRoutes){click('routeNode:'+id);assert.match(button('chartSail:'+id),/disabled/)}
+  click('routeNode:weatherLog');
+  click('chartRoute:weatherLog');assert.equal(wh.count(s,'weatherLog'),0);
+  for(const id of World.storyRoutes){click('routeNode:'+id);assert.doesNotMatch(button('chartSail:'+id),/disabled/)}
+  click('routeNode:goldChart');
+  click('chartRoute:goldChart');fire('chartRoute:goldChart');assert.equal(s.bag.goldChart,1);
+  click('routeNode:goldrealm');click('chartSail:goldrealm');assert.equal(ui.page,'sail');
+  assert.match(button('destination:'+Maps.findIndex(m=>m.id==='goldrealm')),/aria-pressed="true"/)
+});
+
 test('sailing shows a single chart and departs for the selected destination',t=>{
   const {g,ui,actions,button,fire,click,elements:{panel}}=station('cabin');
-  global.Maps=[require('../maps/01-snowpost.json'),require('../maps/02-tideport.json')];
+  global.Maps=require('./routes-fixture.cjs');
   t.after(()=>{delete global.Maps});
   const starts=[];
   g.start=map=>starts.push(map.id);
+  g.s.minute=420;
   ui.open('sail');
   function selected(n){
     assert.match(button('destination:'+n),/aria-pressed="true"/);
     assert.deepEqual(actions().filter(id=>id.startsWith('go:')),['go:'+n]);
     assert.deepEqual([...panel.innerHTML.matchAll(/data-preview="(\d+)"/g)].map(m=>Number(m[1])),[n]);
-    assert(panel.innerHTML.includes(Maps[n].hint))
+    assert(panel.innerHTML.includes(Maps[n].hint));
+    assert(panel.innerHTML.includes('id="destinationWeather">'+World.weather(g.s,Maps[n]).name+'</b>'))
   }
   selected(0);
+  assert.deepEqual(actions().filter(id=>id.startsWith('destination:')),Maps.map((_,i)=>'destination:'+i));
+  assert.match(panel.innerHTML,/aria-label="阶段 1"[\s\S]*雪松哨站[\s\S]*青苔旧港[\s\S]*aria-label="阶段 2"[\s\S]*落叶林场[\s\S]*风车农庄[\s\S]*白沙渔村/);
+  assert.doesNotMatch(panel.innerHTML,/route-threat/);
   assert.match(panel.innerHTML,/关键 NPC · 芽芽.*217，170.*必定出现/);
   click('destination:1');selected(1);
   assert.doesNotMatch(panel.innerHTML,/关键 NPC/);
@@ -105,7 +189,61 @@ test('sailing shows a single chart and departs for the selected destination',t=>
   assert.deepEqual(starts,[]);
   click('friends');click('priority:3');
   ui.open('sail');selected(1);
-  click('go:1');assert.deepEqual(starts,[Maps[1].id])
+  click('go:1');assert.deepEqual(starts,[Maps[1].id]);
+  assert.deepEqual(g.s.cleared,[]);
+  for(const [n,map] of Maps.entries())if(map.stage===2){
+    click('destination:'+n);
+    if(g.routeAccess(map).lock){
+      assert.match(button('go:'+n),/disabled/);
+      assert.match(panel.innerHTML,map.id==='goldrealm'?/航线图纸/:/封存航线图/);
+      fire('go:'+n);assert(!starts.includes(map.id));
+      require('./route-research.cjs')(g,map);click('destination:'+n)
+    }
+    selected(n);
+    assert.match(panel.innerHTML,/敌人生命 \+30%　伤害 \+20%/);
+    click('go:'+n);assert.equal(starts.at(-1),map.id)
+  }
+});
+
+test('the route chart shows local tide creatures only during the warning or storm',t=>{
+  global.Maps=require('./routes-fixture.cjs');
+  t.after(()=>{delete global.Maps});
+  const {g,ui,click,elements:{panel}}=station('cabin');
+  ui.open('sail');
+  for(const [n,map] of Maps.entries()){
+    const local=map.stage>=2?'缝脊猎犬、肉蕊花和抱臂巨躯':'幽帆鳐、鸣灯水母和裂潮螯';
+    const setTime=t=>Object.assign(g.s,{day:1+Math.floor(t/1440),minute:t%1440});
+    let t=0;
+    for(;t<4320;t++)if(World.weather(setTime(t),map).kind==='tideWarning')break;
+    assert(t<4320);
+    for(const offset of [-1,0,45]){
+      setTime(t+offset);click('destination:'+n);
+      assert.equal(panel.innerHTML.includes(local),offset>=0,map.id+' '+offset)
+    }
+  }
+});
+
+test('toggling god mode on the route screen refreshes chart locks and underground shortcuts',t=>{
+  const before=global.location;
+  global.location={protocol:'file:'};
+  global.Maps=require('./routes-fixture.cjs');
+  t.after(()=>{delete global.Maps;if(before)global.location=before;else delete global.location});
+  const {g,ui,button,click,fire,elements:{panel}}=station('cabin',t);
+  const n=Maps.findIndex(m=>m.id==='goldrealm');
+  ui.open('sail');click('destination:'+n);
+  assert.match(button('go:'+n),/disabled/);
+  click('godMode');
+  assert.doesNotMatch(button('go:'+n),/disabled/);
+  assert.match(panel.innerHTML,/临时出航/);
+  click('godMode');fire('go:'+n);
+  assert(!g.run);assert.match(button('go:'+n),/disabled/);
+  click('destination:0');
+  assert.equal(button('below:0'),undefined);
+  click('godMode');
+  assert(button('below:0'));
+  click('destination:'+n);click('go:'+n);
+  assert.equal(g.w.map.id,'goldrealm');
+  assert(!World.diagramKnown(g.own,'goldChart'))
 });
 
 test('the journal, tutorial toggle and phone have separate controls, history and progress',t=>{
@@ -157,6 +295,26 @@ test('wardrobe previews before committing and blocks clothes assigned to any oth
   assert.equal(g.skin(1).name,'杏仁');
   assert.match(button('previewLook:lagoon'),/disabled/);
   assert.doesNotMatch(button('previewLook:bud'),/disabled/)
+});
+
+test('the wardrobe downloads the character kit only once per explicit confirmation',t=>{
+  const {ui,click,button,fire,elements}=station('cabin',t),downloads=[];
+  global.SKIN_KIT='data:application/zip;base64,UEs=';
+  t.after(()=>{delete global.SKIN_KIT});
+  t.mock.method(document,'createElement',tag=>{
+    assert.equal(tag,'a');
+    return {click(){downloads.push([this.download,this.href])}}
+  });
+  ui.open('skins');click('previewLook:lagoon');click('kit');
+  assert.match(elements.panel.innerHTML,/要下载角色开发包吗？/);
+  assert(button('downloadKit'));assert.deepEqual(downloads,[]);
+  click('cancelKit');fire('downloadKit');
+  assert.match(button('previewLook:lagoon'),/aria-pressed="true"/);
+  click('kit');click('close');fire('downloadKit');
+  ui.open('skins');fire('downloadKit');assert.deepEqual(downloads,[]);
+  click('kit');click('downloadKit');fire('downloadKit');
+  assert.deepEqual(downloads,[['Tidehaven-SkinKit.zip',global.SKIN_KIT]]);
+  assert(button('kit')&&!button('downloadKit'))
 });
 
 test('JSON import previews a new character or an existing owner without duplicating the model',async t=>{
@@ -233,6 +391,25 @@ test('the cabin opens management and switches between jobs, rescue and island re
   assert.equal(g.buildGroup,'生产')
 });
 
+test('all twelve cabin expansions have distinct nodes, reachable costs and natural land totals',()=>{
+  const {g,s,click,button,elements:{panel}}=station('cabin');
+  g.useNearby();click('research:cabin');
+  const positions=new Set();
+  for(let level=0;level<=12;level++){
+    if(level)wh.seed(s,g.expandCost());
+    click('level:'+level);
+    const pos=button('level:'+level).match(/left:([\d.]+)%;top:([\d.]+)%/);
+    assert(pos&&+pos[1]>0&&+pos[1]<100&&+pos[2]>0&&+pos[2]<100);
+    positions.add(pos[0]);
+    assert.doesNotMatch(panel.innerHTML,/Infinity|NaN|undefined|「」/);
+    if(level)click('expand:'+level);
+    assert.equal(s.level,level);
+    assert(panel.innerHTML.includes('天然陆地 '+g.w.tiles.length+' 格'))
+  }
+  assert.equal(positions.size,13);
+  assert(!button('level:13')&&!button('expand:12'))
+});
+
 test('tool hints and island unlock notices follow the saved belt order',()=>{
   const {g,s,ui,elements:{panel}}=station('smithy');
   const data=structuredClone(s);
@@ -246,14 +423,15 @@ test('tool hints and island unlock notices follow the saved belt order',()=>{
   ui.open('help');
   assert.match(panel.innerHTML,/搬迁已有设施按 8，拆除自建设施按 7/);
   assert.match(panel.innerHTML,/按 5 建造/);
-  assert.match(panel.innerHTML,/重复按 X 切换/);
+  assert.match(panel.innerHTML,/6 开垦，X 浇水/);
   let message;g.notice=t=>message=t;
   g.action('learn','chair');
   assert.match(message,/按 5 建造/);
   s.belt=[...Inventory.home];
   ui.open('help');
-  assert.match(panel.innerHTML,/按 7 建造/);
-  assert.match(panel.innerHTML,/重复按 8 切换/)
+  assert.match(panel.innerHTML,/按 8 建造/);
+  assert.match(panel.innerHTML,/6 开垦，7 浇水.*出征格 1～4/);
+  assert.doesNotMatch(panel.innerHTML,/undefined 播种|再按换种/)
 });
 
 test('hammer navigation keeps the island live and lists each recipe once',()=>{
@@ -280,6 +458,8 @@ test('hammer navigation keeps the island live and lists each recipe once',()=>{
   assert.doesNotMatch(menu(),/aria-pressed="true"/);
   g.action('learn','chair');fire('build');fire('buildGroup:家具');fire('build:chair');
   assert.equal(g.build,'chair');assert.match(menu(),/build:chair"[^>]*aria-pressed="true"/);
+  assert.match(menu(),/data-go="rotatePlacement"/);fire('rotatePlacement');
+  assert.equal(g.buildTurn,1);assert.match(menu(),/90°<\/span>/);
   fire('build');assert.equal(menu(),root);assert(!g.build);
   fire('exitBuild');menu();assert(buildBar.hidden);assert.equal(g.tool,g.own.weapon)
 });
@@ -362,7 +542,7 @@ test('the bridge keeper speaks before dropping two gifts, once per expedition',(
   const take=()=>g.takeLoot({...g.container.grid.items[0],key:g.container.key,rev:g.container.rev,quick:true});
   assert(!take());assert.equal(g.run.drops.length,2);
   g.run.pack=carried;
-  assert(take());assert(take());
+  assert(take());assert(take());assert(take());
   assert.equal(g.run.loot.brassKey,1);assert.equal(g.run.loot.med,2);
   assert(!g.container&&!g.run.drops.length);
   g.useNearby();ui.advanceTalk();ui.advanceTalk();
@@ -372,14 +552,19 @@ test('the bridge keeper speaks before dropping two gifts, once per expedition',(
 for(const [kind,root,products] of [
   ['smithy','furnace',['iron','charcoal']],
   ['enchant','book',['book']],
-  ['alchemy','elixir',['elixir']]
+  ['alchemy','elixir',['med','elixir']]
 ]){
   test(kind+' opens on production, with technology beside it, from F',t=>{
-    const {g,s,ui,click,tabs,research,recipes,make}=station(kind,t);
+    const {g,s,ui,click,tabs,research,recipes,make,elements:{panel}}=station(kind,t);
     wh.seed(s,World.skills[root].cost);
     for(const id of products)wh.seed(s,World.plans[id]);
     g.useNearby();
-    assert.deepEqual(recipes(),new Set());
+    assert.deepEqual(recipes(),new Set(kind==='alchemy'?['med']:[]));
+    if(kind==='alchemy'){
+      click('craft:med');
+      assert.match(panel.innerHTML,/每罐 100 点药量.*每秒消耗 15 点/);
+      assert.doesNotMatch(panel.innerHTML,/耐久 100/);
+    }
     tabs();
     click('research:'+kind);
     research();
@@ -476,6 +661,32 @@ test('short supplies allow inspection only, stock is rechecked on booking and ma
   assert.match(button('make:iron'),/disabled/)
 });
 
+test('blast furnace counts ore and plates together, needs charcoal and uses ore first',t=>{
+  const {g,s,click,button,elements:{panel}}=station('blastFurnace',t);
+  wh.unload(g);
+  const shelf=wh.building(s);
+  shelf.grid.items=shelf.grid.items.filter(i=>i.k!=='iron');
+  wh.seed(s,{ironOre:1});assert(g.award({iron:3}));
+  g.useNearby();
+  assert.match(button('make:steel'),/disabled/);
+  assert(!g.planCraft('steel',1));
+  wh.seed(s,{charcoal:3});click('craft:steel');click('batches:max');
+  assert.match(panel.innerHTML,/铁矿或铁片<b>4 \/ 4/);
+  assert.match(panel.innerHTML,/制作 ×2/);
+  click('make:steel');
+  assert.equal(s.orders[0].ironPaid,3);
+  assert.equal(World.available(s,'ironOre'),0);
+  assert.equal(World.available(s,'iron'),0);
+  assert.equal(World.available(s,'charcoal'),1);
+  t.mock.timers.tick(2*World.batchTime.steel);click('collectAll');
+  assert.equal(s.bag.steel,2);
+  wh.seed(s,{ironOre:1});assert(g.award({iron:2}));
+  g.action('craft','steel');
+  assert.equal(World.available(s,'ironOre'),0);
+  assert.equal(World.available(s,'iron'),1);
+  assert.equal(s.bag.steel,3)
+});
+
 test('crafting preview and queue use the current worker speed',t=>{
   const {g,s,click,elements:{panel}}=station('smithy',t);
   s.friends.push({id:s.queue.pop(),job:'craft'});s.learned.push('furnace');
@@ -530,6 +741,57 @@ test('unattended markets lead to work assignments, then show the manager and liv
 });
 
 
+test('nurse pin materials show full salve jars only',()=>{
+  const {g,s,click,button,elements:{panel}}=station('accessoryBench');
+  assert(g.award({nursePinPlan:1}));
+  assert(g.bagOp({action:'useDiagram',id:s.pack.items.find(i=>i.k==='nursePinPlan').id}));
+  wh.seed(s,{iron:3,herb:4});
+  const jars=s.pack.items.filter(i=>i.k==='med');
+  jars[0].durability=99;jars[1].durability=1;
+  g.useNearby();click('craft:nursePin');
+  assert.match(panel.innerHTML,/满罐药膏<b>1 \/ 2<\/b>/);
+  assert.match(button('make:nursePin'),/disabled/);
+  wh.seed(s,{med:1});click('craft:nursePin');
+  assert.match(panel.innerHTML,/满罐药膏<b>2 \/ 2<\/b>/);
+  assert.doesNotMatch(button('make:nursePin'),/disabled/)
+});
+
+test('the market quotes the next salve jar and totals all remaining doses by jar',()=>{
+  const {g,s,click,elements:{panel}}=station('market');
+  s.friends.push({id:World.herbalist,job:'trade'});
+  const jars=s.pack.items.filter(i=>i.k==='med');
+  jars[1].durability=25;
+  jars[2].durability=51;
+  World.markets(s);g.useNearby();click('browse');click('trade:sell');click('offer:med');
+  const {unit}=World.quote(s,'med');
+  const total=jars.reduce((sum,i)=>sum+World.cents(World.saleValue(unit,i)),0)/100;
+  assert(panel.innerHTML.includes('满罐 '+unit+' 金'));
+  assert(panel.innerHTML.includes('这罐收购价 <b>'+World.saleValue(unit,jars[1])+' 金币'));
+  assert(panel.innerHTML.includes('全卖 +'+total));
+  assert.match(panel.innerHTML,/药量 25\/100/);
+  click('sell:med');
+  assert.equal(s.coins,World.saleValue(unit,jars[1]));
+  assert.match(panel.innerHTML,/药量 51\/100/);
+  click('sellAll:med');
+  assert.equal(s.coins,total);
+  assert.match(panel.innerHTML,/满罐收购价/);
+});
+
+test('searching market quotes for 工艺品 shows every sale-only item and no recipe parts',()=>{
+  const {g,s,click,actions,elements}=station('market');
+  s.friends.push({id:World.herbalist,job:'trade'});
+  World.markets(s);g.useNearby();click('browse');click('trade:quotes');
+  const {panel}=elements;
+  const target=elements.findQuote={id:'findQuote',value:'工艺品',focus(){},setSelectionRange(){}};
+  panel.querySelector=q=>q==='.lots'?{}:null;
+  panel.oninput({target});
+  const offers=()=>actions().filter(k=>k.startsWith('offer:')).map(k=>k.slice(6)).sort();
+  assert.deepEqual(offers(),[...World.collectibles].sort());
+  assert(!actions().includes('offer:ingot'));
+  click('offer:vase');assert.match(panel.innerHTML,/工艺品 · 基准价 85 金币/);
+  target.value='铁片';panel.oninput({target});assert.deepEqual(offers(),['iron'])
+});
+
 test('there is no global crafting page, HUD button or shortcut',()=>{
   const {g,ui,fire}=station('smithy');
   Object.assign(g.p,{x:6,z:0});
@@ -543,22 +805,36 @@ test('there is no global crafting page, HUD button or shortcut',()=>{
   assert.match(read('main.js'),/KeyG\b.*toggleGestures/)
 });
 
-test('collector is a smithy root requiring only one steel even without either furnace',()=>{
-  const {g,s,click,button,elements,recipes}=station('smithy');
+test('collector research takes one iron and crafting takes one wood and eight iron without steel',t=>{
+  const {g,s,click,button,elements,recipes}=station('smithy',t);
+  wh.unload(g);
+  const shelf=wh.building(s);
+  shelf.grid.items=shelf.grid.items.filter(i=>i.k!=='iron'&&i.k!=='wood');
+  assert.equal(World.available(s,'steel'),0);
   g.useNearby();click('research:smithy');click('pattern:collector');
   assert.deepEqual(World.parents('collector'),[]);
-  assert.deepEqual(World.skills.collector.cost,{steel:1});
+  assert.deepEqual(World.skills.collector.cost,{iron:1});
   assert.match(elements.panel.innerHTML,/起始工艺/);
-  assert.match(elements.panel.innerHTML,/精钢 0\/1/);
+  assert.match(elements.panel.innerHTML,/铁片 0\/1/);
+  assert.doesNotMatch(elements.panel.innerHTML,/精钢可在高炉/);
   assert.match(button('learn:collector'),/disabled/);
   g.action('learn','collector');assert(!World.knows(s,'collector'));
   const before={...s.bag};
-  wh.seed(s,{steel:1});click('pattern:collector');click('learn:collector');
+  wh.seed(s,{iron:1});click('pattern:collector');click('learn:collector');
   assert.deepEqual(s.learned,['smithy','collector']);
-  assert(World.validSkills(s.learned));assert.equal(wh.count(s,'steel'),0);
+  assert(World.validSkills(s.learned));assert.equal(wh.count(s,'iron'),0);
   assert.deepEqual(s.bag,before);
+  assert.doesNotMatch(elements.panel.innerHTML,/精钢可在高炉/);
   click('production:smithy');assert(recipes().has('collector'));
-  assert.deepEqual(World.plans.collector,{steel:2,wood:2,iron:1})
+  assert.deepEqual(World.plans.collector,{wood:1,iron:8});
+  wh.seed(s,{wood:1,iron:7});click('craft:collector');
+  assert.match(button('make:collector'),/disabled/);
+  assert(!g.planCraft('collector',1));
+  wh.seed(s,{iron:1});click('craft:collector');click('make:collector');
+  assert.equal(World.available(s,'iron'),0);
+  assert.equal(World.available(s,'wood'),0);
+  t.mock.timers.tick(World.batchTime.collector);click('collect:0');
+  assert.equal(World.available(s,'collector'),1)
 });
 
 test('the smithy exposes only roots and connected nodes, counts and links, even with prior discoveries',()=>{
@@ -601,6 +877,77 @@ test('the smithy exposes only roots and connected nodes, counts and links, even 
     assert(!button('pattern:'+k));assert(g.bagOp({action:'useDiagram',id:s.pack.items.find(i=>i.k===k+'Plan').id}));
     click('pattern:sword');assert(button('pattern:'+k));click('pattern:'+k);assert(!button('learn:'+k))
   }
+});
+
+test('smithy armour follows two independent branches and every piece needs cotton',t=>{
+  const {g,s,click,button,recipes,elements:{panel},make}=station('smithy',t);
+  wh.unload(g); // Leave room in the pack for all four pieces.
+  wh.seed(s,{iron:30,steel:18,stone:5});
+  g.useNearby();click('research:smithy');
+  assert(!button('route:防具'));
+  click('learn:furnace');click('route:防具');
+  assert.match(panel.innerHTML,/棉花种子/);
+  assert(!button('pattern:steelHelmet')&&!button('pattern:steelArmor'));
+  const ids=['ironHelmet','steelHelmet','ironArmor','steelArmor'];
+  for(const k of ids){
+    assert.equal(World.recipeStation(k),'smithy');
+    assert(World.recipeLock(s,k));
+    click('pattern:'+k);
+    assert(panel.innerHTML.includes('基础减伤 '+Inventory.spec[k].defense+' 点'));
+    assert(panel.innerHTML.includes('基础耐久 '+Inventory.spec[k].maxDurability));
+    assert.match(panel.innerHTML,/随机品质/);
+    click('learn:'+k);assert(!World.recipeLock(s,k));
+    assert(button('upgradeRecipe:'+k));
+    if(k==='ironHelmet')assert(!button('pattern:steelArmor'))
+  }
+  click('production:smithy');
+  for(const k of ids){
+    assert(recipes().has(k));
+    click('craft:'+k);
+    assert.match(panel.innerHTML,/棉花/);assert.match(button('make:'+k),/disabled/);
+    assert(!g.planCraft(k,1));
+    const cost=World.plans[k];
+    assert(cost.cotton>0&&cost[k.startsWith('iron')?'iron':'steel']>0);
+    wh.seed(s,{cotton:cost.cotton});
+    make(k);
+    assert.equal(World.available(s,'cotton'),0);
+    assert.equal(s.bag[k],1)
+  }
+});
+
+test('armour grades stay hidden until completion, then survive batch collection',t=>{
+  const {g,s,ui,click,elements:{panel}}=station('smithy',t);
+  s.learned.push('furnace','ironHelmet','ironArmor');
+  s.coins=50;wh.seed(s,{iron:40,cotton:16});
+  g.useNearby();g.notice=ui.notice;
+  click('research:smithy');click('route:防具');click('pattern:ironHelmet');
+  click('upgradeRecipe:ironHelmet');
+  assert.equal(s.coins,30);assert.equal(World.forgeLevel(s,'ironHelmet'),1);
+  assert.equal(World.forgeLevel(s,'ironArmor'),0);
+  click('production:smithy');click('craft:ironHelmet');
+  assert.match(panel.innerHTML,/配方 \+1 · 每件独立抽取品质/);
+  assert.match(panel.innerHTML,/传说<br>1\.5%/);
+  assert.doesNotMatch(panel.innerHTML,/class="item-name"[^>]+>铁头盔/);
+  assert.doesNotMatch(panel.innerHTML,/腐蚀涂层/);
+  const rolls=[0,4,3],levels=[];
+  t.mock.method(Inventory,'rollQuality',(random,level)=>{levels.push(level);return rolls.shift()});
+  click('batches:more');click('make:ironHelmet');
+  click('craft:ironArmor');click('make:ironArmor');
+  assert.deepEqual(levels,[1,1,0]);
+  const queue=()=>panel.innerHTML.split('class="order-list"').at(-1);
+  assert.match(queue(),/制作中/);assert.match(queue(),/排队中/);
+  assert.doesNotMatch(queue(),/传说|普通|史诗/);
+  t.mock.timers.tick(2*World.craftTime(s,'ironHelmet'));
+  assert.match(queue(),/传说 ×1/);assert.match(queue(),/普通 ×1/);
+  assert.doesNotMatch(queue(),/史诗/);
+  t.mock.timers.tick(World.craftTime(s,'ironArmor'));
+  assert.match(queue(),/史诗 ×1/);
+  click('collectAll');
+  assert.match(panel.innerHTML,/已收取 铁头盔 ×2 · 普通 ×1、传说 ×1/);
+  assert.match(panel.innerHTML,/已收取 铁甲 ×1 · 史诗 ×1/);
+  assert.deepEqual(g.saleItems('ironHelmet').map(i=>i.quality),[0,4]);
+  const body=g.saleItems('ironArmor')[0];assert.equal(body.quality,3);
+  assert.equal(body.durability,Inventory.maxLife(body))
 });
 
 test('the smithy excludes firearm research and production even with a factory',()=>{
@@ -688,11 +1035,16 @@ for(const [kind,root,children] of [['gym','vitality',['strength','stamina']],['a
     const {g,s,click,actions,elements}=station(kind);
     wh.seed(s,World.skills[root].cost);
     g.useNearby();if(kind==='alchemy')click('research:alchemy');
-    const nodes=()=>actions().filter(k=>k.startsWith('learn:')).map(k=>k.slice(6));
+    const nodes=()=>actions().filter(k=>k.startsWith('pattern:')).map(k=>k.slice(8));
     assert.deepEqual(nodes(),[root]);
-    assert.doesNotMatch(elements.panel.innerHTML,/class="grid/);
-    click('learn:'+root);assert.deepEqual(nodes(),[root,...children])
-    assert.match(elements.panel.innerHTML,/class="grid/);
+    assert.doesNotMatch(elements.panel.innerHTML,/<path /);
+    click('learn:'+root);assert.deepEqual(nodes(),[root,...children]);
+    assert.equal(elements.panel.innerHTML.match(/<path class="lit"/g).length,children.length);
+    for(const id of children){
+      click('pattern:'+id);
+      assert(elements.panel.innerHTML.includes(World.skills[id].effect));
+      assert(actions().includes('learn:'+id))
+    }
   })
 }
 
@@ -773,29 +1125,60 @@ test('冶铁升级 is disabled without materials and its two recipes stay hidden
   assert.deepEqual(recipes(),new Set());
 });
 
-test('initial and rebuilt workshops open empty production and research tabs',()=>{
+test('both workshops offer the terrain gun first, then each finish independently',()=>{
   for(const built of [false,true]){
-    const {g,s,ui,click,actions,button,elements:{panel}}=station(built?'workshop':'cabin');
+    const {g,s,ui,click,fire,actions,button,elements:{panel,buildBar}}=station(built?'workshop':'cabin');
     const workshop=g.w.objects.find(o=>o.kind==='workshop'&&!!o.built===built);
     assert(workshop);
     if(!built)assert(World.buildLock(s,'workshop'),'building research is separate from using the original workshop');
-    s.learned.push('furnace','sword','elixir');
-    const before=structuredClone(s);
+    wh.seed(s,{iron:3,stone:4,wood:4,block:2});
     Object.assign(g.p,{x:workshop.x,z:workshop.z+World.size.workshop[1]/2+.2});
     assert.equal(g.find(),workshop);
     assert.equal(g.interaction(workshop).text,'工坊 · 制作 / 科技树');
-    g.useNearby();
-    for(const [page,tab,text] of [['craft','production','暂无可制作的物品'],['workshop','research','暂无可研究的科技'],['craft','production','暂无可制作的物品']]){
-      assert.equal(ui.page,page);
-      assert.deepEqual(actions(),['production:workshop','research:workshop','close']);
-      assert.match(button(tab+':workshop'),/aria-pressed="true"/);
-      assert(panel.innerHTML.includes(text));
-      assert.match(panel.innerHTML,/data-mini="workshop"/);
-      click((tab==='production'?'research':'production')+':workshop')
-    }
-    click('close');g.useNearby();assert.equal(ui.page,'craft');
-    assert.deepEqual(s,before);
+    g.useNearby();assert.equal(ui.page,'workshop');
+    assert.match(button('research:workshop'),/aria-pressed="true"/);
+    assert.deepEqual(actions().filter(k=>k.startsWith('pattern:')),Object.keys(World.trees.workshop.nodes).map(k=>'pattern:'+k));
+    click('pattern:surfaceSand');
+    assert.match(button('learn:surfaceSand'),/disabled/);
+    const before=structuredClone(s);
+    fire('learn:surfaceSand');assert.deepEqual(s,before);
+    click('pattern:terraform');click('learn:terraform');assert(!button('learn:terraform'));
+    click('pattern:surfaceSand');click('learn:surfaceSand');assert(!button('learn:surfaceSand'));
+    assert(!World.knows(s,'surfaceStone'));
+    click('production:workshop');assert.equal(ui.page,'craft');
+    assert.match(panel.innerHTML,/data-mini="workshop"/);
+    assert(!actions().some(k=>k.startsWith('craft:')));
+    click('research:workshop');click('close');
+    ui.slot(9);ui.updateHotbar();assert.equal(g.tool,'terraform');
+    assert.equal(buildBar.hidden,false);
+    assert.match(buildBar.innerHTML,/data-go="finish:sand" aria-pressed="true"/);
+    fire('finish:reset');fire('finish:rock');assert.equal(g.finishType,'reset');
+    fire('finish:sand');assert.equal(g.finishType,'sand');
+    fire('exitBuild');ui.updateHotbar();assert(buildBar.hidden);
+    g.useNearby();assert.equal(ui.page,'workshop')
   }
+});
+
+test('the shaping branch unlocks hammer choices independently from the terrain gun',()=>{
+  const {g,s,ui,click,fire,button,elements:{buildBar}}=station('cabin');
+  const menu=()=>{ui.updateHotbar();return buildBar.innerHTML};
+  ui.slot(8);assert.match(menu(),/buildGroup:塑造/);
+  fire('buildGroup:塑造');assert.equal(g.buildGroup,'');
+  g.menu('workshop',g.w.objects.find(o=>o.kind==='workshop'));
+  for(const k of ['shapeFull','shapeStairs','shapeSlab']){
+    click('pattern:'+k);assert.match(button('learn:'+k),/disabled/)
+  }
+  click('pattern:shaping');click('learn:shaping');
+  click('pattern:shapeStairs');click('learn:shapeStairs');click('close');
+  assert(!World.knows(s,'terraform'));assert(!s.belt.includes('terraform'));
+  ui.slot(8);fire('buildGroup:塑造');
+  assert.equal(g.buildGroup,'塑造');
+  assert.match(menu(),/build:stairs/);assert.match(menu(),/build:slab/);assert.match(menu(),/build:full/);
+  fire('build:slab');assert.equal(g.build,null);
+  fire('build:stairs');assert.equal(g.build,'stairs');
+  assert.match(menu(),/build:stairs" aria-pressed="true"/);
+  fire('build');assert(!g.build);assert.match(menu(),/buildGroup:塑造/);
+  fire('exitBuild');menu();assert(buildBar.hidden)
 });
 
 test('F stays at one facility through research and production',()=>{
@@ -964,6 +1347,115 @@ test('crafting another magic book does not require storing the first one',t=>{
   assert.equal(g.pack().items.filter(i=>i.k==='magicBook').length,2)
 });
 
+test('the god mode switch is only available in standalone settings',t=>{
+  const {g,ui,button,click,fire}=station('smithy',t);
+  const before=global.location;
+  t.after(()=>{if(before)global.location=before;else delete global.location});
+  global.location={protocol:'file:'};
+  ui.open('settings');
+  assert.match(button('godMode'),/aria-pressed="false"/);
+  click('godMode');
+  assert.equal(g.godMode,true);
+  assert.match(button('godMode'),/aria-pressed="true"/);
+  click('godMode');
+  assert.equal(g.godMode,false);
+  ui.open('');
+  location.protocol='https:';
+  ui.open('settings');
+  assert.equal(button('godMode'),undefined);
+  fire('godMode');
+  assert.equal(g.godMode,false);
+  const net=global.Net;
+  t.after(()=>{if(net)global.Net=net;else delete global.Net});
+  global.Net={standalone:true,state:{online:false}};
+  ui.open('');
+  ui.open('settings');
+  assert.match(button('godMode'),/aria-pressed="false"/);
+  click('godMode');
+  assert.equal(g.godMode,true);
+  global.Net.state.online=true;
+  g.tick(1/60,{});
+  assert.equal(g.godMode,false)
+});
+
+function saveScreen(t){
+  const f=station('smithy'),{ui,elements}=f;
+  const old={location:global.location,Net:global.Net,PortraitStore:global.PortraitStore};
+  const store=new Map([[Game.SAVE,'old island'],['tidehaven.account.v1','identity']]);
+  const discarded=[];
+  let reloads=0;
+  global.Net={state:{room:null},auth:{account:null}};
+  global.location={protocol:'file:',reload(){reloads++}};
+  global.PortraitStore={discard:art=>discarded.push(art),snapshot:x=>x};
+  elements.clearStatus={};
+  localStorage.removeItem=k=>store.delete(k);
+  t.mock.method(localStorage,'setItem',(k,v)=>store.set(k,v));
+  t.after(()=>{
+    delete localStorage.removeItem;
+    for(const [k,v] of Object.entries(old))if(v===undefined)delete global[k];else global[k]=v
+  });
+  ui.open('settings');
+  return {...f,store,discarded,reloads:()=>reloads}
+}
+
+test('guest reset requires confirmation, clears only this save and blocks late autosaves',async t=>{
+  const {g,s,ui,click,fire,button,store,elements,discarded,reloads}=saveScreen(t);
+  s.appearances.u1={portrait:{image:'local art'}};
+  fire('confirmClear');
+  click('clearSave');assert.equal(ui.page,'clearSave');
+  assert.match(elements.panel.innerHTML,/本机游客存档/);assert(button('save'));
+  click('settings');fire('confirmClear');
+  assert.equal(store.get(Game.SAVE),'old island');assert.equal(reloads(),0);
+  click('clearSave');click('confirmClear');fire('confirmClear');
+  await new Promise(setImmediate);
+  assert.deepEqual([...store],[['tidehaven.account.v1','identity']]);
+  assert.deepEqual(discarded,[s.appearances.u1.portrait]);
+  assert.equal(reloads(),1);assert(g.restoring);assert(elements.panel.inert);
+  assert.equal(g.save(true),false);assert(!store.has(Game.SAVE))
+});
+
+test('clear action rechecks guest, co-op, reconnect and voyage states before committing',t=>{
+  const {g,ui,button,fire,click,store}=saveScreen(t);
+  for(const [obj,key] of [[g,'run'],[g,'peer'],[g,'guest'],[g,'reconnect'],[Net.state,'room']]){
+    click('clearSave');
+    const old=obj[key];obj[key]={};
+    fire('confirmClear');
+    ui.open('settings');assert.match(button('clearSave'),/disabled/);
+    fire('clearSave');assert.equal(ui.page,'settings');
+    obj[key]=old;ui.open('settings')
+  }
+  assert(!g.restoring);assert.equal(store.get(Game.SAVE),'old island')
+});
+
+test('a rejected local reset leaves the island usable and its portraits intact',async t=>{
+  const {g,click,elements,store,discarded,reloads}=saveScreen(t);
+  localStorage.removeItem=()=>{throw Error('blocked')};
+  click('clearSave');click('confirmClear');await new Promise(setImmediate);
+  assert(!g.restoring&&!elements.panel.inert);assert.equal(reloads(),0);
+  assert.equal(store.get(Game.SAVE),'old island');assert.deepEqual(discarded,[]);
+  assert.match(elements.clearStatus.textContent,/未能清空/);assert(g.save())
+});
+
+test('account reset commits a fresh playable island, never deleting the guest save on failure or success',async t=>{
+  const {g,click,elements,store,discarded,reloads}=saveScreen(t);
+  let calls=0;
+  Net.auth.account={label:'甲<&乙'};
+  g.profile={message:'已同步',replace:async island=>{
+    calls++;assert(g.restoring);
+    const fresh=Game.decode(structuredClone(island));
+    assert.equal(fresh.day,1);assert.equal(fresh.level,0);assert.equal(fresh.playerId,null);
+    assert(!fresh.story);assert.deepEqual(fresh.appearances,{});assert(!fresh.learned.length);
+    return calls===2
+  }};
+  click('clearSave');assert.match(elements.panel.innerHTML,/甲&lt;&amp;乙.*云存档/);
+  click('confirmClear');await new Promise(setImmediate);
+  assert(!g.restoring&&!elements.panel.inert);assert.equal(reloads(),0);
+  assert.match(elements.clearStatus.textContent,/未能确认/);
+  click('confirmClear');await new Promise(setImmediate);
+  assert.equal(calls,2);assert.equal(reloads(),1);
+  assert.equal(store.get(Game.SAVE),'old island');assert.deepEqual(discarded,[])
+});
+
 test('dynamic lighting defaults on and toggles the local preference while visiting',()=>{
   const {g,s,ui,button,click}=station('smithy');
   const saved=[];
@@ -976,6 +1468,32 @@ test('dynamic lighting defaults on and toggles the local preference while visiti
   assert.equal(g.s.dynamicLighting,true);
   click('dynamicLighting');
   assert.deepEqual(saved,[false,true])
+});
+
+test('music and effect levels persist separately, with a single preview at the new level',t=>{
+  const original=global.Sound,events=[],saves=[];
+  global.Sound={levels:(fx,music)=>events.push([fx,music]),set:on=>events.push(on),play:id=>events.push(id)};
+  t.after(()=>{global.Sound=original});
+  const {g,s,ui,button,click,fire}=station('cabin');
+  assert.deepEqual(events,[[100,100]]);
+  g.save=()=>saves.push(structuredClone(g.homeSnapshot()));
+  ui.open('settings');
+  function check(fx,music){
+    for(const [key,value] of [['effectsVolume',fx],['musicVolume',music]])
+      for(const n of [0,25,50,75,100])
+        assert(button(key+':'+n).includes('aria-pressed="'+(n===value)+'"'));
+  }
+  check(100,100);events.length=0;
+  click('musicVolume:0');click('effectsVolume:50');check(50,0);
+  click('effectsVolume:0');click('audio');click('effectsVolume:25');click('musicVolume:75');click('audio');
+  fire('musicVolume:110');fire('effectsVolume:-1');
+  check(25,75);
+  assert.deepEqual(events,[[100,0],[50,0],'click',[0,0],false,[25,0],[25,75],true]);
+  assert.equal(saves.length,7);
+  const restored=Game.decode(saves.at(-1));
+  assert.deepEqual([restored.audio,restored.effectsVolume,restored.musicVolume],[true,25,75]);
+  g.own=restored;Interface(g);
+  assert.deepEqual(events.at(-1),[25,75])
 });
 
 test('combat settings default to full camera shake and persist independently',()=>{
@@ -1001,14 +1519,69 @@ test('combat settings default to full camera shake and persist independently',()
   assert.deepEqual(saved.at(-1),[100,false])
 });
 
-test('display mode gives mouse and touch instructions, then names the item to collect',t=>{
-  const touch={matches:false};
-  global.matchMedia=()=>touch;
+function mockHUD(t,elements){
   global.Mini={draw(){}};
   global.Net={state:{requests:[],visits:[]}};
   t.after(()=>{delete global.matchMedia;delete global.Mini;delete global.Net});
   t.mock.method(Skins,'draw',()=>{});
+  for(const id of ['boss','hp','en','mana','clock','mini','portrait','sail','tools','prompt','target'])
+    elements[id]={hidden:true,style:{},nextElementSibling:{},classList:{toggle(){}},setAttribute(){},removeAttribute(){},
+      querySelector:()=>({getContext:()=>({clearRect(){}})})}
+}
+
+test('the salve progress display shows actual doses left and can stop without wasting the rest',t=>{
+  const {g,ui,fire,elements}=station('smithy',t);
+  mockHUD(t,elements);
+  const parts={img:{dataset:{}},strong:{},i:{style:{}},b:{}};
+  elements.itemUse={hidden:true,querySelector:key=>parts[key]};
+  const jar=g.salveItem();
+  jar.durability=55;g.p.hp=g.p.maxHp-30;
+  ui.open('bag');assert(g.inputLocked);
+  g.heal();
+  g.tick(1,{});ui.update(.1);
+  assert.equal(ui.page,'');assert(!g.inputLocked);
+  assert(!elements.itemUse.hidden);
+  assert.match(parts.strong.textContent,/药量 40\/100.*1\.0 秒/);
+  assert.equal(parts.i.style.transform,'scaleX(0.5)');
+  assert.match(parts.b.textContent,/停止/);
+  fire('stopUse');ui.update(.1);
+  assert(elements.itemUse.hidden);
+  assert.equal(g.salveItem().durability,40);
+  ui.open('help');
+  assert.match(elements.panel.innerHTML,/用药和维修.*半速移动.*不能攻击、跳跃或翻滚/);
+  assert.match(elements.panel.innerHTML,/按 Esc 或点击进度条可停止，受击也会中断/);
+});
+
+test('F expands the sign in the HUD and leaves readable directions in the journal',t=>{
+  const {g,ui,elements}=station('smithy',t);
+  mockHUD(t,elements);
+  g.start(require('../maps/01-snowpost.json'));
+  const o=g.w.objects.find(o=>o.kind==='sign'&&o.name==='白帆湾地面站');
+  Object.assign(g.p,{x:o.x,y:o.y,z:o.z});
+  const prompt=()=>{ui.update(.1);return elements.prompt.innerHTML};
+  assert.match(prompt(),/查看 · 白帆湾地面站/);
+  g.useNearby();
+  assert(!ui.page&&!g.inputLocked&&prompt().includes(o.text));
+  assert.match(prompt(),/收起/);
+  g.useNearby();assert(!prompt().includes(o.text));
+  g.useNearby();assert(prompt().includes(o.text));
+  g.p.x+=4;assert(!prompt().includes(o.text));
+  g.p.x-=4;assert(!prompt().includes(o.text));
+  g.useNearby();assert(prompt().includes(o.text));
+  g.interruptMenu();assert(!prompt().includes(o.text));
+  ui.open('journal');assert(elements.panel.innerHTML.includes(o.name+'<br>'+o.text.replaceAll('\n','<br>')));
+  ui.open('');
+  const radio=g.w.objects.find(o=>o.grant==='well');
+  Object.assign(g.p,{x:radio.x,y:radio.y,z:radio.z});
+  g.useNearby();assert.equal(ui.page,'search');
+  assert(elements.panel.innerHTML.includes(radio.text))
+});
+
+test('display mode gives mouse and touch instructions, then names the item to collect',t=>{
+  const touch={matches:false};
+  global.matchMedia=()=>touch;
   const {g,s,ui,fire,elements}=station('smithy');
+  mockHUD(t,elements);
   const bindings={},actions={},build={};
   let mounts=0;
   elements.hotbar={
@@ -1020,9 +1593,6 @@ test('display mode gives mouse and touch instructions, then names the item to co
     },
     querySelector:selector=>selector==='.bar-bindings'?bindings:selector==='.display-actions'?actions:build
   };
-  for(const id of ['boss','hp','en','mana','clock','mini','portrait','sail','tools','prompt','target'])
-    elements[id]={hidden:true,style:{},nextElementSibling:{},classList:{toggle(){}},setAttribute(){},removeAttribute(){},
-      querySelector:()=>({getContext:()=>({clearRect(){}})})};
   ui.open('settings');
   g.p.x=0;
   assert(g.award({watch:1}));
@@ -1090,8 +1660,8 @@ test('armoury counter follows its own resident and transfers the previewed quali
   click('worker:0:trade:'+shop.stall);ui.open('');
   g.useNearby();click('browse');assert.equal(ui.page,'market');
   assert.equal(g.counter.clerk,s.friends[0]);assert.equal(g.counter.station,shop);
-  assert(!button('trade:sell'));assert.match(panel.innerHTML,/今日军备/);
-  const lot=World.armsShelf(s,shop).find(i=>i.quality>0);assert(lot);
+  assert(button('trade:sell'));assert(!button('trade:quotes'));assert.match(panel.innerHTML,/今日军备/);
+  const lot=World.armsShelf(s,shop).find(i=>World.weapons.includes(i.k)&&i.quality>0);assert(lot);
   click('offer:'+lot.k);
   assert.equal(g.counter.item,lot.k);
   assert.match(panel.innerHTML,new RegExp(Inventory.qualityLabel(lot.k,lot)));
@@ -1099,8 +1669,29 @@ test('armoury counter follows its own resident and transfers the previewed quali
   const got=g.pack().items.find(i=>i.k===lot.k&&i.quality===lot.quality);
   assert(got);assert.equal(got.durability,Inventory.maxLife(lot));
   assert.equal(s.coins,World.cents(1000-lot.price)/100);
-  assert.equal(World.armsShelf(s,shop).find(i=>i.k===lot.k).left,9);
+  assert.equal(World.armsShelf(s,shop).find(i=>i.k===lot.k).left,lot.limit-1);
+  assert.match(panel.innerHTML,/每款装备 2～3 件/);
+  assert(panel.innerHTML.includes('今日余量 '+(lot.limit-1)+' / '+lot.limit+' 件'));
+  const piece=World.armsShelf(s,shop).find(i=>Inventory.gearSlot(i.k));
+  click('offer:'+piece.k);
+  assert(panel.innerHTML.includes(Inventory.qualityLabel(piece.k,piece)+'<br>减伤 '+Inventory.pieceDefense(piece)+' 点'));
+  assert(panel.innerHTML.includes('耐久 '+Inventory.maxLife(piece)+'/'+Inventory.maxLife(piece)));
+  click('buy:'+piece.k);
+  const bought=g.saleItems(piece.k)[0];
+  assert.equal(bought.quality,piece.quality);
+  assert.equal(bought.durability,Inventory.maxLife(piece));
+  const spare=piece.quality===4?1:4;
+  click('trade:sell');assert(!button('offer:wood'));
+  click('offer:'+lot.k);click('sell:'+lot.k+':'+lot.quality);
+  assert(!g.pack().items.some(i=>i.id===got.id));
+  assert(g.award({[piece.k]:1},{},false,spare));
+  click('offer:'+piece.k);click('saleRank:'+piece.k+':'+piece.quality);
+  click('sell:'+piece.k+':'+piece.quality);
+  assert.deepEqual(g.saleItems(piece.k).map(i=>i.quality),[spare]);
+  click('trade:shelf');assert(button('offer:'+piece.k));
   click('manageClerk');assert.equal(ui.page,'house');assert(!g.counter);
   click('worker:0:trade:'+shop.stall);
   assert(!World.hasTrader(s,shop));assert(World.hasTrader(s,general))
 });
+
+require('./hold-input.cjs');

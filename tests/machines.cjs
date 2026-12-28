@@ -7,6 +7,7 @@ global.document={createElement:require('./canvas-fixture.cjs').captureCanvas};
 require('../src/raster.js');
 require('../src/skins.js');
 require('../src/machines.js');
+require('../src/damage.js');
 require('../src/combat.js');
 
 function inspect(pixels, depth, size, ox, oy, unit, tilt, flat) {
@@ -93,6 +94,27 @@ for(let i=0;i<12;i++){
     return idle
   });
   assert(areas[1]>1.3*areas[0]&&areas[2]>2*areas[1]&&areas[2]>3*areas[0],String(areas))
+}
+
+// Each local species has a distinct, fully posed rig. Exercise the widest
+// antlers, cutting heads, wings and claws at every camera heading.
+{
+  const silhouettes=[];
+  for(const kind of ['stag','sawbot','thornboar','reaper','tern','reefcrab']){
+    const e=Combat.spawn(Combat.create({w:8,h:8,stage:2}),3,4,kind);
+    const idle=frame(e),skill=Combat.types[kind].skill;
+    assert(!silhouettes.some(s=>s.equals(idle)),kind+' duplicate rig');
+    silhouettes.push(idle);
+    assert(!idle.equals(frame({...e,charge:{skill,total:.8,left:.03}})),kind+' missing tell');
+    assert(!frame(e,'hide').some(Boolean));
+    for(let i=0;i<12;i++){
+      Iso.rotate(1/3);
+      frame({...e,charge:{skill,total:.8,left:.03}});
+      frame({...e,moving:true,stride:1.2,attack:.58});
+      frame(e,'inspect',true,{age:.2,contact:.36,at:.5,target:e.id,pose:{}});
+      frame(e,'inspect',true)
+    }
+  }
 }
 
 // The two wings of a head-on owl must rise together. A half-turn of one

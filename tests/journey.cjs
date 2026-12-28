@@ -30,7 +30,7 @@ function use(g,kind,item) {
 function collect(g,x,z) {
   const o=g.w.objects.find(o=>o.resource&&o.x===x&&o.z===z);
   assert(o,'missing resource '+[x,z]);
-  g.interact(o);
+  g.interact(o);g.tick(g.task.duration,{holdWork:true});
   assert(!g.own.objects.includes(o),'resource not harvested');
 }
 function build(g,kind,x,z) {
@@ -450,11 +450,15 @@ for(const route of [0,1]){
     return kind==='frostEye'?monsterDrop(kind,()=>rolls.shift()):monsterDrop(kind)
   };
   const seen=new Set();
-  for(let i=0;eye.hp>0 && i<1200;i++){
+  for(let i=0;eye.hp>0 && i<4500;i++){
     if(eye.charge)seen.add(eye.charge.skill);
     if(g.p.hp<=55)g.heal();
-    frames(g,1,{attack:true});
-    assert(g.run,'the starter sword and medical supplies can beat the boss');
+    // Roll through the locked attack and punish the unprotected back.
+    const x=eye.x-g.p.x,z=eye.z-g.p.z;
+    const dash=eye.charge?.left<.15&&eye.charge.skill!=='overload'&&!g.p.dash;
+    const move=dash||Math.hypot(x,z)>1.38;
+    frames(g,1,{attack:true,dash,x:move?x:0,z:move?z:0,look:{x,z},aim:{x:eye.x,z:eye.z}});
+    assert(g.run,'timed dodges must still allow a clear with the starter loadout');
   }
   assert.equal(eye.hp,0);
   assert.deepEqual(seen,new Set(['nova','barrage','hail','overload']));
@@ -556,6 +560,7 @@ for(const route of [0,1]){
 // the owner upgrades it during a visit. No skill transfers to the visitor.
 {
   const a=tab(),h=a.g;
+  h.s.minute=0;
   h.action('learn','smithy');
   assert(h.award(a.ctx.World.recipes.smithy));
   build(h,'smithy',-2,1);
@@ -567,6 +572,7 @@ for(const route of [0,1]){
     const {host,flush}=link(a,b,'smith',{guestFirst:true,singleRound:true});
     assert(v.guest && v.s!==v.own && object(v,'smithy'));
     assert.equal(b.ctx.World.knows(v.s,'furnace'),upgraded);
+    assert.equal(v.sight().at(-2,1)===1,upgraded);
     assert.deepEqual(v.own.learned,['stoneArrow']);
     if(!upgraded){
       const before={...h.own.bag};
@@ -575,6 +581,8 @@ for(const route of [0,1]){
       for(const [k,n] of Object.entries(cost))assert.equal(h.own.bag[k],before[k]-n);
       host(.06,{});flush();
       assert(b.ctx.World.knows(v.s,'furnace'),'upgrade reaches the current visitor');
+      assert.equal(h.sight().at(-2,1),1);
+      assert.equal(v.sight().at(-2,1),1,'light follows the upgrade without rebuilding the island');
       assert.deepEqual(v.own.learned,['stoneArrow']);
       assert(h.planCraft('charcoal',2));flush();
       assert.equal(v.s.crafting.smithy.end,h.own.orders[0].end);
@@ -595,10 +603,10 @@ for(const route of [0,1]){
   assert(v.award({collector:1}));
   assert(v.award({hasteScroll:1}));
   assert(v.bagOp({action:'useDiagram',id:v.pack().items.find(i=>i.k==='hasteScroll').id}));
-  const {host,flush}=link(a,b,'miner');
+  const {host,guest,flush}=link(a,b,'miner');
   h.start(a.ctx.Maps[1]);flush();
   assert(h.coop.learned.includes('haste')&&!h.coop.learned.includes('magicBook'));
-  h.s.minute=720;
+  h.s.minute=601; // Port fog gives way to rain.
   const wood=h.own.bag.wood;
   for(const [kind,key,count] of [['apple','wood',4],['pine','wood',5],['rock','stone',4],['ore','ironOre',4],['bush','bushSeed',1]]){
     const node=h.w.objects.find(o=>{
@@ -621,10 +629,17 @@ for(const route of [0,1]){
     assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,before-1);
     assert(node.gone&&v.w.objects[index].gone);
     assert(!h.w.solid(node.x,node.z)&&!v.w.solid(node.x,node.z));
+    assert(!h.container&&!v.container);
+    assert.equal(h.run.drops[0].loot[key],count);
+    assert.equal(v.run.drops[0].loot[key],count);
+    guest(.1,{});flush();
+    assert(v.find().nearby);
+    v.useNearby();flush();
+    assert(v.container.nearby);
     assert.equal(v.container.goods[key],count);
-    const weather=a.ctx.World.weather(h.s,h.w.theme);
+    const weather=a.ctx.World.weather(h.s,h.w.map);
     assert(weather.rain>0&&weather.fog>0);
-    assert.equal(weather.visibility,b.ctx.World.weather(v.s,v.w.theme).visibility);
+    assert.equal(weather.visibility,b.ctx.World.weather(v.s,v.w.map).visibility);
     v.placeContents(flush);
     v.container=null;v.send('closeBox');flush();
     assert.equal(h.run.drops.length,0);
@@ -799,6 +814,8 @@ for(const route of [0,1]){
   for(let i=0;i<75&&enemy.hp>0;i++)both(1,{attack:true,aim:{x:sx,z:sz-5}});
   assert.equal(enemy.hp,0);
   const iron=enemy.id%3===0?0:1;
+  const wreckMeds=enemy.id%3===0?1:0;
+  assert.equal(h.run.drops[0].loot.med||0,wreckMeds);
   assert.equal(h.run.drops[0].loot.iron||0,iron,'ranged attacks yield base loot');
   at(h,enemy.x,enemy.z,h.peer);
   both(6);assert(!v.run.loot.iron);
@@ -821,12 +838,13 @@ for(const route of [0,1]){
   at(h,supply.x+1,supply.z,h.peer);both(7);
   assert(!h.w.roomAt(h.p.x,h.p.z)&&v.w.roomAt(v.p.x,v.p.z));
   v.interact();flush();both(7);
-  assert(!supply.used&&!v.run.loot.med);
+  assert(!supply.used);
+  assert.equal(v.run.loot.med||0,wreckMeds,'opening the supply does not add medicine');
   v.placeContents(flush);both(7);
   assert(supply.used&&v.w.objects[h.w.objects.indexOf(supply)].used);
-  assert.equal(v.run.loot.med,supply.loot.med);
+  assert.equal(v.run.loot.med,wreckMeds+supply.loot.med);
   v.interact();flush();both(7);
-  assert.equal(h.run.loot.med,supply.loot.med);
+  assert.equal(h.run.loot.med,wreckMeds+supply.loot.med);
   const tradeKey=Object.keys(supply.loot).find(k=>a.ctx.World.tradeLoot.includes(k));
   assert(tradeKey);
   const npc=object(h,'npc');
@@ -886,9 +904,11 @@ for(const route of [0,1]){
   h.interact();
   assert(h.peer.hp>0 && h.peer.inv>0);
   const meds=v.own.bag.med;
-  v.heal();flush();both(6);
-  assert.equal(h.peer.hp,90);
-  assert.equal(v.own.bag.med,meds-1);
+  v.heal();flush();both(60);
+  assert.equal(h.peer.hp,60);
+  both(255);
+  assert.equal(h.peer.hp,120);assert.equal(v.p.hp,120);
+  assert.equal(v.own.bag.med,meds);assert.equal(v.salveItem().durability,25);
   assert.equal(object(h,'friend').x,object(v,'friend').x);
   assert.equal(object(h,'friend').z,object(v,'friend').z);
   use(h,'friend');
@@ -971,21 +991,31 @@ for(const route of [0,1]){
   assert(v.award({magicBook:1,staff:1,elixir:1,manaPotion:1}));
   v.action('equip','staff');
   const {host,guest,flush}=link(a,b,'mage');
+  function rest(n){
+    for(let i=0;i<n;i++){
+      v.tick(1/60,{});guest(1/60,{});flush();
+      h.tick(1/60,{});host(1/60,{});flush()
+    }
+  }
   h.start(a.ctx.Maps[0]);flush();
   v.bagOp({action:'spell',k:'lightning'});flush();
   assert.equal(h.coop.spell,'fireball');
   v.bagOp({action:'spell',k:'fireball',tool:'magicBook'});
   v.bagOp({action:'spell',k:'frost'});
   h.peer.hp=10;
-  v.bagOp({action:'drink',id:v.pack().items.find(i=>i.k==='elixir').id});
+  v.bagOp({action:'drink',id:v.pack().items.find(i=>i.k==='elixir').id});flush();
+  assert.equal(h.peer.hp,10);rest(120);assert.equal(h.peer.hp,50);
+  rest(120);assert.equal(h.peer.hp,90);
   guest(.06,{attack:true});flush();
   h.tick(.01,{});host(.06,{});flush();
   assert.equal(h.peer.hp,90);assert.equal(h.peer.energy,100);assert.equal(h.peer.mana,82);
   assert(h.run.c.shots.some(s=>s.kind==='frost'&&s.slot===1));
   assert.equal(v.own.bookSpell,'fireball');assert.equal(h.coop.bookSpell,'fireball');
   assert.equal(v.own.spell,'frost');assert.equal(v.own.bag.elixir,0);
+  guest(.06,{});flush();
   v.bagOp({action:'drink',id:v.pack().items.find(i=>i.k==='manaPotion').id});flush();
-  assert.equal(h.peer.mana,100);assert.equal(h.coop.bag.manaPotion,0);
+  assert.equal(h.peer.mana,82);assert.equal(h.coop.bag.manaPotion,0);
+  rest(185);assert.equal(h.peer.mana,100);assert.equal(v.p.mana,100);
   h.finish(true,'test');flush();
   assert.equal(v.own.weapon,'staff');assert.equal(v.own.bag.elixir,0);assert.equal(v.own.bag.manaPotion,0);
   assert(b.ctx.Inventory.valid(v.own.pack,v.own.bag));
