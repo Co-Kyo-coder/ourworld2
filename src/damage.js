@@ -24,16 +24,16 @@ window.WeaponDamage=(()=>{
   const attackSpec=k=>k==='sword'?starter:k==='unarmed'?punch:World.armory[k];
   const typeOf=kind=>magic[kind]?'spell':'physical';
   const strength=profile=>World.knows(profile,'strength')?5:0;
-  const physicalBonus=(pack,mode)=>World.bonus(pack,'physical')+World.bonus(pack,mode);
-  function melee(k,quality,pack,training,move){
+  const physicalBonus=(pack,mode,profile)=>World.bonus(pack,'physical')+World.bonus(pack,mode)+World.foodBonus(profile).damage;
+  function melee(k,quality,pack,training,move,profile){
     const base=World.scaledDamage(attackSpec(k).damage,quality)+(k==='sword'?training||0:0);
-    return World.scaledDamage(base*(move.power??1),physicalBonus(pack,'melee'))
+    return World.scaledDamage(base*(move.power??1),physicalBonus(pack,'melee',profile))
   }
-  function anchor(k,quality,pack){
-    const thrown=World.scaledDamage(World.scaledDamage(attackSpec(k).damage,quality),physicalBonus(pack,'melee'));
+  function anchor(k,quality,pack,profile){
+    const thrown=World.scaledDamage(World.scaledDamage(attackSpec(k).damage,quality),physicalBonus(pack,'melee',profile));
     return {thrown,spin:round(thrown*World.attacks[k].spinThrow.power)}
   }
-  const spellDamage=(n,quality,pack)=>World.scaledDamage(World.scaledDamage(n,quality),World.bonus(pack,'magic'));
+  const spellDamage=(n,quality,pack,profile)=>World.scaledDamage(World.scaledDamage(n,quality),World.bonus(pack,'magic')+World.foodBonus(profile).damage);
   const healing=pack=>World.scaledDamage(magic.mend.heal,World.bonus(pack,'healing'));
   const poisonTotal=pack=>World.scaledDamage(World.poison.damage*World.poison.seconds,World.bonus(pack,'alchemy'));
   const toxicArrow=k=>k==='poisonStoneArrow'||k==='poisonIronArrow';
@@ -55,12 +55,12 @@ window.WeaponDamage=(()=>{
   }
   // A shared shot profile applies the ammunition bonus before equipment
   // modifiers. Extra knives cost no more ammo and roll poison separately.
-  function ranged(k,quality,pack,rested=false){
+  function ranged(k,quality,pack,rested=false,profile){
     const spec=attackSpec(k),knife=World.isKnife(k),master=knife&&wears(pack,'knifeMaster');
     const extra=master||knife&&wears(pack,'knifeStrap');
     const quick=master||knife&&wears(pack,'knifeBadge');
     const toxin=knife&&!spec.poison&&(wears(pack,'toxinBelt')||wears(pack,'lethalBelt'));
-    const bonus=physicalBonus(pack,'ranged');
+    const bonus=physicalBonus(pack,'ranged',profile);
     return {base:World.scaledDamage(spec.damage,quality),bonus,rested,knife,toxin,extra,quick,
       pellets:spec.pellets+(extra?2:0),spread:extra&&!spec.spread ? .18 : spec.spread,
       delay:quick?spec.delay/1.25:spec.delay}
@@ -104,7 +104,7 @@ window.WeaponDamage=(()=>{
       action=World.db[id]+' · '+spellCost(id,pack)+' 魔力 · 基础间隔 '+spell.delay+' 秒';
       if(!ready)conditions.push('尚未学习，无法施法');
       direct=!!spell.damage&&!spell.life;
-      const power=n=>spellDamage(n,quality,pack);
+      const power=n=>spellDamage(n,quality,pack,profile);
       if(spell.damage){
         line('spell',spell.life?'召唤物法术伤害':'法术伤害',power(spell.damage)+(spell.life?' / 次':''));
         if(spell.splash)line('spell','溅射法术伤害',power(spell.splash)+' · 仅波及周围敌人');
@@ -119,12 +119,12 @@ window.WeaponDamage=(()=>{
       const training=k==='sword'?strength(profile):0;
       action=AttackAnimations.describe(moves);
       if(moves.spinThrow){
-        const {spin,thrown}=anchor(k,quality,pack),{drain,range}=moves.spinThrow;
+        const {spin,thrown}=anchor(k,quality,pack,profile),{drain,range}=moves.spinThrow;
         line('physical','旋转物理伤害',spin+' / 圈');
         line('physical','投掷物理伤害',thrown);
         action='按住旋转，每秒消耗 '+drain+' 体力。松手掷出 '+range+' 格，靠近落点按 F 捡回。'
       }else{
-        const hits=moves.steps.map(move=>melee(k,quality,pack,training,move));
+        const hits=moves.steps.map(move=>melee(k,quality,pack,training,move,profile));
         const combo=hits.some(n=>n!==hits[0]);
         line('physical',combo?'连段物理伤害':'物理伤害',combo?hits.join(' / '):hits[0]);
         if(!combo)action+=' · 基础间隔 '+spec.delay+' 秒'
@@ -133,7 +133,7 @@ window.WeaponDamage=(()=>{
       stat('physical');stat('melee');
       if(wears(pack,'captainTassel'))conditions.push('剑穗每层 +'+tasselBonus*100+'%，最多 '+tasselCap+' 层'+(moves.spinThrow?'（仅旋转）':''))
     }else{
-      const shot=ranged(k,quality,pack),bow=spec.branch==='弓弩';
+      const shot=ranged(k,quality,pack,false,profile),bow=spec.branch==='弓弩';
       const arrows=bow?arrowsFor(shot.pellets,stock):[];
       const ready=bow&&arrows.length===shot.pellets;
       const ammo=ammoFor(k,stock);
@@ -154,10 +154,12 @@ window.WeaponDamage=(()=>{
         line('physical','物理伤害',projectile(shot)+(shot.pellets>1?' × '+shot.pellets:''));
         if(bow)conditions.push('需 '+shot.pellets+' 支箭，当前未计箭矢加成');
         if(ammo==='armorRound')conditions.push('穿甲弹对重甲目标 +'+armorBonus*100+'%');
-        if(spec.kick&&wears(pack,'beaconLens'))conditions.push('单片镜停火 '+lensDelay+' 秒后，首发伤害 '+projectile(ranged(k,quality,pack,true))+(shot.pellets>1?' × '+shot.pellets:'')+'（+'+lensBonus*100+'%）')
+        if(spec.kick&&wears(pack,'beaconLens'))conditions.push('单片镜停火 '+lensDelay+' 秒后，首发伤害 '+projectile(ranged(k,quality,pack,true,profile))+(shot.pellets>1?' × '+shot.pellets:'')+'（+'+lensBonus*100+'%）')
       }
       if(spec.poison||shot.toxin||ready&&arrows.some(toxicArrow))poison(shot.toxin)
     }
+    const food=World.foodBonus(profile).damage;
+    if(food&&lines.some(l=>l.type==='spell'||l.type==='physical'))bonuses.push('料理攻击力 +'+food+'%');
     if(direct&&vulnerable(pack,k))conditions.push('对已中毒目标的直接伤害 +'+poisonBonus*100+'%');
     return {lines,bonuses,conditions,action}
   }

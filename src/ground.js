@@ -751,9 +751,21 @@ window.Ground=(()=>{
    const details=[deco],columns=w.home?new Map():null;
    const woodland=w.map?.id==='timberland',beach=w.map?.id==='whitebay'&&sandBanks(w.map);
    const grove=base?.grove||new Set(),clear=base?.clear||new Set(),noise={};
+   // As in expedition houses, wood and the runner are ordinary floor
+   // tiles. Keep them local to this bake so moving the house reveals the
+   // original island surface, including any painted finishes.
+   const cabinTiles=base?.cabinTiles||new Map();
    if(!base)for(const o of objects){
      const tree=o.kind==='pine'||o.kind==='apple',x=round(o.x),z=round(o.z);
      if(o.portrait==='yu')deco.push({x:x+1,z:z+1,y:o.y,kind:'herb2',v:2,scale:.76});
+     if(o.kind==='largeCabin'){
+       const {d}=World.cabinRoom;
+       World.cabinTiles(o,(i,j,u,v)=>{
+         const tile=w.byCell[key(i,j)];
+         if(tile)cabinTiles.set(tile,abs(u)<=1&&v>=0&&v<d?'rug':'planks')
+       });
+       continue
+     }
      const range=tree?2:w.home?1:o.loot||o.kind==='exit'?1:0;
      for(let i=x-range;i<=x+range;i++)for(let j=z-range;j<=z+range;j++){
        const t=w.home?w.byCell[key(i,j)]:w.tile(i,j);
@@ -796,13 +808,14 @@ window.Ground=(()=>{
      const bank=beach&&!y&&(kind==='grass'||kind==='path')&&beach[x+z*w.map.w];
      const sideMaterial=bank&&bank<4?'sand':deck?'jetty':port&&['quaypath','avenue'].includes(kind)?'masonry':
        w.theme==='lab'?'bulkhead':snow&&y>0&&['snow','snowpath'].includes(kind)?'glacier':kind;
+     if(tile.layer==null&&cabinTiles.has(tile))kind=cabinTiles.get(tile);
      const riser=snow?'snowStep':w.theme==='lab'?'steelStep':'paving';
      const edge=[];
      let mask=0;
      for(const [mx,mz] of [[1,0],[-1,0],[0,1],[0,-1]]){
        const adjacent=w.visible(x+mx,z+mz,cut);
        const neighbour=w.home?w.byCell[key(x+mx,z+mz)]:w.tile(x+mx,z+mz);
-       const n=exposedFinish(w,x+mx,z+mz,y)||neighbour?.kind||'sea';
+       const n=cabinTiles.get(neighbour)||exposedFinish(w,x+mx,z+mz,y)||neighbour?.kind||'sea';
        edge.push(n);
        if(kind==='rug'||kind==='wall'||kind==='bridge')mask=mask*2+(n===kind?0:1);
        if(w.home){
@@ -889,7 +902,7 @@ window.Ground=(()=>{
          atlas&&kind+(kind==='rug'?tile.room?.role:tile.stripe||'')+':'+mask+':'+floor(H(x,z,19)*(mask?3:24));
        const reusable=!w.home||kind!=='dirt'&&kind!=='wet';
        if(reusable)tex=atlas?.get(tag);
-       const tileId=w.home&&reusable?layerKey+':'+kind:null;
+       const tileId=w.home&&reusable?layerKey+':'+kind+(kind==='rug'?':'+mask:''):null;
        if(!tex&&tileId)tex=homeTiles.get(tileId);
        if(!tex){
          tex=new Uint32Array(T*T);
@@ -1227,7 +1240,7 @@ window.Ground=(()=>{
      if(wall.riser)face.riser=true;
      cells.push({...cell,kind:wall.kind,face})
    }
-   return {cells,topCount,highest,details,walls,dry,columns,grove,clear}
+   return {cells,topCount,highest,details,walls,dry,columns,grove,clear,cabinTiles}
  }
  // A finish changes colours and grass tufts, never geometry. Keep the
  // original IDs for picking, including split stairs and buried side faces.
@@ -1406,7 +1419,12 @@ window.Ground=(()=>{
    const canvas=canv(1,1),shadow=canv(1,1),ctx=canvas.getContext('2d',{willReadFrequently:true});
    const contact=w.home&&dynamic?canv(1,1):shadow,sc=contact.getContext('2d'),litCtx=shadow.getContext('2d');
    let W=0,L=0,ox=0,oy=0,img,pixels,ids,heights,sides,texels,turn=-1,lighting,sun,lit,relight;
-   const out={canvas,dynamic,foam:[],shimmer:[],objects:w.objects,at,update,darken,daylight};
+   // A pot keeps the integer floor address for saves and collision. Derive
+   // its visible support after excluding any stove currently being carried.
+   const stoves=new Set();
+   if(w.home)for(const o of w.objects)if(o.kind==='stove')stoves.add(key(o.x,o.z));
+   const propLift=(kind,x,z)=>kind==='pot'&&stoves.has(key(x,z))?World.stoveTop:0;
+   const out={canvas,dynamic,foam:[],shimmer:[],objects:w.objects,at,update,darken,daylight,propLift};
    const buf={canvas},cache={};
    let effects=sea.effects,pan,albedo,history;
    function rememberLight(dx,dy){
@@ -1443,7 +1461,7 @@ window.Ground=(()=>{
      }
    }
    function daylight(target,left,top,power,minute,diffuse=false){
-     sun??=sunlight(w,region,out.objects,cut);
+     sun??=sunlight(w,region,out.objects,cut,propLift);
      if(!sun)return;
      const changed=sun.advance(minute),repainting=!lit;
      if(changed||!lit){
@@ -1840,6 +1858,13 @@ window.Ground=(()=>{
        }
        peak=max(peak,palace?y+m.up/Y:13)
      }
+     // Reuse the expedition room, transforming the camera into the
+     // building's local axes before choosing which walls to cut away.
+     if(w.home&&house?.kind==='largeCabin'){
+       const turn=w.turnOf(house),[u,v]=World.offset(-turn,vx,vz);
+       const room={x:house.x,z:house.z,...World.cabinRoom};
+       Buildings.street(room,false,true,u,v,(key,x,z)=>structure(Buildings.homeModel(key,turn),x,z,house.y))
+     }
      for(const o of out.objects){
        if(o.embedded)structure('prop:'+o.model,o.x,o.z,o.y);
        if(o.berth){
@@ -1919,17 +1944,19 @@ window.Ground=(()=>{
      // Short contact shadows remain under diffuse skylight and at night.
      sc.clearRect(0,0,W,L);
      for(const o of out.objects){
-       if(o.y>cut||o.gone||o.storey||shipStep<0||floorTiles&&sight&&!sight.inLayer(o))continue;
+       if(o===house||o.y>cut||o.gone||o.storey||shipStep<0||floorTiles&&sight&&!sight.inLayer(o))continue;
+       if(propLift(o.kind,o.x,o.z))continue;
        const u=round(ax*o.x+bx*o.z)+ox,v=round(ay*o.x+by*o.z-(o.y||0)*Y)+oy;
-       if(u<-95||u>W+65||v<-45||v>L+45)continue;
+       const large=o.kind==='largeCabin';
+       if(large?u<-200||u>W+150||v<-60||v>L+60:u<-95||u>W+65||v<-45||v>L+45)continue;
        const k=o.kind,landmark=landmarkShadow(o);
        const dims=landmark?[3,3]:World.dimensions(k,w.home?w.turnOf(o):0);
        if(!dims&&k!=='container')continue;
        const [a,b]=o.site?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
        const tree=k==='pine'||k==='apple';
-       const tall=!dynamic&&(tree||o.site||landmark||w.theme!=='lab'&&['cabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant','market','armsMarket','supplyMarket'].includes(k));
-       mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?89:width+5,tall?38:height+2,tall?42:height+3,()=>{
+       const tall=!dynamic&&(tree||o.site||landmark||w.theme!=='lab'&&(World.isMarket(k)||['cabin','largeCabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant'].includes(k)));
+       mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?(large?200:89):width+5,tall?max(38,height+2):height+2,tall?max(42,height+3):height+3,()=>{
          if(tall){
            sc.save();sc.translate(u,v);
            if(tree){

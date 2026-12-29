@@ -167,6 +167,7 @@
    if((ui.page==='bag'||ui.page==='search')&&e.code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(e.code==='Escape'){
      if(g.p.itemUse){e.preventDefault();g.cancelItemUse();return}
+     if(!g.inputLocked&&g.fishing)return g.cancelWork();
      if(!ui.page&&(g.tool==='hammer'||g.tool==='terraform'))return g.select(g.own.weapon);
      if(!g.inputLocked&&(g.carry||g.task||g.p.gather||g.display||g.confirmBreak))return g.cancelWork();
      clear();ui.open(ui.page?'':'help');return

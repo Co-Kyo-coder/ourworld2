@@ -70,6 +70,174 @@
     oval(dark,12,15,5);oval(bright,11,14,4);rect(bright,8,11,8,2);
     spark(white,9,13,2);dot(white,14,17,15,14)
   }
+  function toast(crust,spread,shine){
+    rect(bark,4,7,16,15);oval(chestnut,11,7,9,5);rect(chestnut,4,8,15,13);
+    oval(oak,11,7,9,5);rect(oak,4,7,15,13);oval(cream,11,7,8,4);rect(cream,5,7,13,12);
+    line(sand,6,18,16,18,16,14);line(white,4,7,6,5,9,4,14,4);
+    poly(crust,6,9,8,6,14,6,16,8,16,15,14,17,7,17,6,15);
+    poly(spread,7,9,8,6,14,6,15,8,15,14,13,16,7,15);
+    line(shine,7,11,7,9,10,7,13,7);dot(white,8,9,10,7);dot(shine,14,14,9,14)
+  }
+  function bowl(food){
+    poly(deep,2,12,21,12,19,18,15,21,8,21,4,18);
+    poly(teal,3,12,20,12,18,17,14,20,8,20,5,17);
+    line(jade,15,19,18,16,19,13);line(aqua,5,15,6,17,9,19);
+    oval(ice,11,12,10,4);oval(food,11,12,9,3);line(white,2,12,5,10,8,9)
+  }
+  function steam(...xs){
+    for(const x of xs)line(ice,x,5,x-1,4,x,2)
+  }
+  function seafoodPlate(){
+    oval(slate,11,15,10,6);oval(mist,11,14,10,6);oval(white,11,13,10,6);
+    oval(steel,11,13,9,5);oval(ice,11,13,8,4);line(white,5,17,9,19,12,19)
+  }
+  function calamari(grilled){
+    const [base,edge,meat,glint]=grilled?[chestnut,timber,honey,cream]:[0x966c80,0xc199ab,0xf5dbd7,white];
+    for(const [x,y] of [[14,7],[7,11],[15,15]]){
+      oval(base,x,y+2,6,4);oval(edge,x,y+1,6,4);oval(meat,x,y,6,4);
+      oval(base,x,y,3,2);oval(grilled?oak:0,x,y+1,3,1);
+      line(glint,x-5,y-1,x-3,y-3,x+2,y-3);line(glint,x+3,y+3,x+5,y+1);
+      if(grilled)dot(chestnut,x-4,y-2,x-5,y-1,x+1,y-3,x+4,y,x-1,y+4)
+    }
+  }
+  function coatedCod(crumbs){
+    const [edge,side,top,fleck]=crumbs?[0xb57c42,sand,cream,oak]:[0xa19289,0xdcd5c5,white,0xd1c7bb];
+    for(const [x,y] of [[2,5],[5,12]]){
+      line(edge,x,y+2,x+3,y-2,x+12,y-3,x+16,y);
+      poly(edge,x,y+3,x+2,y,x+12,y-2,x+16,y,x+16,y+4,x+5,y+8,x+1,y+7);
+      poly(side,x,y+2,x+3,y-1,x+12,y-2,x+16,y,x+15,y+4,x+5,y+7,x+1,y+6);
+      poly(top,x,y+2,x+3,y-1,x+12,y-2,x+16,y,x+13,y+3,x+5,y+5,x+1,y+4);
+      dot(top,x+2,y+5,x+6,y+6,x+8,y+5,x+11,y+4,x+14,y+3);
+      dot(fleck,x+2,y+2,x+6,y+1,x+7,y+3,x+10,y-1,x+12,y+2,x+14,y+1);
+      if(crumbs){
+        for(const [a,b] of [[1,1],[5,-1],[10,1],[4,4],[14,-1]]){
+          rect(sand,x+a,y+b,2,2);put(white,x+a,y+b)
+        }
+        dot(oak,x+2,y+6,x+9,y+4,x+13,y+4)
+      }
+    }
+    dot(top,2,14,4,16,5,19,14,20,17,18,21,9);dot(side,3,18,8,21,19,17,20,6)
+  }
+  function roastFish(top,back,skin,belly){
+    seafoodPlate();
+    poly(chestnut,15,12,21,6,20,11,22,15);poly(timber,17,12,21,7,19,11,21,14);
+    poly(chestnut,1,13,5,top+1,11,top,17,10,18,12,13,16,6,17,2,15);
+    poly(back,1,13,5,top+1,11,top,17,10,17,12,12,15,6,16,3,14);
+    poly(skin,2,13,6,top+3,11,top+2,17,11,12,15,6,16);
+    poly(belly,4,15,10,14,16,12,12,15,7,16);
+    for(const x of [7,10,13]){
+      line(chestnut,x,top+3,x+1,12,x+2,13);line(sand,x-1,top+3,x,12)
+    }
+    put(ink,4,12);dot(cream,4,11,6,14,14,12);line(bark,1,14,3,14)
+  }
+  function cookedPrawn(x,y){
+    poly(rose,x-5,y,x-2,y-3,x+2,y-3,x+5,y,x+4,y+4,x+1,y+5,x-2,y+4,x+1,y+3,x+2,y+1,x,y);
+    poly(red,x-5,y,x-2,y-3,x+2,y-3,x+4,y,x+3,y+3,x,y+4,x+2,y+2,x+2,y,x-2,y);
+    line(blush,x-4,y,x-1,y-2,x+2,y-2,x+3,y+1,x+2,y+3);
+    poly(scarlet,x,y+4,x-3,y+2,x-4,y+5,x-1,y+5);
+    dot(cream,x-1,y-2,x,y-2,x+2,y-1,x+3,y+1,x+2,y+2,x-2,y+4);
+    dot(rose,x+1,y-2,x+3,y,x+2,y+3);put(bark,x-3,y-1)
+  }
+  function cookedArm(x,y){
+    poly(0x862844,x,y,x+3,y-4,x+6,y-5,x+9,y-3,x+9,y,x+6,y+2,x+4,y,x+6,y-1,x+4,y-2,x+3,y+1,x+1,y+2);
+    line(0xc35369,x,y,x+3,y-4,x+6,y-4,x+8,y-3,x+8,y,x+6,y+1,x+5,y);
+    line(blush,x+1,y+1,x+4,y-2,x+6,y-2,x+7,y-1);
+    dot(cream,x+1,y,x+3,y-2,x+5,y-3,x+8,y-1,x+6,y+1)
+  }
+  function flourWell(){
+    oval(oak,11,16,10,5);oval(sand,11,15,10,5);oval(cream,11,14,10,5);
+    oval(white,11,12,9,5);oval(sand,11,12,7,3);
+    line(white,4,17,7,18,10,18);dot(white,2,20,6,21,21,19,19,7)
+  }
+  function doughSheet(edge,rim,top,shine){
+    poly(edge,1,13,4,9,9,7,17,7,22,10,22,14,18,17,7,19,2,17);
+    poly(rim,1,12,4,9,9,6,17,6,22,9,22,13,18,16,7,18,2,16);
+    poly(top,1,12,5,8,10,6,16,6,21,9,21,12,17,15,7,17,2,15);
+    line(shine,3,12,7,9,11,7,15,7);line(shine,6,13,9,11,13,10);
+    dot(rim,12,14,14,14,17,11,16,9);dot(white,2,9,17,5,10,19,21,16,19,18)
+  }
+  function pie(baked){
+    const [base,edge,top,glint]=baked?[chestnut,timber,amber,sand]:[timber,oak,cream,white];
+    oval(base,11,15,9,6);oval(edge,11,14,9,6);
+    for(const x of [5,9,13,17])rect(base,x,14,2,5);
+    oval(base,11,12,10,6);oval(top,11,11,10,6);
+    for(const [x,y] of [[2,10],[4,8],[7,6],[11,5],[15,6],[18,8],[20,10],[19,14],[16,16],[11,17],[6,16],[3,14]]){
+      oval(edge,x,y+1,1);oval(top,x,y,1);put(glint,x,y-1)
+    }
+    oval(rose,11,11,8,5);oval(baked?0xba0c35:scarlet,11,11,7,4);
+    for(const x of [-2,4,10,16]){
+      for(let y=6;y<=16;y++){
+        const u=x+Math.round(1.25*(y-6));
+        if((u-11)**2/64+(y-11)**2/25>1)continue;
+        rect(edge,u,y,2,1);put(glint,u,y);
+        rect(top,21-u,y,2,1);put(glint,22-u,y)
+      }
+    }
+    if(baked){
+      dot(cream,4,9,6,7,10,10,14,13,9,15,15,6);
+      line(cream,8,4,7,3,8,1);line(cream,14,3,13,2,14,1)
+    }
+  }
+  function appleFan(x,y,count,baked){
+    const [skin,light,flesh,shine]=baked?[0xba0c35,scarlet,sand,cream]:[scarlet,red,cream,white];
+    const half=(count-1)/2;
+    for(let i=-half;i<=half;i++){
+      const a=x+3*i,b=x+2*i+1,t=y+Math.abs(i),end=y+7-Math.abs(i);
+      for(let j=t;j<=end;j++){
+        const u=Math.round(a+(b-a)*(j-t)/(end-t));
+        rect(j===end?rose:j===t?light:skin,u-1,j,3,1);
+        if(j<end-1)rect(j<=t+1?shine:flesh,u,j,2,1)
+      }
+    }
+  }
+  function applePudding(baked){
+    oval(slate,11,15,10,6);oval(mist,11,14,10,6);oval(white,11,13,10,5);
+    oval(baked?chestnut:oak,11,13,9,4);oval(baked?timber:honey,11,12,9,4);
+    oval(baked?amber:cream,11,10,9,5);
+    for(const [x,y] of [[4,9],[17,10],[5,13],[16,13]]){
+      rect(baked?chestnut:oak,x,y,3,3);rect(baked?oak:sand,x,y,3,2);put(baked?sand:white,x,y)
+    }
+    appleFan(11,5,5,baked);line(ice,4,16,8,18,13,18);line(white,5,17,8,18);
+    if(baked)for(const x of [7,15])line(cream,x,4,x-1,3,x,1)
+  }
+  function porkChop(cooked,fruit=false){
+    const [edge,side,lean,fat,cap,vein]=cooked?[bark,0x753328,0xc9622d,oak,honey,0x753328]:
+      [rose,0xce485b,0xff8590,0xffbcc1,white,0xffe5d0];
+    poly(edge,1,12,3,9,17,5,22,9,22,14,19,18,15,20,7,21,3,19,1,17);
+    poly(side,1,12,4,10,21,9,20,16,14,18,6,20,2,17);
+    poly(fat,8,16,17,10,21,7,22,9,22,13,18,18,15,19,8,20);
+    poly(cap,2,11,6,6,14,4,19,5,22,8,22,10,17,15,14,16,7,17,2,15);
+    poly(side,1,12,5,7,10,5,16,4,19,5,20,9,15,14,6,16,2,15);
+    poly(lean,1,11,4,8,9,5,16,4,19,6,19,9,14,13,5,15,1,13);
+    line(vein,5,13,7,9,9,7);line(vein,9,12,12,7,13,6);line(vein,13,11,16,6);
+    line(cooked?oak:white,3,11,4,9,7,7);dot(fat,17,8,18,7,3,15,4,16);
+    line(cooked?sand:white,10,18,14,17,16,16);
+    if(fruit)appleFan(11,4,3,cooked);
+    if(cooked)for(const x of [6,15])line(cream,x,3,x-1,2,x,1)
+  }
+  function breadSlice(x,y){
+    rect(bark,x+1,y+4,14,12);oval(timber,x+7,y+4,8,4);
+    rect(oak,x+1,y+4,13,11);oval(oak,x+6,y+4,7,4);
+    rect(cream,x+2,y+4,11,10);oval(cream,x+6,y+4,6,3);
+    line(white,x+2,y+4,x+4,y+2,x+8,y+2);dot(sand,x+4,y+7,x+8,y+5,x+10,y+11)
+  }
+  function mixingBowl(dark,light,shine){
+    poly(bark,2,11,21,11,19,17,15,21,7,21,3,17);
+    poly(timber,2,11,20,11,18,17,14,20,8,20,4,17);
+    line(oak,4,14,6,17,10,19);line(chestnut,16,18,18,15);
+    oval(oak,11,11,10,4);oval(sand,11,10,10,4);
+    oval(dark,11,10,9,3);oval(light,10,10,7,2);
+    line(shine,5,11,8,9,12,9);dot(white,6,11,10,9);
+    line(bark,14,11,21,3);line(timber,13,11,20,2);line(sand,14,9,19,2)
+  }
+  function preserve(body,shine,cap){
+    oval(steel,11,18,8,3);rect(mist,3,8,17,11);rect(ice,5,6,13,15);
+    rect(body,4,9,15,10);rect(body,6,8,11,12);rect(shine,5,9,11,9);
+    line(white,5,14,5,10,7,8);dot(white,5,16,7,19);
+    rect(bark,4,3,15,4);rect(cap,4,2,15,4);rect(cream,5,2,13,1);
+    for(const x of [5,9,13,17])rect(white,x,4,2,2);
+    rect(cream,8,11,8,6);rect(cream,9,10,6,8)
+  }
   function packet(herbal) {
     poly(bark,6,2,10,3,15,2,18,3,15,7,20,13,20,19,18,21,5,21,3,19,3,14,8,7);
     poly(herbal?jade:timber,7,3,10,4,16,3,14,6,9,6);
@@ -124,6 +292,28 @@
     poly(ice,7,5,11,3,21,7,16,9);
     line(white,7,5,11,3);line(mist,16,9,21,7);
     line(honey,7,5,16,9);line(cream,8,5,14,8)
+  }
+  // A shared outline with a deeper body for reef fish. Species markings
+  // sit below the dorsal fin and behind the gill cover.
+  function fish(back,side,belly,fin,h,mark){
+    const top=12-h,low=12+h;
+    poly(back,7,top+1,9,top-3,13,top-1,15,top+2);
+    line(fin,8,top,9,top-3,12,top-1);
+    poly(fin,7,low-2,10,low+2,12,low-1);
+    poly(back,15,12,22,6,20,12,22,18);
+    poly(fin,17,12,22,6,19,12,22,17);
+    line(white,19,10,21,8);
+    poly(back,1,13,4,top+2,8,top,12,top,18,11,18,13,12,low,7,low,3,low-2);
+    poly(side,1,13,5,top+2,11,top+2,17,12,12,low,7,low,3,low-2);
+    poly(belly,3,14,9,14,17,12,12,low,7,low);
+    mark();
+    line(back,7,10,8,13,7,15);
+    poly(back,9,13,13,13,12,16);line(fin,9,13,12,14);
+    line(white,4,top+2,7,top+1,9,top+1);
+    rect(ink,4,11,2,2);put(white,4,11);dot(back,2,14,3,14)
+  }
+  function mirrorLeft(){
+    for(let y=0;y<n;y++)for(let x=0;x<n/2;x++)grid[(y+1)*n-1-x]=grid[y*n+x]
   }
   const art = {
     packedSword() {
@@ -248,6 +438,202 @@
     shapeFull(){blockProfile('full')},
     shapeSlab(){blockProfile('slab')},
     shapeStairs(){blockProfile('stairs')},
+    rollingPin(){
+      poly(bark,1,20,4,17,18,4,20,1,22,3,19,7,7,19,3,22);
+      line(timber,2,20,20,2);line(oak,2,19,5,17);line(oak,17,5,20,2);
+      oval(chestnut,20,3,2);line(sand,18,3,20,1,21,2);put(timber,20,3);
+      poly(chestnut,4,14,14,4,16,4,19,7,19,9,9,19,6,18,4,16);
+      poly(timber,4,14,14,4,17,5,19,8,9,18,6,17);
+      poly(oak,4,14,14,4,17,5,18,7,8,17,5,16);
+      line(sand,5,14,14,5,16,5);line(cream,6,14,14,6);
+      line(timber,10,13,14,9,16,8);line(sand,10,14,12,12);
+      line(chestnut,4,15,6,15,9,18);line(honey,4,16,6,16,8,18);
+      oval(chestnut,3,20,2);line(oak,1,20,3,18,4,19);dot(sand,2,19,3,20)
+    },
+    cleaver(){
+      poly(bark,1,19,7,13,9,15,4,22,2,22);
+      poly(chestnut,1,19,7,13,9,15,3,21);line(timber,1,19,6,14);
+      dot(sand,3,19,6,16);line(honey,6,13,9,16);line(cream,6,13,7,14);
+      poly(slate,6,12,16,2,22,8,21,11,13,19,8,14);
+      poly(steel,6,12,16,2,21,7,11,17);
+      poly(mist,7,12,16,3,20,7,11,16);
+      poly(ice,9,10,12,7,12,14,11,16,9,14);line(white,14,6,14,13);
+      poly(ice,11,17,21,7,22,9,13,18);line(white,13,18,21,10,22,8);
+      line(white,7,11,15,3);rect(slate,15,5,2,2);dot(ink,15,5,16,5,15,6);put(white,16,7)
+    },
+    cookLadle(){
+      poly(slate,7,14,16,4,19,6,11,15);line(ice,8,14,16,5);line(steel,11,13,17,7);
+      poly(bark,13,8,18,2,20,1,22,3,21,5,16,11);
+      poly(chestnut,14,8,18,2,20,1,21,3,20,5,16,10);
+      line(oak,14,8,19,2,20,2);line(honey,13,8,16,11);line(cream,13,8,14,9);
+      line(timber,16,8,20,4);dot(ink,19,3,20,3,19,4);put(sand,20,4);
+      oval(slate,7,16,6,6);oval(steel,7,16,6,5);line(mist,2,17,4,20,7,21);
+      oval(ice,7,14,6,4);oval(slate,7,14,5,3);oval(navy,7,13,4,2);
+      line(steel,3,14,5,16,9,16,11,14);line(mist,5,16,8,16,11,14);
+      line(white,1,14,3,11,6,10,8,10);line(white,4,17,7,18,10,17);dot(ice,3,18,4,19)
+    },
+    fishingRod(){
+      // Curved cane, cork handle, brass reel and a striped float.
+      line(ice,19,3,20,7,20,17);line(mist,20,17,19,20,17,20,16,18,17,18);
+      oval(rose,20,13,2,3);rect(ice,18,13,5,2);rect(scarlet,18,11,4,2);
+      dot(white,19,11,20,10);line(red,20,10,20,8);
+      line(jade,5,15,10,8,15,4,19,3);line(teal,4,15,9,8,14,4,18,2);
+      line(aqua,5,12,9,7,14,3,18,2);dot(honey,14,4,15,4,10,7,11,8);
+      line(gold,18,2,19,3);line(ice,9,15,11,9,15,5,18,3);
+      poly(bark,1,20,6,12,9,14,4,22);line(oak,1,20,6,12);line(sand,2,20,6,14);
+      line(jade,2,19,5,21);line(honey,5,13,8,15);line(cream,7,11,9,12);
+      oval(ink,10,16,4);oval(amber,10,16,3);oval(gold,10,15,2);
+      oval(deep,10,16,1);line(ice,10,16,12,18);dot(white,9,14,8,15);
+      rect(chestnut,12,18,2,2);put(oak,12,18)
+    },
+    silverSprat(){
+      fish(sea,mist,ice,sky,3,()=>{line(sky,8,11,14,11);dot(white,10,12,13,12,15,12)})
+    },
+    stripedMackerel(){
+      fish(deep,teal,ice,aqua,4,()=>{
+        for(const x of [9,11,13])line(deep,x,9,x+1,11);
+        dot(aqua,10,12,13,12,15,12)
+      })
+    },
+    coralBream(){
+      fish(rose,0xff7985,0xffdbba,honey,6,()=>{
+        line(scarlet,10,7,13,8,15,10);dot(cream,9,10,13,10,11,12,15,12,5,15);
+        line(gold,9,4,12,6)
+      })
+    },
+    blueBass(){
+      fish(0x233a85,0x346fd8,sky,blue,5,()=>{
+        line(sea,9,8,13,9,16,11);dot(ice,9,8,11,10,13,9,15,11,10,12);
+        line(sky,12,7,12,5,14,8)
+      })
+    },
+    violetGrouper(){
+      fish(0x51346d,0x9362cc,0xe9c2ff,0xd7a3ff,6,()=>{
+        spark(gold,11,9);spark(ice,15,12);dot(white,9,11,12,12,13,8,6,15);
+        line(0xd7a3ff,11,5,13,4,14,7)
+      })
+    },
+    goldenTuna(){
+      fish(navy,sea,ice,gold,5,()=>{
+        line(honey,9,7,11,2,12,7);line(cream,9,6,11,2);
+        line(gold,8,12,16,11);dot(honey,15,8,17,9,14,16,16,15);
+        line(gold,19,9,22,5);line(gold,19,15,22,19);spark(cream,19,8)
+      })
+    },
+    cod(){
+      const back=0x646e63,spot=0x514535,flank=0xb7b993;
+      for(const [x,y] of [[6,9],[11,9],[15,10]]){
+        poly(back,x-1,y+1,x+1,y-3,x+3,y-2,x+3,y+1);
+        line(steel,x,y,x+1,y-3,x+2,y-2)
+      }
+      poly(back,16,12,21,9,22,10,22,14,21,15);line(steel,18,12,21,10);line(mist,18,12,21,14);
+      poly(steel,7,14,11,18,12,14);poly(steel,13,14,16,16,16,13);
+      poly(back,1,13,4,9,8,8,14,9,19,11,19,13,12,16,6,16,2,15);
+      poly(flank,1,13,5,10,10,10,18,12,12,15,5,16);
+      poly(ice,2,14,7,13,17,12,12,15,6,16);line(white,6,11,11,11,16,12,18,12);
+      line(back,6,10,7,12,6,14);poly(back,8,12,13,13,11,14);line(mist,8,12,12,13);
+      dot(spot,6,9,8,10,10,9,12,10,14,10,15,11,16,9);dot(ink,4,11,4,12);
+      dot(back,1,14,2,14,3,14);line(cream,3,15,4,17,3,18)
+    },
+    prawn(){
+      const shell=0x7fa7a3,glass=0xd6e2d5;
+      line(steel,5,9,2,6,3,3,6,2,13,2);line(mist,6,9,1,8,1,5);
+      for(const x of [7,10,13])line(mist,x,10,x-2,13,x-1,14);
+      poly(deep,8,7,12,4,17,5,21,8,22,13,20,17,16,19,10,19,11,16,15,16,17,13,14,10,9,11);
+      poly(shell,11,5,16,5,20,8,21,13,19,16,15,18,10,18,11,16,15,16,17,13,14,10,10,10);
+      poly(glass,11,8,16,6,19,9,20,13,18,15,15,17,11,17,16,15,17,13,15,10,11,10);
+      line(slate,14,10,15,7,16,5);line(slate,17,12,19,10,21,10);
+      line(slate,16,14,19,15,20,17);line(slate,14,16,15,19);
+      dot(white,15,6,17,7,18,8,20,12,18,16,13,17);
+      poly(slate,2,10,7,6,12,5,10,11,6,13);poly(shell,2,10,7,6,11,5,9,10,5,12);
+      line(ice,6,7,10,6);line(glass,1,10,9,10);dot(ink,5,9,6,9);dot(0x948763,8,9,9,8,10,8);
+      poly(deep,12,18,8,16,5,17,8,19,6,21,9,22);line(shell,6,17,11,18,8,21);dot(mist,7,17,9,20)
+    },
+    squid(){
+      const skin=0xaa858d,edge=0x815c70,pearl=0xe9d7d1;
+      line(edge,9,14,5,16,3,15,1,16);line(pearl,9,14,5,15,3,14,1,15);
+      line(skin,10,14,6,17,4,20,1,20);line(white,8,15,5,17,3,19,1,19);
+      line(edge,9,16,8,20,5,22);line(pearl,10,16,9,20,6,22);
+      line(skin,10,16,13,19,11,21);line(white,9,16,12,19,11,20);
+      poly(edge,10,8,11,3,20,2,21,11,17,12);
+      poly(skin,10,7,11,3,19,2,21,10,17,11);
+      line(pearl,10,7,12,3,17,3);line(pearl,17,11,20,10,20,6);
+      poly(skin,6,13,8,8,18,2,21,2,19,8,14,14,9,17);
+      poly(pearl,6,13,10,8,20,2,18,8,14,13,9,16);
+      poly(white,8,11,18,4,15,10,10,14,7,14);
+      line(edge,7,10,11,15);line(pearl,7,11,11,16);
+      dot(skin,11,8,13,8,13,6,16,6,16,9,14,11,9,12,10,14);
+      dot(ink,7,13,8,13,7,14);put(ice,8,14)
+    },
+    octopus(){
+      const shade=0x633649,skin=0x9b5267,light=0xc78d91,cups=0xffead1;
+      poly(shade,10,10,7,5,4,4,2,6,3,8,4,6,6,7,7,12);
+      line(skin,9,10,6,5,4,5,2,7,3,8);
+      poly(shade,9,10,3,9,1,11,2,14,3,11,8,13);line(skin,9,11,4,10,2,11,2,13);
+      poly(shade,9,11,6,15,3,15,1,17,3,19,3,17,7,17,11,13);
+      line(skin,9,12,6,16,3,16,1,17,3,19);dot(cups,3,6,5,6,7,9,3,11,5,11,3,17,5,17,7,15);
+      poly(shade,11,12,8,16,7,20,4,21,7,22,9,20,10,17,13,14);
+      line(skin,11,13,8,18,8,20,6,21,4,21);
+      poly(shade,11,12,10,19,12,21,15,19,13,19,13,13);
+      line(light,11,14,11,18,12,20,15,19);
+      poly(shade,11,12,15,14,16,20,19,22,21,20,19,20,18,19,17,14);
+      line(skin,12,13,16,15,17,19,19,21,21,20);
+      poly(shade,12,11,17,11,20,15,22,14,21,17,19,17,16,14,12,14);
+      line(skin,13,12,17,12,20,16,22,15);line(light,15,13,19,16,21,16);
+      line(skin,13,11,18,10,21,11,22,9);dot(cups,8,17,7,20,11,16,12,19,16,16,17,19,19,16,21,15,19,11);
+      poly(shade,8,9,11,6,13,3,17,1,20,2,21,6,19,9,15,10,12,13,9,12);
+      poly(skin,8,9,12,7,14,3,18,2,20,4,19,7,16,9,14,9,11,12,9,11);
+      poly(0x90586a,13,6,15,3,18,2,20,4,19,7,16,9,14,9);
+      line(light,13,6,15,3,18,3);line(light,8,9,11,8,12,9);
+      dot(cups,14,5,16,3,9,9);dot(light,15,5,17,4,12,11,8,13,5,15);
+      dot(0x744758,16,7,18,5,17,8,13,8);dot(ink,10,9,11,9)
+    },
+    swimmingCrab(){
+      const shell=0x537e80,rim=0x88ada2;
+      line(deep,7,11,2,11,1,9,3,6);line(mist,6,10,3,10,2,8);
+      poly(deep,1,6,2,3,6,2,4,5,7,4,5,7,2,8);line(shell,2,6,3,4,5,3);
+      line(rim,2,5,3,3,6,2);line(ice,3,6,6,5);dot(chestnut,6,2,7,4);
+      for(const [x,y] of [[1,15],[3,18],[6,20]]){
+        line(deep,9,14,x+2,y-2,x,y);line(mist,8,13,x+2,y-3,x,y-1)
+      }
+      oval(shell,6,19,1,2);line(mist,6,18,6,20);
+      poly(deep,2,11,7,8,11,7,11,17,7,16);poly(ice,6,13,11,14,11,17,8,16);
+      poly(shell,2,11,8,7,11,8,11,14,7,13);line(rim,4,11,8,8,11,8);
+      dot(ink,8,7,9,7);dot(ice,6,11,9,10,10,12);dot(rim,7,12,10,9,11,11);
+      line(mist,7,15,11,16);mirrorLeft()
+    },
+    yellowCroaker(){
+      const back=0x647583,flank=0xf1c456;
+      poly(amber,7,9,9,6,11,8,13,6,16,10);line(steel,8,8,9,6,10,8,13,6,16,10);
+      poly(amber,7,14,11,18,10,14);poly(amber,13,14,16,16,15,13);
+      poly(amber,16,12,22,7,21,12,22,16);line(honey,18,12,21,9);line(gold,18,12,21,14);
+      poly(back,1,13,5,9,9,8,14,9,18,11,18,13,12,16,6,16,2,14);
+      poly(flank,1,13,5,10,10,10,17,12,12,16,6,16);
+      poly(cream,3,14,9,14,17,12,12,16,7,16);line(white,6,15,12,15);
+      line(mist,5,10,9,9,13,10,17,11);line(gold,8,11,13,11,16,12);
+      line(amber,6,10,7,12,6,15);poly(amber,8,12,13,13,11,14);line(honey,9,12,12,13);
+      dot(ice,10,10,12,11,14,11,5,11);dot(ink,4,11,4,12);dot(back,1,14,2,14,3,14)
+    },
+    lobster(){
+      const shell=0x41737a,joint=0x493f43,crest=0xa69772,tip=0xa84a3d;
+      line(crest,10,8,9,3,6,1);
+      line(joint,9,11,4,12,2,8);line(shell,9,10,5,11,3,8);
+      poly(joint,1,7,1,4,3,2,3,5,4,6,5,3,7,6,6,9,3,10);
+      poly(shell,1,7,1,4,3,2,3,6,5,7,5,3,6,6,5,8,3,9);
+      line(tip,1,5,3,2,3,5);line(tip,5,3,6,5);
+      line(crest,2,6,3,8,5,8);dot(mist,2,6,3,7,5,6,4,10);dot(timber,2,4,5,4);
+      for(const y of [12,15,18]){
+        line(crest,9,y-1,5,y,4,y+1);put(mist,5,y)
+      }
+      poly(joint,11,18,8,20,7,22,10,22,11,21);line(shell,11,19,8,22);dot(steel,8,21,9,20);
+      poly(joint,11,5,8,9,8,14,10,19,11,20);
+      for(const [x,y] of [[8,13],[8,16],[9,19]]){
+        rect(shell,x,y-1,12-x,2);line(crest,x+1,y-1,11,y-1);put(mist,x+1,y-1)
+      }
+      poly(shell,11,6,8,9,9,11,11,11);line(deep,11,7,11,10);
+      dot(ink,8,8,9,8);dot(mist,9,10,10,9);dot(crest,10,7,11,6);dot(ice,9,12,10,15);
+      mirrorLeft()
+    },
     shaping(){
       // A small mason's hammer striking a freshly cut stone.
       poly(navy,9,15,15,12,21,15,21,19,15,22,9,19);
@@ -289,6 +675,12 @@
       line(cream,10,6,13,3,15,5); rivet(13,6);
     },
     seed(){ packet(false); },
+    cabbageSeed(){
+      packet(false);oval(pine,11,14,5);oval(leaf,11,13,4);
+      poly(lime,8,13,9,10,12,9,14,11,13,15,10,17);line(mint,9,12,11,10,12,11);
+      poly(ice,8,13,11,15,14,12,12,17,10,17);line(white,10,16,11,12);
+      dot(moss,8,12,13,11,14,14)
+    },
     pineSeed(){packet(true);rect(bark,10,14,3,4);poly(pine,6,15,11,7,16,15);poly(leaf,8,12,11,7,14,12)},
     appleSeed(){packet(false);oval(rose,11,13,5);oval(red,10,12,4);line(leaf,11,9,13,6,15,7);dot(white,8,11,9,10)},
     bushSeed(){packet(true);oval(moss,11,15,6,3);oval(leaf,10,12,4,3);dot(blush,8,14,13,12,15,15);dot(lime,10,10,7,12)},
@@ -783,6 +1175,20 @@
         rect(amber,x-1,y-1,3,3); put(scarlet,x,y); dot(cream,x-1,y-r,x-r,y-1,x-1,y-1);
       }
     },
+    bread() {
+      poly(bark,2,13,5,9,14,4,18,4,21,7,21,12,19,15,10,20,5,20,2,17);
+      poly(chestnut,3,13,6,10,14,5,18,5,20,7,20,12,18,15,10,19,5,19,3,17);
+      poly(timber,3,13,6,10,14,5,18,5,20,7,19,12,10,18,5,18,3,16);
+      poly(oak,3,13,5,10,14,5,18,5,20,7,18,11,9,16,5,16,3,15);
+      line(sand,3,13,5,10,14,5,17,5);
+      for(const [x,y] of [[5,10],[9,8],[13,6]]){
+        line(chestnut,x,y,x+2,y+1,x+3,y+4);
+        line(sand,x-1,y+1,x+1,y+2,x+2,y+5);
+        line(cream,x,y+1,x+1,y+1,x+2,y+3)
+      }
+      dot(cream,4,13,6,15,10,12,17,6,18,8);
+      dot(chestnut,5,17,11,16,14,14,17,12)
+    },
     turnip() {
       poly(moss,11,10,4,7,3,3,9,4,11,7,12,3,15,2,14,7,18,4,21,4,19,8,14,10);
       line(lime,4,4,8,5,10,8); line(mint,12,6,14,3); line(leaf,14,9,17,6,20,5);
@@ -862,6 +1268,759 @@
     mana(){
       poly(0x584bbe,3,12,12,1,21,12,12,22);
       poly(0x9982ff,4,12,12,2,17,12,12,20);poly(sky,5,12,12,3,10,12,12,18);spark(white,11,9,2)
+    },
+    oven(){
+      rect(navy,3,4,18,17);rect(teal,2,3,19,16);rect(jade,19,4,3,15);
+      rect(cream,3,4,17,5);rect(white,3,4,17,1);rect(ink,4,10,15,8);
+      rect(chestnut,5,11,13,6);rect(rose,6,12,11,4);
+      rect(timber,6,15,11,2);rect(sand,7,14,9,2);rect(gold,8,13,7,2);
+      rect(mist,4,10,15,1);rect(ink,5,5,3,3);rect(ink,15,5,3,3);
+      dot(honey,6,6,16,6);oval(scarlet,11,6,1);dot(white,8,14,10,13,13,13)
+    },
+    dough(){
+      oval(timber,12,15,10,5);oval(oak,12,13,10,6);
+      oval(sand,12,12,10,6);oval(cream,11,11,9,6);
+      oval(white,10,9,5,3);line(sand,8,14,11,15,16,14,18,12);
+      dot(white,4,11,15,8,18,10,2,18,19,19,7,21)
+    },
+    wetFlour(){
+      flourWell();oval(sea,11,12,6,2);oval(sky,10,12,5,2);
+      line(ice,7,12,9,11,13,11);poly(blue,11,1,14,6,13,8,9,8,8,6);
+      oval(sky,11,6,2);line(white,10,6,11,4);dot(blue,16,5,6,7)
+    },
+    eggFlour(){
+      flourWell();oval(ice,11,12,6,2);oval(amber,11,10,5,4);
+      oval(honey,11,9,4);oval(gold,10,8,3,2);line(white,9,8,10,7,11,7)
+    },
+    eggDough(){
+      oval(chestnut,11,15,10,5);oval(amber,11,13,10,6);oval(honey,11,12,10,6);
+      oval(gold,10,11,9,6);oval(cream,9,9,5,3);line(white,6,9,8,7,11,7);
+      line(amber,8,15,12,16,17,14,18,12);dot(cream,15,10,17,11,5,14,19,20,3,18)
+    },
+    doughSheet(){doughSheet(oak,sand,cream,white)},
+    eggSheet(){doughSheet(amber,honey,gold,cream)},
+    doughPortions(){
+      oval(oak,11,15,7,5);oval(sand,11,13,7,6);oval(cream,11,12,7,6);
+      oval(white,10,10,6,4);line(0xe3c596,5,11,7,13,12,14,16,12);
+      line(sand,7,9,10,8,14,9);line(cream,7,10,9,9,13,10);
+      dot(white,6,15,16,15,2,18,5,20,18,19,20,16)
+    },
+    smallSheet(){
+      oval(oak,11,13,10,6);oval(sand,11,12,10,6);oval(white,11,11,10,6);
+      oval(cream,11,11,8,4);oval(0xfff5d4,10,10,7,3);
+      line(white,5,10,7,9,10,8,13,8);line(0xefce97,7,14,11,15,16,14);
+      dot(white,4,17,7,20,16,19,19,17)
+    },
+    miniBread(){
+      oval(chestnut,11,14,9,7);oval(timber,11,13,9,7);oval(amber,11,12,9,7);
+      oval(oak,10,11,8,6);oval(honey,10,10,7,5);
+      line(sand,4,10,6,7,9,6);line(cream,5,9,7,7,8,7);
+      for(const x of [6,11]){
+        line(timber,x,14,x+1,11,x+4,8);
+        line(cream,x+1,14,x+2,11,x+5,8);line(sand,x+2,14,x+3,12,x+5,10)
+      }
+      dot(cream,5,12,12,7,16,13);line(oak,6,17,10,19,15,18)
+    },
+    cutNoodles(){
+      for(let i=0;i<5;i++){
+        const x=2+i*2,y=13+i*2;
+        line(timber,x,y+1,x+4,y-2,x+6,y-6,x+11,y-9);
+        line(sand,x,y,x+3,y-3,x+5,y-7,x+10,y-10);
+        line(cream,x,y-1,x+3,y-4,x+5,y-8,x+10,y-11);
+        dot(white,x+3,y-4,x+9,y-10)
+      }
+      dot(cream,4,18,7,20,16,4,20,6)
+    },
+    wideStrips(){
+      for(const [x,y] of [[1,2],[8,7]]){
+        poly(timber,x,y+10,x+3,y+9,x+5,y+3,x+8,y,x+12,y,x+14,y+4,x+11,y+4,x+9,y+11,x+6,y+14,x+2,y+14);
+        poly(cream,x,y+10,x+3,y+8,x+5,y+2,x+8,y,x+12,y,x+10,y+2,x+8,y+9,x+5,y+12,x+2,y+12);
+        poly(sand,x+1,y+10,x+4,y+9,x+8,y+9,x+6,y+12,x+3,y+13);
+        line(white,x+4,y+8,x+6,y+3,x+8,y+1,x+10,y+1);line(oak,x+11,y+2,x+13,y+3)
+      }
+    },
+    fineStrips(){
+      for(let i=0;i<8;i++){
+        const x=6+2*i,y=2+i%3,bend=6+i%2;
+        line(oak,x+1,y+1,x+1,bend,x-3,13,x-3,16,x-1,20);
+        line(i%2?cream:white,x,y,x,bend,x-4,13,x-4,16,x-2,19+i%3);
+        dot(sand,x,bend-1,x-4,15)
+      }
+      dot(cream,3,6,5,10,18,14,19,17)
+    },
+    tomatoSlices(){
+      for(const [x,y] of [[14,8],[10,12],[8,16]]){
+        oval(rose,x,y+1,7,4);oval(scarlet,x,y,7,4);oval(blush,x,y-1,6,3);
+        for(const s of [-1,1]){
+          oval(red,x+3*s,y-1,2,2);dot(cream,x+2*s,y-2,x+3*s,y)
+        }
+        line(gold,x,y-2,x,y);line(white,x-4,y-3,x-2,y-4)
+      }
+    },
+    appleSlices(){
+      for(const [x,y] of [[7,5],[4,10],[1,15]]){
+        poly(rose,x,y,x+15,y-3,x+15,y+1,x+12,y+5,x+8,y+7,x+4,y+6,x+1,y+4);
+        poly(scarlet,x,y,x+15,y-3,x+14,y+1,x+11,y+5,x+6,y+5,x+2,y+4);
+        poly(cream,x,y,x+15,y-3,x+13,y+1,x+10,y+3,x+5,y+3,x+2,y+2);
+        line(white,x+1,y,x+5,y+1,x+9,y+1);line(chestnut,x+8,y-1,x+9,y);
+        line(blush,x+4,y+4,x+7,y+4)
+      }
+    },
+    rawApplePie(){pie(false)},
+    applePie(){pie(true)},
+    applePuddingMix(){applePudding(false)},
+    applePudding(){applePudding(true)},
+    porkChop(){porkChop(false)},
+    applePorkPrep(){porkChop(false,true)},
+    roastPork(){porkChop(true)},
+    applePork(){porkChop(true,true)},
+    cookingOil(){
+      poly(steel,9,3,14,3,14,7,18,10,18,20,16,22,7,22,5,20,5,10,9,7);
+      poly(ice,9,4,13,4,13,7,17,10,17,20,15,21,7,21,6,19,6,10,9,7);
+      poly(amber,7,10,16,10,16,19,15,20,8,20,7,19);
+      rect(honey,7,10,9,9);rect(gold,8,11,6,7);line(cream,7,11,10,10,15,10);
+      rect(chestnut,8,1,7,3);rect(oak,8,1,6,2);line(cream,9,1,12,1);
+      line(white,8,16,8,10,10,7,10,5);dot(white,8,18,9,19,15,11);
+      poly(moss,10,16,12,13,15,13,14,16,12,17);line(lime,11,16,14,14)
+    },
+    codFillets(){
+      for(const [x,y] of [[7,3],[1,10]]){
+        poly(slate,x,y+4,x+10,y,x+15,y+2,x+15,y+6,x+5,y+11,x,y+9);
+        poly(0x85877a,x,y+5,x+10,y+1,x+14,y+2,x+14,y+6,x+5,y+10,x,y+8);
+        dot(navy,x+3,y+9,x+6,y+9,x+9,y+8,x+10,y+6,x+12,y+7,x+14,y+5);
+        poly(mist,x,y+3,x+10,y,x+15,y+2,x+14,y+5,x+5,y+9,x,y+7);
+        poly(white,x,y+3,x+10,y,x+14,y+2,x+13,y+4,x+5,y+7,x,y+6);
+        for(const i of [0,3,6])line(0xe8d7c8,x+3+i,y+3-i/3,x+5+i,y+5-i/3)
+      }
+    },
+    flouredCod(){coatedCod(false)},
+    breadedCod(){coatedCod(true)},
+    breadedSquid(){
+      for(const [x,y] of [[8,7],[16,10],[9,16]]){
+        oval(0xb57c42,x,y+1,6,5);oval(sand,x,y,6,5);oval(cream,x,y-1,6,4);
+        oval(0xb57c42,x,y-1,3,2);oval(0,x,y,3,1);
+        dot(sand,x-6,y-2,x-2,y-5,x+3,y-5,x+5,y-1,x-3,y+4,x+1,y+4);
+        dot(oak,x-4,y,x-2,y-4,x+3,y-2,x+4,y+2,x-2,y+3);
+        dot(white,x-4,y-3,x,y-4,x+4,y-2,x-4,y+1,x+1,y+2);
+        dot(cream,x-4,y+3,x+2,y+4,x+5,y+2)
+      }
+      dot(cream,1,12,3,20,16,19,19,16,18,3);dot(sand,4,22,17,21,20,18)
+    },
+    codChowder(){
+      bowl(oak);oval(sand,11,12,8,3);oval(white,11,11,8,3);
+      for(const [x,y] of [[8,10],[14,9],[11,13]]){
+        poly(steel,x-3,y,x-2,y-3,x+2,y-3,x+3,y,x+1,y+1,x-2,y+1);
+        poly(mist,x-3,y-1,x-1,y-4,x+2,y-3,x+2,y,x,y+1);
+        poly(white,x-3,y-1,x-1,y-4,x+2,y-3,x,y);dot(cream,x-1,y-2,x,y-2)
+      }
+      line(moss,5,11,7,12,10,9);line(lime,6,10,7,12);
+      dot(amber,4,12,7,13,11,10,16,11,14,13);dot(leaf,10,8,12,11,16,12);steam(6,17)
+    },
+    friedCod(){
+      seafoodPlate();
+      for(const [x,y] of [[2,7],[5,12]]){
+        poly(chestnut,x,y+4,x+2,y,x+12,y-3,x+15,y,x+14,y+4,x+4,y+7);
+        poly(amber,x,y+3,x+2,y,x+12,y-3,x+15,y,x+13,y+3,x+3,y+6);
+        poly(honey,x+1,y+2,x+2,y,x+12,y-3,x+13,y,x+3,y+4);
+        line(cream,x+2,y+1,x+5,y-1,x+8,y-1);dot(gold,x+5,y+2,x+9,y,x+11,y-2);
+        dot(timber,x+3,y+3,x+5,y+1,x+8,y+2,x+10,y-1,x+11,y+1,x+13,y)
+      }
+      poly(sand,6,15,10,15,12,18,8,18);poly(white,7,15,10,15,11,17,8,17);
+      line(leaf,4,16,5,14,3,12);line(lime,3,15,5,15);steam(5,10)
+    },
+    codBurger(){
+      oval(chestnut,11,17,9,5);oval(oak,11,16,9,5);oval(sand,11,15,9,4);
+      line(cream,4,18,7,19,12,19);
+      poly(chestnut,1,13,5,9,17,9,22,13,19,17,5,17);
+      poly(amber,1,12,6,9,18,10,22,13,19,16,4,16);
+      poly(white,3,13,9,12,12,14,11,16,6,15);
+      line(honey,2,13,6,12,11,13,15,15,20,13);dot(sand,4,13,13,14,15,13,18,14,20,12);
+      line(cream,2,11,6,12,8,11,12,12,16,11,20,12);
+      poly(chestnut,2,10,3,7,7,4,16,4,20,7,21,10,17,12,6,12);
+      poly(oak,2,9,4,6,8,3,15,3,19,5,21,9,17,11,6,11);
+      poly(sand,3,8,6,5,9,3,14,3,18,6,16,7,7,9);
+      line(cream,4,7,8,4,12,3);dot(white,7,7,9,5,11,7,13,5,15,8,17,6)
+    },
+    dryBread(){
+      for(const [x,y] of [[6,2],[2,6]]){
+        rect(bark,x+1,y+4,14,12);oval(chestnut,x+7,y+4,8,4);
+        rect(chestnut,x+1,y+4,13,11);oval(timber,x+7,y+4,7,3);
+        rect(timber,x+2,y+4,11,10);oval(oak,x+7,y+4,5,2);rect(oak,x+3,y+4,9,9);
+        line(sand,x+3,y+8,x+3,y+4,x+6,y+2,x+9,y+2);
+        for(const i of [4,7,10])line(timber,x+i,y+10,x+i+1,y+6);
+        dot(chestnut,x+4,y+5,x+8,y+4,x+7,y+8,x+10,y+11,x+5,y+12)
+      }
+    },
+    breadCrumbs(){
+      poly(chestnut,2,16,6,11,10,6,14,7,21,16,18,19,8,20);
+      poly(amber,2,15,7,10,10,6,14,7,20,15,17,18,8,19);
+      for(const [x,y] of [[4,15],[7,13],[9,10],[12,7],[14,10],[10,14],[12,12],[16,14],[7,17],[13,17],[18,16],[2,19],[20,10]]){
+        rect(timber,x-1,y,3,2);rect(honey,x-1,y-1,3,2);rect(sand,x-1,y-1,2,1);put(cream,x-1,y-1)
+      }
+      dot(gold,6,14,8,11,10,12,14,14,16,12,9,18,19,18,21,15,5,10);dot(oak,5,20,16,20,17,8)
+    },
+    tunaSteaks(){
+      for(const [x,y] of [[7,3],[2,10]]){
+        poly(slate,x,y+5,x+4,y+1,x+14,y+4,x+14,y+8,x+7,y+11,x,y+9);
+        poly(rose,x,y+5,x+4,y+1,x+14,y+4,x+14,y+7,x+7,y+10,x,y+8);
+        poly(0xe05268,x,y+5,x+4,y,x+10,y,x+14,y+4,x+7,y+8,x,y+6);
+        for(const i of [3,6,9])line(0xffaaac,x+i,y+2,x+i-1,y+4,x+i+2,y+6);
+        line(0xffe3cf,x+1,y+4,x+4,y+1,x+7,y);line(mist,x+1,y+9,x+6,y+10)
+      }
+    },
+    squidRings(){calamari(false)},
+    grilledSprat(){
+      seafoodPlate();
+      for(const [x,y] of [[2,10],[4,16]]){
+        line(oak,x-1,y+2,x+17,y-4);
+        poly(timber,x+11,y-2,x+16,y-6,x+15,y-3,x+17,y-1);
+        poly(slate,x,y+1,x+4,y-3,x+10,y-4,x+13,y-2,x+7,y+1,x+2,y+2);
+        poly(oak,x,y+1,x+5,y-2,x+12,y-2,x+7,y+1,x+2,y+2);
+        line(cream,x+2,y+1,x+6,y,x+11,y-2);put(ink,x+2,y);
+        for(const i of [4,7,10])line(chestnut,x+i,y-2,x+i+1,y-1)
+      }
+      steam(6,12)
+    },
+    grilledMackerel(){
+      roastFish(7,navy,0xb4763c,sand);
+      for(const x of [6,9,12])line(steel,x,8,x+1,10);
+      line(moss,14,17,17,15,19,16);line(lime,16,16,17,14);steam(8,14)
+    },
+    butterBream(){
+      roastFish(5,rose,red,oak);
+      poly(amber,6,10,11,7,15,10,12,11,11,14,10,11,7,12);
+      poly(honey,7,8,11,6,14,7,14,10,10,11,7,10);
+      poly(cream,7,7,11,5,14,7,10,9);line(white,8,7,11,6,13,7);
+      dot(gold,8,12,11,13,13,11);dot(leaf,6,8,9,9,15,12,15,14);steam(5,17)
+    },
+    tunaSteak(){
+      seafoodPlate();
+      poly(bark,2,12,7,7,19,8,20,13,13,18,6,17,2,15);
+      poly(0xbc5346,2,12,18,10,19,13,13,17,6,16,2,14);
+      line(blush,4,14,12,16,18,13);
+      poly(chestnut,2,11,8,6,15,5,20,9,19,12,12,15,5,13);
+      poly(timber,3,11,8,6,14,5,19,9,17,11,12,14,5,12);
+      for(const x of [5,9,13]){
+        line(oak,x,10,x+3,6);line(bark,x,11,x+3,7);line(chestnut,x+2,8,x+5,11)
+      }
+      line(sand,4,10,8,7,11,6);line(moss,15,16,18,14,19,15);line(lime,16,15,16,13);steam(7,14)
+    },
+    grilledSquid(){
+      seafoodPlate();calamari(true);
+      dot(leaf,9,7,9,15,13,12,14,18,18,10);dot(chestnut,11,9,16,12,18,16,6,8)
+    },
+    friedSquid(){
+      poly(rose,1,12,22,12,19,20,16,22,6,22,3,19);
+      poly(scarlet,1,12,21,12,18,20,6,21,4,18);
+      poly(cream,1,9,5,10,11,6,18,10,22,8,20,16,17,19,5,19,2,16);
+      for(const [x,y,center] of [[11,7,0],[6,13,cream],[16,13,cream]]){
+        oval(chestnut,x,y+1,5,5);oval(amber,x,y,5,5);oval(honey,x,y-1,5,4);
+        oval(chestnut,x,y-1,2,2);oval(center,x,y,2,1);
+        dot(amber,x-5,y-3,x-2,y-5,x+2,y-5,x+4,y-2,x-3,y+3,x+2,y+4);
+        dot(gold,x-4,y-2,x-2,y-4,x+2,y-3,x+4,y,x-1,y+3);
+        dot(cream,x-3,y-3,x-1,y-4,x+3,y-2,x-4,y,x+1,y+2);
+        dot(timber,x+1,y-4,x-3,y+1,x+3,y+2,x-1,y+4,x-4,y-2,x+4,y+1)
+      }
+      line(white,4,18,10,20,17,19,20,17);dot(amber,4,18,10,18,12,19,18,18)
+    },
+    roastCroaker(){
+      roastFish(8,amber,honey,cream);
+      line(gold,5,10,9,9,14,10);line(sand,9,15,15,13);line(amber,19,9,21,7);
+      line(moss,12,17,16,15,20,16);line(leaf,15,16,16,14,18,14);steam(6,11,15)
+    },
+    cheeseLobster(){
+      seafoodPlate();
+      poly(rose,10,9,6,5,2,4,4,7,1,7,4,10);poly(scarlet,8,8,5,5,2,4,5,8,2,8,5,9);
+      poly(rose,10,13,5,12,1,15,4,15,2,18,7,17);poly(red,8,13,5,13,2,15,5,15,3,17,6,16);
+      poly(rose,15,11,21,7,22,10,20,11,22,14,20,15);line(red,21,8,17,11,21,14);
+      oval(scarlet,12,11,7,5);oval(red,12,10,6,4);
+      for(const x of [11,14,17])line(rose,x,8,x+1,12,x,15);
+      poly(honey,6,11,8,8,14,7,17,9,16,13,14,12,12,15,10,12,8,14);
+      poly(cream,7,10,10,8,14,8,16,10,12,12,8,11);
+      dot(amber,9,10,13,9,14,10,11,11,15,12);dot(moss,10,9,13,11,15,9);steam(10,15)
+    },
+    tomatoBass(){
+      bowl(rose);oval(scarlet,11,12,8,3);oval(red,12,11,6,3);
+      poly(navy,4,12,8,6,14,7,16,10,11,13);poly(sea,5,10,8,6,14,7,12,11);
+      poly(sand,5,11,11,9,12,12,9,14);line(white,5,11,10,10,11,12);
+      dot(mist,9,7,12,8,7,9);oval(rose,16,11,4,3);oval(red,16,10,3,2);
+      line(blush,14,9,16,8,18,9);dot(cream,15,10,17,10,6,13,12,13);
+      line(moss,13,9,16,6,19,6);line(lime,14,8,12,6);steam(6,12)
+    },
+    grouperSoup(){
+      bowl(oak);oval(cream,11,12,8,3);oval(white,10,12,6,2);
+      for(const [x,y] of [[10,9],[15,12],[5,13]]){
+        poly(0x59425f,x-2,y,x,y-4,x+4,y-3,x+4,y,x+1,y+1);
+        poly(0x937d90,x-1,y-1,x,y-4,x+3,y-3,x+2,y-1);
+        dot(mist,x,y-3,x+2,y-2);line(sand,x-1,y,x+2,y+1,x+4,y);
+        line(white,x-1,y-1,x+2,y,x+3,y-1)
+      }
+      line(moss,10,13,12,10,15,10);line(leaf,11,11,9,9,7,9);
+      dot(amber,6,10,10,14,14,13,17,11);steam(6,16)
+    },
+    poachedPrawn(){
+      seafoodPlate();line(moss,4,13,7,10,15,12,18,14);line(leaf,5,15,6,13,10,12);
+      line(timber,7,8,4,5,2,6);line(red,8,9,5,6,3,8);
+      cookedPrawn(12,8);cookedPrawn(7,12);cookedPrawn(15,14);
+      dot(leaf,9,12,13,10,17,9,14,17);steam(9,16)
+    },
+    poachedOctopus(){
+      seafoodPlate();oval(moss,11,13,9,4);oval(leaf,12,13,7,4);
+      cookedArm(10,10);cookedArm(2,13);
+      poly(0x862844,5,15,8,12,12,12,16,15,20,14,17,17,13,17,10,15,8,17);
+      line(0xc35369,6,16,9,13,12,13,15,16,19,15);
+      line(blush,7,16,10,14,12,14,15,17);dot(cream,8,15,10,14,13,15,15,17,17,16);
+      dot(lime,5,15,11,12,15,13,17,11);steam(7,11)
+    },
+    boiledCrab(){
+      seafoodPlate();
+      for(const [x,d] of [[1,1],[22,-1]]){
+        for(const y of [11,14,17])line(scarlet,x+d*6,y-2,x+d*2,y-2,x,y);
+        poly(rose,x,6,x+d*4,4,x+d*2,7,x+d*6,6,x+d*4,11,x+d,9);
+        line(red,x+d*3,5,x+d,7,x+d*2,9,x+d*5,7);dot(sand,x+d,7,x+d*3,8)
+      }
+      poly(rose,3,11,8,7,15,7,20,11,15,17,8,17);
+      poly(scarlet,3,11,8,7,15,7,20,11,15,15,8,15);
+      poly(red,5,11,9,7,14,7,18,11,14,14,9,14);
+      line(blush,6,11,9,8,13,8);dot(cream,7,11,10,10,13,12,16,10,14,9);
+      line(sand,8,15,11,16,15,15);steam(9,15)
+    },
+    seafoodStew(){
+      rect(bark,1,11,22,3);rect(timber,1,11,22,1);
+      poly(bark,2,12,21,12,19,19,15,21,8,21,4,19);
+      poly(chestnut,3,12,20,12,18,18,15,20,8,20,5,18);
+      line(oak,5,16,7,18,12,19);oval(oak,11,12,9,5);oval(rose,11,12,8,4);
+      oval(scarlet,11,12,7,3);oval(red,7,11,4,3);dot(gold,5,11,7,9,8,12);
+      cookedPrawn(13,8);
+      oval(sand,9,13,4,2);oval(white,9,12,4,2);oval(scarlet,9,12,2,1);
+      line(moss,12,14,15,11,18,11);dot(lime,14,12,15,13,16,11);steam(7,18)
+    },
+    octopusNoodles(){
+      bowl(chestnut);oval(timber,11,12,8,3);
+      for(const x of [5,8,11,14])line(gold,x,13,x+2,10,x+4,13);
+      line(cream,5,13,8,11,11,14,15,12,17,13);
+      line(bark,3,5,19,2);line(sand,3,4,19,1);line(oak,3,6,20,5);
+      for(const x of [5,7,9])line(x===7?gold:cream,x,12,x+1,9,x,5,x+1,4);
+      cookedArm(11,11);line(moss,8,13,10,10,13,9);dot(lime,9,12,10,10,12,10)
+    },
+    porkSlices(){
+      for(const [x,y] of [[2,8],[4,11],[6,14],[8,17]]){
+        poly(rose,x,y,x+11,y-6,x+14,y-3,x+13,y,x+3,y+5,x,y+4);
+        poly(0xce485b,x,y,x+11,y-5,x+14,y-3,x+13,y-1,x+4,y+4,x,y+3);
+        poly(0xff8590,x,y,x+10,y-6,x+13,y-5,x+13,y-2,x+4,y+2,x,y+2);
+        poly(0xffe5d0,x,y,x+2,y-1,x+4,y+1,x+4,y+3,x+1,y+3);
+        line(white,x,y,x+2,y-1,x+4,y+1);line(0xffe5d0,x+6,y-3,x+8,y-1);
+        line(rose,x,y-1,x+10,y-6,x+12,y-6);
+        dot(0xffbcc1,x+9,y-4,x+10,y-3)
+      }
+    },
+    breadSlices(){breadSlice(6,2);breadSlice(2,6)},
+    cheeseDough(){
+      oval(oak,11,15,10,5);oval(cream,11,14,10,5);oval(amber,11,13,8,4);
+      rect(honey,7,8,10,7);rect(gold,7,8,10,5);line(cream,8,12,8,9,14,9);
+      rect(amber,13,10,2,2);dot(amber,10,11,15,13);
+      for(const s of [-1,1]){
+        oval(sand,11+s*6,11,4,7);oval(cream,11+s*6,10,3,6);
+        line(white,11+s*7,12,11+s*7,8,11+s*5,5)
+      }
+      line(white,5,16,9,17,13,17)
+    },
+    butterDough(){
+      poly(oak,1,11,7,6,17,5,22,10,22,14,18,18,8,20,2,17);
+      poly(sand,1,11,6,6,17,5,22,10,21,14,17,17,7,19,2,16);
+      poly(cream,1,10,6,6,17,5,21,9,20,13,16,16,7,18,2,15);
+      poly(oak,4,9,10,11,18,7,14,12,18,15,11,13,6,16,9,12);
+      line(white,2,11,5,8,9,10);line(white,7,16,11,13,15,14);
+      line(white,14,10,18,8,20,10);rect(amber,8,9,7,4);
+      rect(gold,8,8,6,4);rect(cream,8,8,6,1);line(white,8,10,8,8,11,8)
+    },
+    cheeseSlice(){
+      breadSlice(4,4);poly(amber,5,9,16,5,19,16,8,19);
+      poly(gold,5,8,16,5,19,15,8,18);line(cream,6,9,8,16,15,15);
+      oval(honey,12,10,2,1);oval(amber,15,14,1);dot(amber,9,13,16,9)
+    },
+    puddingMix(){
+      mixingBowl(amber,honey,cream);
+      for(const [x,y] of [[5,9],[10,5],[10,12]]){
+        rect(timber,x-1,y-2,5,4);rect(cream,x-1,y-2,4,3);put(white,x,y-2)
+      }
+    },
+    appleMash(){
+      mixingBowl(amber,honey,cream);
+      oval(sand,10,9,6,2);oval(cream,10,8,4,2);
+      for(const [x,y] of [[6,7],[11,5],[15,8],[10,10]]){
+        rect(rose,x-2,y,4,3);rect(scarlet,x-2,y,4,2);
+        rect(cream,x-1,y-1,3,2);put(white,x-1,y-1)
+      }
+      dot(gold,4,10,12,7,14,12);dot(white,6,11,8,10)
+    },
+    strawberryMash(){
+      mixingBowl(rose,scarlet,blush);
+      for(const [x,y] of [[6,8],[11,6],[13,11]]){
+        oval(rose,x,y,3,2);oval(red,x,y-1,2);dot(gold,x-1,y,x+1,y-1)
+      }
+      line(leaf,9,4,11,5,14,3)
+    },
+    blueberryMash(){
+      mixingBowl(0x452960,0x8053bc,0xd2a7ff);
+      for(const [x,y] of [[8,6],[13,8],[6,10]]){
+        oval(navy,x,y,3);oval(0x737ce4,x,y-1,2);dot(ice,x-1,y-2);put(navy,x+1,y-1)
+      }
+    },
+    tomatoBase(){
+      mixingBowl(rose,red,cream);
+      line(cream,4,10,8,8,12,8,13,10,10,11);
+      oval(scarlet,7,7,4,3);oval(blush,7,6,3,2);dot(gold,6,6,8,6);
+      rect(amber,12,9,4,3);rect(gold,12,8,4,3);line(white,12,8,15,8)
+    },
+    waterJug(){
+      oval(steel,17,11,5,6);oval(ice,17,11,4,5);oval(0,17,11,3,4);
+      oval(sea,10,14,8,7);oval(sky,10,13,7,7);rect(blue,3,12,14,6);
+      oval(aqua,10,12,6,2);rect(mist,7,4,7,5);rect(ice,6,4,9,2);
+      rect(chestnut,7,2,7,2);rect(oak,7,2,6,1);line(white,4,14,4,11,6,9);
+      dot(ice,5,17,13,13,14,12);line(sky,8,19,13,19)
+    },
+    milk(){
+      poly(steel,8,3,15,3,15,7,19,11,19,20,17,21,6,21,4,20,4,11,8,7);
+      rect(ice,9,5,6,5);rect(mist,5,11,14,9);rect(white,6,10,10,10);
+      rect(blue,7,2,10,4);rect(sky,7,2,8,2);rect(sea,5,13,14,5);rect(blue,6,13,10,4);
+      oval(white,11,15,2);rect(white,7,8,3,5);dot(ice,16,11,17,12)
+    },
+    egg(){
+      oval(oak,12,13,8,8);oval(oak,12,10,7,8);oval(sand,11,11,7,9);
+      oval(cream,10,10,6,7);oval(white,9,7,3,3);dot(timber,7,14,15,13,14,18,9,17,17,11)
+    },
+    butter(){
+      poly(mist,1,14,13,8,22,12,22,17,11,22,1,18);
+      poly(ice,1,14,12,9,22,13,11,19);
+      poly(amber,4,9,19,8,19,14,9,19,4,16);poly(gold,4,9,10,11,10,18,4,15);
+      poly(honey,10,11,19,7,19,13,10,17);poly(cream,4,9,13,4,19,7,10,12);
+      line(white,4,9,10,12,15,9);line(gold,8,7,13,10)
+    },
+    strawberry(){
+      poly(rose,4,7,9,5,18,6,20,11,17,17,11,21,5,16,3,11);
+      oval(scarlet,11,11,7,6);poly(scarlet,6,14,16,14,11,20);
+      oval(red,9,10,5,4);rect(blush,6,9,3,2);
+      for(const [x,y] of [[6,12],[10,11],[15,10],[9,15],[13,14],[16,13],[11,17]])put(gold,x,y);
+      poly(moss,11,6,6,2,12,4,17,2,15,6,20,7,14,8,11,10,10,7,4,7);
+      line(lime,7,3,11,6,16,3);line(leaf,11,9,12,5,16,6)
+    },
+    blueberry(){
+      poly(moss,12,11,11,5,19,2,18,8);line(lime,12,9,17,4);
+      for(const [x,y] of [[8,9],[15,13],[8,16]]){
+        oval(navy,x,y,5);oval(0x565bba,x,y-1,4);oval(0x828bea,x-1,y-2,2);
+        line(navy,x,y-3,x+2,y-1);line(navy,x+2,y-3,x,y-1);put(ice,x-2,y-2)
+      }
+    },
+    appleJam(){
+      preserve(amber,honey,0xef2549);
+      oval(0xba0c35,11,14,2);oval(scarlet,12,14,2);rect(scarlet,10,13,4,3);
+      line(bark,11,12,10,10);line(leaf,12,12,13,11,14,11);put(lime,14,10);
+      dot(white,10,13,6,9);dot(gold,16,12,6,17,15,18)
+    },
+    strawberryJam(){
+      preserve(rose,scarlet,red);oval(scarlet,11,14,2);put(rose,11,16);
+      line(leaf,9,12,13,12);put(moss,11,11)
+    },
+    blueberryJam(){
+      preserve(0x463777,0x7d62be,blue);oval(0x524596,10,14,2);oval(0x746dd5,13,15,2);
+      put(ice,12,14);line(leaf,11,12,13,11)
+    },
+    appleToast(){
+      toast(amber,honey,gold);
+      appleFan(12,8,3,false);dot(cream,7,13,13,16)
+    },
+    strawberryToast(){
+      toast(rose,scarlet,blush);
+      poly(rose,10,10,14,8,17,11,13,16,10,14);oval(red,13,12,3);
+      line(leaf,10,9,14,10,17,8);line(lime,13,9,15,7);dot(cream,11,12,14,13,13,11)
+    },
+    blueberryToast(){
+      toast(0x452960,0x8053bc,0xd2a7ff);
+      line(lime,14,9,16,6,17,6);
+      for(const [x,y] of [[14,10],[10,13],[15,14]]){
+        oval(navy,x,y,2);oval(0x737ce4,x,y,1);put(ice,x-1,y-1)
+      }
+    },
+    cheeseToast(){
+      toast(amber,gold,cream);rect(honey,10,16,4,4);rect(gold,10,15,3,5);
+      oval(amber,13,10,2,1);oval(honey,8,13,1);dot(amber,15,14,14,7,9,11);
+      line(white,11,17,11,19)
+    },
+    pudding(){
+      oval(steel,11,17,10,4);oval(ice,11,16,10,4);oval(timber,11,16,8,3);
+      poly(amber,4,15,6,7,16,7,19,16,14,18,8,18);
+      poly(gold,5,15,6,7,14,7,16,16,13,17,7,17);
+      line(cream,7,10,6,14,8,16);oval(chestnut,11,8,6,3);oval(timber,11,7,6,2);
+      rect(chestnut,14,9,2,5);line(oak,6,7,9,6,13,6);
+      oval(white,10,6,3,1);oval(red,12,4,2);put(blush,11,3);line(leaf,13,3,16,2)
+    },
+    tomatoSoup(){
+      bowl(rose);oval(scarlet,11,12,8,3);oval(red,10,12,7,2);
+      line(cream,6,13,7,11,12,10,16,11,14,13,10,13,11,12);
+      line(moss,11,10,13,8,15,8);line(lime,11,10,9,8);
+      for(const x of [7,14])line(ice,x,6,x-1,5,x+1,3)
+    },
+    tomatoSalad(){
+      bowl(moss);
+      for(const [x,y] of [[5,9],[10,8],[16,7],[18,10],[8,12]]){
+        oval(moss,x,y,3);oval(leaf,x,y-1,3);line(lime,x,y+1,x-2,y-2)
+      }
+      for(const [x,y] of [[6,10],[12,7],[15,12]]){
+        oval(rose,x,y,3);oval(red,x,y-1,2);dot(gold,x-1,y,x+1,y);put(cream,x,y-2)
+      }
+      rect(white,9,11,3,3);rect(cream,16,6,3,2)
+    },
+    noodles(){
+      bowl(chestnut);
+      for(const x of [6,9,12,15])line(gold,x-2,13,x,10,x+3,13,x+4,12);
+      line(cream,7,13,8,11,10,10,14,13);oval(red,16,11,2);line(leaf,5,10,7,9);
+      line(bark,6,6,21,2);line(bark,7,7,21,6);line(oak,6,5,21,1);line(sand,7,6,21,5);
+      for(const x of [8,10,12])line(x===10?gold:cream,x,11,x-1,9,x,5)
+    },
+    wideNoodles(){
+      bowl(chestnut);
+      line(sand,5,12,8,10,12,13,18,10);line(cream,6,13,8,11,12,14,16,12);
+      line(bark,4,5,21,3);line(oak,4,4,21,2);line(timber,4,6,21,5);
+      poly(oak,5,5,7,3,12,3,10,7,12,11,9,13,5,12,7,10);
+      poly(cream,5,4,7,3,11,3,9,6,11,10,8,12,6,12,7,10);
+      line(white,6,5,7,4,10,4);line(sand,7,6,9,10,7,11);
+      poly(moss,13,7,16,8,20,7,18,11,14,12);
+      line(leaf,14,8,16,10,19,8);line(lime,13,12,16,10,18,10)
+    },
+    fineNoodles(){
+      bowl(timber);
+      for(const y of [10,12,14])line(cream,6,y,9,y-1,13,y,17,y-1);
+      line(timber,2,5,19,4);line(sand,2,4,19,3);
+      line(bark,2,2,19,6);line(oak,2,1,19,5);
+      for(const x of [11,13,15,17])line(x%4===1?gold:white,x,4,x+1,7,x-1,10,x,12);
+      dot(moss,5,11,8,12,9,9,6,13);dot(lime,6,10,9,11,10,8,7,13);
+      dot(bark,11,13,14,11,16,13,18,11)
+    },
+    cabbageNoodles(){
+      bowl(oak);oval(sand,11,12,8,3);
+      for(const x of [5,8,11])line(cream,x,13,x+1,10,x,8,x+1,5,x+3,4,x+4,7,x+3,10);
+      line(honey,5,14,8,12,11,14,14,12);line(white,6,11,7,10,6,7,8,5);
+      for(const [x,y] of [[12,11],[15,11],[9,14],[13,14]]){
+        line(moss,x,y,x+2,y-2,x+3,y-5,x+5,y-4);
+        line(lime,x,y-1,x+2,y-3,x+3,y-6,x+5,y-5);
+        line(white,x,y-1,x+2,y-3,x+3,y-3);put(mint,x+4,y-5)
+      }
+      dot(leaf,6,12,8,14,17,13,18,9)
+    },
+    cabbagePorkNoodles(){
+      art.cabbageNoodles();
+      for(const [x,y] of [[6,11],[10,12]]){
+        poly(chestnut,x,y,x+3,y-4,x+6,y-3,x+3,y+3,x,y+2);
+        poly(0xd48059,x,y,x+3,y-4,x+5,y-3,x+3,y+1,x,y+1);
+        line(cream,x,y,x+2,y+1);line(blush,x+2,y-2,x+4,y-1)
+      }
+      line(leaf,13,14,16,12,18,12);line(lime,15,12,17,9,19,8);dot(mint,14,13,16,11)
+    },
+    tomatoNoodles(){
+      bowl(rose);oval(scarlet,11,12,8,3);
+      for(const x of [5,8,11])line(cream,x,13,x+1,11,x,8,x+1,6,x+3,5,x+4,7,x+3,9);
+      line(gold,6,14,9,12,11,14,14,12,17,13);
+      for(const [x,y] of [[16,8],[13,11]]){
+        oval(rose,x,y,4,3);oval(red,x,y-1,3,2);dot(cream,x-1,y-1,x+1,y-1);
+        put(blush,x-2,y-2)
+      }
+      line(leaf,14,5,16,6,20,4);line(lime,16,5,17,3)
+    },
+    tomatoPorkNoodles(){
+      bowl(rose);oval(scarlet,11,12,8,3);
+      for(const x of [5,7,9])line(x===7?gold:cream,x,12,x+1,9,x,6,x+1,4,x+3,5,x+3,9);
+      line(gold,5,13,9,11,11,14,16,12,18,13);
+      for(const [x,y] of [[16,7],[6,11]]){
+        oval(rose,x,y,4,3);oval(red,x,y-1,3,2);dot(cream,x-1,y-1,x+1,y-1);put(blush,x-2,y-2)
+      }
+      for(const [x,y] of [[8,12],[11,12],[14,11]]){
+        poly(chestnut,x,y,x+3,y-4,x+6,y-3,x+3,y+3,x,y+2);
+        poly(oak,x,y,x+3,y-4,x+5,y-3,x+3,y+1,x,y+1);
+        line(cream,x,y,x+2,y+1);line(sand,x+2,y-2,x+4,y-1)
+      }
+    },
+    porkSandwich(){
+      poly(chestnut,2,15,21,12,21,18,16,21,5,21,2,20);
+      poly(sand,2,15,20,12,20,17,15,20,4,20,2,18);
+      poly(bark,1,10,22,8,22,15,16,18,3,18,1,15);
+      poly(0x753328,1,11,21,9,21,14,15,17,2,16);
+      poly(0xc9622d,1,11,22,8,22,11,14,14,4,15,1,14);
+      line(oak,10,16,15,16,21,13);line(honey,11,15,15,15,20,13);dot(timber,3,15,4,15,8,16);
+      poly(timber,2,8,15,2,21,6,21,10,15,13,3,13);
+      poly(sand,2,8,14,2,21,6,21,8,14,11,2,10);poly(cream,3,8,14,2,20,6,14,10,3,9);
+      line(white,2,8,13,2,16,2);dot(oak,7,8,14,5,16,7);line(sand,11,7,12,7)
+    },
+    sandwich(){
+      poly(chestnut,2,10,16,5,21,11,21,18,2,21);poly(sand,2,13,20,13,20,17,2,20);
+      poly(moss,2,12,20,10,21,16,17,16,15,18,11,16,7,18,2,17);
+      line(lime,3,16,6,17,10,15,15,16,20,14);poly(scarlet,2,11,20,10,20,14,2,16);
+      poly(gold,3,11,20,10,18,13,13,16,10,14,3,14);
+      poly(timber,2,10,14,3,21,8,21,12,2,14);poly(cream,2,10,14,3,21,8,21,9,2,12);
+      line(white,2,10,14,3,20,7);dot(oak,8,9,12,8,14,5,16,8)
+    },
+    cheeseBread(){
+      oval(chestnut,11,14,10,7);oval(oak,11,16,9,4);
+      oval(bark,11,13,10,4);oval(honey,11,13,10,3);oval(gold,10,13,9,2);
+      rect(gold,7,14,3,4);rect(gold,15,14,2,3);line(cream,8,15,8,17);
+      oval(timber,11,10,10,4);oval(oak,11,9,9,5);oval(sand,10,7,7,3);
+      line(cream,4,7,8,5,13,5);for(const x of [8,13])line(timber,x,5,x+2,7,x+3,10)
+    },
+    butterBread(){
+      oval(chestnut,12,14,10,7);oval(timber,11,12,10,7);oval(oak,11,11,10,6);
+      oval(sand,11,9,9,5);line(cream,3,10,5,7,8,6);
+      line(chestnut,6,10,5,13,6,17,9,19);line(sand,7,12,7,15,9,17);
+      line(chestnut,16,12,17,15,15,18);line(cream,18,12,18,15,17,16);
+      oval(honey,11,10,6,2);line(gold,8,10,10,11,13,11,13,14,12,14,12,12);
+      poly(amber,7,6,12,3,16,5,16,9,11,11,7,9);
+      poly(gold,7,6,11,8,11,10,7,8);poly(cream,7,5,12,3,16,5,11,8);
+      line(white,7,5,11,7,14,5);dot(cream,4,11,10,15,19,10)
+    },
+    honey(){
+      preserve(amber,honey,timber);
+      poly(amber,9,13,11,11,14,13,14,15,11,17,9,15);oval(gold,11,14,1);
+      line(honey,6,5,16,5,16,9);line(gold,8,5,8,8)
+    },
+    cheese(){
+      poly(timber,2,11,14,4,21,8,21,17,14,20,2,18);
+      poly(honey,2,11,15,12,15,19,2,17);poly(amber,15,12,20,8,20,16,15,19);
+      poly(gold,2,11,14,4,21,8,15,12);line(cream,2,11,14,4,19,7);
+      oval(amber,14,8,2,1);oval(timber,6,14,1);oval(amber,12,16,2);oval(timber,18,12,1)
+    },
+    cabbage(){
+      const rib=0xbdd59c;
+      poly(moss,2,15,4,8,6,8,6,5,10,4,12,1,16,2,17,4,20,4,22,8,20,10,20,14,16,18,10,21,6,21);
+      poly(leaf,3,14,5,8,8,8,7,6,11,4,13,2,16,3,17,5,20,5,21,8,18,10,19,13,15,17,9,20,5,20);
+      poly(lime,5,12,8,7,11,7,10,5,14,3,16,5,16,7,19,6,18,11,11,17,6,17);
+      line(mint,7,12,11,8,13,6,13,4);line(mint,10,12,14,9,17,9,18,7);
+      poly(rib,2,15,5,12,6,8,7,14,12,9,14,8,9,16,15,14,19,11,16,17,10,21,6,22,3,20);
+      poly(white,3,15,5,12,5,16,10,12,8,17,13,16,16,14,13,18,8,21,4,20);
+      line(ice,5,18,8,15,12,11);line(cream,6,20,10,18,13,17);
+      line(moss,7,13,8,10,8,8);line(leaf,11,14,16,11,18,11);
+      dot(mint,6,9,9,6,15,6,20,7,16,14);dot(white,4,15,6,19,8,18)
+    },
+    cabbageSlices(){
+      oval(moss,11,14,9,4);
+      for(const [x,y] of [[2,13],[5,12],[9,12],[3,17],[7,17],[11,18],[5,20]]){
+        line(leaf,x,y,x+3,y-3,x+7,y-3,x+10,y-7);
+        line(lime,x,y-1,x+3,y-4,x+6,y-4,x+9,y-8);
+        line(mint,x+6,y-4,x+8,y-6,x+10,y-6);
+        line(white,x,y-1,x+3,y-4,x+5,y-4)
+      }
+      line(leaf,6,11,9,13,14,12,18,15);line(mint,7,10,10,12,14,11,18,14);
+      line(ice,11,19,15,16,20,17);dot(lime,3,10,12,4,20,13,17,19)
+    },
+    tomato(){
+      oval(rose,11,13,9,8);oval(scarlet,11,12,9,7);oval(red,9,11,6,6);
+      line(blush,5,12,6,9,9,8);dot(cream,6,10,7,9);
+      poly(moss,11,5,13,2,13,5,19,4,15,7,18,10,12,8,10,11,10,7,5,5);
+      line(lime,7,5,12,6,16,5);line(leaf,11,9,12,5)
+    },
+    appleFruit(){
+      poly(0x8c1238,2,10,5,6,8,6,11,8,15,6,19,7,21,11,20,16,17,21,14,22,11,21,8,22,5,20,2,15);
+      poly(0xba0c35,2,10,5,6,8,6,11,8,15,6,19,7,20,10,19,16,16,20,11,19,8,21,4,18,2,14);
+      oval(0xef2549,9,13,6,6);oval(scarlet,15,11,5,5);oval(red,7,11,4,4);
+      line(blush,4,13,5,10,7,8,9,8);line(white,5,12,6,10,7,10);dot(blush,7,15,9,14,17,13);
+      line(bark,9,8,12,9,15,8);line(chestnut,11,8,10,4,8,2);line(oak,12,7,11,4,10,2);
+      poly(moss,12,6,14,2,19,1,18,4,15,6);line(leaf,13,5,15,3,18,2);line(lime,14,3,17,2)
+    },
+    scallion(){
+      poly(pine,6,15,10,2,12,2,11,10,17,1,19,3,14,11,21,6,22,9,11,17);
+      line(leaf,7,14,10,5,11,2);line(moss,8,15,11,6);
+      line(lime,8,14,15,5,17,2);line(leaf,9,15,17,4);
+      line(leaf,10,14,18,10,21,7);line(moss,10,16,21,9);
+      line(mint,7,14,10,9);line(lime,9,16,14,11);
+      line(oak,2,19,4,18,5,18,4,21);line(sand,6,19,6,22);
+      poly(mist,3,17,8,11,13,15,7,20,4,19);
+      line(ice,4,18,9,12);line(white,4,17,8,12);line(white,6,19,11,14);
+      line(rose,7,12,12,16);line(red,8,11,13,15);dot(blush,9,12,10,12)
+    },
+    ginger(){
+      poly(chestnut,2,14,7,11,5,6,9,4,12,7,15,3,20,5,18,10,14,12,18,12,21,16,17,19,12,16,7,21,3,20);
+      oval(oak,16,7,4,4);oval(sand,16,5,3,2);line(timber,14,7,16,9,18,9);
+      oval(oak,8,8,3,4);oval(sand,8,6,3,2);line(timber,6,9,9,9,11,8);
+      poly(oak,4,15,8,11,13,9,18,13,16,17,12,14,7,19);
+      line(sand,6,14,10,11,12,11,15,14);line(timber,11,11,12,14,10,16);
+      oval(timber,5,16,4,4);oval(honey,5,15,3);oval(gold,5,15,2);line(cream,3,15,4,13,6,13);
+      oval(timber,18,15,3);oval(sand,18,14,2);dot(cream,7,5,15,4,18,13)
+    },
+    garlic(){
+      const lilac=0xcfafff,plum=0x9067bb;
+      line(oak,7,19,10,21,14,20,17,19);dot(sand,8,21,12,22,16,21);
+      poly(plum,9,8,9,3,13,2,14,8,20,11,21,16,17,20,7,20,2,17,2,12);
+      oval(lilac,11,14,9,5);oval(ice,11,13,9,5);
+      for(const x of [6,11,16]){
+        oval(lilac,x,15,3,4);oval(white,x,14,3,4);
+        line(mist,x+2,13,x+3,15,x+2,17);dot(cream,x,18)
+      }
+      poly(white,4,12,10,7,9,3,12,3,13,8,18,12);
+      line(lilac,13,4,13,8,16,12);line(ice,11,8,9,12,9,15);line(sand,9,3,12,2)
+    },
+    clove(){
+      for(const [x,y,dx] of [[5,8,5],[18,11,-6],[13,4,-3]]){
+        poly(bark,x-2,y+1,x+2,y+1,x+dx+1,20,x+dx,21);
+        line(chestnut,x,y+2,x+dx,20);line(timber,x-1,y+2,x+dx-1,18);
+        poly(bark,x-4,y,x-2,y+1,x+4,y-1,x+2,y+3,x,y+4,x-2,y+3);
+        oval(chestnut,x,y,3,2);oval(timber,x,y-1,2,1);
+        line(oak,x-1,y-2,x+1,y-2);dot(sand,x-1,y-2);dot(red,x-2,y+1,x+1,y+2)
+      }
+    },
+    starAnise(){
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4,c=Math.cos(a),s=Math.sin(a);
+        const p=(r,t=0)=>[Math.round(11.5+r*c-t*s),Math.round(11.5+r*s+t*c)];
+        poly(bark,...p(1),...p(5,-2.5),...p(10,-1),...p(10.5),...p(7,2),...p(4,2));
+        poly(timber,...p(2),...p(5,-2),...p(10),...p(5,1.6));
+        line(oak,...p(3,-1),...p(5,-2),...p(9,-1));
+        line(bark,...p(3),...p(8));line(chestnut,...p(4,1),...p(7,1));
+        line(amber,...p(5),...p(6));dot(sand,...p(6))
+      }
+      oval(chestnut,11,11,2);dot(oak,10,11,11,10);dot(bark,12,11,11,12)
+    },
+    dish(){
+      oval(slate,11,15,10,6);oval(ice,11,14,10,6);oval(teal,11,14,9,5);oval(cream,11,14,8,4);
+      oval(amber,11,13,7,4);oval(honey,11,12,7,3);oval(gold,10,11,5,3);
+      oval(scarlet,15,13,2);oval(red,14,12,1);dot(cream,7,11,9,10,11,12);
+      line(moss,9,14,7,13,6,13);line(leaf,9,14,11,13);
+      for(const x of [8,14])line(ice,x,7,x-1,5,x+1,3)
+    },
+    flour(){
+      poly(chestnut,5,7,17,7,20,14,20,20,18,21,4,21,2,20,2,14);
+      poly(oak,6,8,16,8,19,14,19,19,17,20,4,20,3,19,3,14);
+      poly(cream,6,8,15,8,17,13,17,18,15,19,5,19,3,18,3,14);
+      line(sand,5,15,6,11,15,11,16,15);line(white,4,16,4,14,6,10);
+      line(timber,3,18,7,19,16,19,19,18);
+      rect(pine,7,10,9,9);rect(jade,7,10,8,8);rect(teal,7,10,1,7);
+      rect(honey,11,11,1,7);put(cream,11,11);
+      for(const y of [12,15])for(const d of [-1,1]){
+        line(gold,11+d,y+1,11+2*d,y);put(cream,11+2*d,y)
+      }
+      oval(chestnut,11,7,8,3);oval(sand,11,7,8,2);oval(timber,11,6,7,2);
+      poly(mist,5,6,9,4,12,2,17,6,15,7,7,7);poly(white,5,6,10,3,12,2,15,5,12,6);
+      line(cream,4,7,7,8,12,8);dot(white,8,6,14,6,20,8,18,3)
+    },
+    wheatSeed(){
+      packet(false);oval(pine,11,14,5,5);line(honey,11,10,11,18);
+      for(const y of [12,15])for(const d of [-1,1]){
+        line(amber,11+d,y+2,11+3*d,y);line(gold,11+d,y+1,11+3*d,y-1);
+        put(cream,11+2*d,y-1)
+      }
+      rect(cream,11,10,1,2)
+    },
+    wheat(){
+      for(const [x,y] of [[5,6],[18,6],[12,3]]){
+        line(chestnut,x+1,y,12,17,Math.round(12+(x-12)/2),21);
+        line(honey,x,y,11,17,Math.round(11+(x-12)/2),21);
+        for(let b=y+6;b>=y+2;b-=2)for(const d of [-1,1]){
+          line(chestnut,x,b+2,x+2*d,b);
+          line(d===1?amber:honey,x,b+1,x+2*d,b-1);
+          line(d===1?honey:gold,x+d,b-1,x+2*d,b-2);
+          put(cream,x-2,b-2)
+        }
+        line(gold,x,y+2,x,y-1);put(cream,x,y-1)
+      }
+      rect(pine,8,15,8,4);rect(teal,8,15,7,2);rect(aqua,9,15,4,1);
+      line(jade,13,17,16,20,18,20)
     },
     cottonSeed(){
       packet(false);line(moss,7,15,11,18,16,15);
@@ -976,6 +2135,18 @@
       rect(navy,5,12,6,9);rect(teal,6,15,3,5);rect(slate,2,6,14,9);
       rect(amber,3,6,10,8);rect(gold,4,6,8,2);rect(ink,5,9,5,3);
       rect(aqua,6,9,3,2);rect(steel,16,7,3,7);rect(ice,19,8,2,5);rect(white,21,9,2,3)
+    },
+    mill(){
+      for(const x of [4,17]){rect(chestnut,x,16,3,6);rect(oak,x,18,1,3)}
+      rect(chestnut,2,13,20,5);rect(oak,2,14,20,2);
+      oval(navy,11,13,9,3);oval(slate,11,12,9,3);oval(ink,11,11,8,3);
+      oval(slate,11,10,8,3);oval(steel,11,9,8,3);oval(mist,11,8,8,3);
+      line(ice,3,8,6,6,9,5,13,5,16,6);
+      for(const [x,y] of [[4,8],[7,6],[11,5],[15,6],[18,8],[15,10],[11,11],[7,10]])line(steel,11,8,x,y);
+      oval(navy,11,8,3,1);rect(honey,10,7,3,2);put(cream,10,7);
+      rect(bark,15,2,4,7);rect(honey,15,2,3,5);rect(cream,15,2,3,1);rect(gold,15,3,1,3);
+      rect(timber,9,14,5,3);rect(sand,9,14,5,1);
+      rect(chestnut,8,18,7,4);oval(white,11,18,3,1);rect(oak,8,19,7,2)
     },
     blastFurnace(){
       art.furnace();rect(slate,4,1,6,8);rect(steel,3,1,8,2);rect(honey,4,5,6,1);
@@ -1820,6 +2991,86 @@
         const c=emblem[i]||emblem[i+1]||emblem[i+n]||emblem[i+n+1];
         if(c)put(c,x+8,y+8)
       }
+    }
+  }
+  // Match each filling from the chopped ingredients to the folded and boiled dumplings.
+  const fillings={
+    cabbage:[moss,leaf,mint,white],
+    pork:[0x98404b,0xe1707a,0xffacac,0xffe7d9],
+    tomato:[0xb52d23,0xf34629,0xff8360,gold],
+    tuna:[0x792139,0xb42850,0xf36778,0xffb3b2],
+    cod:[slate,0x9dbdcd,ice,white],
+    squid:[0x765278,0xba94be,0xffd0dd,white]
+  };
+  function mince([shadow,base,light,fleck]){
+    poly(shadow,2,16,5,10,10,6,15,7,21,14,19,18,12,20,5,19);
+    oval(base,11,14,8,5);
+    for(const [x,y] of [[10,7],[14,8],[7,9],[12,10],[17,11],[5,12],[9,12],
+      [14,13],[19,15],[4,16],[9,16],[13,17],[16,16]]){
+      rect(shadow,x-2,y,5,3);rect(base,x-2,y-1,5,3);
+      line(light,x-2,y,x-1,y-1,x+1,y-1);put(fleck,x+1,y)
+    }
+    dot(base,5,14,9,14,10,14,15,15,16,15,14,18);
+    dot(light,4,17,7,15,10,14,17,17,12,11,18,13);
+    dot(base,2,13,6,20,11,19,15,20,21,17);dot(fleck,8,17,12,15,16,12)
+  }
+  function dumpling(x,y,[shadow,base,light,fleck]){
+    poly(shadow,x-7,y,x-4,y-2,x+4,y-2,x+7,y,x+4,y+3,x-1,y+4,x-5,y+3);
+    poly(cream,x-7,y,x-4,y-3,x+4,y-3,x+7,y,x+3,y+3,x-3,y+3);
+    poly(white,x-7,y,x-3,y-3,x+3,y-3,x+7,y,x+2,y+2,x-3,y+2);
+    oval(light,x,y+1,4,1);line(base,x-4,y+1,x-2,y,x+2,y,x+4,y+1);
+    line(base,x-2,y+1,x+2,y+1);dot(fleck,x-1,y,x+2,y+1);put(shadow,x+3,y+1);
+    for(const i of [-5,-3,-1,1,3,5]){
+      const v=y-3+Math.floor(Math.abs(i)/2);
+      line(oak,x+i,v,x+i-1,v+1);line(white,x+i-1,v,x+i,v-1)
+    }
+  }
+  function bun(baked,left,right=left){
+    const [base,edge,skin,fold,shine]=baked?[chestnut,timber,honey,0xc96822,cream]:
+      [0xb29c85,0xe2cfac,0xfff2d0,0xd8b38b,white];
+    oval(base,11,14,10,8);oval(edge,11,13,10,8);oval(skin,11,12,10,8);
+    poly(skin,6,6,7,3,10,3,11,2,13,2,14,4,17,4,18,7);
+    line(fold,3,12,5,9,9,6,10,4);line(shine,3,10,5,7,8,5);
+    line(fold,7,10,11,6,12,4);line(shine,7,9,10,5,9,4);
+    line(fold,13,5,13,7,15,10);line(shine,11,9,12,7,12,6);
+    line(fold,14,5,18,8,20,12);line(shine,14,6,16,8);
+    line(shine,10,3,12,2,13,3);dot(base,11,5,12,5);
+    if(baked)dot(sand,5,11,8,7,11,8,16,6,18,10);
+    oval(edge,11,15,9,5);oval(white,11,15,8,5);
+    for(const [s,[dark,fill,light,fleck]] of [[-1,left],[1,right]]){
+      poly(dark,11,12,11+4*s,12,11+6*s,14,11+6*s,16,11+3*s,18,11,18);
+      poly(fill,11,12,11+4*s,12,11+6*s,15,11+3*s,17,11,17);
+      line(light,11+s,12,11+3*s,12,11+5*s,14);
+      dot(light,11+2*s,15,11+4*s,16);dot(fleck,11+s,14,11+4*s,13);
+      dot(dark,11+3*s,14,11+s,17)
+    }
+    dot(left[1],11,13,11,14,12,14,11,17);dot(right[2],10,16,11,16);
+    line(cream,6,18,9,19,13,19,16,18);dot(white,4,15,5,13,17,13)
+  }
+  function addFilledFoods(k,left,right){
+    const name=k[0].toUpperCase()+k.slice(1);
+    art['raw'+name+'Bun']=()=>bun(false,left,right);
+    art[k+'Bun']=()=>bun(true,left,right);
+    const colors=right?[right[0],left[1],right[2],right[1]]:left;
+    art['raw'+name+'Dumplings']=()=>{
+      dumpling(15,8,colors);dumpling(8,15,colors);
+      dot(white,3,11,6,8,16,17,18,15,13,20,8,21)
+    };
+    art[k+'Dumplings']=()=>{
+      bowl(colors[0]);oval(sand,11,12,8,3);
+      dumpling(14,9,colors);dumpling(9,12,colors);
+      line(colors[1],5,17,10,19,15,19,18,17);line(ice,6,17,10,18,14,18,17,17);
+      dot(leaf,4,12,12,10,17,12,16,14);steam(6,18)
+    }
+  }
+  // Keep the ingredient order used by the cookbook, which loads after Icons.
+  const fillingKeys=Object.keys(fillings);
+  for(const [i,k] of fillingKeys.entries()){
+    const colors=fillings[k];
+    art[k+'Mince']=()=>mince(colors);
+    addFilledFoods(k,colors);
+    for(const other of fillingKeys.slice(i+1)){
+      addFilledFoods(k+other[0].toUpperCase()+other.slice(1),colors,fillings[other])
     }
   }
   const cache = new Map();

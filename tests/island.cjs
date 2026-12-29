@@ -6,6 +6,7 @@ const {test} = require('node:test');
 const snow = require('../maps/01-snowpost.json');
 const port = require('../maps/02-tideport.json');
 const {saves,island}=require('./game-fixture.cjs').install({persist:true});
+require('../src/carry.js');
 
 const loot=require('./loot-actions.cjs');
 function study(g,k){
@@ -135,6 +136,145 @@ test('removing the cabin blocks new research and expansion but never its own rec
   g.action('learn','warehouse');assert(World.knows(s,'warehouse'))
 });
 
+test('the large cabin cannot be researched with full materials until the island reaches level 5',()=>{
+  const g=island(),s=g.own;
+  s.level=4;g.changed(true);
+  wh.seed(s,g.expandCost());wh.seed(s,World.skills.largeCabin.cost);
+  assert(World.afford(s,World.skills.largeCabin.cost));
+  const before=structuredClone(s);
+  g.action('learn','largeCabin');
+  assert.deepEqual(s,before);
+  assert(World.buildLock(s,'largeCabin'));
+  g.action('expand',5);assert.equal(s.level,5);
+  g.action('learn','largeCabin');
+  assert(!World.buildLock(s,'largeCabin'));
+  assert(World.knows(Game.create().own,'largeCabin'))
+});
+
+function buildLargeCabin(turn=0){
+  const g=island(),s=g.own;
+  s.level=5;
+  // Level the northern ridge for the long side when the house faces east or west.
+  for(let x=6;x<=10;x++)s.edits[World.key(x,-4)]=[0];
+  g.changed(true);
+  wh.seed(s,World.skills.largeCabin.cost);
+  wh.seed(s,World.recipes.largeCabin);
+  g.action('learn','largeCabin');
+  // Clear the eastern flat and remove the starter cabin to isolate the new workbench.
+  s.objects=s.objects.filter(o=>o.kind==='warehouse');s.plots={};g.changed(true);
+  place(g,1,0);
+  g.select('hammer');g.chooseBuild('建筑','largeCabin');
+  assert.equal(g.build,'largeCabin');
+  for(let i=0;i<turn;i++)g.rotatePlacement();
+  assert(g.work({x:6,z:0,y:0}));
+  return Game.create()
+}
+
+test('the large cabin follows the cabin and its doorway and workbench rotate together after saving',()=>{
+  assert.deepEqual(World.parents('largeCabin'),['cabin']);
+  for(const [turn,[x,z]] of [[0,1],[-1,0],[0,-1],[1,0]].entries()){
+    const g=buildLargeCabin(turn),house=g.s.objects.find(o=>o.kind==='largeCabin');
+    assert(house);assert(!g.s.objects.some(o=>o.kind==='cabin'));
+    const depth=()=>(g.p.x-house.x)*x+(g.p.z-house.z)*z;
+    let opened;
+    g.menu=k=>opened=k;
+    assert(!g.w.obstacle(house.x+3.75*z,house.z-3.75*x,0),'thin walls leave extra space along the sides');
+    assert.equal(g.w.obstacle(house.x+3.85*z,house.z-3.85*x,0),house);
+    place(g,house.x-4*x,house.z-4*z);
+    g.tick(.6,{x,z});
+    assert(depth()<-3,'back wall blocks walking');
+    g.useNearby();g.interact(house);
+    assert.equal(opened,undefined,'no workbench access through the back wall');
+    place(g,house.x+4*x,house.z+4*z);
+    g.tick(1.5,{x:-x,z:-z});
+    assert(depth()>-1.8&&depth()<-1,'walk in through the doorway and stop at the workbench');
+    assert.match(g.interaction(g.find()).text,/工作台.*管理.*科技树/);
+    g.useNearby();
+    assert.equal(opened,'cabin');
+    g.tick(1.5,{x,z});
+    assert(depth()>3.5,'walk back out')
+  }
+});
+
+test('the large cabin alone supports research, building furniture and moving furniture indoors',()=>{
+  const g=buildLargeCabin(),s=g.own;
+  wh.seed(s,World.recipes.warehouse);wh.seed(s,g.expandCost());
+  g.action('learn','chair');g.action('learn','warehouse');g.action('expand',6);
+  assert.equal(s.level,6);
+  place(g,6,4);
+  g.select('hammer');g.chooseBuild('家具','chair');
+  assert(g.work({x:9,z:4,y:0}));
+  const chair=g.w.obstacle(9,4);
+  g.select('carry');g.beginWork({o:chair});advance(g,.4);
+  assert.equal(g.carry.o,chair);
+  g.tick(1,{z:-1});
+  assert(Carry.check(g,6,-2),'cannot move a chair onto the workbench');
+  // The two new corners are available for both moved and newly built furniture.
+  g.beginWork({x:9,z:2,y:0});advance(g,.6);
+  assert.equal(g.w.obstacle(9,2),chair);
+  g.select('hammer');g.chooseBuild('家具','chair');
+  for(const [x,z] of [[6,-2],[10,0],[6,2],[6,3],[6,4]])assert(g.buildError({x,z}),'keep the workbench, wall and door clear');
+  assert(g.work({x:3,z:-2,y:0}));
+  const floor={x:4,z:1,y:0};
+  g.chooseBuild('设施','warehouse');
+  assert.equal(g.build,'warehouse');assert(World.afford(s,World.recipes.warehouse));
+  assert(g.buildError(floor),'other facilities stay outdoors');
+  g.select('block');assert(g.display);assert(!g.canDisplay(floor));
+  g.select('pick');assert(!g.work(floor));
+  const restored=Game.create();
+  assert.equal(restored.w.floor(4,1),0);
+  for(const [x,z] of [[3,-2],[9,2]])assert.equal(restored.w.obstacle(x,z)?.kind,'chair');
+  assert(!restored.w.obstacle(9,4))
+});
+
+test('turning or removing a large cabin moves its workbench without deleting placed furniture',()=>{
+  const g=buildLargeCabin(),s=g.own,house=s.objects.find(o=>o.kind==='largeCabin');
+  place(g,6,4);g.select('carry');
+  assert.equal(Carry.take(g,{o:house}),'');
+  g.rotatePlacement();g.rotatePlacement();
+  assert.equal(Carry.place(g,6,0),'');
+  assert.equal(g.w.obstacle(6,2),house);
+  assert(!g.w.obstacle(6,-2));
+  place(g,6,-4);
+  g.tick(1.4,{z:1});assert.equal(g.find(),house);
+  g.action('learn','chair');
+  g.select('hammer');g.chooseBuild('家具','chair');assert(g.work({x:3,z:0}));
+  const chair=g.w.obstacle(3,0);
+  g.tick(1.4,{z:-1});place(g,6,-4);
+  g.select('pick');g.beginWork({...house,o:house});
+  for(let i=0;i<65;i++)g.tick(1/30,{holdWork:true});
+  assert(!g.has('cabin'));assert(!g.w.obstacle(6,2));
+  assert.equal(g.w.obstacle(3,0),chair);
+  assert.equal(Game.create().w.obstacle(3,0)?.kind,'chair')
+});
+
+test('loading removes obsolete 7×5 cabins without refunds and preserves furniture and 9×7 cabins',()=>{
+  for(const mixed of [false,true]){
+    const data=island().own,old={kind:'largeCabin',x:-5,z:0,y:0,built:true};
+    data.level=5;data.plots={};data.learned=['largeCabin','chair'];
+    data.objects=[old,{kind:'chair',x:-3,z:0,y:0,built:true}];
+    if(mixed){
+      data.cabinVersion=2;old.compact=true;
+      data.objects.push({kind:'largeCabin',x:6,z:0,y:0,built:true})
+    }else delete data.cabinVersion;
+    wh.seed(data,World.recipes.largeCabin).x=-11;
+    Game.persist(data);
+    const g=Game.create();
+    assert.deepEqual(g.s.objects,data.objects.filter(o=>o!==old),'only the old cabin is removed');
+    assert.deepEqual(g.s.bag,data.bag);assert.deepEqual(g.s.drops,[]);
+    if(!mixed){
+      place(g,1,0);g.select('hammer');g.chooseBuild('建筑','largeCabin');
+      assert(g.work({x:6,z:0,y:0}))
+    }
+    g.save();
+    const restored=Game.create();
+    assert.deepEqual(restored.s.objects,g.s.objects);
+    assert.equal(restored.w.obstacle(-3,0)?.kind,'chair');
+    assert.equal(restored.w.obstacle(6,-2)?.kind,'largeCabin','new desk');
+    assert.equal(restored.w.obstacle(10,0)?.kind,'largeCabin','new side wall')
+  }
+});
+
 test('version 4 preserves paid buildings, expedition unlocks and learned steel blades without unlocking scenery',()=>{
   const old=World.initial();
   old.forgeVersion=4;old.learned=['blastFurnace','saber'];old.blueprints=['blastPlan','blueprint','lens'];
@@ -190,6 +330,7 @@ test('research requires the facility, prerequisites and materials, and persists 
     g.action('learn',left);
     assert(!s.learned.includes(left));
     if(kind==='gym'){
+      s.coins=60;
       g.action('learn',root);
       assert(!s.learned.includes(root));
     }
@@ -242,6 +383,56 @@ test('research requires the facility, prerequisites and materials, and persists 
   g.finish(false);
   assert.equal(g.p.maxHp,120);
   assert.deepEqual(Game.create().own.learned,s.learned);
+});
+
+test('gym training scales both prices through level 10 and preserves missing vitals',()=>{
+  const g=island(),s=g.own;
+  buildKnown(g,'gym',-2,1);
+  s.coins=20000.25;
+  for(const [k,stat,gain] of [['vitality','hp',20],['focus','mana',10],['endurance','energy',10]]){
+    g.p[stat]-=7;
+    for(const [level,scale] of [1,2,3,5,8,12,20,32,64,128].entries()){
+      const cost={},balance=s.coins;
+      World.add(cost,World.skills[k].cost,scale);
+      assert.deepEqual(World.gymTraining(s,k),{level,cost,coins:20*scale});
+      const stock=()=>Object.keys(cost).map(id=>World.available(s,id));
+      const before=stock();
+      wh.seed(s,cost);
+      g.action('learn',k);
+      assert.deepEqual(stock(),before);
+      assert.equal(s.coins,balance-20*scale);
+      assert.equal(World.gymLevel(s,k),level+1);
+      assert.equal(g.p[stat],93+gain*(level+1))
+    }
+    assert.equal(World.gymTraining(s,k).cost,null);
+    const full=structuredClone(s);
+    g.action('learn',k);assert.deepEqual(s,full)
+  }
+  const {p}=Game.create();
+  assert.deepEqual([p.maxHp,p.hp,p.mana,p.energy],[300,300,200,200])
+});
+
+test('legacy vitality starts at level 1 and failed gym upgrades cost nothing',()=>{
+  const g=island(),s=g.own;
+  buildKnown(g,'gym',-2,1);
+  s.learned.push('vitality','stamina');delete s.gymLevels;
+  s.coins=40;g.save();
+  const h=Game.create(),old=h.own;
+  assert.equal(h.p.maxHp,120);
+  assert.equal(World.gymLevel(old,'vitality'),1);
+  assert.equal(World.gymLevel(old,'endurance'),0);
+  const reject=()=>{
+    const before=structuredClone(old);
+    h.action('learn','vitality');assert.deepEqual(old,before)
+  };
+  reject();
+  wh.seed(old,{turnip:2,stone:4});old.coins=39.99;
+  reject();
+  old.coins=40;h.action('learn','vitality');
+  assert.equal(h.p.maxHp,140);assert.equal(old.coins,0);
+  for(const gymLevels of [null,[],{vitality:0},{vitality:11},{vitality:1.5},{focus:1},{stamina:2}]){
+    assert.throws(()=>Game.decode({...old,gymLevels}),/存档格式无效/)
+  }
 });
 
 test('only learned plans can be produced at their station, and the item works on an expedition',()=>{
@@ -1059,14 +1250,15 @@ test('trade is home-only, pays once, and cannot charge for items that do not fit
   assert(Inventory.valid(s.pack,s.bag));
 });
 
-test('all inventory items have stable daily bids and the limited shelf changes at midnight',()=>{
+test('all tradable inventory items have stable daily bids and the limited shelf changes at midnight',()=>{
   const g=island(),s=g.own;
   s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);s.coins=2000;wh.unload(g);
   const stock=World.shelf(s),lot=stock.find(o=>o.k==='iron');
-  assert.deepEqual(Object.keys(World.sell).sort(),Object.keys(Inventory.spec).sort());
-  for(const k of Object.keys(Inventory.spec))assert(k==='cursedGold'?World.quote(s,k).unit===0:World.quote(s,k).unit>0,k);
-  assert(new Set(Object.keys(Inventory.spec).map(k=>World.quote(s,k).change)).size>10);
+  const tradable=Object.keys(Inventory.spec).filter(k=>k!=='dish'&&!Object.hasOwn(Cooking.intermediates,k));
+  assert.deepEqual(Object.keys(World.sell).sort(),tradable.sort());
+  for(const k of tradable)assert(k==='cursedGold'?World.quote(s,k).unit===0:World.quote(s,k).unit>0,k);
+  assert(new Set(tradable.map(k=>World.quote(s,k).change)).size>10);
   for(let i=0;i<lot.limit;i++){
     g.action('buy','iron');
     if(s.bag.iron>=20)wh.unload(g)
@@ -1084,7 +1276,9 @@ test('all inventory items have stable daily bids and the limited shelf changes a
     r.day=day;
     const offers=World.shelf(r);
     assert(offers.some(o=>o.k==='cottonSeed'));
-    const ordinary=offers.filter(o=>o.k!=='snakeSeed'&&o.k!=='cottonSeed');
+    assert(offers.some(o=>o.k==='wheatSeed'));
+    assert(offers.some(o=>o.k==='cabbageSeed'));
+    const ordinary=offers.filter(o=>!['snakeSeed','cottonSeed','wheatSeed','cabbageSeed'].includes(o.k));
     assert(ordinary.length>=4&&ordinary.length<=6);
     assert.equal(offers.some(o=>o.k==='snakeSeed'),offers.some(o=>o.k==='seed'));
     assert.equal(new Set(offers.map(o=>o.k)).size,offers.length);
@@ -1978,7 +2172,7 @@ test('home projects combine carried and stored ingredients without withdrawing t
   build(g,'gym',-2,1);
   assert(g.has('gym'));assert.equal(wh.count(s,'wood'),7);
   assert.equal(wh.count(s,'stone'),7);assert.equal(wh.count(s,'iron'),2);
-  wh.seed(s,{turnip:1});
+  wh.seed(s,{turnip:1});s.coins=20;
   g.action('learn','vitality');assert(s.learned.includes('vitality'));
   assert.equal(wh.count(s,'turnip'),0);assert.equal(wh.count(s,'stone'),5);
   g.action('expand');

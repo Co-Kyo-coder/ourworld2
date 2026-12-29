@@ -59,6 +59,19 @@ test('chopping scatters all products at impact, then credits the moving player e
   inventory(g,before,pineYield)
 });
 
+test('an apple tree yields fruit alongside its resources and a seed for replanting',()=>{
+  const g=island(),before={...g.own.bag},o=g.own.objects.find(o=>o.kind==='apple');
+  Object.assign(g.p,{x:o.x,z:o.z+1,y:o.y});
+  g.select('pick');
+  assert(g.work({...o,o}));
+  const yieldItems={wood:4,turnip:1,appleFruit:2,appleSeed:1};
+  assert.deepEqual(g.homeLoot[0].items,yieldItems);
+  assert(!g.own.objects.includes(o));
+  frames(g,66);
+  inventory(g,before,yieldItems);
+  inventory(Game.create(),before,yieldItems)
+});
+
 test('a demolished smithy returns the actual build cost only after the flight',()=>{
   const g=island();
   g.own.learned.push('smithy');

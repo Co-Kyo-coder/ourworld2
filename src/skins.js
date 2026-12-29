@@ -438,6 +438,20 @@ function turf(){
   return box
 }
 const props={
+  // The cork grip carries a brass reel. The two narrower sections flex
+  // independently so the last eye follows the line under tension.
+  fishingRod:[[0,-1.23,-1.46,2.46,2.46,9.1,'h'],[0,-1.39,-6,2.78,2.78,1.42,'m'],
+    [0,-1.29,-4.9,2.58,2.58,.75,'F'],[0,-1.2,3.5,2.4,2.4,2.5,'m'],
+    [0,-.95,8.2,1.9,1.9,7.8,'n'],[0,-1.12,5.3,2.24,2.24,1.32,'F'],
+    [0,-1.05,11.55,2.1,2.1,1.06,'G'],[0,-3.41,4.1,1.52,3.41,1.4,'slate'],
+    [0,-5.22,4.1,3.94,3.72,3.72,'pond'],
+    ...[-1,1].flatMap(s=>[[s*2,-5.86,4.1,.76,5,3,'F'],[s*2,-4.86,4.1,.76,3,5,'G'],
+      [s*2.42,-4.56,4.1,.35,2.4,2.4,'m'],[s*2.73,-3.94,4.1,.65,1.16,1.16,'ice']]),
+    [3.27,-3.84,4.9,.7,.96,2.52,'steel'],[4.6,-4.04,6,2.54,1.36,1.32,'k']],
+  rodMiddle:[[0,-.74,6,1.48,1.48,12.5,'o'],[0,-.87,10.9,1.74,1.74,1.26,'F'],
+    [0,-1.76,11,1.16,1.32,.82,'edge']],
+  rodEnd:[[0,-.57,5.5,1.14,1.14,11.36,'p'],[0,-.85,10.15,1.7,1.7,1.5,'scarlet'],
+    [0,-.8,11.5,1.6,1.6,1.4,'H']],
   // Terrain sprayer, with a little glass nursery above the brass valve.
   terraform:[[0,-3.6,0,2.3,5,2.6,'k'],[0,-3.7,0,2.6,.95,2.9,'h'],
     [0,.9,2.1,4.3,3.8,8.4,'o'],[0,1,-2,4.55,3.6,1.5,'m'],
@@ -499,6 +513,16 @@ const props={
   snakeSeed:[...sack(true),[0,-3,3,1,4,1,'p'],...[-1,1].map(d=>[d,-4,3,1,2,1,'o'])],
   cottonSeed:[...sack(false),[0,-4.3,3,3.9,1.8,.86,'moss'],[0,-2.9,3,2.3,2.6,1,'W'],
     ...[-1,1].map(d=>[1.26*d,-3.4,3.1,1.7,2,.88,'ice'])],
+  cabbageSeed:[...sack(false),...[-1,1].flatMap(s=>[
+    [0,-4.55,3*s,4.67,4.34,.32,'moss'],[0,-3.92,3.2*s,2.64,3.93,.34,'lime'],
+    [0,-4.23,3.45*s,1.72,2.63,.35,'W'],...[-1,1].map(d=>[1.44*d,-3.43,3.29*s,1.26,2.36,.37,'grass'])
+  ])],
+  wheatSeed:[...sack(false),...[-1,1].flatMap(s=>[
+    [0,-4.55,3*s,4.7,4.3,.3,'m'],[0,-4.3,3.25*s,.66,4.3,.36,'G'],
+    ...[-1,1].flatMap(d=>[-3.6,-2].flatMap(y=>[
+      [.8*d,y,3.25*s,1,.88,.36,'F'],[1.4*d,y+.5,3.25*s,.85,1,.36,'H']
+    ]))
+  ])],
   seed:sack(false),spore:[...sack(true),[0,-3,3,3,3,1,'r']],sulfurSeed:[...sack(false),[0,-3,3,3,3,1,'G']],wireSeed:[...sack(true),[0,-3,3,3,3,1,'ice']],block:turf(),
   drop:[[0,0,0,.78,1.34,.78,'drop'],[0,1.2,0,.59,.56,.62,'ice']],
   grain:[[0,0,0,1,.83,1.14,'G']]
@@ -672,6 +696,13 @@ for(const [k,tint] of Object.entries(drinks))props[k]=[
   [-1,-5.3,2.29,.77,1.8,.22,'W'],[0,-2,0,2.5,.65,2.5,'G']
 ];
 Object.assign(props,{
+  // The two-handed loaf also supplies the inventory and ground model.
+  bread:[[0,0,0,8.1,.64,3.8,'k'],[0,.44,0,8.84,1.72,4.27,'l'],[0,.86,0,8.08,1.55,4.99,'B'],
+    [0,.9,0,9.78,1.71,3.43,'B'],[0,1.99,0,9.2,1.13,4.15,'C'],[0,2.35,0,8.07,.68,4.68,'h'],
+    [0,2.83,0,8.45,.86,3.96,'h'],[0,3.5,0,7.67,.6,3.24,'C'],[0,4,0,7.2,.32,1.88,'F'],
+    ...[-2.4,0,2.4].flatMap(x=>[[x-.32,4.06,-.81,1.04,.36,1.25,'U'],[x,4.2,.12,1.05,.28,1.34,'V'],
+      [x+.41,3.78,1.23,.98,.48,.91,'U'],[x+.64,3.24,1.83,.75,.56,.66,'B']]),
+    [-2,1.83,2.5,1.26,.24,.13,'F'],[1.21,1.38,2.5,.8,.23,.14,'C']],
   salve:[[0,-2,0,4.8,3.9,4.8,'o'],[0,1.4,0,5,.77,5,'p'],[0,2.1,0,4,.55,4,'W'],
     [0,-1.5,2.45,3.8,2.9,.33,'W'],[0,-1.1,2.69,.88,2.2,.26,'scarlet'],[0,-.4,2.69,2.3,.88,.26,'scarlet']],
   pouch:[[0,-2.1,0,6.8,4.4,3.7,'n'],[0,1.2,0,7,1.3,3.8,'moss'],
@@ -923,8 +954,13 @@ function bladeTrail(s,angle,frame,ox,oy,size,unit,tilt,flat){
     }
   }
 }
+// External cargo and the fishing line share the joints' camera transform.
+function jointPoint({pitch=.588,hurt=0,time=0},angle,unit,x,y,z){
+  return [round((cos(angle)*x+sin(angle)*z+hurt*.82*cos(time*63))*unit),
+    round((sin(pitch)*(cos(angle)*z-sin(angle)*x)-cos(pitch)*y)*unit)]
+}
 function overhead(skin,opt,angle,unit){
-  const {work=0,moving=false,time=0,air=0,pitch=.588,hurt=0}=opt;
+  const {work=0,moving=false,time=0,air=0}=opt;
   if(!crowns.has(skin))crowns.set(skin,max(14,...skin.parts.head.map(b=>b[1]+b[4])));
   const bob=moving?abs(sin(time*14))*(1-air)*.86:sin(time*3.5)*.42;
   const load=ease(work,0,.25),toss=ease(work,.25,.5);
@@ -932,11 +968,7 @@ function overhead(skin,opt,angle,unit){
   const y=14.65+crown+bob+air-1.35*load+3.1*toss;
   const x=(opt.side||0)*1.28;
   const z=(opt.forward||0)*1.28-2.38*load+10.64*toss;
-  // Project the very same joint as draw(), so external carryables align with
-  // the hands even when the camera turns during a throw.
-  const point=[round((cos(angle)*x+sin(angle)*z+hurt*.82*cos(time*63))*unit),
-               round((sin(pitch)*(cos(angle)*z-sin(angle)*x)-cos(pitch)*y)*unit)];
-  return {x,y,z,point}
+  return {x,y,z,point:jointPoint(opt,angle,unit,x,y,z)}
 }
 function carrying({tool,work=0,released=false}){
   return (tool==='block'||tool==='carry')&&!released&&work<.5
@@ -1071,10 +1103,12 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
     const mesh=opt.facets?.[part];
     if(mesh)drawFacets(mesh,axes,px,py,pz);
     const pi=partNames.indexOf(part);
-    const boxes=part==='body'&&opt.gear?.back!=null?underPack(skin.parts.body):skin.parts[part]||props[part];
+    const dish=part==='dish'&&opt.itemUse?.dish&&window.ItemModels?.dishRig(opt.itemUse.dish.recipe);
+    const boxes=dish?dish.boxes:part==='body'&&opt.gear?.back!=null?underPack(skin.parts.body):skin.parts[part]||props[part];
     if(!boxes)return;
     // Tuck hair, hats and goggles under the shell without changing skin data.
     const cap=part==='head'&&Object.hasOwn(helmetTops,opt.gear?.head);
+    const colors=dish?modelData(dish):skin.parts[part]?palette:propColors;
     for(let index=0;index<boxes.length;index++){
       const b=boxes[index],x=b[0]-b[3]*.5,y=b[1],z=b[2]-b[5]*.5;
       if(opt.charge&&part===opt.weapon&&b[6]==='e'){
@@ -1082,7 +1116,7 @@ function drawRig(ctx,skin,x,y,opt,angle,span,pivot,pose){
       }
       if(cap&&y>=7.66)continue;
       const id=pi*1024+index;
-      const base=selected?.[0]===part&&selected[1]===index?0xffc632:skin.parts[part]?palette[b[6]]:propColors[b[6]];
+      const base=selected?.[0]===part&&selected[1]===index?0xffc632:colors[b[6]];
       const u=axes[0],v=axes[1],w=axes[2];
       const sx=px+x*u[0]+y*v[0]+z*w[0],sy=py+x*u[1]+y*v[1]+z*w[1],sz=pz+x*u[2]+y*v[2]+z*w[2];
       const sides=axes.map((a,i)=>{
@@ -1225,7 +1259,7 @@ function usePose({k,elapsed:t,duration:d},steady){
   const phase=t/(repair?.66:1.02)%1;
   const wind=ease(phase,0,.51)*(1-ease(phase,.51,.72));
   const press=ease(phase,.5,.72)*(1-ease(phase,.76,1));
-  const sip=drink?ease(t/d,.05,.29)*(1-ease(t/d,.72,.96)):0;
+  const sip=drink||k==='bread'||k==='dish'?ease(t/d,.05,.29)*(1-ease(t/d,.72,.96)):0;
   const amount=steady?.45:1;
   const bend=blend*(drink?.19*sip:repair?-.12+amount*(.062*wind-.08*press):-.11-.042*press*amount);
   return {k,t,repair,drink,blend,phase,wind,press,sip,bend,
@@ -1245,9 +1279,9 @@ function draw(ctx,skin,x,y,opt={}){
   if(offsets)opt={...opt,weapon:null,tool:null,wave:false};
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=['seed','spore','snakeSeed','cottonSeed','wireSeed','sulfurSeed','pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
-  const drilling=tool==='collector',terraform=tool==='terraform';
-  const equip=terraform||drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
+  const sow=['seed','spore','snakeSeed','cottonSeed','wheatSeed','cabbageSeed','wireSeed','sulfurSeed','pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
+  const drilling=tool==='collector',terraform=tool==='terraform',rod=tool==='fishingRod';
+  const equip=rod||terraform||drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;
   const profile=window.World?.attacks?.[weapon],mode=profile?.mode;
   const bow=mode==='bow',crossbow=mode==='crossbow';
@@ -1266,7 +1300,7 @@ function draw(ctx,skin,x,y,opt={}){
   const angle=facing+(cut?cut.spin:0),unit=1.425*scale;
   const load=carrying(opt)?overhead(skin,opt,angle,unit):null;
   const longReach=use||equip&&!toss||weapon;
-  const span=offsets?106:toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
+  const span=rod?144:offsets?106:toss?max(114,ceil(1.425*(crowns.get(skin)||0))+88):stroke?.motion?144:stroke?110:longReach?104:72;
   // Steep overhead views need extra space below the feet for extended tools.
   const pulse=!equip&&attack&&!stroke?sin(release*Math.PI):0;
   const snap=attack?1-ease(release,.03,.36):0;
@@ -1312,8 +1346,10 @@ function draw(ctx,skin,x,y,opt={}){
   const neckY=7.78*cos(pitchMove)*cos(rollMove);
   const forwardStep=max(-1,min(1,forward)),sideStep=max(-1,min(1,strafe));
   const parts=opt.stroke&&stroke!==opt.stroke?{...opt,stroke}:opt;
+  let rodTip;
   const result=drawRig(ctx,skin,x,y,parts,angle,span,longReach?.63:.75,pose);
   result.carry=load?.point||null;
+  if(rodTip)result.rodTip=rodTip;
   return result;
   function pose(place){
     const joint=offsets?(part,x,y,z,yaw,lean,roll=0)=>{
@@ -1405,6 +1441,11 @@ function draw(ctx,skin,x,y,opt={}){
                 ty-2.2+a*(16+5*(j%2))-9*a*a,tz+4*(2-abs(j))*a,angle,.1,-j*.73,1.26*(1-a*a))
             }
           }
+        }else if(k==='bread'||k==='dish'){
+          const bite=sip*(opt.steady?0:sin(t*12));
+          const plate=k==='dish';
+          reach(sign*4.4,9.2+3.82*sip+.38*bite,(plate?11.6:9.5)-.67*sip-.38*bite,.53*sip,-sign*.31);
+          if(!left)joint(k,tx+4.4*b,ty-1.36,tz,angle,.16*sip,0,plate?.62:1)
         }else if(drink){
           const swallow=sip*sin(t*10),tilt=.17+1.61*sip+.12*swallow;
           const height=9.4+6.08*sip-4.11*sip*cos(tilt),depth=8.1-3.46*sip+4.11*sip*sin(tilt);
@@ -1427,9 +1468,37 @@ function draw(ctx,skin,x,y,opt={}){
           reach(-1.3+3.5*wind-1.62*press,9.6+1.43*wind+press,8.85+wind-.75*press,.49,.37-.53*press);
           joint('dressing',tx,ty+1.52*b,tz+1.26,angle,-.25,.42-.84*press)
         }
-        if(left&&!repair&&!opt.steady&&b>.75){
+        if(left&&!repair&&k!=='bread'&&k!=='dish'&&!opt.steady&&b>.75){
           const a=t/.91,side=floor(a)%2?1:-1,r=a%1;
           joint('aidCross',side*(11.2+2.15*r),11+13*r,3.3,0,0,0,b*sin(Math.PI*r))
+        }
+      }else if(rod){
+        const hooked=opt.fishing?.phase==='hooked',reel=opt.reel||0;
+        const tug=hooked&&!opt.steady?.034*sin(time*12):0;
+        const aim=opt.fishing?ease(opt.work??1,0,.24):0;
+        const yaw=-.63+.27*aim;
+        const pitchRod=.93-.59*aim+(hooked?.29:0)+1.54*wind-.27*strike+.5*reel+tug;
+        const flex=.06+(hooked?.24+tug:0)+.14*reel+.11*strike;
+        tx=-5.2+neckX*.35-3.5*wind;
+        ty=9.9+lift+air+3.3*wind+1.6*reel;
+        tz=7.2+neckZ*.44-2.6*wind+2.1*strike-1.2*reel;
+        pitchHand=pitchRod*.54;
+        if(left){
+          // Follow the crank on the inside of the reel.
+          const reach=6*cos(pitchRod)+3.36*sin(pitchRod);
+          tx+=4.6*cos(yaw)+reach*sin(yaw);
+          ty+=6*sin(pitchRod)-3.36*cos(pitchRod);
+          tz+=reach*cos(yaw)-4.6*sin(yaw)
+        }else{
+          let a=tx,b=ty,c=tz,tilt=pitchRod;
+          for(const [part,length] of [['fishingRod',12],['rodMiddle',12],['rodEnd',11.5]]){
+            joint(part,a,b,c,angle+yaw,tilt);
+            a+=length*cos(tilt)*sin(yaw);
+            b+=length*sin(tilt);
+            c+=length*cos(tilt)*cos(yaw);
+            tilt-=flex
+          }
+          rodTip=jointPoint(opt,angle,unit,a,b,c)
         }
       }else if(terraform&&!left){
         const aim=ease(work,0,.25)*(1-ease(work,.62,1));

@@ -1,6 +1,6 @@
 // Only actions travel upstream. The host resolves movement, encounters and extraction.
 window.Coop=(g,net=Net)=>{
- const protocol=14; // Each salve jar now has an individual ID and remaining charge.
+ const protocol=20; // Both peers must apply the visitor's gym levels.
  const {own}=g,notify=(t,cue={people:null},brief)=>g.notice(t,cue,brief);
  let role=g.resumeRole||'',generation=0,party=[],pending=new Set();
  const guestSkin=id=>party[id]||Skins.presets.almond;
@@ -50,8 +50,8 @@ window.Coop=(g,net=Net)=>{
  function share(){
    if(!role||g.run)return;
    if(role==='guest'){
-     const {weapon,weaponId,learned,blueprints,spell,bookSpell,pack}=own;
-     send('ready',{protocol,skin:g.mySkin,hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),weapon,weaponId,learned,
+     const {weapon,weaponId,learned,gymLevels,blueprints,spell,bookSpell,pack}=own;
+     send('ready',{protocol,skin:g.mySkin,hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),breadBuff:World.hasBread(own),dishBuff:own.dishBuff,weapon,weaponId,learned,gymLevels,
        routes:World.routeItems.filter(id=>World.charted(own,id)),diagrams:blueprints.filter(id=>Object.hasOwn(World.diagramTargets,id)),spell,bookSpell,pack})
    }else if(g.coop){
      shareModel('owner',g.mySkin);
@@ -136,7 +136,7 @@ window.Coop=(g,net=Net)=>{
        g.reconnect=null;g.roomKey=null;g.resumeRole='';
        if(g.run&&(g.guest||local))g.settle(false,expired||local?'断线超时，已放弃行动':'联机中断，行动结束',g.run.loot);
        if(g.guest){
-         g.practice=null;g.fieldJobs.clear();g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own),own.pack);
+         g.practice=null;g.fieldJobs.clear();g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own),own);
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
        g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=g.remoteGear=g.remoteVisibility=null;g.remote=null;
@@ -167,7 +167,8 @@ window.Coop=(g,net=Net)=>{
  }
  function snapshotSupplies(){
    const {weapon,weaponId,spell,bookSpell,bag}=g.coop;
-   return {gear:weapon,weaponId,spell,bookSpell,...Object.fromEntries(World.supplies.map(k=>[k,bag[k]||0]))}
+   return {gear:weapon,weaponId,spell,bookSpell,breadBuff:World.hasBread(g.coop),dishBuff:g.coop.dishBuff??null,
+     ...Object.fromEntries(World.supplies.map(k=>[k,bag[k]||0]))}
  }
  function applySupplies(data){
    for(const k of World.supplies)if(Number.isInteger(data[k])){
@@ -181,6 +182,13 @@ window.Coop=(g,net=Net)=>{
    for(const tool of World.casters){
      const slot=World.spellSlot(tool);
      if(World.canCast(own,data[slot]))own[slot]=data[slot]
+   }
+   if(typeof data.breadBuff==='boolean'&&
+      (data.breadBuff!==World.hasBread(own)||!Cooking.sameFlavor(data.dishBuff,own.dishBuff)||
+       data.dishBuff?.quality!==own.dishBuff?.quality||data.dishBuff?.score!==own.dishBuff?.score)&&
+      (data.dishBuff===null||!data.breadBuff&&World.validDish(data.dishBuff))){
+     World.setFood(own,World.activeFood(data));
+     g.save()
    }
  }
  function applyLoadout(m,base){
@@ -216,16 +224,19 @@ window.Coop=(g,net=Net)=>{
      const blueprints=Array.isArray(m.diagrams)?m.diagrams.filter(id=>Object.hasOwn(World.diagramTargets,id)):[];
      if(Array.isArray(m.routes))blueprints.push(...World.routeItems.filter(id=>m.routes.includes(id)));
      g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned,blueprints)?m.learned:[],blueprints,bag:{}};
+     if(World.validGymLevels(g.coop,m.gymLevels))g.coop.gymLevels=m.gymLevels;
      for(const tool of World.casters){
        const slot=World.spellSlot(tool);
        g.coop[slot]=World.canCast(g.coop,m[slot])?m[slot]:'pulse'
      }
      g.coop.hasHerbalist=m.hasHerbalist===true;
+     World.setFood(g.coop,World.activeFood(m));
      g.coop.pack=Inventory.copy(m.pack);
      delete g.coop.pack.gearShared;
      g.coop.bag=Inventory.totals(g.coop.pack);
      for(const i of [...g.coop.pack.items,...Object.values(g.coop.pack.accessories||{})]){delete i.shared;delete i.personal}
      Inventory.selectWeapon(g.coop,g.coop.pack,g.coop.weapon,m.weaponId);
+     g.updateVisitorVitals(joining);
      // A valid ready packet starts the visit. Publish the island only once.
      if(joining){sync.reset();share()}
      g.dirty(true);

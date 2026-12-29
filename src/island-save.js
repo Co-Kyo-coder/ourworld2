@@ -148,6 +148,9 @@ window.IslandSave=(()=>{
    if(data.coins===undefined)data.coins=0;
    if(data.trade===undefined)data.trade=World.newTrade(data.day);
    if(data.orders===undefined)data.orders=[];
+   // Discard 7×5 cabins, including those already marked by an earlier load.
+   data.objects=data.objects.filter(o=>o.kind!=='largeCabin'||data.cabinVersion===2&&!o.compact);
+   data.cabinVersion=2;
    // Keep charted voyages and in-flight expeditions from before the lighthouse update.
    if(data.routeVersion===undefined){
      assert(Array.isArray(data.blueprints)&&Array.isArray(data.cleared));
@@ -233,6 +236,7 @@ window.IslandSave=(()=>{
      assert(k==='pulse'||World.canCast(data,k))
    }
    assert(Number.isSafeInteger(World.cents(data.coins))&&World.cents(data.coins)/100===data.coins&&World.validSkills(data.learned,data.blueprints)&&data.learned.every(k=>!World.missingSkill(data,k)));
+   if(data.gymLevels===undefined)data.gymLevels={};
    const legacyCosts=data.forgeLevels===undefined;
    if(legacyCosts)data.forgeLevels={};
    assert(data.forgeLevels&&typeof data.forgeLevels==='object'&&!Array.isArray(data.forgeLevels)&&
@@ -251,6 +255,13 @@ window.IslandSave=(()=>{
    assert(Number.isInteger(data.level)&&data.level<World.islandLevels.length&&data.minute<1440&&data.shake<=100);
    delete data.job; // Retired player class. Resident work assignments are separate.
    assert(World.isCombatTool(data.weapon));
+   Kitchen.migrate(data);
+   assert(Kitchen.valid(data));
+   assert(data.breadBuff===undefined||typeof data.breadBuff==='boolean');
+   for(const owner of [data,data.expedition?.coop]){
+     if(owner?.gymLevels!==undefined)assert(World.validGymLevels(owner,owner.gymLevels));
+     if(owner?.dishBuff!==undefined)assert(!owner.breadBuff&&World.validDish(owner.dishBuff))
+   }
    assert(Number.isSafeInteger(data.day)&&data.day>=1);
  }
  function validateTrade(data){
@@ -334,7 +345,9 @@ window.IslandSave=(()=>{
    assert(data.drops.every(d=>Number.isFinite(d?.x)&&Number.isFinite(d.z)&&
      placed({x:Math.round(d.x),z:Math.round(d.z)})&&d.manual===true&&Number.isInteger(d.y)&&d.y>=World.bottom&&d.y<=6&&
      validLoot(d.loot)&&Object.keys(d.loot).length===1&&Object.entries(d.loot).every(([k,n])=>n>0&&n<=Inventory.spec[k]?.max&&
-       Inventory.validQuality(k,d.quality)&&Inventory.validCondition({k,quality:d.quality,durability:d.durability})&&
+       Inventory.validQuality(k,d.quality)&&Inventory.validPreparation(k,d)&&Inventory.validCatch(k,d)&&
+       Inventory.validCondition({k,quality:d.quality,durability:d.durability})&&
+       (k==='dish'?World.validDish(d.dish):d.dish===undefined)&&
         (!World.isAccessory(k)||Inventory.validAccessory({k,n,quality:d.quality,affixes:d.affixes}))&&
        (Inventory.spec[k].packType?d.packKey===k&&d.grid?.packType===Inventory.spec[k].packType&&Inventory.valid(d.grid,null,true):!d.packKey))));
    for(const d of data.drops){

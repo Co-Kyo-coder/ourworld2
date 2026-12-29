@@ -233,5 +233,8 @@ window.Reefs=(()=>{
     }
     target.restore()
   }
-  return {draw,shadows}
+  function occupies(w,x,z){
+    return layouts.get(w)?.rocks.some(r=>r.alpha>.2&&(r.x-x)**2+(r.z-z)**2<.24)
+  }
+  return {draw,shadows,occupies}
 })();

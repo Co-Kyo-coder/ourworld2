@@ -136,7 +136,7 @@ window.Lighting=(()=>{
  }
  // Orthographic shadow map shared by the ground, trees and actors. Work
  // in the sun's projection, so a camera turn needs no new caster geometry.
- function sunlight(w,region,objects,cut){
+ function sunlight(w,region,objects,cut,propLift){
    const N=Iso.shadowScale,snow=w.theme==='snow';
    let sun;
    const {cells,topCount,walls}=region;
@@ -176,7 +176,7 @@ window.Lighting=(()=>{
      }else if(landmark){
        cast(landmark,x,z,y)
      }else if(w.home&&Object.hasOwn(World.recipes,k)){
-       cast(Buildings.homeModel(k,w.turnOf(o),o.open),x,z,y)
+       cast(Buildings.homeModel(k,w.turnOf(o),o.open),x,z,y+propLift(k,x,z))
      }else if(k==='lamp'&&o.roadside){
        cast(o.broken?'prop:'+o.broken+':'+o.turn:snow?'prop:snowLamp':'prop:quayLamp',x,z,y)
      }else if(o.site||World.size[k]&&k!=='ore'&&k!=='dock'){
@@ -302,7 +302,7 @@ window.Lighting=(()=>{
        cache.yaw=o.yaw;
        const {img,ctx}=cache;
        new Uint32Array(img.data.buffer).set(m.pixels);
-       expose(img.data,img.width,m.elevation,m.ox,m.oy,o.x,o.z,o.y||0,true);
+       expose(img.data,img.width,m.elevation,m.ox,m.oy,o.x,o.z,(o.y||0)+propLift(o.kind,o.x,o.z),true);
        ctx.putImageData(img,0,0);cache.model=m;cache.angle=angle;cache.sun=sun
      }
      const a=ctx.globalAlpha;

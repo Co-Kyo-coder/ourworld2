@@ -23,6 +23,8 @@ window.Inventory=(()=>{
  item('magicCrystal',1,1,12,100,'rare');
  for(const k of World.scrolls)item(k,1,1,5,40,'rare');
  for(const k of World.potions)item(k,1,1,5,180,'aid');
+ item('bread',1,1,8,180,'food');
+ item('dish',1,1,1,250,'food').quality=0;
  for(const k of World.arrowOrder)if(k!=='blastArrow')item(k,1,1,36,World.arrows[k]===4?25:35,'supply');
  for(const k of World.diagrams)item(k,1,1,5,40,'rare');
  for(const k of World.accessoryPlans)spec[k].quality=World.accessories[World.diagramTargets[k]].boss?4:3;
@@ -34,6 +36,10 @@ window.Inventory=(()=>{
  item('snakeGrass',1,1,15,40,'nature');
  item('cottonSeed',1,1,20,10,'nature');
  item('cotton',1,1,20,50,'material');
+ item('wheatSeed',1,1,20,10,'nature');
+ item('cabbageSeed',1,1,20,10,'nature');
+ item('wheat',1,1,20,100,'nature');
+ item('flour',1,1,20,100,'material');
  item('wireSeed',1,1,20,10,'nature');
  item('softWire',1,1,15,50,'nature');
  item('fiber',1,1,15,100,'material');
@@ -113,6 +119,10 @@ window.Inventory=(()=>{
    snakeGrass:'细长的叶尖像分叉的蛇信。可在炼药桌研究和调配剧毒药水。',
    cottonSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份棉花和 1 颗种子。',
    cotton:'从棉桃里摘出的白絮，铁匠用它给铁甲、精钢甲和头盔做内衬。',
+   wheatSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份小麦和 1 颗种子。',
+   cabbageSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份白菜和 1 颗种子。',
+   wheat:'一束晒干的金黄麦穗，饱满的麦粒带着淡淡的谷香。',
+   flour:'用磨盘将小麦磨成的细粉。',
    poisonPotion:'可在铁匠铺研究和制作淬毒飞刀、淬毒铁箭和淬毒石箭。饮用后自己'+World.poisonText,
    poisonKnife:'每次投出消耗 1 把。再次命中会刷新中毒时间，毒伤不叠加。',
    poisonStoneArrow:'弓弩通用，物理伤害 +4。命中使目标中毒，再次命中刷新时间。',
@@ -125,6 +135,8 @@ window.Inventory=(()=>{
    sulfurSeed:'有「草药商」效果的普通贸易站有机会出售。每株收获 2 份硝磺，收割后不返还种子。',
    sulfur:'从硝磺草中采得的黄色粉末，可在枪械厂研究和制作火药。',
    powder:'枪械厂制作弹丸和霰弹的原料。',
+   bread:'花 2 秒吃完后，体力上限增加 '+World.breadBonus+' 点，持续到死亡，效果不叠加。也可以切片，或再次送入烤箱烤干，碾成面包糠。',
+   dish:'吃完后获得料理效果，持续到死亡。新料理会替换原有效果。',
    med:'每罐有 '+World.salve.capacity+' 点药量。涂抹时逐渐恢复生命，可随时停手，剩下的留着下次用。',
    elixir:'带着白萝卜甜味的药水。饮用时在 4 秒内逐渐恢复 80 点生命。',
    vigor:'饮用时在 3 秒内逐渐回满体力。',
@@ -193,6 +205,74 @@ window.Inventory=(()=>{
  }
  for(const k of Object.keys(World.forgedGear))descriptions[k]=World.skills[k].effect;
  for(const k of World.collectibles)descriptions[k]+='可摆放或出售。';
+ for(const [k,v] of Object.entries(World.foodGoods)){
+   item(k,1,1,20,v.g,'material').quality=0;
+   descriptions[k]=v.text
+ }
+ for(const [k,f] of Object.entries(window.Fish?.species||{})){
+   item(k,1,1,1,f.light,'fish').quality=f.quality;
+   const meals=window.Cooking?.next(k).map(Cooking.label)||[];
+   descriptions[k]=f.text+(meals.length?'可做'+meals.join('、')+'。':'')+'可在普通贸易站按大小出售。'
+ }
+ const isFish=k=>spec[k]?.group==='fish';
+ const validCatch=(k,i)=>isFish(k)?Fish.valid(k,i):i?.mm===undefined&&i?.g===undefined;
+ // A specific copy is tracked across both players' packs during expeditions.
+ const uniqueItem=k=>spec[k].maxDurability||World.isAccessory(k)||k==='dish'||isFish(k);
+ const prepared={
+   wetFlour:[180,'清水刚渗入面粉，放到砧板台上推揉成团。'],
+   eggFlour:[160,'蛋液裹着面粉，在砧板台上揉成金黄的鸡蛋面团。'],
+   dough:[180,'揉好的面团，可以直接烘烤、擀成面饼或用菜刀切成面剂子。'],
+   eggDough:[160,'带着蛋香的面团，可以烤面包、擀成鸡蛋面饼或切成面剂子。'],
+   doughPortions:[170,'切成小块的面团。直接烤成小面包，或用擀面杖擀成圆圆的小面饼。'],
+   smallSheet:[170,'擀圆的饺子皮。任选一种或两种糜做馅，捏紧两边包成生水饺。'],
+   cabbageSlices:[250,'切好的白菜丝，和面条一起下锅，还可以加生猪肉片。'],
+   doughSheet:[180,'整团擀开的面饼。取一两种糜包成生包子，也可以切面条、做夹心面包或苹果派。'],
+   eggSheet:[160,'整团擀开的鸡蛋面饼。取一两种糜包成生包子，也可以切面条、做夹心面包或苹果派。'],
+   appleSlices:[150,'带着红果皮的苹果片，可以包进派皮、拌入蜂蜜熬酱，或铺在布丁糊、猪排上。'],
+   porkSlices:[260,'从猪排上切下的生肉片，和番茄片或白菜丝、生面条一起下锅煮。'],
+   tunaSteaks:[320,'切好的金枪鱼排，放进烤箱烤到表面焦香。'],
+   squidRings:[180,'可以直接烤，或配对虾和番茄片做海鲜煲。要油炸，先在砧板台用面粉和面包糠裹好。'],
+   codFillets:[260,'在砧板台裹粉后再下锅油炸。裹粉时可以加一份面包糠，炸出的外皮更酥脆。'],
+   flouredCod:[280,'裹了薄薄一层面粉的鳕鱼排。与食用油一起放进煮锅油炸。'],
+   breadedCod:[310,'鳕鱼排外裹着面包糠。与食用油一起放入煮锅，炸到金黄酥脆。'],
+   breadedSquid:[220,'裹好面粉和面包糠的鱿鱼圈。与食用油一起放进煮锅油炸。'],
+   dryBread:[140,'烤到水分散尽的面包，在砧板台上用擀面杖碾碎就能得到面包糠。'],
+   breadCrumbs:[140,'烤干面包碾出的碎屑，在砧板台裹到鱼排或鱿鱼圈上。炸鱿鱼圈必需，炸鳕鱼排可选。品质越高，料理评分加成越多。'],
+   applePorkPrep:[410,'铺好苹果片的生猪排，放进烤箱一起烤熟。'],
+   appleMash:[250,'拌入蜂蜜的苹果泥，放进煮锅熬成苹果酱。'],
+   applePuddingMix:[590,'吸饱蛋奶液的面包上铺了一层苹果片，送进烤箱就能做成苹果面包布丁。'],
+   rawApplePie:[320,'派皮裹着新鲜苹果片，放进烤箱烤熟。'],
+   butterDough:[260,'面饼裹住了黄油，放进烤箱就能烤出黄油面包。'],
+   cutNoodles:[170,'刚切好的面条，可以直接下锅煮，也可以加入番茄片一起煮。'],
+   wideStrips:[170,'宽切的面带，单独煮成手切宽面，搭配番茄片可以做番茄面。'],
+   fineStrips:[170,'纤细的生面条，单独煮成手切细面，也适合配番茄片下锅。'],
+   tomatoSlices:[150,'鲜红多汁的番茄片，可以拌沙拉、调汤底，或和生面条一起煮。'],
+   breadSlices:[180,'切好的面包片，可以抹果酱、夹沙拉或烤猪排，搭配炸鳕鱼排做汉堡，也可以烤干碾成面包糠。'],
+   cheeseDough:[270,'面团里包着奶酪，送进烤箱烤到表皮金黄。'],
+   cheeseSlice:[360,'面包片抹上了黄油和奶酪，放进烤箱焗香。'],
+   puddingMix:[440,'面包片吸饱了牛奶和蛋液，可以直接烤，也可以先在砧板台铺上苹果片。'],
+   strawberryMash:[180,'拌入蜂蜜的草莓果泥，下锅熬成草莓酱。'],
+   blueberryMash:[180,'拌入蜂蜜的蓝莓果泥，下锅熬成蓝莓酱。'],
+   tomatoBase:[430,'番茄片拌入牛奶和黄油，煮开后就是番茄浓汤。']
+ };
+ for(const {source,mince,name} of window.Cooking?.fillings||[]){
+   const grams={porkChop:260,tomato:150,cabbage:250,goldenTuna:320,cod:260,squid:180}[source];
+   prepared[mince]=[grams,'剁细的'+name+'。配整张面饼包包子，配小面饼包水饺，可再搭配另一种糜。']
+ }
+ for(const {variants} of Object.values(window.Cooking?.presets||{})){
+   for(const {minces,raw} of variants){
+     const bun=Cooking.isRawBun(raw),sheet=bun?'doughSheet':'smallSheet';
+     const grams=minces.reduce((sum,k)=>sum+prepared[k][0],prepared[sheet][0]);
+     const filling=minces.map(k=>World.db[k]).join('和');
+     prepared[raw]=[grams,bun?'整张面皮包入'+filling+'，放进烤箱烤至金黄。':
+       '小面饼包入'+filling+'，放进灶台上的煮锅煮熟。']
+   }
+ }
+ for(const k of Object.keys(window.Cooking?.intermediates||{})){
+   const [g,text]=prepared[k];
+   item(k,1,1,20,g,'material').quality=0;
+   descriptions[k]=text
+ }
  for(const [k,v] of Object.entries(World.fieldGoods)){
    const def=item(k,1,1,v.maxDurability?1:v.auto?36:5,v.g,v.auto?'supply':'aid');
    def.quality=v.rank;
@@ -211,7 +291,7 @@ window.Inventory=(()=>{
    {name:'专属',color:'#ff555c',wait:.98,glow:.8,chance:0,damage:0,life:0}
  ];
  const tiers=[
-   'wood stone ironOre charcoal block seed spore snakeSeed snakeGrass cottonSeed cotton herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
+   'wood stone ironOre charcoal block seed spore snakeSeed snakeGrass cottonSeed cotton wheatSeed wheat cabbageSeed flour bread herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
    'poisonPotion poisonStoneArrow fang carapace bearing sealRing hawser iron wire wireSeed softWire fiber sulfurSeed sulfur powder med ironArrow shell book elixir trailPack',
    'poisonIronArrow optic steel collector core brassKey pass lens castingCore magicCrystal castingUnit vigor manaPotion stoneSkin blastPlan surveyPack',
    'wolfBell conch blueprint '+World.scrolls.join(' ')+' wildCrossbowPlan longbowPlan fanbowPlan shellPlan rapierPlan daggerPlan spearPlan glaivePlan tridentPlan halberdPlan maulPlan macePlan greataxePlan anchorPlan',
@@ -235,8 +315,27 @@ window.Inventory=(()=>{
  // Accessories have grades too, but are forged with their own affixes.
  const rolledEquipment=k=>World.weapons.includes(k)||!!gearSlot(k);
  const graded=k=>!!(spec[k]?.stage||spec[k]?.slot);
- const validQuality=(k,q)=>q===undefined||graded(k)&&
-   (World.exclusiveWeapon(k)?q===red:Number.isInteger(q)&&q>=0&&q<=gold);
+ const preparedFood=k=>Object.hasOwn(prepared,k);
+ const validQuality=(k,q)=>q===undefined||(preparedFood(k)?[0,1,2].includes(q):graded(k)&&
+   (World.exclusiveWeapon(k)?q===red:Number.isInteger(q)&&q>=0&&q<=gold));
+ const validSheet=(k,i)=>i?.thickness===undefined||
+   window.Cooking?.hasCrust(k)&&[1,2,3].includes(i.thickness)&&validQuality(k,i.quality);
+ // These values describe separate steps. Omitted water is the standard
+ // amount, and ordinary breadcrumbs need no extra field on the stack.
+ const hasPreparation=i=>i?.thickness!==undefined||i?.crumbQuality!==undefined||i?.waterLevel!==undefined;
+ const validPreparation=(k,i)=>validSheet(k,i)&&
+   (i?.crumbQuality===undefined||window.Cooking?.isBreaded(k)&&[1,2].includes(i.crumbQuality))&&
+   (i?.waterLevel===undefined||window.Cooking?.holdsWater(k)&&Number.isInteger(i.waterLevel)&&i.waterLevel>=1&&i.waterLevel<=200)&&
+   (!preparedFood(k)||validQuality(k,typeof i==='number'?i:i?.quality));
+ function preparation(i){
+   const fields={};
+   if(i?.thickness)fields.thickness=i.thickness;
+   if(i?.crumbQuality)fields.crumbQuality=i.crumbQuality;
+   if(i?.waterLevel&&i.waterLevel!==100)fields.waterLevel=i.waterLevel;
+   return fields
+ }
+ const samePreparation=(a,b)=>a?.thickness===b?.thickness&&a?.crumbQuality===b?.crumbQuality&&
+   (a?.waterLevel??100)===(b?.waterLevel??100);
  // Signed, final values travel with the item. The star marks which line was
  // doubled, even if its magnitude is also a valid unboosted value.
  const accessorySlots=['acc1','acc2','acc3','acc4','acc5','acc6'];
@@ -258,7 +357,7 @@ window.Inventory=(()=>{
    return {k,n:1,quality,affixes}
  }
  function validAccessory(i){
-   if(!i||typeof i.k!=='string'||!World.isAccessory(i.k)||i.n!==1||i.durability!==undefined||
+   if(!i||typeof i.k!=='string'||!World.isAccessory(i.k)||i.n!==1||i.durability!==undefined||hasPreparation(i)||
       !Number.isInteger(i.quality)||!validQuality(i.k,i.quality)||!Array.isArray(i.affixes)||
       i.affixes.length!==affixCount[i.quality])return false;
    const seen=new Set();
@@ -276,15 +375,31 @@ window.Inventory=(()=>{
  }
  const copyAffixes=i=>i.affixes.map(line=>({...line}));
  const validSource=(k,q)=>typeof q==='number'?validQuality(k,q):q?.k===k&&validAccessory(q);
- const rank=(k,i)=>graded(k)?(World.exclusiveWeapon(k)?red:i?.quality??spec[k].quality??0):spec[k]?.quality;
+ const rank=(k,i)=>k==='dish'?i?.dish?.quality??0:preparedFood(k)&&window.Cooking?.isSheet(k)?0:
+   graded(k)||preparedFood(k)?(World.exclusiveWeapon(k)?red:i?.quality??spec[k].quality??0):spec[k]?.quality;
+ const itemSource=i=>World.isAccessory(i.k)||i.k==='dish'||isFish(i.k)||hasPreparation(i)?i:rank(i.k,i);
  const quality=(k,i)=>qualities[rank(k,i)];
  function qualityLabel(k,i){
    const stage=spec[k]?.stage,name=quality(k,i)?.name;
    if(spec[k]?.slot&&!i)return '随机品质';
    return stage?'第 '+stage+' 阶段 · '+(i||World.exclusiveWeapon(k)?name:'随机品质'):name||''
  }
- const sameStack=(a,b)=>a.k===b.k&&rank(a.k,a)===rank(b.k,b);
- const stackKey=i=>World.isKnife(i.k)?i.k+':'+rank(i.k,i):i.k;
+ // Ignore obsolete rolling grades. A filled pastry still retains the
+ // preparation of its filling separately from its wrapper thickness.
+ const sameStack=(a,b)=>a.k===b.k&&samePreparation(a,b)&&rank(a.k,a)===rank(b.k,b);
+ function stackKey(i){
+   if(!World.isKnife(i.k)&&!preparedFood(i.k))return i.k;
+   let key=i.k+':'+rank(i.k,i);
+   if(i.thickness)key+=':'+i.thickness;
+   if(i.crumbQuality)key+=':c'+i.crumbQuality;
+   if(i.waterLevel&&i.waterLevel!==100)key+=':w'+i.waterLevel;
+   return key
+ }
+ const stackInfo=(k,q)=>({k,quality:typeof q==='number'?q:q?.quality,...preparation(q)});
+ const stackError=(a,b)=>a.thickness!==b.thickness?'不同厚度无法堆叠':
+   a.crumbQuality!==b.crumbQuality?'面包糠品质不同，无法堆叠':
+   (a.waterLevel??100)!==(b.waterLevel??100)?'用水量不同，无法堆叠':
+   preparedFood(a.k)?'加工状态不同，无法堆叠':'不同品质无法堆叠';
  const maxLife=i=>{
    const max=spec[i?.k]?.maxDurability;
    return max&&Math.round(max*(100+(graded(i.k)?quality(i.k,i).life:0))/100)
@@ -312,13 +427,20 @@ window.Inventory=(()=>{
    return {rate,amount,cost,duration:2+.06*cost}
  }
  function initCondition(i,q=rank(i.k,i)){
-   if(World.isAccessory(i.k)){
+   if(preparedFood(i.k)&&q&&typeof q==='object'){
+     Object.assign(i,preparation(q));q=q.quality
+   }
+   if(i.waterLevel===100)delete i.waterLevel;
+   if(preparedFood(i.k)&&window.Cooking?.isSheet(i.k))delete i.quality;
+   else if(i.k==='dish')i.dish??=copyDish(q.dish);
+   else if(isFish(i.k)){i.mm??=q.mm;i.g??=q.g}
+   else if(World.isAccessory(i.k)){
      if(!i.affixes){
        const source=typeof q==='number'?rollAccessory(i.k,q):q;
        i.quality=source.quality;i.affixes=copyAffixes(source)
      }
    }else if(World.exclusiveWeapon(i.k))i.quality=red;
-   else if(graded(i.k))i.quality??=q;
+   else if(graded(i.k)||preparedFood(i.k)&&q)i.quality??=q;
    if(spec[i.k].maxDurability)i.durability??=maxLife(i);
    return i
  }
@@ -375,8 +497,8 @@ window.Inventory=(()=>{
    i.durability>=(gearSlot(i.k)?0:1)&&i.durability<=maxLife(i);
  const home=['pick','hoe','water','hammer','carry'];
  const keys={belt:['5','6','7','8','X'],raidBelt:['1','2','3','4'],raidExtra:['5','6','7','8','9','0','X','Z']};
- const expandedKeys=['5','6','7','8','9','X'];
- const keysFor=(s,group)=>group==='belt'&&World.knows(s,'terraform')?expandedKeys:keys[group];
+ const expandedKeys={6:['5','6','7','8','9','X'],7:['5','6','7','8','9','0','X']};
+ const keysFor=(s,group)=>group==='belt'&&expandedKeys[s.belt?.length]||keys[group];
  const homeKey=(s,tool)=>keysFor(s,'belt')[(s.belt||home).indexOf(tool)];
  function raidSlots(s){
    const assigned=new Set();
@@ -399,14 +521,15 @@ window.Inventory=(()=>{
    s.raidExtra=read('raidExtra',['saber','maul','spear','staff','elixir','vigor','stoneSkin','manaPotion']);
    if(legacy&&s.weapon==='sword'&&!s.raidBelt.some(Boolean)&&!s.raidExtra.some(Boolean))s.weapon='unarmed';
    if(s.raidCopies){
-     const selected=Object.entries(s.raidCopies).filter(([k,id])=>assigned.has(k)&&(graded(k)||k==='med'||World.fieldGoods[k]?.repairSlot)&&Number.isSafeInteger(id)&&id>0);
+     const selected=Object.entries(s.raidCopies).filter(([k,id])=>assigned.has(k)&&(graded(k)||k==='med'||k==='dish'||World.fieldGoods[k]?.repairSlot)&&Number.isSafeInteger(id)&&id>0);
      s.raidCopies=Object.fromEntries(selected)
    }
    s.raidBeltVersion=1;
    delete s.raidAuto
  }
  const empty=(type='canvas')=>({type,next:1,items:[],gear:{}});
- const copyItem=i=>i.affixes?{...i,affixes:copyAffixes(i)}:{...i};
+ const copyDish=d=>d.spices?{...d,spices:d.spices.slice()}:{...d};
+ const copyItem=i=>i.dish?{...i,dish:copyDish(i.dish)}:i.affixes?{...i,affixes:copyAffixes(i)}:{...i};
  function copy(p){
    const next={...p,gear:{...p.gear},items:p.items.map(copyItem)};
    if(p.gearQuality)next.gearQuality={...p.gearQuality};
@@ -422,11 +545,12 @@ window.Inventory=(()=>{
  const area=(p,small)=>p.type==='box'?(p.nearbyRows?{w:box.w,h:p.nearbyRows}:p.warehouse?warehouse:packs[p.packType]||box):small?pocket:packs[p.type];
  const gearMass=p=>Object.values(p.gear||{}).reduce((n,k)=>n+spec[k].g,0)+
    Object.values(p.accessories||{}).reduce((n,i)=>n+spec[i.k].g,0);
- const mass=i=>i.n*spec[i.k].g;
+ const unitMass=(k,i)=>isFish(k)?i.g:spec[k].g;
+ const mass=i=>i.n*unitMass(i.k,i);
  const grams=p=>p.items.reduce((n,i)=>n+mass(i),gearMass(p));
  // Only weight physically inside the equipped bag receives its reduction.
- const unitLoad=(p,k,small)=>spec[k].g*(small?100:100-(packs[p.type]?.relief||0));
- const load=p=>p.items.reduce((n,i)=>n+i.n*unitLoad(p,i.k,i.pocket),gearMass(p)*100)/100;
+ const unitLoad=(p,k,small,i)=>unitMass(k,i)*(small?100:100-(packs[p.type]?.relief||0));
+ const load=p=>p.items.reduce((n,i)=>n+i.n*unitLoad(p,i.k,i.pocket,i),gearMass(p)*100)/100;
  const capacity=p=>limit+World.bonus(p,'load');
  const defenseBonus=[0,0,1,1,2];
  const pieceDefense=i=>gearSlot(i?.k)?spec[i.k].defense+defenseBonus[rank(i.k,i)]:0;
@@ -484,7 +608,8 @@ window.Inventory=(()=>{
      if(!i||typeof i.k!=='string'||!validAmount(i.k,i.n)||!Number.isSafeInteger(i.id)||i.id<1||i.id>=p.next||seen.has(i.id)||
         typeof i.rot!=='boolean'||
         (i.pocket!==undefined&&typeof i.pocket!=='boolean')||(container&&i.pocket))return false;
-     if(!validQuality(i.k,i.quality))return false;
+     if(!validQuality(i.k,i.quality)||!validPreparation(i.k,i)||!validCatch(i.k,i))return false;
+     if(i.k==='dish'?!World.validDish(i.dish):i.dish!==undefined)return false;
      if(World.isAccessory(i.k)?!validAccessory(i):i.affixes!==undefined)return false;
      if(!validCondition(i))return false;
      // Only equipped packs and ground drops have an inventory.
@@ -552,21 +677,25 @@ window.Inventory=(()=>{
    if(!validAmount(k,n))return {error:'物品无效'};
    const p=copy(pack),box=p.type==='box',source=p.items.find(i=>i.id===sourceId);
    if(sourceId!=null&&(!source||source.k!==k||source.n<n||box))return {error:'物品已变化'};
-   if(source)q=rank(k,source)??0;
+   if(source)q=itemSource(source)??0;
+   if(!validPreparation(k,q))return {error:'食材加工数据无效'};
+   if(!validCatch(k,q))return {error:'鱼获数据无效'};
+   if(k==='dish'&&!World.validDish(q?.dish))return {error:'料理数据无效'};
    if(gearSlot(k)&&!validQuality(k,q))return {error:'防具品质无效'};
    if(World.isAccessory(k)&&!validSource(k,q))return {error:'饰品属性无效'};
    const zones=source?[!source.pocket]:box?[false]:[false,true];
-   const origin=source?unitLoad(p,k,source.pocket):0;
+   const origin=source?unitLoad(p,k,source.pocket,q):0;
    let free=box?Infinity:Math.round((capacity(p)-load(p))*100),left=n,heavy=false,target;
    function fill(i){
-     const cost=unitLoad(p,k,i.pocket)-origin;
+     const cost=unitLoad(p,k,i.pocket,q)-origin;
      const room=Math.min(left,spec[k].max-i.n);
      const amount=cost>0?Math.min(room,Math.floor(free/cost)):room;
      if(amount<room)heavy=true;
      if(amount>0)target=i;
      i.n+=amount;left-=amount;free-=amount*cost
    }
-   for(const i of p.items)if(sameStack(i,{k,quality:q})&&zones.includes(!!i.pocket))fill(i);
+   const profile=stackInfo(k,q);
+   for(const i of p.items)if(sameStack(i,profile)&&zones.includes(!!i.pocket))fill(i);
    for(const small of zones){
      if(!left||stackOnly)break;
      const i={k,n:0,rot:false};
@@ -592,15 +721,19 @@ window.Inventory=(()=>{
      const {max}=spec[k];
      // Stackable knives share one roll. Durable weapons each roll separately.
      const roll=graded(k)&&typeof q==='function'?q:null;
-     const grade=roll&&max>1?roll():typeof q==='number'?q:0;
-     for(const i of p.items)if(sameStack(i,{k,quality:grade})&&i.n<max){
+     if(!validPreparation(k,q))return {error:'食材加工数据无效'};
+     if(!validCatch(k,q))return {error:'鱼获数据无效'};
+     const grade=roll&&max>1?roll():typeof q==='number'||preparedFood(k)&&typeof q==='object'?q:0;
+     const profile=stackInfo(k,grade);
+     for(const i of p.items)if(sameStack(i,profile)&&i.n<max){
        const take=Math.min(n,max-i.n);i.n+=take;n-=take;
        if(!n)break
      }
      while(n>0){
        const i={id:p.next++,k,n:Math.min(n,max),rot:false};
        if(!slot(p,i)&&(p.type==='box'||!slot(p,i,true)))return {error:'连续空格不足'};
-       const source=roll&&max===1?roll():World.isAccessory(k)?q:grade;
+       const source=roll&&max===1?roll():World.isAccessory(k)||k==='dish'||isFish(k)?q:grade;
+       if(k==='dish'&&!World.validDish(source?.dish))return {error:'料理数据无效'};
        if(gearSlot(k)&&!validQuality(k,source))return {error:'防具品质无效'};
        if(World.isAccessory(k)&&!validSource(k,source))return {error:'饰品属性无效'};
        p.items.push(initCondition(i,source));n-=i.n
@@ -612,6 +745,9 @@ window.Inventory=(()=>{
    if(!validAmount(k,n)||typeof rot!=='boolean'||
       typeof small!=='boolean'||small&&pack.type==='box')return {error:'物品无效'};
    const p=copy(pack),i={id:p.next++,k,n,x,y,rot,pocket:small};
+   if(!validPreparation(k,q))return {error:'食材加工数据无效'};
+   if(!validCatch(k,q))return {error:'鱼获数据无效'};
+   if(k==='dish'&&!World.validDish(q?.dish))return {error:'料理数据无效'};
    if(gearSlot(k)&&!validQuality(k,q))return {error:'防具品质无效'};
    if(World.isAccessory(k)&&!validSource(k,q))return {error:'饰品属性无效'};
    if(!fits(p,i))return {error:'这里放不下'};
@@ -627,9 +763,11 @@ window.Inventory=(()=>{
  function receive(pack,{k,n,x,y,rot,pocket:small=false},q=0){
    if(!validAmount(k,n)||
       !Number.isInteger(x)||!Number.isInteger(y)||typeof rot!=='boolean')return {error:'物品无效'};
+   if(!validPreparation(k,q))return {error:'食材加工数据无效'};
    const hit=at(pack,x,y,small);
    if(!hit)return place(pack,k,n,x,y,rot,small,q);
-   if(hit.k===k&&!sameStack(hit,{k,quality:q}))return {error:'不同品质无法堆叠'};
+   const profile=stackInfo(k,q);
+   if(hit.k===k&&!sameStack(hit,profile))return {error:stackError(hit,profile)};
    if(hit.k!==k||spec[k].max===1)return {error:'格子已占用'};
    const amount=Math.min(n,spec[k].max-hit.n);
    if(!amount)return {error:'该组已满'};
@@ -670,7 +808,7 @@ window.Inventory=(()=>{
      }
    }
    if(dest&&dest.k===i.k&&spec[i.k].max>1){
-     if(!sameStack(dest,i))return {error:'不同品质无法堆叠'};
+     if(!sameStack(dest,i))return {error:stackError(dest,i)};
      const d=Math.min(n,spec[i.k].max-dest.n);
      if(!d)return {error:'该组已满'};
      dest.n+=d;take(p,i.k,d,id);
@@ -715,7 +853,7 @@ window.Inventory=(()=>{
      const rest=copy(from);take(rest,i.k,1,i.id);
      return {...result,n:1,rest}
    }
-   const source=World.isAccessory(i.k)?i:rank(i.k,i);
+   const source=itemSource(i);
    const result=op.quick?quickInsert(to,i.k,op.n,undefined,op.stackOnly,source):receive(to,op,source);
    if(!result.pack)return result;
    // Only copy wear from the source item. Neither client-supplied wear nor
@@ -864,15 +1002,13 @@ window.Inventory=(()=>{
  function prepareBelt(s){
    // Upgrade the old default once. Custom belts only lose the retired seed slot.
    const previous=Array.isArray(s.belt)?s.belt:[];
-   const tools=previous.filter(k=>home.includes(k));
+   const unlocked=['terraform','fishingRod'].filter(k=>World.knows(s,k));
+   const tools=previous.filter(k=>home.includes(k)||unlocked.includes(k));
    const oldDefault=previous.join(',')==='pick,hoe,hammer,seed,water,carry';
-   const valid=!oldDefault&&tools.length===home.length&&home.every(k=>tools.includes(k));
+   const valid=!oldDefault&&new Set(tools).size===tools.length&&home.every(k=>tools.includes(k));
    s.belt=valid?tools:[...home];
-   if(World.knows(s,'terraform')){
-     // A new unlock uses 9 and leaves the existing X binding alone.
-     const saved=valid&&previous.length===expandedKeys.length?previous.indexOf('terraform'):-1;
-     s.belt.splice(saved<0?4:saved,0,'terraform')
-   }
+   // Insert new tools on 9 then 0, preserving all bindings including X.
+   for(const k of unlocked)if(!s.belt.includes(k))s.belt.splice(-1,0,k)
  }
  function prepare(s){
    prepareBelt(s);
@@ -880,6 +1016,9 @@ window.Inventory=(()=>{
    const first=!s.pack;
    if(first&&!s.bag.sword)s.bag.sword=1;
    if(!valid(s.pack,s.bag)){
+     if(Object.keys(s.bag).some(k=>s.bag[k]&&isFish(k))||s.pack?.items?.some(i=>isFish(i?.k)||!validCatch(i?.k,i)))throw Error('鱼获存档无效');
+     if(s.pack?.items?.some(i=>hasPreparation(i)||!validPreparation(i?.k,i)))throw Error('食材加工存档无效');
+     if(s.bag.dish||s.pack?.items?.some(i=>i?.dish!==undefined||i?.k==='dish'))throw Error('料理存档无效');
      if(s.pack?.accessories||s.pack?.items?.some(i=>World.isAccessory(i?.k)))throw Error('饰品存档无效');
      s.pack=empty();
      if(first){
@@ -910,7 +1049,8 @@ window.Inventory=(()=>{
    selectWeapon(s,s.pack,s.weapon,s.weaponId);
    return s
  }
- return {accessorySlots,accessorySlot,affixCount,corrosionChance,rollAccessory,validAccessory,capacity,
-   graded,rolledEquipment,pieceDefense,gearLife,setGearLife,gearItem,validCondition,legacyStacks,unpackSupply,
+ return {accessorySlots,accessorySlot,affixCount,corrosionChance,rollAccessory,validAccessory,capacity,isFish,validCatch,uniqueItem,itemSource,
+   graded,preparedFood,rolledEquipment,pieceDefense,gearLife,setGearLife,gearItem,validCondition,validSheet,
+   hasPreparation,validPreparation,preparation,samePreparation,legacyStacks,unpackSupply,
    packs,pocket,box,warehouse,storeGrid,nearbyGrid,spec,qualities,gold,red,qualityChances,quality,qualityLabel,rank,validQuality,rollQuality,damageBonus,maxLife,sameStack,stackKey,durability,repairPlan,equipped,selectWeapon,depositError,depositItems,canStack,gearSlots,gearSlot,limit,home,homeKey,keys,keysFor,prepareBelt,empty,copy,shape,area,mass,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,bagGrid,swapBag,collectBag,wear,prepare};
 })();

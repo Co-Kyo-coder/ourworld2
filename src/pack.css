@@ -22,6 +22,7 @@
  box-shadow:inset 0 -3px var(--edge)
 }
 .pack-item[data-quality="0"]{--edge:#859eaf88;background:linear-gradient(to top,#345166,#153849)}
+.pack-item[data-prepared]{background:linear-gradient(to top,#30525b,#153849);box-shadow:inset 0 -3px #648e9288}
 .packing .picked[data-quality]{outline:2px solid #ffedab;outline-offset:-2px;filter:brightness(1.26);z-index:1}
 .pack-item.picked[data-quality]::after{content:"";position:absolute;inset:3px;border:1px solid #ffe69793;pointer-events:none}
 .pack-item img,.pack-shadow img{position:absolute;width:85%;height:85%;object-fit:contain;max-width:103px;max-height:100px;pointer-events:none;filter:drop-shadow(0px 3px #10243770)}
@@ -215,6 +216,7 @@
 .belt .bar-raid{flex:4}
 .belt .bar-home{flex:5}
 .belt .bar-home:has([data-belt="9"]){flex:6}
+.belt .bar-home:has([data-belt="0"]){flex:7}
 .belt .bar-raid b{color:#c8fffa}
 .belt button:hover img,.belt .swap img{translate:0 -6%}
 .belt .swap{outline:2px solid var(--honey)}
@@ -403,8 +405,8 @@
  mask-image:radial-gradient(closest-side,transparent calc(100% - 3px),black calc(100% - 2px))
 }
 .last-find{min-height:1.55em;line-height:1.4;text-align:center;font-size:14px;font-weight:700;letter-spacing:.03em}
-.loot-current[data-quality]{display:flex;gap:10px;align-items:center;flex:1 1 auto;min-width:0}
-.loot-current[data-quality]>div{min-width:0}
+.loot-current:is([data-quality],[data-prepared]){display:flex;gap:10px;align-items:center;flex:1 1 auto;min-width:0}
+.loot-current:is([data-quality],[data-prepared])>div{min-width:0}
 .loot-current[data-quality] strong,.loot-current .weapon-grade{color:var(--tint)}
 .item-model{image-rendering:pixelated;width:78px;aspect-ratio:1;flex:none;
  background:radial-gradient(ellipse 60% 36% at 50% 68%,color-mix(in srgb,var(--tint) 21%,transparent),transparent)}
@@ -484,7 +486,7 @@
 @media(max-width:620px),(max-height:600px){
  .item-model{width:48px}.last-find{font-size:11px}
  .pack-unknown{margin:1px;font-size:12px}
- .loot-current[data-quality]{gap:5px}
+ .loot-current:is([data-quality],[data-prepared]){gap:5px}
 }
 @media(prefers-reduced-motion:reduce){
  .pack-unknown.scanning::after{inset:auto 0 0;width:100%;height:3px;border-radius:0;mask:none;background:linear-gradient(to right,#ffdf94 var(--scanned,0%),#516477 0)}

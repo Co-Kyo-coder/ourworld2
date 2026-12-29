@@ -48,7 +48,8 @@ for(const raid of [false,true]){
   for(const k of Object.keys(I.spec)){
     g.own.pack=I.empty();g.own.bag={};
     const n=Math.min(3,I.spec[k].max);
-    assert(g.award({[k]:n}),k);
+    const instance=I.isFish(k)?ctx.Fish.roll(()=>.5,k):k==='dish'?{dish:{recipe:'pudding'}}:0;
+    assert(g.award({[k]:n},{},false,instance),k);
     if(raid)g.run.pack=I.copy(g.own.pack);
     const {id}=g.pack().items[0];
     if(ctx.World.weapons.includes(k)){
@@ -80,6 +81,7 @@ for(const raid of [false,true]){
     }
     assert.equal(g.groundDrops().length,0,k);
     assert.equal(g.own.bag[k],n,k);
+    if(I.isFish(k))assert.equal(ctx.Fish.size(g.pack().items[0]),ctx.Fish.size(instance));
     assert(I.valid(g.own.pack,g.own.bag)&&I.valid(g.pack(),g.own.bag),k)
   }
 }
@@ -632,6 +634,10 @@ for(const route of [0,1]){
     assert(!h.container&&!v.container);
     assert.equal(h.run.drops[0].loot[key],count);
     assert.equal(v.run.drops[0].loot[key],count);
+    if(kind==='apple'){
+      assert.equal(h.run.drops[0].loot.appleFruit,2);
+      assert.equal(v.run.drops[0].loot.appleFruit,2)
+    }
     guest(.1,{});flush();
     assert(v.find().nearby);
     v.useNearby();flush();
@@ -649,6 +655,7 @@ for(const route of [0,1]){
   for(const player of [h,v]){
     assert.equal(player.own.bag.wood,wood+9);
     assert.equal(player.own.bag.turnip,1);
+    assert.equal(player.own.bag.appleFruit,2);
     assert.equal(player.own.bag.ironOre,5);
     for(const seed of ['pineSeed','appleSeed','bushSeed'])assert.equal(player.own.bag[seed],1);
   }

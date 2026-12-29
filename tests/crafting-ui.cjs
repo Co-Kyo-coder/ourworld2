@@ -377,7 +377,7 @@ test('the cabin opens management and switches between jobs, rescue and island re
   click('removeCandidate:3');click('candidate:3');assert.equal(s.queue[0],3);
   click('research:cabin');
   assert.equal(ui.page,'cabin');
-  for(const id of Object.keys(World.recipes))assert.equal(!!button('pattern:'+id),id!=='cabin',id);
+  for(const id of Object.keys(World.recipes))assert(button('pattern:'+id),id);
   click('pattern:factory');assert.match(button('learn:factory'),/disabled/);
   assert.match(panel.innerHTML,/易燃易爆物质妥善存储方案书/);
   fire('learn:factory');assert(!s.learned.includes('factory'));
@@ -389,6 +389,51 @@ test('the cabin opens management and switches between jobs, rescue and island re
   click('research:cabin');click('pattern:factory');click('construct:factory');
   assert.equal(ui.page,'');assert.equal(g.tool,'hammer');assert.equal(g.build,'factory');
   assert.equal(g.buildGroup,'生产')
+});
+
+test('the large cabin stays beside the starter cabin but requires island level five',()=>{
+  const {g,s,ui,click,fire,actions,button,elements:{panel}}=station('cabin');
+  g.useNearby();click('research:cabin');
+  const order=actions().filter(id=>id.startsWith('pattern:'));
+  assert.deepEqual(order.slice(0,2),['pattern:cabin','pattern:largeCabin']);
+  assert.equal(order.filter(id=>id==='pattern:largeCabin').length,1);
+  assert.match(panel.innerHTML,/class="forge-map" style="--rows:6"/);
+  const position=id=>button('pattern:'+id).match(/top:([\d.]+)%;--columns:(\d+)/)[0];
+  assert.equal(position('cabin'),position('largeCabin'));
+  assert.match(button('pattern:largeCabin'),/大木屋 · 需要岛屿 5 级/);
+  click('pattern:cabin');
+  assert(button('construct:cabin'));assert(!button('learn:cabin'));
+  click('level:0');assert.doesNotMatch(panel.innerHTML,/可研究「[^」]*大木屋/);
+  wh.seed(s,World.skills.largeCabin.cost);
+  for(let i=1;i<=5;i++){
+    wh.seed(s,g.expandCost());
+    if(i===5){
+      ui.open('');fire('build');fire('buildGroup:建筑');fire('build:largeCabin');
+      assert.equal(ui.page,'cabin');assert.match(button('pattern:largeCabin'),/aria-pressed="true"/)
+    }else click('pattern:largeCabin');
+    assert.match(button('learn:largeCabin'),/disabled/);
+    assert.match(panel.innerHTML,/data-go="level:5"[^>]*>岛屿 5 级/);
+    assert.match(panel.innerHTML,new RegExp('data-go="level:'+i+'"[^>]*>查看下一次扩建'));
+    fire('learn:largeCabin');assert(!World.knows(s,'largeCabin'));
+    click('level:'+i);
+    if(i===5)assert.match(panel.innerHTML,/可研究「大木屋」/);
+    click('expand:'+i);assert.equal(s.level,i)
+  }
+  click('island:largeCabin');assert.match(panel.innerHTML,/9×7 格.*工作台/);
+  assert.doesNotMatch(panel.innerHTML,/查看前置 · 木屋|查看下一次扩建/);
+  click('learn:largeCabin');click('construct:largeCabin');
+  assert.equal(g.build,'largeCabin');assert.equal(g.buildGroup,'建筑');
+  // Keep just the new house and supplies, then approach the desk on foot.
+  s.objects=[];s.plots={};wh.seed(s,World.recipes.largeCabin);wh.seed(s,World.skills.chair.cost);
+  Object.assign(g.p,{x:6,z:4});g.changed(true);
+  assert(g.work({x:6,z:0,y:0}));
+  g.select(s.weapon);
+  g.tick(1.6,{z:-1});g.useNearby();
+  assert.equal(ui.page,'house');assert.match(panel.innerHTML,/<h1>大木屋<\/h1>/);
+  click('research:cabin');click('pattern:chair');click('learn:chair');
+  assert(World.knows(s,'chair'));
+  click('management:cabin');assert.equal(ui.page,'house');
+  assert.doesNotMatch(panel.innerHTML,/重建木屋|undefined|NaN/)
 });
 
 test('all twelve cabin expansions have distinct nodes, reachable costs and natural land totals',()=>{
@@ -661,6 +706,27 @@ test('short supplies allow inspection only, stock is rechecked on booking and ma
   assert.match(button('make:iron'),/disabled/)
 });
 
+test('the mill offers only flour and batches wheat from the bag and warehouse',t=>{
+  const {g,s,click,button,recipes,elements:{panel}}=station('mill',t);
+  assert.equal(g.interaction(g.find()).icon,'mill');
+  g.useNearby();
+  assert.deepEqual(recipes(),new Set(['flour']));
+  assert.match(button('make:flour'),/disabled/);
+  assert(g.award({wheat:1}));
+  wh.seed(s,{wheat:2});
+  click('craft:flour');click('batches:max');
+  assert.match(panel.innerHTML,/研磨 ×3/);
+  assert.match(panel.innerHTML,/小麦<b>3 \/ 3/);
+  click('make:flour');
+  assert.equal(World.available(s,'wheat'),0);
+  assert.equal(s.orders[0].n,3);
+  assert.match(panel.innerHTML,/making-tool wheat/);
+  t.mock.timers.tick(3*World.batchTime.flour);
+  click('collectAll');
+  assert.equal(s.bag.flour,3);
+  assert.equal(s.orders.length,0)
+});
+
 test('blast furnace counts ore and plates together, needs charcoal and uses ore first',t=>{
   const {g,s,click,button,elements:{panel}}=station('blastFurnace',t);
   wh.unload(g);
@@ -777,7 +843,27 @@ test('the market quotes the next salve jar and totals all remaining doses by jar
   assert.match(panel.innerHTML,/满罐收购价/);
 });
 
-test('searching market quotes for 工艺品 shows every sale-only item and no recipe parts',()=>{
+for(const [k,piece] of [['coralBream','条'],['octopus','只'],['swimmingCrab','只']])
+test('the market quotes the least valuable catch first and pays individual prices for '+k,()=>{
+  const {g,s,click,elements:{panel}}=station('market');
+  s.friends.push({id:World.herbalist,job:'trade'});
+  const fish=[.9,.1,.5].map(n=>Fish.roll(()=>n,k));
+  for(const i of fish)assert(g.award({[k]:1},{},false,i));
+  World.markets(s);g.useNearby();click('browse');click('trade:sell');click('offer:'+k);
+  const {unit}=World.quote(s,k),price=i=>World.saleValue(unit,i);
+  const total=fish.reduce((sum,i)=>sum+World.cents(price(i)),0)/100;
+  assert(panel.innerHTML.includes(Fish.size(fish[1])));
+  if(k==='swimmingCrab')assert.match(panel.innerHTML,/甲宽/);
+  assert(panel.innerHTML.includes('卖 1 '+piece));
+  assert(panel.innerHTML.includes('这'+piece+'收购价 <b>'+price(fish[1])+' 金币'));
+  assert(panel.innerHTML.includes('全卖 +'+total));
+  click('sell:'+k);
+  assert.equal(s.coins,price(fish[1]));assert(panel.innerHTML.includes(Fish.size(fish[2])));
+  click('sellAll:'+k);
+  assert.equal(s.coins,total);assert.equal(s.bag[k],0)
+});
+
+test('market quote searches separate collectibles and seafood from recipe parts',()=>{
   const {g,s,click,actions,elements}=station('market');
   s.friends.push({id:World.herbalist,job:'trade'});
   World.markets(s);g.useNearby();click('browse');click('trade:quotes');
@@ -789,6 +875,10 @@ test('searching market quotes for 工艺品 shows every sale-only item and no re
   assert.deepEqual(offers(),[...World.collectibles].sort());
   assert(!actions().includes('offer:ingot'));
   click('offer:vase');assert.match(panel.innerHTML,/工艺品 · 基准价 85 金币/);
+  for(const term of ['海鲜','渔获','鱼获']){
+    target.value=term;panel.oninput({target});
+    assert.deepEqual(offers(),Object.keys(Fish.species).sort())
+  }
   target.value='铁片';panel.oninput({target});assert.deepEqual(offers(),['iron'])
 });
 
@@ -1030,9 +1120,10 @@ test('a scroll opens its own isolated support node before the magic book',()=>{
   }
 });
 
-for(const [kind,root,children] of [['gym','vitality',['strength','stamina']],['alchemy','elixir',['poisonPotion','vigor','stoneSkin']]]){
+for(const [kind,root,children] of [['gym','vitality',['focus','endurance','strength','stamina']],['alchemy','elixir',['poisonPotion','vigor','stoneSkin']]]){
   test(kind+' hides successors until its root is learned',()=>{
     const {g,s,click,actions,elements}=station(kind);
+    if(kind==='gym')s.coins=20;
     wh.seed(s,World.skills[root].cost);
     g.useNearby();if(kind==='alchemy')click('research:alchemy');
     const nodes=()=>actions().filter(k=>k.startsWith('pattern:')).map(k=>k.slice(8));
@@ -1047,6 +1138,36 @@ for(const [kind,root,children] of [['gym','vitality',['strength','stamina']],['a
     }
   })
 }
+
+test('gym previews each new limit, charges materials and coins, and stops at level 10',()=>{
+  const {g,s,click,button,elements:{panel}}=station('gym');
+  wh.seed(s,{turnip:1,stone:2,herb:2,wood:1});
+  g.useNearby();
+  assert.match(button('learn:vitality'),/disabled/);
+  assert.match(panel.innerHTML,/金币不足/);
+  s.coins=80;
+  click('pattern:vitality');click('learn:vitality');
+  assert.match(panel.innerHTML,/强身 1\/10/);
+  assert.match(panel.innerHTML,/升至 2 级　40 金币/);
+  assert.match(button('learn:vitality'),/disabled/);
+  click('pattern:focus');click('learn:focus');
+  assert.equal(s.coins,40);
+  assert.match(panel.innerHTML,/凝神 1\/10/);
+  assert.match(panel.innerHTML,/心心草 0\/4/);
+  assert.match(button('learn:focus'),/disabled/);
+  wh.seed(s,{herb:4,wood:2});
+  click('pattern:focus');click('learn:focus');
+  assert.equal(g.p.mana,120);
+  assert.equal(s.coins,0);
+  assert.match(panel.innerHTML,/当前上限 <b>120<\/b> → <b class="gym-next">130<\/b>/);
+  s.gymLevels.focus=10;click('pattern:focus');
+  assert.match(panel.innerHTML,/凝神 10\/10 · 已满级/);
+  assert(!button('learn:focus'));
+  assert.doesNotMatch(panel.innerHTML,/升至 11 级|undefined|NaN/);
+  click('pattern:stamina');
+  assert.match(panel.innerHTML,/每秒多恢复 8 点体力/);
+  assert.doesNotMatch(panel.innerHTML,/gym-progress/)
+});
 
 test('learning the short sword unlocks a regular recipe even with a starter sword',t=>{
   const {g,s,click,button,research,recipes,elements,make}=station('smithy',t);
@@ -1157,6 +1278,28 @@ test('both workshops offer the terrain gun first, then each finish independently
     fire('exitBuild');ui.updateHotbar();assert(buildBar.hidden);
     g.useNearby();assert.equal(ui.page,'workshop')
   }
+});
+
+test('the workshop teaches fishing directly and shows the saved rod key in the tree and handbook',()=>{
+  const {g,s,ui,click,button,elements:{panel}}=station('cabin');
+  g.menu('workshop',g.w.objects.find(o=>o.kind==='workshop'));
+  click('pattern:fishingRod');
+  assert.match(panel.innerHTML,/左键点击水面抛竿/);
+  assert.match(panel.innerHTML,/移动鼠标.*水面上的圆圈套住浮标.*多次点击左键收线/);
+  assert(!s.belt.includes('fishingRod'));
+  const {wood,iron}=s.bag;
+  click('learn:fishingRod');
+  assert.equal(s.bag.wood,wood-2);assert.equal(s.bag.iron,iron-1);
+  assert(!button('learn:fishingRod'));
+  assert(!World.knows(s,'terraform'));assert(!World.knows(s,'shaping'));
+  assert.match(panel.innerHTML,/按 9 选鱼竿/);
+  click('close');ui.slot(9);assert.equal(g.tool,'fishingRod');
+  s.belt.reverse();
+  ui.open('help');
+  assert.match(panel.innerHTML,/按 6 选鱼竿/);
+  assert.match(panel.innerHTML,/圆圈套住浮标/);
+  assert.match(panel.innerHTML,/离浮标太远会自动收回鱼钩/);
+  assert.doesNotMatch(panel.innerHTML,/挣脱度|距离度/)
 });
 
 test('the shaping branch unlocks hammer choices independently from the terrain gun',()=>{
@@ -1529,6 +1672,28 @@ function mockHUD(t,elements){
       querySelector:()=>({getContext:()=>({clearRect(){}})})}
 }
 
+test('fishing cues change with the phase and leave the water clear of prompts and meters',t=>{
+  const touch={matches:false};
+  global.matchMedia=()=>touch;
+  const {g,ui,elements}=station('cabin');
+  mockHUD(t,elements);
+  const status=()=>{ui.update(.1);return elements.target.innerHTML};
+  g.action('learn','fishingRod');g.select('fishingRod');
+  assert.match(status(),/左键点击水面抛竿/);
+  assert.match(elements.prompt.innerHTML,/<kbd>F<\/kbd>/);
+  g.fishing={phase:'waiting'};
+  assert.match(status(),/等鱼上钩.*右键或 Esc/);
+  assert.equal(elements.prompt.innerHTML,'');
+  g.fishing.phase='hooked';
+  assert.match(status(),/圈住浮标.*多次点击/);
+  assert.doesNotMatch(status(),/挣脱|距离|progress|meter|%/);
+  assert.equal(elements.prompt.innerHTML,'');
+  touch.matches=true;
+  assert.match(status(),/多次点按浮标收线/);
+  ui.open('help');
+  assert.match(elements.panel.innerHTML,/点水面抛竿.*直接多次点按浮标收线/)
+});
+
 test('the salve progress display shows actual doses left and can stop without wasting the rest',t=>{
   const {g,ui,fire,elements}=station('smithy',t);
   mockHUD(t,elements);
@@ -1644,6 +1809,26 @@ test('display mode gives mouse and touch instructions, then names the item to co
   fire('dropCollectible');prompt();
   assert(!g.display&&actions.hidden);
   assert.equal(g.run.drops.at(-1).loot.watch,1)
+});
+
+test('food stall links its clerk to a buy-only counter with ingredients and optional spices',()=>{
+  const {g,s,ui,click,button,elements:{panel}}=station('foodMarket');
+  const [shop]=World.markets(s);
+  s.coins=100;s.friends.push({id:s.queue.pop(),job:'idle'});
+  g.useNearby();assert.equal(ui.page,'house');
+  click('worker:0:trade');ui.open('');
+  g.useNearby();click('browse');assert.equal(ui.page,'market');
+  assert.match(panel.innerHTML,/食品售货铺 · 食材与香料/);
+  assert(!button('trade:sell')&&!button('trade:quotes'));
+  for(const {k} of World.marketOffers(s,shop))assert(button('offer:'+k));
+  assert(!button('offer:bread')&&!button('offer:dish')&&!button('offer:strawberryJam'));
+  click('offer:egg');
+  assert(panel.innerHTML.includes(Inventory.spec.egg.description));
+  click('buy:egg');assert.equal(s.bag.egg,1);
+  click('offer:garlic');assert.match(panel.innerHTML,/番茄面.*攻击力 \+1%/);
+  click('buy:garlic');assert.equal(s.bag.garlic,1);
+  assert.match(panel.innerHTML,/今日余量 9 \/ 10 份/);
+  assert.doesNotMatch(panel.innerHTML,/上架图纸|草药商/)
 });
 
 test('armoury counter follows its own resident and transfers the previewed quality once',()=>{

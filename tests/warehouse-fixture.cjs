@@ -34,7 +34,7 @@ function move(g,{id,k,one,n,manual,x,y,rot,pocket}){
   }finally{Object.assign(g.p,actor);g.menu=menu;g.container=previous}
 }
 function unload(g){
-  for(const i of [...g.pack().items])if(['wood','stone','block','iron','ironOre','seed','spore','herb','turnip','scrap','wire','lacquer'].includes(i.k))move(g,i);
+  for(const i of [...g.pack().items])if(['wood','stone','block','iron','ironOre','seed','spore','herb','turnip','appleFruit','appleSeed','scrap','wire','lacquer'].includes(i.k))move(g,i);
   return true
 }
 module.exports={building,seed,count,open,move,unload};

@@ -94,6 +94,12 @@ window.Vision=(()=>{
         if(!o.open)walls[index(o.x,o.z)]=1
       }
       if(o.gone||removed(o.kind,o.x,o.z,o.y)||w.home&&o.y>=eye)continue;
+      if(boundary&&o.kind==='largeCabin'&&o.y===feet){
+        // Like a street house on an expedition, the cutaway keeps ambient
+        // light outside. Only the desk lamp's rays stop at the walls.
+        World.cabinTiles(o,(x,z,u,v,wall)=>{if(wall&&inBounds(x,z))walls[index(x,z)]=1});
+        lights.push({x:o.x,z:o.z,radius:7})
+      }
       // A doorway still completes the perimeter when open. Only a closed
       // solid leaf blocks light, while a low gate behaves like its rails.
       if(boundary&&(o.kind==='fence'||World.isHomeDoor(o.kind))&&o.y===feet){

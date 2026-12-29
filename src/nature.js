@@ -484,6 +484,55 @@
         }
         break
       }
+      case "wheat0": case "wheat1": case "wheat2": {
+        const stage=Number(kind.slice(-1)),ripe=stage===2;
+        contour=ripe?bark[1]:leaf[0];
+        for(let i=-2;i<=2;i++){
+          const base=i*2,x=(stage?6:3)*i+round(wiggle(.6)),h=5+4*stage-Math.abs(i)*(ripe?2:1)+round(wiggle(1));
+          line(base,0,x,h,ripe?bark[3]:leaf[2]);line(base-1,0,x-1,h,ripe?gold[4]:leaf[5]);
+          const d=i%2?1:-1,tip=x+3*d;
+          line(base,1,tip,h-1,ripe?gold[2]:leaf[4]);line(base,2,tip,h,ripe?gold[5]:leaf[6]);
+          if(!stage)continue;
+          for(let j=0;j<(ripe?3:1);j++){
+            const y=h+2*j;
+            line(x,y,x-2,y+2,ripe?gold[3]:leaf[4]);line(x,y,x+2,y+2,ripe?gold[1]:leaf[3]);
+            line(x,y+1,x-2,y+3,ripe?gold[5]:leaf[6]);line(x,y+1,x+2,y+3,ripe?gold[4]:leaf[5])
+          }
+          line(x,h+(ripe?5:1),x,h+(ripe?8:4),ripe?gold[6]:leaf[7])
+        }
+        break
+      }
+      case "cabbage0": case "cabbage1": case "cabbage2": {
+        const stage=Number(kind.slice(-1)),lean=round(wiggle(1));
+        contour=leaf[0];
+        if(!stage){
+          for(const s of [-1,1]){
+            disk(4*s+lean,4,3,2,leaf[4]);disk(4*s+lean,5,2,1,leaf[6]);
+            line(0,0,4*s+lean,4,spruce[8])
+          }
+          line(0,0,lean,6,leaf[6]);break
+        }
+        const ripe=stage===2,h=ripe?16:10;
+        // Outer leaves spread sideways before the pale ribs close around the centre.
+        disk(0,3,ripe?10:7,3,spruce[2]);
+        for(const s of [-1,1]){
+          const tip=s*(ripe?9:6),y=round(h*.42+wiggle(1));
+          disk(tip,y,4,4,leaf[3]);disk(tip+s,y+2,3,2,leaf[5]);
+          line(0,1,tip+s,y+2,spruce[7]);line(tip-s*3,y-1,tip+s,y-1,spruce[6])
+        }
+        disk(lean,h*.55,ripe?7:4,ripe?8:5,leaf[4]);
+        disk(lean,h*.74,ripe?6:3,ripe?6:4,leaf[6]);
+        disk(lean-1,h,ripe?4:2,2,leaf[7]);
+        for(const s of [-1,1]){
+          const x=(ripe?5:3)*s+lean;
+          disk(x,h*.54,ripe?3:2,ripe?6:4,spruce[6]);
+          line(s,2,x,h-2,spruce[8]);line(s,1,x,h-3,birch[6]);
+          if(ripe)line(s*3,7,x+s*2,h-6,spruce[8])
+        }
+        disk(0,4,ripe?4:2,3,birch[6]);
+        line(0,2,lean,h-4,birch[7]);line(-1,3,lean-1,h-5,spruce[8]);
+        break
+      }
       case "cotton0": case "cotton1": case "cotton2": {
         const stage=Number(kind.slice(-1)),h=4+stage*6;
         contour=leaf[0];

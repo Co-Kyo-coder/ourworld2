@@ -10,7 +10,12 @@ window.ItemModels=(()=>{
     pine:'#1b5052',moss:'#358258',leaf:'#76b945',lime:'#bad94f',mint:'#e7fa8b',deep:'#15516a',jade:'#148681',
     teal:'#24bca1',aqua:'#86f1c8',sea:'#2671a9',blue:'#3ca6da',sky:'#79e2ff',violet:'#593982',iris:'#9067dd',
     lilac:'#cfafff',pink:'#df5185',petal:'#ff9fc4',
-    garnet:'#671032',ruby:'#ba0c35',vermilion:'#ef2549',coral:'#ff6377',pearl:'#ffbcc1'
+    garnet:'#671032',ruby:'#ba0c35',vermilion:'#ef2549',coral:'#ff6377',pearl:'#ffbcc1',
+    carmine:'#ce485b',salmon:'#ff8590',ivory:'#ffe5d0',sear:'#753328',glaze:'#c9622d',
+    nacre:'#eff0e5',brine:'#b7cbc2',shell:'#89a6a5',patina:'#58787b',kelp:'#40564e',
+    carapace:'#2e4854',claw:'#934639',sepia:'#764451',plum:'#955e69',mauve:'#bb9191',
+    membrane:'#d6c7c4',ochre:'#c08d33',saffron:'#ecc541',
+    flourDust:'#fff7e4',meal:'#e9ddc8',straw:'#f2d991',wheatGold:'#dcb875'
   };
   // Each box has its base at y and its centre at x,z, as in Skins.drawRig.
   const pair=make=>[-1,1].flatMap(make);
@@ -75,9 +80,900 @@ window.ItemModels=(()=>{
     [0,2,0,13,1.8,6,'steel'],[0,3.8,0,12,1.2,5,'mist'],[0,4.8,0,11,.7,4,'ice'],
     [-4,5.5,0,1,.18,4,'white'],[2,5.5,0,3,.18,1.7,'sea']];
 
+  // Fish stand on the lower fin in the rotating preview. Keep the eye,
+  // gill and flank markings on both sides, including the narrow tail stock.
+  function fish(back,side,belly,fin,h,marks){
+    const mid=h+1.5,tail=min(3.5,mid-1.04);
+    const section=(x,w,r,d)=>[
+      [x,mid-r,0,w,r*.56,d*.78,belly],
+      [x,mid-r*.44,0,w,r,d,side],
+      [x,mid+r*.56,0,w,r*.44,d*.78,back]
+    ];
+    return [
+      ...section(-8.75,2.5,h*.42,2.2),...section(-6.1,2.8,h*.83,4.3),
+      ...section(-1.2,7,h,5),...section(3.6,2.6,h*.74,4),...section(5.8,1.8,h*.38,2.4),
+      [-9.55,mid-.57,0,1.25,.42,2.44,back],
+      [-.49,mid+h,0,4.32,1.26,.84,back],[-1.33,mid+h+1.26,0,2.52,1.25,.72,fin],
+      [-2.1,0,0,2.6,1.6,.91,fin],[7.3,mid-1.98,0,1.41,3.96,1.25,fin],
+      ...pair(s=>[
+        [8.6,mid+s*2.12-1.26,0,1.4,2.52,1.07,fin],[9.72,mid+s*tail-1.04,0,1.08,2.08,.85,fin],
+        [-6.61,mid-.23,s*2.16,1.02,1,.39,'ink'],
+        [-4.47,mid-h*.36,s*2.5,.41,h*.85,.26,back],
+        [-2.65,mid-.98,s*2.65,2.61,.99,.72,fin],[-1.12,mid-1.45,s*2.86,1.41,.92,.68,fin],
+        ...marks.map(([x,y,w,r,c])=>[x,mid+y,s*2.5,w,r,.27,c])
+      ])
+    ]
+  }
+  parts.silverSprat=fish('sea','mist','ice','sky',2.42,[[-.9,.15,5.79,.61,'white']]);
+  parts.stripedMackerel=fish('deep','teal','ice','aqua',3.12,
+    [-3.2,-1.32,.56].flatMap(x=>[[x,.91,.71,1.27,'deep'],[x+.42,.29,.71,.75,'deep']]));
+  parts.coralBream=fish('rose','salmon','ivory','honey',4.73,
+    [[-2.79,1.12,.74,.74,'cream'],[-.65,.41,.73,.73,'cream'],[1.15,1.43,.85,.85,'cream']]);
+  parts.blueBass=fish('navy','sea','sky','blue',3.64,
+    [[-3.35,.28,.77,.77,'ice'],[-2,1.36,.74,.74,'sky'],[-.66,.59,.84,.84,'ice'],[1,1.15,.78,.78,'sky']]);
+  parts.violetGrouper=fish('violet','iris','lilac','pink',4.68,
+    [[-3.2,.45,.64,.64,'white'],[-1.73,1.03,2,.53,'gold'],[-1,.33,.54,2,'gold'],[1,.19,.86,.86,'white']]);
+  parts.goldenTuna=[...fish('navy','sea','ice','gold',3.97,[[-1.1,.22,6.53,.58,'honey']]),
+    [-1.7,11.87,0,1.4,1.61,.63,'gold'],[3.1,8.39,0,1,1.47,.71,'gold'],
+    [4.51,8.39,0,.8,.74,.65,'gold'],[5.73,6.9,0,.72,.86,.52,'gold']];
+
+  parts.prawn=[
+    [-5.13,.54,-2.7,5.86,3.63,4.42,'shell'],[-5.8,1.24,-.42,4.55,2.16,.57,'brine'],
+    [-5.02,4.17,-2.86,4.36,.46,1.54,'brine'],[-8.42,2.13,-4.08,4.08,.97,1.15,'patina'],
+    [-10.53,2.23,-4.5,1.8,.7,.75,'shell'],
+    // Dark seams mark each joint along the curved abdomen.
+    ...[[-1.12,-3,4.33],[1.12,-2.79,4.1],[3.37,-1.95,3.68],[5.39,-.73,3.35],
+      [6.52,.99,3],[6.43,2.83,2.67],[5.06,4.07,2.25]].flatMap(([x,z,w],i)=>[
+        [x,.36,z,i<4?2.34:2.65,w*.88,w,'brine'],
+        [x+(i<4?.84:0),.41,z+(i<4?0:.72),i<4?.52:2.69,w*.92,i<4?w+.12:.57,'patina']]),
+    [3.33,.4,4.07,3.16,1.18,1.8,'shell'],[1.44,.34,4.07,2.3,.91,2.04,'patina'],
+    ...pair(s=>[
+      [2.29,0,4.07+s*1.66,3.35,1.12,1.78,'shell'],[1.14,.04,4.07+s*2.62,2.36,.81,1.29,'patina'],
+      [-7.86,2.73,-2.7+s*1.93,.98,1,.87,'ink'],
+      ...[0,1,2,3,4].map(i=>[-8.39-i*1.48,1.97-i*.26,-2.7+s*(.82+i*.51),1.74,.54,.63,'shell'])
+    ]),
+    ...[-5.82,-3.86,-1.9,.06].flatMap((x,i)=>[[x,1.11,.75-i*.14,.71,.67,2.39,'shell'],
+      [x-.46,.78,2.05-i*.14,1.17,.58,.74,'brine']])
+  ];
+
+  // Rounded cross-sections along the mantle, with flattened sides against the ground.
+  const mantle=(x,z,w,h,d,c)=>[
+    [x,0,z,w,h,d*.59,c],[x,h*.18,z,w,h*.57,d,c],[x,h*.07,z,w,h*.82,d*.84,c]
+  ];
+  parts.squid=[
+    ...mantle(-4.5,0,3.68,3.42,4.72,'membrane'),...mantle(-2.18,0,1.11,4.22,6.17,'mauve'),
+    ...mantle(1.36,0,6.12,4.76,5.94,'nacre'),...mantle(5.68,0,2.58,4.25,5.28,'nacre'),
+    ...mantle(8.12,0,2.43,3.61,4.4,'membrane'),...mantle(10.21,0,1.84,2.62,3.19,'nacre'),
+    ...mantle(11.82,0,1.52,1.39,1.71,'membrane'),
+    ...[7.81,11.33,13.1,10.36,7.31,4.2].map((d,i)=>[3.73+i*1.5,.74,0,1.53,.91,d,i===2?'mauve':'membrane']),
+    ...pair(s=>[
+      [-4.98,1.85,s*2.31,1.09,1.05,.62,'ink'],[-1.12,3.11,s*2.55,1.52,.91,.34,'mauve'],
+      [1.14,3.25,s*2.52,.94,.72,.33,'mauve'],[4.26,1.63,s*4.71,1.06,.24,.61,'mauve'],
+      ...[0,1,2,3].flatMap(i=>{
+        const z=s*(.46+(i%2)*1.11),y=i<2?.19:1.36,x=-8.16-i*.33;
+        return [[-7.12,y,z,2.83,1.24,1.1,'nacre'],[x-.58,y*.51,z*1.6,2.6,.91,1.15,'membrane'],
+          [x-2.3,y*.31,z*1.6+s*(i-1)*.52,1.67,.67,.98,'nacre']]
+      }),
+      [-7.75,.47,s*2.59,3.82,.98,1.06,'membrane'],[-10.51,.23,s*3.54,2.35,.77,1.22,'mauve'],
+      [-12.69,.09,s*3.7,2.24,.72,.93,'membrane'],[-14.51,0,s*3.03,2.03,.9,1.44,'nacre']
+    ]),
+    ...[[-.69,.3],[1.11,-1.07],[2.08,1.35],[3.38,.45]].map(([x,z])=>[x,4.7,z,.77,.23,.77,'mauve'])
+  ];
+
+  // Arms rest at different heights. The pale suckers follow the inside of each bend.
+  function octopusArm(side,path){
+    return path.slice(1).flatMap(([x,z,y=0],i)=>{
+      const [u,v]=path[i],dx=x-u,dz=z-v,length=hypot(dx,dz);
+      const r=1.33-i*.98/(path.length-2),cx=(x+u)/2,cz=(z+v)/2;
+      const arm=[cx,y,cz,1.51*r+.82*Math.abs(dx),r*1.61,1.51*r+.82*Math.abs(dz),i<2?'sepia':'plum'];
+      if(i===0)return [arm];
+      const d=min(1.03,r*1.35);
+      return [arm,[cx-side*.88*r*dz/length,y+r*1.08,cz+side*.88*r*dx/length,d,d*.84,d,'ivory']]
+    })
+  }
+  parts.octopus=[
+    ...octopusArm(1,[[0,-2],[.4,-4],[1.2,-6],[3,-7.5],[5,-8],[7,-7.6],[9,-6.6,.32],[10.4,-5.6,.45]]),
+    ...octopusArm(1,[[-.6,-2],[-1.4,-4.3],[-2,-6.7],[-1.7,-9.4],[0,-11.1],[2.8,-11.6],[4.94,-11.25]]),
+    ...octopusArm(-1,[[-1,-1.5],[-3.6,-3.3],[-5.5,-5.3],[-6.3,-7.4],[-7.1,-9.3],[-9.8,-9.7],[-11,-8.3],[-11.15,-6.1]]),
+    ...octopusArm(-1,[[-1,-.5],[-3.6,-1],[-6.8,-1.7],[-9.7,-3.2,.47],[-13.5,-3,1.26],[-15.8,-2.1,2.2],[-16,.1,2.95],[-14,1,3.44]]),
+    ...octopusArm(-1,[[-1,0],[-3.6,1,.59],[-6.3,1.4,.38],[-8.9,1.35],[-11,2.2],[-13.9,3],[-14.5,4.8],[-12.8,5.45]]),
+    ...octopusArm(1,[[-.8,1],[-3,3.4],[-5.9,5],[-7.9,6.4],[-9.2,8.9],[-12,10.3],[-14.6,10.25]]),
+    ...octopusArm(-1,[[.3,1.8],[.1,4],[-.65,6.2,.56],[-2.5,8.8,1.63],[-4.3,10.5,2.61],[-4.5,12.3,3.52],[-2.4,13,4.27],[-1.3,11.8,4.74]]),
+    ...octopusArm(1,[[1,2],[3,4],[5.4,5.3],[8.5,7.5],[9.1,9.6],[8.4,11.3],[6.15,12.6],[4.3,12.5]]),
+    ...mantle(.78,0,4.02,4.23,6.52,'sepia'),...mantle(3.64,-.22,2.05,5.14,6.27,'sepia'),
+    ...mantle(5.66,-.47,2.13,6.39,7.96,'plum'),...mantle(8.35,-.73,3.32,6.91,8.61,'plum'),
+    ...mantle(10.9,-.81,1.93,5.87,7.35,'plum'),...mantle(12.49,-.88,1.38,4.21,5.15,'plum'),
+    ...pair(s=>[
+      [1.36,2.07,s*3.14,1.98,1.61,1.04,'plum'],[1.02,2.51,s*3.61,1.12,.65,.29,'ink'],
+      [8.83,4.67,-.73+s*3.59,1.09,.7,.32,'sepia'],[7.36,2.71,-.73+s*4.29,.93,.74,.27,'mauve']
+    ]),
+    [5.82,6.28,.57,.91,.28,1.13,'mauve'],[7.85,6.8,-1.24,1.27,.28,.81,'mauve']
+  ];
+  parts.swimmingCrab=[
+    [0,.62,0,10.78,2.79,8.62,'nacre'],[0,2.13,0,14.08,2.03,6.6,'patina'],
+    [0,4.16,0,10.69,1.29,6.1,'shell'],[0,3.93,0,7.64,1.53,7.61,'shell'],
+    ...pair(s=>[
+      [s*7.6,3.03,0,2.44,.88,1.56,'patina'],[s*3.21,3.19,3.92,.89,.96,.83,'ink'],
+      [s*2.15,5.37,1.39,1.32,.28,1.19,'nacre'],[s*4,5.37,-.74,1,.27,.96,'brine'],
+      [s*1.19,5.37,-2,1.09,.27,1.16,'nacre'],[s*3.14,5.36,-2.19,.88,.29,.64,'patina'],
+      ...[-4.7,-2.38,-.06,2.26].flatMap((z,i)=>[
+        [s*6.81,1.35,z,4.49,1.38,1.24,'shell'],[s*9.44,.45,z-.47,1.66,1.93,1.26,'patina'],
+        [s*10.87,0,z-.94,2.01,1.14,i===0?2.93:1,'brine']]),
+      [s*6.71,.98,4.24,4.05,1.94,2.84,'patina'],[s*9.18,1.06,5.81,3.68,2.84,3.16,'shell'],
+      [s*9.93,1.26,8.46,1.87,2.39,3.48,'patina'],[s*7.49,1.19,8.23,1.52,1.83,2.76,'brine'],
+      [s*9.62,1.48,10.69,1.04,1.47,1.35,'carapace']
+    ])
+  ];
+  parts.yellowCroaker=[
+    ...fish('patina','saffron','cream','ochre',3.02,[[-.96,.28,6.65,.57,'cream']]),
+    [2.37,7.16,0,4.02,1.15,.74,'patina'],[3.94,6.66,0,1.82,1,.74,'ochre'],
+    ...pair(s=>[[-2.62,3.46,s*2.99,2.34,.85,.48,'ochre'],[-1.14,2.89,s*3,1.26,.8,.65,'ochre']])
+  ];
+  parts.cod=[
+    ...fish('kelp','shell','nacre','patina',3.27,[[-1.37,-.02,6.7,.49,'nacre'],
+      [-3.28,.92,1.06,.86,'kelp'],[-1.7,1.24,.94,.68,'ochre'],[-.29,.72,.79,.74,'kelp'],
+      [1.15,1.31,.86,.65,'kelp']]),
+    [-4.13,7.32,0,2.05,2.18,.91,'patina'],[-4.55,9.5,0,1.18,.82,.74,'kelp'],
+    [3.74,7.13,0,2.35,1.99,.81,'patina'],[-8.95,1.36,0,.55,2.22,.53,'brine'],
+    [-8.59,1.04,0,1.11,.48,.48,'nacre'],[8.86,2.18,0,1.73,5.27,1.09,'patina'],
+    ...pair(s=>[[3.42,4.73,s*2,2.62,.43,.29,'nacre'],[4.08,5.83,s*1.97,.82,.79,.39,'kelp']])
+  ];
+  parts.lobster=[
+    [-2.12,2.11,0,7.88,4.49,6.14,'carapace'],[-1.74,6.6,0,6.08,1.23,4.7,'patina'],
+    [-6.44,4.3,0,2.15,1.65,1.48,'patina'],
+    ...[0,1,2,3,4].flatMap(i=>[
+      [2.65+i*1.91,1.73-i*.24,0,1.74,4.67-i*.38,5.93-i*.51,'kelp'],
+      [3.57+i*1.91,1.79-i*.24,0,.38,4.27-i*.38,5.72-i*.51,'patina']]),
+    [12.37,.38,0,3.05,1.71,2.44,'carapace'],
+    ...pair(s=>[
+      [11.96,0,s*2.14,2.86,1.52,2.2,'patina'],[-5.72,5.4,s*2.27,1.01,1.14,1.05,'ink'],
+      ...[-3.76,-1.45,.86,3.17].flatMap(x=>[
+        [x,2.33,s*3.93,1.17,1.34,2.49,'carapace'],[x+.5,.59,s*5.47,1.12,2.71,1.25,'kelp'],
+        [x+1.22,0,s*6.27,1.85,1,1.05,'claw']]),
+      [-5.62,2.23,s*4.51,2.51,2.32,4.59,'kelp'],[-8.45,0.72,s*6.17,4.76,3.99,4.35,'carapace'],
+      [-8.45,4.71,s*6.17,3.88,.74,3.32,'kelp'],[-12.22,1.1,s*7.44,3.17,3.33,1.85,'patina'],
+      [-12.03,1.41,s*4.78,2.89,2.44,1.29,'claw'],[-14.22,1.74,s*7.01,1.3,1.99,1.22,'claw'],
+      ...[0,1,2,3,4,5].map(i=>[-6.58-i*1.76,4.56+i*.28,s*(1.21+i*.5),1.92,.71,.76,'patina'])
+    ])
+  ];
+
   // Fresh plants have stems with a different crown for each harvest.
   const leaves=pair(s=>[[2*s,1,0,4,1.6,2,'moss'],[3.7*s,2,0,3,1.7,2.4,'leaf'],[4.6*s,3.6,0,2.2,.65,1.5,'lime']]);
   const stalk=[[0,0,0,1.4,9,1.5,'moss'],...leaves];
+  const openJug=[...band(0,8,1,'sea'),...band(1,10,2,'blue'),...band(3,12,4,'blue'),
+    ...band(7,12,.9,'aqua'),...band(7.9,10,1.3,'sky'),...band(9.2,7,1,'mist'),
+    ...band(10.2,5,2.1,'sky'),...band(12.3,6,.8,'ice'),
+    [5.6,4.3,0,4.5,1.2,1.6,'sea'],[7.6,5,0,1.6,5,1.7,'sky'],[5.7,9.5,0,5.1,1.3,1.6,'ice'],
+    [-2.2,4,6,1.2,3,.5,'ice'],[-2,7,5,1,2,.7,'white']];
+  parts.waterJug=[...openJug,...band(13,4.8,1.4,'oak')];
+  parts.milk=[...band(0,8,1,'mist'),...band(1,9,8,'white'),...band(9,7,1.6,'ice'),
+    ...band(10.6,5,3,'white'),...band(13.6,5.8,1.2,'blue'),...band(14.8,5.8,.4,'sky'),
+    ...band(3,9.25,4.3,'blue'),...pair(s=>[...disc(5,4.65*s,2.7,.5,'white')])];
+  parts.egg=[...band(0,6,1,'oak'),...band(1,9,1.6,'sand'),...band(2.6,11,4.9,'cream'),
+    ...band(7.5,10,2.7,'cream'),...band(10.2,8,2.2,'cream'),...band(12.4,5.5,1.2,'white'),
+    ...pair(s=>[[-2,4,s*5.5,.9,.8,.35,'oak'],[1.4,6,s*5.5,1,1,.33,'sand'],[2,8,s*5,.8,.8,.35,'sand']])];
+  parts.butter=[[0,0,0,15,1,9,'mist'],[0,.94,0,15,.56,9,'ice'],[0,1.5,0,12,4,6,'gold'],
+    [0,5.5,0,12,.8,6,'cream'],[-4.8,1.6,0,2.5,4.1,6.4,'honey'],[-4.8,5.6,0,2.5,.7,6.4,'cream'],
+    ...pair(s=>[[6.9*s,1.4,0,1.4,1,8,'white'],[7.7*s,2,0,1.1,1,7,'ice']])];
+  const calyx=y=>[[0,y,0,3,1.3,6,'moss'],[0,y+.1,0,7,1.2,2.4,'leaf'],
+    [0,y+1,0,1.5,1.6,1.5,'moss'],[1,y+2,0,1.8,1,1.7,'lime']];
+  parts.strawberry=[...band(0,3.5,1.8,'rose'),...band(1.8,6,2,'scarlet'),
+    ...band(3.8,8.5,2.4,'scarlet'),...band(6.2,11,4.3,'red'),...band(10.5,9,1.2,'scarlet'),
+    ...calyx(11.6),...pair(s=>[[0,4.4,4.3*s,1,1,.4,'gold'],[0,9,5.5*s,1,1,.4,'gold'],
+      ...pair(d=>[[2.3*d,7,5.5*s,.9,1,.4,'cream'],[5.5*d,8,1.5*s,.44,1,1,'gold']])])];
+  parts.blueberry=[...calyx(4),...[[-3,-1,0],[3,-2,.6],[.4,3.3,0]].flatMap(([x,z,y])=>[
+    ...band(y,5,1.3,'navy',x,z),...band(y+1.3,7,3.7,'violet',x,z),...band(y+5,5.5,1.3,'iris',x,z),
+    [x,y+6.3,z,3,.3,1,'navy'],[x,y+6.3,z,1,.3,3,'navy'],[x-1.5,y+6.3,z+1,1,.3,1,'lilac']
+  ])];
+  for(const [k,base,glint,cap] of [['strawberryJam','ruby','red','scarlet'],['blueberryJam','violet','iris','blue'],
+    ['appleJam','amber','honey','vermilion'],['honey','amber','gold','timber']]){
+    parts[k]=[...band(0,9,1,'mist'),...band(1,11,7.5,base),...band(8.5,11,1,glint),...band(9.5,9,1.3,'ice'),
+      ...band(10.8,10.6,1.8,cap),...band(12.6,10.6,.48,'cream'),
+      ...pair(s=>[[0,2.1,5.5*s,6.2,5.5,.6,'cream'],...disc(4.8,5.95*s,3.6,.44,k==='appleJam'?'ruby':base),
+        [k==='appleJam'?.83:0,5.9,6.2*s,2,1,.35,k==='honey'?'gold':'leaf'],[-3.8,4.3,4.62*s,.9,4,.41,'white'],
+        ...[-2,0,2].map(x=>[x,11,5.3*s,1,1,.25,'white'])])]
+  }
+  parts.appleJam.push(...pair(s=>[[-.78,4.91,6.21*s,.67,.81,.28,'blush'],[-.19,6.19,6.23*s,.52,1.14,.36,'bark'],
+    [1.49,6.78,6.25*s,1.08,.53,.35,'lime'],[0,13.08,s*2.62,8.2,.21,1.39,'vermilion'],
+    [2.62*s,13.08,0,1.39,.26,8.2,'scarlet']]));
+  parts.cheese=[...Array.from({length:6},(_,i)=>[[i*2-5,0,0,2.02,5,2+i*1.8,'honey'],
+    [i*2-5,5,0,2.02,.6,2+i*1.8,'gold']]).flat(),
+    [2,5.6,2,2,.2,2,'amber'],[4,5.6,-2,2.4,.2,2.2,'amber'],[-2,5.6,0,1.5,.2,1.5,'amber'],
+    [6,2.7,2,.4,1.7,1.7,'timber'],[6,1,-2,.4,1.6,1.6,'amber'],[3,1,4.6,1.5,2,.4,'amber']];
+  parts.tomato=[...band(0,8,1.6,'rose'),...band(1.6,11,1.6,'scarlet'),...band(3.2,13,4.7,'scarlet'),
+    ...band(7.9,11,1.7,'red'),...band(9.6,8,.9,'red'),...calyx(10.4),
+    [-2.5,6.2,6.5,1.3,1.3,.32,'blush'],[-1.8,7.9,5.5,1.5,.9,.25,'cream']];
+  parts.appleFruit=[...pair(s=>band(0,5.2,1.1,'garnet',s*2.6)),
+    ...band(1.1,10.7,1.3,'ruby'),...band(2.4,12.3,1.8,'ruby'),
+    ...band(4.2,13.8,4.1,'vermilion'),...band(8.3,12.6,1.9,'scarlet'),
+    ...pair(s=>[...band(10.2,6.9,1.15,'scarlet',3*s),...band(11.35,4.5,.75,'red',3.4*s),
+      [-3.1,6.3,6.8*s,1.4,1.95,.32,'blush'],[-2.4,8.3,6.2*s,1.7,1.2,.32,'white']]),
+    [0,10.1,0,1.24,3.35,1.26,'bark'],[-.52,13.45,0,1.28,1.9,1.23,'chestnut'],
+    [-1.21,15.35,0,1.48,1.25,1.26,'timber'],[1.43,12.54,0,3.28,1.21,2.4,'moss'],
+    [3.42,13.75,0,4.28,1.53,3.08,'leaf'],[5.39,15.28,0,2.52,1.16,1.95,'lime'],
+    [3.81,15.28,0,3.2,.32,.61,'moss']];
+  parts.scallion=[...[[-1.34,-.9,-1],[1.34,-.9,1],[0,1.31,0]].flatMap(([x,z,s])=>[
+    [x,.8,z,2.45,4.6,2.38,'white'],[x,5.4,z,2.3,2.2,2.2,'mint'],
+    [x,7.6,z,2.1,3.2,2.1,'lime'],[x+s*.71,10.8,z,1.97,3.2,1.96,'leaf'],
+    [x+s*1.65,14,z,1.9,3.8+s,1.9,'moss'],[x+s*1.65,17.8+s,z,1,.18,1,'pine'],
+    ...pair(t=>[[x+t*.72,0,z+t*.62,.6,.8,.63,'sand']])
+  ]),...band(5.5,5.9,1.26,'rose'),...band(6.76,6,.67,'red'),[1,5.66,2.94,1.5,1.6,1.37,'red']];
+  parts.ginger=[...band(0,9,1.2,'chestnut'),...band(1.2,9.5,3.7,'oak'),...band(4.9,7,1,'sand'),
+    ...[[-4.5,-2.3,2.9,-1.7],[.7,-4.6,5.3,1.2],[4.9,1.5,1.74,1.9]].flatMap(([x,z,h,lean])=>[
+      ...band(.9,5.4,h+1,'oak',x,z),...band(h+1.9,5.12,.66,'timber',x+lean*.5,z),
+      ...band(h+2.56,5.42,1.5,'oak',x+lean,z),...band(h+4.06,4.1,.98,'sand',x+lean,z),
+      [x+lean-.69,h+5.04,z+.6,1.9,.24,1.38,'cream']]),
+    ...disc(3.36,3.67,6.75,4.8,'oak',-3.6),...disc(3.36,6.2,6.8,.78,'timber',-3.6),
+    ...disc(3.36,6.72,5.56,.49,'gold',-3.6),...disc(3.36,7,3.2,.24,'honey',-3.6),
+    [-4.51,5,7,2,.53,.28,'cream']];
+  parts.garlic=[...band(0,6,.83,'oak'),...band(.83,11,5.2,'lilac'),...band(6.03,9,2.54,'ice'),
+    ...Array.from({length:7},(_,i)=>{
+      const x=4.34*cos(i*PI*2/7),z=4.34*sin(i*PI*2/7);
+      return [[x,.84,z,3.1,1.5,3.13,'lilac'],[x,2.34,z,3.57,3.6,3.56,'white'],
+        [x*.92,5.94,z*.92,3.11,1.62,3.15,'white'],[x*.72,7.56,z*.72,2.6,1.13,2.52,'ice']]
+    }).flat(),...band(8.57,6.9,1.18,'white'),...band(9.75,4.51,1.43,'ice'),
+    ...band(11.18,3.29,2.68,'cream',-.29),[-.29,13.86,0,3.1,.58,3.12,'sand']];
+  parts.clove=[[-5,.7,7.7],[.4,-3.5,10.93],[4.3,2.13,6.86]].flatMap(([x,z,h])=>[
+    ...Array.from({length:5},(_,i)=>[x*(i+1)/5,i*h/5,z*(i+1)/5,1.58+i*.16,h/5+.06,1.66+i*.13,i%2?'timber':'chestnut']),
+    [x,h,z,5.7,1.32,1.63,'bark'],[x,h,z,1.6,1.32,5.74,'bark'],
+    ...band(h+.67,4.51,1.91,'chestnut',x,z),...band(h+2.58,3.7,.87,'timber',x,z),
+    [x-.4,h+3.45,z+.5,1.84,.33,1.2,'oak']]);
+  parts.starAnise=[...band(0,6,1.87,'chestnut'),
+    ...Array.from({length:8},(_,i)=>{
+      const a=i*PI/4,c=cos(a),s=sin(a);
+      const pod=(r,t,y,w,h,key)=>[r*c-t*s,y,r*s+t*c,w,h,w,key];
+      return [pod(3.8,0,0,3.11,1.54,'bark'),pod(5.65,0,.32,2.72,1.44,'bark'),
+        pod(7.44,0,.63,2.18,1.81,'chestnut'),pod(8.73,0,1.57,1.45,1.43,'timber'),
+        ...pair(t=>[pod(3.59,t,1.51,1.26,1.27,'chestnut'),pod(5.11,t*1.16,1.65,1.23,1.28,'timber'),
+          pod(6.4,t*.91,1.65,1.19,1.29,'oak')]),
+        pod(5.29,0,1.74,1.42,.97,'amber'),pod(5.61,0,2.71,.79,.27,'sand')]
+    }).flat(),...band(1.87,3.8,1.46,'timber'),...band(3.33,2.1,.35,'bark')];
+  parts.dish=[...band(0,10,1,'slate'),...band(1,13,1,'ice'),...band(2,16,1,'teal'),...band(3,16,.5,'white'),
+    ...band(3.5,12,.9,'amber'),...band(4.3,10,1.2,'gold',-1),...band(5.5,6,.5,'cream',-2),
+    ...band(4.35,3.5,1.8,'scarlet',3,2),[3,6.1,2,1.8,.3,1.8,'red'],[-3,5.5,3,3,.8,1.6,'moss'],
+    [-1,6,2.2,1.6,.6,2.3,'leaf'],[3.5,5.6,-1.5,2,.8,2,'lime']];
+  // A recipe changes only the visible dish. It has no separate inventory id.
+  const dishes={dish:parts.dish,strawberryJam:parts.strawberryJam,blueberryJam:parts.blueberryJam,appleJam:parts.appleJam};
+  const slice=[
+    [0,0,0,12,2.8,12,'timber'],[0,.4,-4,14,2.5,4.2,'oak'],[0,0,-6,11,2.7,2,'oak'],
+    [0,2.8,0,10,.4,10,'cream'],[0,2.93,-4,11,.3,4,'cream']
+  ];
+  const toast=(base,shine)=>[...slice,
+    [0,3.2,-.6,9,.6,8,base],[0,3.2,-.6,7,.6,10,base],
+    [-3.6,3.8,-2,.7,.25,3,shine],[-2.8,3.8,-4,1.6,.25,.72,shine]
+  ];
+  dishes.strawberryToast=[...toast('ruby','blush'),...band(3.8,5,1.7,'red',1.5,1),
+    [1.5,5.5,-1,5,.74,1.6,'leaf'],[1.2,5.6,-1,1.4,.73,3,'moss'],
+    ...pair(d=>[[1.6+d,5.5,1.5,.75,.3,.76,'cream']])];
+  dishes.blueberryToast=[...toast('violet','lilac'),...[[-1,1],[2.4,-1.5],[2.5,2]].flatMap(([x,z])=>[
+    ...band(3.8,3.3,1.8,'iris',x,z),...band(5.6,2.4,.65,'violet',x,z),[x-.51,6.2,z,.75,.34,1,'lilac']
+  ])];
+  dishes.cheeseToast=[...toast('gold','cream'),[1,3.2,4,3,.7,4.8,'honey'],[1,1.4,6.1,3,2.3,.7,'gold'],
+    [-2,3.8,1,1.7,.2,1.7,'amber'],[2,3.8,-2,2,.2,1.9,'honey'],[3,3.8,2,1,.2,1,'amber']];
+  const plate=[...band(0,10,1,'slate'),...band(1,16,1.1,'ice'),...band(2,15,.38,'white')];
+  const bowl=[...band(0,8,1,'deep'),...band(1,11,1.7,'jade'),...band(2.7,14,2.2,'teal'),
+    ...band(4.9,15.5,1,'aqua'),...band(5.9,16,.8,'white')];
+  dishes.pudding=[...plate,...band(2.38,12,.7,'timber'),...band(3,10,2,'honey'),...band(5,9,3,'gold'),
+    ...band(8,8,1,'chestnut'),...band(8.95,7.6,.45,'timber'),[1.5,6,4.5,1.36,2.6,.76,'chestnut'],
+    ...band(9.4,4,.9,'white',-.6),...band(10.3,2.8,2.3,'red'),[1.5,12,0,2,1,1,'leaf']];
+  dishes.tomatoSoup=[...bowl,...band(6.7,14,.47,'scarlet'),...band(7.15,10,.3,'red'),
+    ...band(7.45,8,.18,'cream'),...band(7.63,6,.16,'red'),[.5,7.8,0,3,.4,1.45,'leaf'],
+    [-1.3,7.8,-1,2,.4,1.7,'moss']];
+  dishes.tomatoSalad=[...bowl,...band(6.7,13,1.45,'moss'),
+    ...[[-4,0],[2,-4],[3,3]].flatMap(([x,z])=>[...band(8.1,5,1.5,'scarlet',x,z),
+      ...band(9.6,4,.5,'red',x,z),[x,10,z,2,.3,1,'gold']]),
+    ...[[-2,-4],[-2,3],[4,0]].flatMap(([x,z])=>[[x,8.1,z,4,1.6,3,'leaf'],[x,9.7,z,2,1.8,2,'cream']])];
+  dishes.noodles=[...bowl,...band(6.7,14,.5,'timber'),
+    ...[-4,-2,0,2,4].map((z,i)=>[0,7.2,z,11-Math.abs(z),1,1.3,i%2?'gold':'cream']),
+    ...pair(d=>[[d,8,0,1,5,1.2,'cream'],[4,12.8,d*.65,13,.7,.7,'oak']]),
+    [-3.8,8.2,1.4,2,.6,1.5,'leaf'],[3,8.2,-1,2.4,.9,2.6,'red']];
+  dishes.wideNoodles=[...bowl,...band(6.7,14,.5,'chestnut'),
+    ...[-3,0,3].map((z,i)=>[i-1,7.2,z,i===1?11:8,1,2.5,i===1?'sand':'cream']),
+    ...pair(d=>[[2,12.6,d*.8,15,.65,.65,'oak'],[-2.4,8,d*1.53,3.65,5.2,.77,d<0?'sand':'cream']]),
+    [-2.4,13.2,0,3.65,.78,3.8,'cream'],[-3.5,13.98,0,.62,.27,3.2,'white'],
+    [3.6,8.2,-1.4,3.1,.81,4.3,'moss'],[2.3,8.2,1.2,3.35,1,2.46,'leaf'],
+    [4.4,9,-2.2,2.1,.62,2.4,'leaf'],[3.4,9.2,-.23,1,.49,4.8,'lime']];
+  dishes.fineNoodles=[...bowl,...band(6.7,14,.5,'timber'),
+    ...Array.from({length:9},(_,i)=>[0,7.2,(i-4)*1.12,11-Math.abs(i-4),.65,.73,i%2?'cream':'gold']),
+    ...pair(d=>[[-2,13,d*.57,15,.61,.61,'oak']]),
+    ...Array.from({length:5},(_,i)=>{
+      const x=.1+i*1.11;
+      return [[x,7.8,1,.65,5.88,.64,i%2?'gold':'white'],[x,7.8,-1,.65,5.88,.62,'sand'],
+        [x,13.65,0,.65,.49,2.62,'cream']]
+    }).flat(),
+    ...[[-3,-2],[-1.5,1],[-4,2],[-4.5,0]].flatMap(([x,z])=>[
+      [x,7.84,z,1.5,.72,1.34,'moss'],[x,8.56,z,.95,.28,.96,'lime']]),
+    ...[-1,1.2,3.4].map(x=>[x,7.84,3+x*.25,.6,.32,.85,'bark'])];
+  const tomatoRound=(x,y,z,r)=>[...band(y,r,1.25,'rose',x,z),...band(y+1.25,r,.64,'scarlet',x,z),
+    ...band(y+1.89,r*.76,.3,'blush',x,z),...pair(s=>[
+      [x+r*.19*s,y+2.19,z,r*.24,.18,r*.46,'red'],[x+r*.19*s,y+2.37,z+s*.4,.65,.13,.77,'cream']
+    ])];
+  dishes.tomatoNoodles=[...bowl,...band(6.7,14,.56,'scarlet'),
+    ...[-4,-2,0,2,4].flatMap((z,i)=>[
+      [-.7,7.26,z,10-Math.abs(z)*.7,1,1.22,i%2?'cream':'gold'],
+      [-3+i%2,8.26,z+.8,1,1.1,2.1,'cream']
+    ]),...tomatoRound(3,8,-2.7,5.6),...tomatoRound(2,8.6,2.4,6.2),
+    ...[-4.1,-2.3,-.5].flatMap((x,i)=>[
+      [x,8.2,.3,1.14,3.7+i*.53,1.3,'gold'],[x,8.2,-2.4,1.14,3.7+i*.53,1.3,'cream'],
+      [x,11.9+i*.53,-1,1.14,1.16,3.96,'cream']]),
+    [1.4,10.5,-3.2,3,.54,1.6,'leaf'],[2.2,10.5,-2.6,1.5,.7,2.9,'lime']];
+  dishes.sandwich=[[0,0,0,14,2,11,'oak'],[0,2,0,13,1,10,'cream'],
+    [0,3,0,14,1.5,12,'leaf'],[0,4.5,0,14,1.2,11,'scarlet'],[0,5.7,0,15,.92,12,'gold'],
+    [0,6.6,0,14,1.8,11,'timber'],[0,8.4,0,12.6,.6,9.5,'cream'],
+    ...pair(s=>[[3*s,3.2,5.8*s,4,1,2,'lime'],[3*s,9,-1*s,1,.2,1,'sand']])];
+  // Keep the groups and box order identical for assembling and baking the pie.
+  function pie(baked){
+    const [bottom,edge,crust,shine]=baked?['chestnut','timber','oak','sand']:['oak','sand','cream','white'];
+    const round=(y,w,h,tint)=>[1,.93,.75,.48].map((s,i,a)=>[0,y,0,s*w,h,a[3-i]*w,tint]);
+    const base=[...round(0,13.4,.64,bottom),...round(.64,14.5,1.47,edge),...round(2.11,15.6,.99,crust)];
+    const rim=Array.from({length:20},(_,i)=>{
+      const x=7*cos(i*PI/10),z=7*sin(i*PI/10);
+      return [[x,3.1,z,2.26,.69,2.26,i%2?edge:crust],[x,3.79,z,1.73,.43,1.73,i%2?crust:shine]]
+    }).flat();
+    const fruit=round(3.1,12.68,.44,'rose');
+    const lattice=[];
+    for(const x of [-5.4,-1.8,1.8,5.4])for(const z of [-5.4,-1.8,1.8,5.4]){
+      if(hypot(x,z)>6)continue;
+      fruit.push([x,3.54,z,2.13,.4,2.13,baked?'ruby':'vermilion'],
+        [x-.24,3.94,z-.32,1.42,.15,.88,baked?'scarlet':'blush'])
+    }
+    // Raise alternating crossings so a ribbon passes over, then under.
+    for(const x of [-3.6,0,3.6]){
+      const span=x?11.6:13.8;
+      lattice.push([x,3.94,0,1.42,.42,span,crust],[0,3.94,x,span,.42,1.42,crust]);
+      for(const z of [-3.6,0,3.6]){
+        const across=!!x!==!!z;
+        lattice.push([x,4.36,z,across?2.26:1.42,.32,across?1.42:2.26,shine])
+      }
+    }
+    return {base,rim,fruit,lattice}
+  }
+  const applePieParts=pie(false);
+  parts.rawApplePie=Object.values(applePieParts).flat();
+  dishes.applePie=Object.values(pie(true)).flat();
+  // Fan the wedges out at the back, with a strip of peel visible on each.
+  function appleFan(indices,y,baked){
+    const [peel,flesh,shine]=baked?['ruby','sand','cream']:['vermilion','cream','white'];
+    return indices.map(i=>{
+      const h=1.05+(i+2)*.19;
+      return [[2.34,-2.7,2.09,1.6],[2.21,-.88,2.62,2.04],[1.92,1.1,2.38,1.92],[1.29,2.76,1.76,1.4]]
+        .flatMap(([spread,z,w,d],j)=>{
+          const x=i*spread,top=y+h-(j===0||j===3?.36:0);
+          return [[x,y,z,w,top-y,d,peel],[x+.42,top-.41,z,w-.9,.48,d+.03,flesh],
+            ...(j===1?[[x+.63,top+.07,z,.68,.1,1.51,shine]]:[])]
+        })
+    })
+  }
+  dishes.appleToast=[...toast('amber','gold'),[0,3.8,-.42,8.24,.14,8.7,'honey'],
+    ...appleFan([-1,0,1],3.94,false).flat()];
+  function applePudding(baked){
+    const oval=(y,w,h,d,c)=>[1,.91,.71,.43].map((k,i,a)=>[0,y,0,w*k,h,d*a[3-i],c]);
+    const dish=[...oval(0,14.9,1.08,10.6,'slate'),...oval(1.08,16,.7,11.5,'mist'),...oval(1.78,16,.38,11.5,'white')];
+    const base=[...oval(2.16,14.64,1.58,9.86,baked?'timber':'honey'),...oval(3.74,13.72,.74,9.03,baked?'amber':'cream'),
+      ...pair(s=>[[-4.2,4.48,s*2.61,2.02,.64,1.95,baked?'chestnut':'sand'],
+        [4.2,4.48,s*2.67,1.91,.81,1.83,baked?'timber':'sand'],[s*5.66,4.48,.69,1.38,.55,1.71,baked?'oak':'sand']])];
+    return {dish,base,fruit:appleFan([-2,-1,0,1,2],4.48,baked)}
+  }
+  const applePuddingParts=applePudding(false);
+  const puddingBoxes=({dish,base,fruit})=>[...dish,...base,...fruit.flat()];
+  parts.applePuddingMix=puddingBoxes(applePuddingParts);
+  dishes.applePudding=puddingBoxes(applePudding(true));
+  // Trace the lean cut and its fat cap as strips, so even a thin slice
+  // across the chop has a continuous pink centre and a pale outer edge.
+  function porkChop(cooked){
+    const [edge,side,lean,fat,cap,vein]=cooked?['bark','sear','glaze','oak','honey','sear']:
+      ['rose','carmine','salmon','ivory','white','ivory'];
+    const boxes=[];
+    for(const [back,front,l,r,trim] of [
+      [-5.5,-4.34,-3.93,2.54,.26],[-4.34,-3.03,-5.62,5.83,.52],
+      [-3.03,-1.28,-6.73,7.16,.84],[-1.28,1.28,-8,8,1.11],
+      [1.28,2.92,-7.57,7.51,2.06],[2.92,4.39,-6.34,5.56,3.63],[4.39,5.5,-4.84,1.93,6.77]
+    ]){
+      const z=(back+front)/2,d=front-back,x=(l+r-trim)/2,w=r-l-trim;
+      if(w>.01)boxes.push([x,0,z,w,.63,d,edge],[x,.63,z,w,2.75,d,side],[x,3.38,z,w,.74,d,lean]);
+      const under=back>4?1.37:back>1?1.9:2.54;
+      boxes.push([r-trim/2,0,z,trim,under,d,side],[r-trim/2,under,z,trim,3.51-under,d,fat],
+        [r-trim/2,3.51,z,trim,.61,d,cap])
+    }
+    for(const [x,z,length] of [[-4.56,.63,4],[-1.12,-.22,5],[2.52,-.73,4]]){
+      for(let i=0;i<length;i++){
+        const t=i-(length-1)/2;
+        boxes.push([x+.69*t,4.12,z-1.31*t,i===0||i===length-1?.87:1.24,.18,1.31,vein])
+      }
+    }
+    return [...boxes,[-4.61,4.12,-2.81,1.79,.14,.72,cooked?'oak':'pearl'],
+      [4.22,4.12,1.68,1.86,.15,1.05,cooked?'oak':'pearl'],[-2,4.12,2.43,1.59,.1,.64,cooked?'oak':'pearl'],
+      [-8.02,1.45,0,.16,.55,2.11,cooked?'timber':'pearl'],[-5.73,2.46,4.4,1.19,.48,.16,cooked?'timber':'pearl'],
+      [-3.52,1.67,5.52,2.62,.6,.16,cooked?'sand':'white'],[-1.53,2.27,5.52,1.36,.58,.16,cooked?'sand':'white']]
+  }
+  parts.porkChop=porkChop(false);
+  dishes.roastPork=porkChop(true);
+  const applePorkParts={base:parts.porkChop,fruit:appleFan([-1,0,1],4.12,false)};
+  parts.applePorkPrep=[...applePorkParts.base,...applePorkParts.fruit.flat()];
+  dishes.applePork=[...dishes.roastPork,...appleFan([-1,0,1],4.12,true).flat()];
+  function porkSlice(x,y,z,cooked){
+    const [edge,lean,fat]=cooked?['chestnut','oak','cream']:['carmine','salmon','ivory'];
+    return [[x,y,z-.54,4.3,1.05,6.22,edge],[x,y+1.05,z-.54,4.3,.4,6.22,lean],
+      [x+.25,y,z-4.325,3.1,1.45,1.35,lean],[x-.29,y,z+3.23,3.72,1.45,1.32,lean],
+      [x-.4,y,z+4.445,3.1,1.55,1.11,fat],[x+1.68,y,z+2.71,1,1.55,2.26,fat],
+      [x+.43,y+1.45,z-1.51,3.44,.1,.69,fat],[x-1.4,y+1.45,z-.94,1.46,.1,.57,fat],
+      [x-.83,y+1.45,z+1.21,2.63,.1,.52,fat],[x+.68,y+1.45,z+.72,.64,.1,.64,fat]]
+  }
+  const porkSliceParts=[0,1,2,3].map(i=>porkSlice((i-1.5)*3.25,i*.66,1.8-i*1.16,false));
+  parts.porkSlices=porkSliceParts.flat();
+  dishes.tomatoPorkNoodles=[...bowl,...band(6.7,14,.59,'scarlet'),
+    ...[-4,-2,0,2,4].map((z,i)=>[0,7.29,z,11-Math.abs(z),.81,1.16,i%2?'cream':'gold']),
+    ...[-4.64,-3.07,-1.5].flatMap((x,i)=>[
+      [x,7.29,1.16,.91,5.07-i*.55,1,'gold'],[x,7.29,-1.24,.91,5.07-i*.55,1,'sand'],
+      [x,12.36-i*.55,-.04,.91,1,3.4,'cream']]),...tomatoRound(2.8,8.1,-3.41,5.48),...tomatoRound(-3.61,8.1,3.81,3.96),
+    ...[0,1,2].flatMap(i=>porkSlice(0,0,0,true).map(([x,y,z,w,h,d,c])=>
+      [x*.59-.43+i*2.32,8.1+y+i*.53,z*.59+2.54-i*.79,w*.59,h,d*.59,c]))];
+  const lift=(boxes,y)=>boxes.map(([x,b,...rest])=>[x,b+y,...rest]);
+  const porkSandwichParts={
+    bottom:slice,meat:lift(dishes.roastPork,3.23),
+    top:[...lift(slice,7.53),[-2.52,10.73,1.75,1.6,.25,1.2,'sand'],[1.22,10.73,-1.86,1.21,.18,1.27,'oak'],
+      [3.11,10.73,2.33,1.63,.25,1.35,'sand']]
+  };
+  dishes.porkSandwich=Object.values(porkSandwichParts).flat();
+  dishes.cheeseBread=[...band(0,10,.84,'chestnut'),...band(.84,13,2.2,'oak'),...band(3,13,1.6,'gold'),
+    ...band(4.6,14,1.5,'timber'),...band(6,13,1.7,'oak'),...band(7.7,10,1,'sand'),
+    ...pair(s=>[[s*2,1.55,s*6.6,2.5,2.8,1,'gold'],[s*2,8.7,0,1,.26,7,'timber']])];
+  dishes.butterBread=[[0,0,0,13,1.22,8.3,'chestnut'],[0,1.22,0,14,3.58,10.3,'timber'],
+    [0,4.8,0,13.7,2.22,10.1,'oak'],[0,7.02,0,11.6,.84,9.4,'sand'],
+    ...pair(s=>[[s*7.14,1.74,0,2.34,3,7.6,'timber'],[s*6.68,4.74,0,2.41,1.85,7.84,'oak'],
+      [s*5.07,4.6,0,.69,2.32,10.24,'chestnut'],[s*4.75,6.92,0,.86,.63,9.61,'timber'],
+      [0,2.39,s*5.43,8.84,2.89,1.74,'timber'],[0,5.28,s*5.15,8.54,1.91,1.8,'oak']]),
+    ...band(7.86,7.9,.25,'honey'),[1.24,7.87,3.6,1.82,.28,3.14,'gold'],
+    [1.24,6.98,5.04,1.82,1.17,.66,'gold'],[1.24,6.98,5.65,1.82,.38,1.56,'gold'],
+    [1.24,5.74,6.21,1.82,1.62,.56,'gold'],[0,8.11,0,5.3,.89,4.3,'honey'],
+    [0,9,0,5.3,.41,4.3,'gold'],[-1.24,9.41,.97,2.51,.16,.63,'white']];
+  // Keep the same cuts before and after baking. A steak has a dark skin
+  // edge, a visible centre and either pale marbling or a seared surface.
+  function tunaCut(x,z,cooked){
+    const [edge,side,top,line]=cooked?['bark','glaze','oak','sear']:['plum','rose','carmine','pearl'];
+    return [
+      ...[[-4.68,1.7,3.16],[-2.96,1.74,5.13],[.28,4.74,6.93],[3.61,1.93,5.65],[5.02,.96,3.74]]
+        .flatMap(([dz,d,w])=>[[x,0,z+dz,w,.51,d,edge],[x,.51,z+dz,w,2.23,d,side],
+          [x,2.74,z+dz,w,.61,d,top]]),
+      [x+2.38,.38,z+3.56,.94,2.52,1.95,edge],[x,1.42,z+2.69,4.63,.65,.43,cooked?'salmon':'pearl'],
+      ...[-2.74,.03,2.8].flatMap(t=>[
+        [x-1.28,3.35,z+t-.52,2.17,.21,.67,line],[x+.04,3.35,z+t,1.14,.21,.74,line],
+        [x+1.33,3.35,z+t+.52,2.16,.21,.67,line]]),
+      [x-1,3.34,z+4,1.33,.22,.53,cooked?'sand':'ivory']
+    ]
+  }
+  const tunaSteakParts=[tunaCut(-3.68,.94,false),tunaCut(3.68,-.94,false)];
+  parts.tunaSteaks=tunaSteakParts.flat();
+  dishes.tunaSteak=[...tunaCut(-3.68,.94,true),...tunaCut(3.68,-.94,true)];
+
+  // Eight stepped arcs keep each ring hollow, including the small stew topping.
+  function squidRing(x,y,z,r,cooked){
+    const edge=cooked?'glaze':'membrane',top=cooked?'sand':'nacre';
+    const arcs=pair(s=>[[0,s,1.3,.59],[s,0,.59,1.3],[s*.73,.73,.58,.58],[s*.73,-.73,.58,.58]]);
+    return arcs.flatMap(([u,v,w,d],i)=>[
+      [x+u*r,y,z+v*r,w*r,r*.57,d*r,edge],
+      [x+u*r,y+r*.57,z+v*r,w*r,r*.28,d*r,cooked&&i%3===2?'timber':top]
+    ])
+  }
+  const ringLayout=[[-3.96,-3,2.74],[3,-3.35,2.45],[-3.31,3.79,2.45],[3.35,3.13,2.58]];
+  const calamari=cooked=>ringLayout.map(([x,z,r])=>squidRing(x,0,z,r,cooked));
+  const squidRingParts=calamari(false);
+  parts.squidRings=squidRingParts.flat();
+  dishes.grilledSquid=calamari(true).flat();
+
+  // Lay the original fish on its side. Keep the oven's box indices intact
+  // through the turn and the colour change, then add sear marks and butter.
+  function grilledFish(id,mid,colors){
+    const base=max(...parts[id].map(([, ,z, , ,d])=>d/2-z));
+    return [...parts[id].map(([x,y,z,w,h,d,c])=>
+      [x*.79,(z-d/2+base)*.79,(mid-y-h/2)*.79,w*.79,d*.79,h*.79,colors[c]||c]),
+      ...[-2.97,-1.17,.63].flatMap(x=>[
+        [x,4.47,-.78,.68,.32,1.21,'sear'],[x+.46,4.47,.27,.68,.32,1.03,'sear']])]
+  }
+  dishes.grilledSprat=grilledFish('silverSprat',3.92,{mist:'oak',sea:'sear',ice:'sand',sky:'timber',white:'cream'});
+  dishes.grilledMackerel=[...grilledFish('stripedMackerel',4.62,{deep:'bark',teal:'timber',aqua:'ochre',ice:'oak'}),
+    ...[-2.8,-1.44,-.08,1.28].map(x=>[x,4.03,-1.73,.66,.33,1.12,'bark'])];
+  dishes.butterBream=[...grilledFish('coralBream',6.23,{rose:'sear',salmon:'glaze',ivory:'sand'}),
+    ...band(4.46,4.8,.5,'honey',-.81),[-.8,4.96,-.41,3.27,1.13,2.84,'gold'],
+    [-.8,6.09,-.41,3.27,.24,2.84,'cream'],[-.64,4.14,2.01,1.06,.58,2.26,'honey']];
+  dishes.roastCroaker=[...grilledFish('yellowCroaker',4.52,{saffron:'honey',patina:'chestnut',ochre:'amber',cream:'sand'}),
+    ...[-2.43,-.64,1.17].map(x=>[x,4.48,-.72,.61,.29,.95,'cream'])];
+
+  // Poaching brings out the coral and red colours of the shell and arms.
+  function portion(boxes,scale,x,y,z,colors,flip=1){
+    return boxes.map(([u,v,t,w,h,d,c])=>
+      [x+flip*u*scale,y+v*scale,z+flip*t*scale,w*scale,h*scale,d*scale,colors[c]||c])
+  }
+  const redShell={carapace:'rose',kelp:'scarlet',patina:'glaze',shell:'red',brine:'blush',claw:'red'};
+  const boiledArms={sepia:'rose',plum:'carmine',mauve:'salmon',ivory:'cream'};
+  dishes.cheeseLobster=[
+    ...portion(parts.lobster,.54,.38,0,0,redShell),
+    [-.52,3.91,0,3.61,.64,2.96,'gold'],[2.34,3.32,0,2.23,.96,2.92,'honey'],
+    [4.43,2.6,0,2.17,1.21,2.1,'gold'],[.64,4.24,0,5.66,.42,2.38,'cream'],
+    [-1.39,3.14,1.47,1.07,1.32,.65,'honey'],[1.78,2.63,-1.51,.78,1.53,.61,'gold'],
+    [3.72,2.21,1.11,.94,1.32,.63,'honey'],
+    ...[[-1.39,4.66,-.51],[.65,4.66,.49],[2.72,4.66,-.42],[4.65,3.81,.33]]
+      .map(([x,y,z])=>[x,y,z,.92,.24,.81,'amber'])
+  ];
+  dishes.poachedPrawn=[...plate,...portion(parts.prawn,.6,1.71,2.38,-3.38,redShell),
+    ...portion(parts.prawn,.6,-1.71,2.38,3.38,redShell,-1)];
+  dishes.poachedOctopus=[...plate,...portion(parts.octopus,.51,.64,2.38,-.37,boiledArms)];
+  dishes.boiledCrab=[...plate,...portion(parts.swimmingCrab,.66,0,2.38,-1.64,redShell)];
+
+  // Fish soup portions have an exposed edge of skin and a flaky white centre.
+  function soupCut(x,z,skin,spot){
+    return [[x,7.12,z,4.52,1.73,2.97,'nacre'],[x,7.15,z-1.49,4.56,1.88,.82,skin],
+      [x-.4,8.82,z-.92,3.72,.38,1.45,skin],[x+.44,9.18,z-1.11,.86,.26,.77,spot],
+      [x-.88,8.83,z+.59,1.84,.31,1.56,'white'],[x+1.1,8.8,z+.41,1.29,.45,1.11,'ivory']]
+  }
+  const greens=(x,y,z)=>[[x,y,z,2.28,.68,1.37,'moss'],[x+.78,y+.51,z+.39,1.28,.46,1.94,'leaf'],
+    [x-.42,y+.65,z-.58,1.37,.41,1.18,'lime']];
+  dishes.tomatoBass=[...bowl,...band(6.7,14,.59,'scarlet'),...soupCut(-2.21,1.47,'slate','mist'),
+    ...soupCut(1.65,-2.75,'slate','mist'),...tomatoRound(3.23,7.29,2.4,4.56),
+    ...tomatoRound(-3.94,7.29,-2.48,3.72),...greens(-.46,9.01,.57)];
+  dishes.grouperSoup=[...bowl,...band(6.7,14,.61,'sand'),...soupCut(-2.94,-.93,'violet','lilac'),
+    ...soupCut(2.39,-2.89,'violet','lilac'),...soupCut(1.05,2.88,'violet','lilac'),
+    ...greens(-3.55,7.31,3.05),...greens(4.38,7.31,.98)];
+  dishes.seafoodStew=[...bowl,...band(6.7,14,.59,'rose'),...band(7.29,12,.27,'scarlet'),
+    ...tomatoRound(-3.71,7.4,-2.08,4.46),...squidRing(2.33,7.56,-2.94,2.06,false),
+    ...portion(parts.prawn,.48,1.86,7.54,2.44,redShell),...greens(-4.17,7.41,1.57)];
+  dishes.octopusNoodles=[...bowl,...band(6.7,14,.59,'chestnut'),
+    ...[-4,-2,0,2,4].map((z,i)=>[0,7.29,z,11-Math.abs(z),.86,1.27,i%2?'gold':'cream']),
+    ...[-4.51,-3.27,-2.03].flatMap((x,i)=>[
+      [x,8.1,1,.83,4.71,.84,'sand'],[x,8.1,-1.12,.83,4.71,.84,i%2?'gold':'cream'],
+      [x,12.81,-.06,.83,.74,2.96,'cream']]),
+    ...pair(s=>[[.12,12.11,s*.53,14.7,.7,.68,'oak']]),
+    ...portion(parts.octopus,.35,1.32,8.11,-.52,boiledArms),...greens(-3.56,8.1,3.23)];
+
+  parts.cookingOil=[...band(0,8,.88,'patina'),...band(.88,8.62,.83,'sand'),
+    ...band(1.71,8.62,8.84,'honey'),...band(10.55,8.62,1.38,'brine'),
+    ...band(11.93,6.86,1.25,'shell'),...band(13.18,3.9,3.22,'brine'),
+    ...band(16.4,4.62,1.77,'pine'),...band(18.17,4.4,.55,'moss'),
+    ...pair(s=>[[-1.76,2.38,4.31*s,.76,7.62,.36,'cream'],[1,5.24,s*4.31,2.96,2.24,.31,'leaf'],
+      [2.09,6.22,s*4.31,1.22,2.27,.41,'moss']])];
+  parts.dryBread=[...slice.map(([x,y,z,w,h,d,c])=>[x,y,z,w,h,d,c==='cream'?'timber':'chestnut']),
+    [-1.21,3.2,-.44,6.37,.14,6.75,'oak'],[2.63,3.2,.37,2.33,.15,4.56,'oak'],
+    ...[[-2,1.14],[-.61,-2.53],[2.43,2.68],[.64,.16]].map(([x,z])=>[x,3.17,z,.94,.3,.86,'sear'])];
+  const crumbs=['honey','oak','sand','timber'];
+  // Thicken the coating inwards so the four rings stay apart. Crumbs
+  // come after the matching raw boxes for the gradual change in the pan.
+  dishes.friedSquid=[
+    ...squidRingParts.flatMap((ring,i)=>{
+      const [x,z,r]=ringLayout[i];
+      const coated=span=>span>r?1.04*r:.65*r;
+      return ring.map(([u,y,v,w,h,d],j)=>[x+(u-x)*.93,y*1.14,z+(v-z)*.93,
+        coated(w),h*1.14,coated(d),j%2?'honey':'amber'])
+    }),
+    ...ringLayout.flatMap(([x,z,r],i)=>Array.from({length:12},(_,j)=>{
+      const a=j*PI/6+i*.31,u=cos(a),v=sin(a),side=j%2===0&&x*u+z*v>0,rad=r*(side?1.22:.99);
+      return [x+u*rad,r*(side?.24:.91),z+v*rad,r*(.34+j%2*.11),
+        r*(side?.56:.23+(j+i)%3*.084),r*(.44-j%2*.1),crumbs[(j+i)%4]]
+    }))
+  ];
+  parts.breadCrumbs=[...band(0,10.5,1.14,'oak'),...band(1.14,7.23,1.04,'honey'),
+    ...Array.from({length:54},(_,i)=>{
+      const a=i*2.4,r=.96*Math.sqrt(i),h=.68+i%4*.27;
+      return [r*cos(a),r<3.7?2.12:r<5.2?1.08:0,r*sin(a),h+.34,h,1+i%3*.21,crumbs[i%4]]
+    })];
+  function codFillet(x,z,fried){
+    const [skin,meat,edge,top]=fried?['timber','honey','amber','gold']:['patina','nacre','shell','white'];
+    return [[x,0,z,6.43,.91,9.23,skin],[x,.91,z,6.43,2.52,9.23,meat],[x,3.43,z,5.83,.75,8.64,top],
+      [x,0,z-4.96,4.47,3.3,1.12,edge],[x+.26,0,z+4.8,4.53,3.32,1.37,meat],
+      [x+.26,.11,z+5.42,4.59,1.21,.51,edge],[x+.79,.75,z+5.65,1.26,.86,.31,skin],
+      ...pair(s=>[[x+s*3.13,.33,z,.68,1.41,8.61,edge],[x+s*3.27,1.27,z+s*1.25,.65,1.14,2.05,skin],
+        [x+s*3.21,.64,z-s*2.11,.78,.84,.93,skin],[x+s*1.5,1.41,z-5.53,1.21,.73,.42,skin]]),
+      ...[-2.36,.18,2.72].map((t,i)=>[x+(i%2?-.47:.61),4.18,z+t,4.23,.23,.71,fried?'oak':'nacre'])]
+  }
+  const codFilletParts=[codFillet(-3.62,.55,false),codFillet(3.62,-.55,false)];
+  parts.codFillets=codFilletParts.flat();
+  dishes.friedCod=[...codFillet(-3.62,.55,true),...codFillet(3.62,-.55,true),
+    ...pair(s=>[
+      ...Array.from({length:16},(_,i)=>[s*3.62+(i%4-1.5)*1.47,4.13,
+        Math.floor(i/4)*2.23-3.54-s*.55+.33*(i%3),1+i%2*.51,.36+i%3*.29,1.16,crumbs[(i+Math.floor(i/4))%4]]),
+      ...[-3.78,-1.82,.48,2.07,3.52].map((t,i)=>[s*6.97,1.44+i%3*.56,t-s*.55,1.18,1.37,1.26,crumbs[i%4]]),
+      ...[-1.54,.03,1.75].flatMap((t,i)=>[
+        [s*3.62+t,1.37+i%2*1.01,5.54-s*.55,1.2,1.38,1.06,crumbs[i+1]],
+        [s*3.62+t,1.83+i%2*.78,-5.37-s*.55,1.23,1.36,1.09,crumbs[2-i]]])
+    ])];
+  // A thin dusting softens the dark skin and leaves small patches of
+  // loose flour. Keep each cut and crumb in place as the coating browns.
+  const dusting={patina:'meal',shell:'flourDust',nacre:'white',white:'flourDust'};
+  parts.flouredCod=parts.codFillets.map(([x,y,z,w,h,d,c])=>y>=4.18?
+    [x,y,z,w*.67,.29,d*2.1,'white']:[x,y,z,w*1.017,h+.08,d*1.017,dusting[c]]);
+  const breading={timber:'wheatGold',amber:'straw',honey:'cream',gold:'straw',sand:'flourDust',oak:'straw'};
+  parts.breadedCod=portion(dishes.friedCod,1,0,0,0,breading);
+  parts.breadedSquid=portion(dishes.friedSquid,1,0,0,0,breading);
+  dishes.codChowder=[...bowl,...band(6.7,14,.67,'ivory'),
+    ...soupCut(2.58,1.69,'patina','shell'),...soupCut(-2.48,-1.61,'patina','shell'),
+    ...[[-2.73,3.66],[1.5,-3.82],[4.14,-1.64]].map(([x,z])=>[x,7.37,z,1.82,1.34,1.94,'sand']),
+    ...greens(-.37,8.99,-.17)];
+  const codBurgerParts={
+    bottom:[...band(0,12.8,1.23,'timber'),...band(1.23,14.12,1.47,'oak'),...band(2.7,13.71,.68,'cream')],
+    meat:lift(dishes.friedCod,3.38),
+    top:[...band(7.52,13.77,.79,'cream'),...band(8.31,14.56,1.94,'timber'),...band(10.25,13.26,1.49,'oak'),
+      ...band(11.74,10.78,1.19,'oak'),...band(12.93,6.71,.71,'oak'),
+      ...[[-1.5,-1.33],[1.63,.62],[-.74,2.14],[-4,1.63],[3.75,-1.68],[1.03,-4]].map(([x,z],i)=>
+        [x,i<3?13.64:12.93,z,1.14,.24,.62,'cream'])]
+  };
+  dishes.codBurger=Object.values(codBurgerParts).flat();
+
+  const roundLayer=(y,w,h,c)=>[1,.95,.82,.58,.32].map((k,i,a)=>[0,y,0,w*k,h,w*a[4-i],c]);
+  parts.cabbage=[
+    [-7.12,2.23,0,1.88,4.96,5.43,'meal'],...mantle(-4.46,0,3.94,8.78,8.44,'nacre'),
+    ...mantle(.15,0,5.51,9.64,9.93,'mint'),...mantle(4.75,0,3.92,9.14,9.51,'lime'),
+    ...mantle(7.09,0,1.23,7.37,7.39,'leaf'),
+    ...pair(s=>[
+      [-3.04,3.67,s*4.31,6.48,2.68,1.27,'white'],[.66,3.11,s*5.08,4.61,3.79,1.33,'mint'],
+      [3.85,2.16,s*5.01,5.49,5.1,1.4,'leaf'],[5.4,4.17,s*5.65,4.39,2.14,.61,'lime'],
+      [.13,4.57,s*5.8,6.39,1.13,.43,'nacre'],[4.31,7.68,s*2.78,6.24,1.45,3.37,'leaf'],
+      [-.51,7.92,s*2.96,5.57,1.35,1.93,'mint'],[3.77,9.13,s*2.45,5.69,.83,2.14,'lime'],
+      [6.63,9.13,s*2.22,1.55,.81,2.21,'leaf'],[2.46,9.73,s*1.89,4.2,.37,.75,'mint']
+    ]),
+    [-2.61,8.68,0,7.43,1.28,2.75,'white'],[3.52,8.46,0,6.62,1.27,3.34,'mint'],
+    [1.65,9.73,0,5.12,.58,1.15,'nacre'],[6.86,7.37,0,2.51,1.82,2.77,'lime']
+  ];
+  const cabbageStripParts=Array.from({length:9},(_,i)=>{
+    const x=i%3-1,z=i<5?2.18*(i-2):2.18*(i-6.5),y=i<5?0:1.11;
+    return [[x-3.11,y,z,6.64,1.12,1.78,'nacre'],[x+1.49,y,z,3.02,1.2,1.91,'mint'],
+      [x+4.18,y,z,3.36,1.49,2,i%2?'leaf':'lime'],[x+6.1,y+.43,z+.29,1.19,1.56,1.38,'lime']]
+  });
+  parts.cabbageSlices=cabbageStripParts.flat();
+  const cabbageBroth=[...bowl,...band(6.7,14,.59,'oak'),
+    ...[-4,-2,0,2,4].map((z,i)=>[0,7.29,z,11-Math.abs(z)*.75,.87,1.24,i%2?'cream':'gold']),
+    ...[0,1,2].flatMap(i=>[
+      [-3.92+i*1.26,8.1,-1.41,.91,3.33+i*.55,.94,'cream'],
+      [-3.92+i*1.26,8.1,1.46,.91,3.33+i*.55,.94,'sand'],
+      [-3.92+i*1.26,11.43+i*.55,.024,.91,.84,3.79,'cream']]),
+    ...portion(parts.cabbageSlices,.51,2.43,8.11,-2.28,{})];
+  dishes.cabbageNoodles=[...cabbageBroth,...portion(parts.cabbageSlices,.47,.79,8.11,2.91,{},-1)];
+  dishes.cabbagePorkNoodles=[...cabbageBroth,...[0,1,2].flatMap(i=>
+    portion(porkSlice(0,0,0,true),.59,-1.04+2.47*i,8.11+.61*i,3.87-.66*i,{}))];
+
+  // A single portion rises in the oven. Keep the score on top in the
+  // same place so the raw and baked meshes can share the baking animation.
+  function dinnerRoll(baked){
+    const [edge,side,top,cap]=baked?['chestnut','timber','oak','honey']:['wheatGold','meal','flourDust','white'];
+    const boxes=[
+      ...roundLayer(0,10.54,1.14,edge),...roundLayer(1.14,13.68,2.48,side),
+      ...roundLayer(3.62,14.22,2.11,top),...roundLayer(5.73,12.73,1.98,top),
+      ...roundLayer(7.71,10.46,1.56,cap),...roundLayer(9.27,6.89,.88,cap),
+      ...[-2,-1,0,1,2].flatMap(i=>{
+        const y=Math.abs(i)===2?9.24:10.12;
+        return [[i*1.87,y,i*.91,1.94,.28,1.73,baked?'cream':'meal'],
+          [i*1.87,y,i*.91-.97,1.94,.52,.71,baked?'amber':'flourDust']]
+      })
+    ];
+    return baked?boxes:boxes.map(([x,y,z,w,h,d,c])=>[x,y*.7,z,w,h*.7,d,c])
+  }
+  parts.doughPortions=dinnerRoll(false);
+  dishes.miniBread=dinnerRoll(true);
+  // A thin circular edge with a slightly thicker centre to hold the filling.
+  parts.smallSheet=[...roundLayer(0,15.86,.39,'wheatGold'),...roundLayer(.39,16,.49,'meal'),
+    ...roundLayer(.88,14.62,.26,'flourDust'),...roundLayer(1.14,9.52,.19,'white')];
+
+  // Coarse pieces form three uneven layers. The same fillings tint
+  // the thin sides of the dumplings, while the pinched seam stays pale.
+  function mince(base,lean,fleck,cut){
+    const boxes=[...band(0,11.55,1.53,base),...band(1.53,8.21,1.93,lean)];
+    for(const [n,r,y] of [[13,5.21,.59],[9,3.53,2.31],[4,1.29,3.78]]){
+      for(let i=0;i<n;i++){
+        const a=i*2*PI/n+n*.78+cut,t=(i+n)%3;
+        const x=r*cos(a),z=r*sin(a),h=1.7+.34*t;
+        boxes.push([x,y,z,2.68+t*.37,h,2.64+(i%2)*.58,i%3===0?base:lean]);
+        if(i%2===0)boxes.push([x-.31,y+h,z+.28,cut,.55,1.11,fleck])
+      }
+    }
+    return boxes
+  }
+  function dumpling(tint,cooked,centre=tint){
+    const skin=cooked?'ivory':'meal',rim=cooked?'cream':'flourDust';
+    return [
+      [0,0,1.37,6.47,.97,4.34,skin],[0,.97,1.29,8.66,2.77,5.49,rim],
+      [0,3.74,1.24,7.54,1.36,4.61,rim],[0,5.1,1.09,6.42,1.07,2.84,skin],
+      [0,6.17,.91,4.28,.92,1.67,rim],[0,7.09,1.27,1.47,.82,1.65,'white'],
+      ...pair(s=>[
+        [s*4.2,.55,.89,2.47,3.71,4.58,skin],[s*5.69,1.03,-.1,1.97,2.78,4.29,rim],
+        [s*6.84,1.59,-1.41,1.55,1.93,3.21,skin],[s*7.28,2.31,-3.11,1.31,1.29,2.79,rim],
+        [s*4.2,4.26,.41,2.35,1.15,2.96,rim],[s*5.59,3.81,-.49,1.89,1,2.49,'white'],
+        [s*6.83,3.52,-1.88,1.4,.73,2.43,'white'],[s*4.03,5.41,.27,1.86,.78,1.43,'white'],
+        [s*2.48,6.14,.72,1.45,1.17,1.87,'white'],[s*1.55,4.85,2.44,.93,1.66,1.07,'white'],
+        [s*3.71,3.89,1.87,1.06,1.84,1.3,'white'],[s*5.59,3.31,.68,.88,1.13,1.35,'white'],
+        [s*2.53,2.09,4.02,1.67,1.16,.29,tint],[s*2.12,2.06,-1.46,2.12,1.21,.34,tint]
+      ]),
+      [0,1.43,4.04,3.44,1.77,.48,centre],[0,3.2,4,2.38,.55,.41,tint],
+      [0,1.76,-1.49,2.17,1.45,.39,centre]
+    ]
+  }
+  parts.porkMince=mince('carmine','salmon','ivory',1.64);
+  parts.tomatoMince=mince('scarlet','red','gold',.92);
+  parts.cabbageMince=mince('leaf','lime','nacre',1.66);
+  parts.tunaMince=mince('garnet','carmine','pearl',1.24);
+  parts.codMince=mince('shell','nacre','white',1.87);
+  parts.squidMince=mince('mauve','membrane','ivory',1.45);
+  // The first filling shows through the shoulders and the second at the
+  // centre, on both faces. Each mince has a tint through dumpling dough,
+  // a broth colour for the pot and bowl, and a fully exposed colour in buns.
+  const fillingColors={
+    cabbageMince:['lime','wheatGold','leaf'],porkMince:['blush','sand','salmon'],tomatoMince:['red','glaze','scarlet'],
+    tunaMince:['carmine','oak','garnet'],codMince:['mist','nacre','shell'],squidMince:['mauve','straw','mauve']
+  };
+  function mixedBroth(a,b){
+    return '#'+[1,3,5].map(i=>{
+      const channel=c=>parseInt(palette[c].slice(i,i+2),16);
+      return Math.round((channel(a)+channel(b))/2).toString(16).padStart(2,'0')
+    }).join('')
+  }
+  const dumplingParts={},dumplingBroth={cabbageNoodles:palette.oak,cabbagePorkNoodles:palette.oak};
+  for(const {minces,raw,dish:id} of window.Cooking?.dumplings||[]){
+    const [a,b]=minces;
+    let [tint,broth]=fillingColors[a],centre=tint;
+    if(b){
+      const [second,soup]=fillingColors[b];
+      centre=second;
+      palette[id+'Broth']=mixedBroth(broth,soup);
+      broth=id+'Broth'
+    }
+    dumplingBroth[id]=palette[broth];
+    parts[raw]=dumpling(tint,false,centre);
+    const cooked=dumplingParts[id]=dumpling(tint,true,centre);
+    dishes[id]=[...bowl,...band(6.7,14,.69,broth),
+      ...portion(cooked,.4,-3.4,7.2,-2.56,{}),...portion(cooked,.4,3.4,7.2,-2.56,{},-1),
+      ...portion(cooked,.56,0,7.21,2.96,{}),
+      ...pair(s=>[[s*5.36,7.34,1.53,1.33,.51,.96,'moss'],[s*4.83,7.78,1.92,.96,.44,1.13,'lime']])]
+  }
+
+  // Keep the same box order from pinching to baking. Each pleat curls in
+  // towards a small opening, with both fillings visible between the folds.
+  function bun(minces,baked){
+    const [a,b=a]=minces.map(k=>fillingColors[k][2]);
+    const [base,side,skin,crease,tip]=baked?['timber','amber','oak','timber','honey']:
+      ['wheatGold','meal','flourDust','wheatGold','white'];
+    const layer=(y,w,h,c)=>[1,.94,.763,.513,.274].map((k,i,d)=>[0,y,0,w*k,h,w*d[4-i],c]);
+    const boxes=[
+      ...layer(0,10.34,1.12,base),...layer(1.12,13.42,1.68,side),
+      ...layer(2.8,14.68,2.4,skin),...layer(5.2,13.26,1.45,side),
+      ...layer(6.65,10.97,1.13,crease),...layer(7.78,8.77,1.22,crease)
+    ];
+    const fold=[
+      [6.09,.04,4.8,2.17,2.38,skin],[5.25,.15,5.7,2.91,2.48,tip],
+      [4.21,.26,6.78,2.81,2.25,tip],[3.24,.39,8.19,2.39,2.09,skin],
+      [2.77,.56,9.34,1.91,1.99,tip]
+    ];
+    for(let i=0;i<8;i++){
+      for(const [r,turn,y,h,w,c] of fold){
+        const t=i*PI/4+turn;
+        boxes.push([r*cos(t),y,r*sin(t),w,h,w,c])
+      }
+    }
+    boxes.push([0,9,0,4.28,1.19,4.28,crease],
+      [-1.18,10.19,.24,1.71,.91,2.38,a],[.88,10.19,-1.17,1.98,.81,1.69,a],
+      [.74,10.19,1.03,2.24,.95,1.93,b],[-.49,10.19,-1.13,1.03,1,1.86,b],
+      [-.09,10.19,.36,1.19,1.09,1.38,a]);
+    return boxes
+  }
+  for(const {minces,raw,dish} of window.Cooking?.buns||[]){
+    parts[raw]=bun(minces,false);
+    dishes[dish]=bun(minces,true)
+  }
+
+  Object.assign(parts,dishes);
+  const mealRigs=Object.fromEntries(Object.entries(dishes).map(([k,boxes])=>[k,{boxes,palette}]));
+  const dishRig=k=>Object.hasOwn(mealRigs,k)?mealRigs[k]:mealRigs.dish;
+
+  // Food that can leave the counter before it has been cooked.
+  const flourWell=[...band(0,15,1.7,'sand'),...band(1.7,13,1.5,'cream'),
+    ...Array.from({length:10},(_,i)=>[5.5*cos(i*PI/5),3.2,5.5*sin(i*PI/5),3.6,1+i%3*.5,3.3,'white']),
+    [-5,0,5.5,1,.9,1,'white'],[4,0,-6,1.4,1.3,1.6,'cream']];
+  parts.wetFlour=[...flourWell,...band(3.2,9.5,.88,'blue'),...band(4.08,8.2,.27,'sky'),
+    [-2,4.35,.3,.85,.32,2.4,'ice'],[-1,4.35,-.8,1.6,.32,.8,'white'],[2,4.35,1,1,.25,.8,'aqua']];
+  parts.eggFlour=[...flourWell,...band(3.2,9.7,1,'ice'),...band(4.2,6,1.6,'amber'),
+    ...band(5.8,5,.92,'honey'),...band(6.72,3.5,.39,'gold'),[-1,7.11,.3,1.5,.26,1.1,'cream']];
+  function dough(crust,base,top){
+    return [...band(0,12,1.4,crust),...band(1.4,15,3,base),...band(4.4,13,2.2,base),
+      ...band(6.6,10,1.34,top,-.7),...band(7.94,5.4,.61,top,-1.4,1),
+      [-2.7,8.55,1,2.5,.24,1.3,'white'],[3.8,6.61,2.8,2,.47,1,top],
+      [1,3.8,7.37,4,.6,.46,crust],[3.4,4.36,6.43,1.4,.7,.4,crust]]
+  }
+  parts.dough=dough('oak','cream','white');
+  parts.eggDough=[...dough('amber','honey','gold'),[2,7.9,-1,1.5,.41,1.7,'cream'],[-4,6.5,3,2,.62,1,'sand']];
+  function doughSheet(edge,rim,top,shine){
+    return [[0,0,0,15.6,.45,10.1,edge],[0,0,0,12,.45,12.5,edge],
+      [0,.45,0,16,.66,10.42,rim],[0,.45,0,12.44,.66,12.98,rim],
+      [0,1.11,0,15.72,.41,10.12,top],[0,1.11,0,12.24,.41,12.66,top],
+      [-1.7,1.52,-1.4,5.3,.12,.83,shine],[-3.8,1.52,-.87,3.79,.12,.96,shine],
+      ...[[-5,3],[2,1],[4,-4],[3.7,3.5],[-1,4]].map(([x,z])=>[x,1.52,z,.91,.17,.58,rim])]
+  }
+  parts.doughSheet=doughSheet('oak','sand','cream','white');
+  parts.eggSheet=doughSheet('amber','honey','gold','cream');
+  parts.cutNoodles=Array.from({length:6},(_,i)=>{
+    const x=i*2.02-5,z=i%3*.7-1;
+    return [[x,0,z,1.65,1.1,12+i%3,'oak'],[x,1.1,z,1.65,.87,12+i%3,'cream'],
+      [x+.32,1.97,z-2,1.49,1,7.6,'sand'],[x+.32,2.97,z-2,1.49,.55,7.6,'white'],
+      [x+.22,1.9,z-5.34,1.8,1.6,1.65,'cream']]
+  }).flat();
+  parts.wideStrips=pair(s=>{
+    const x=s*3.17,z=s*1.13;
+    return [[x,0,z,5.76,.82,13,'oak'],[x,.82,z,5.76,.65,13,'cream'],
+      [x,1.46,z-5.75,5.76,1.62,1.5,'sand'],[x,3.08,z-1.85,5.76,.81,9.3,'cream'],
+      [x,3.89,z-5.5,5.76,.34,1.9,'white'],[x,1.46,z+2.4,5.76,1.62,.9,'sand'],
+      [x,1.46,z+4.1,5.76,.73,3.56,'cream'],[x,2.19,z+4.9,5.76,.23,1.2,'white']]
+  });
+  parts.fineStrips=Array.from({length:11},(_,i)=>{
+    const x=(i-5)*1.09,z=1.23*sin(i*2),bend=1.6*cos(i*2);
+    return [[x,0,z,.87,.92,14,'oak'],[x,.92,z,.82,.71,14,'cream'],
+      [x,1.62,z-3.5+bend/2,.76,.67,7+bend,i%2?'cream':'sand'],
+      [x-.42,1.62,z+bend+.95,.76,.67,1.98,i%2?'white':'cream'],
+      [x-.84,1.62,z+4.45+bend/2,.76,.67,5.1-bend,i%2?'sand':'cream']]
+  }).flat();
+  parts.tomatoSlices=[...tomatoRound(2,0,-2,11),...tomatoRound(0,2.45,.2,11),...tomatoRound(-2,4.9,2.2,11)];
+  const appleSliceParts=[-1,0,1].map(i=>{
+    const x=1.48*i,y=1.94*(i+1),z=-2.06*i-2.6;
+    return [[x,y,z+1.14,12.8,1.34,2.28,'ruby'],[x,y,z+3.2,10.8,1.34,1.84,'vermilion'],
+      [x,y,z+4.97,7.25,1.34,1.7,'vermilion'],[x,y,z+.12,11.2,1.34,.3,'cream'],
+      [x,y+1.34,z+.8,11.2,.6,1.6,'cream'],[x,y+1.34,z+2.52,9.24,.6,1.84,'cream'],
+      [x,y+1.34,z+4.15,5.91,.6,1.42,'cream'],
+      [x-2.3,y+1.94,z+2.3,2.13,.09,.85,'white'],[x+.81,y+1.94,z+.92,.81,.13,1.34,'chestnut']]
+  });
+  parts.appleSlices=appleSliceParts.flat();
+  parts.breadSlices=[...slice,...slice.map(([x,y,z,w,h,d,c])=>[x-1.8,y+3.2,z+1.7,w,h,d,c]),
+    [-4,6.4,2,1.6,.2,1.6,'sand'],[1,6.4,4,1.1,.24,1.3,'oak']];
+  parts.cheeseDough=[...band(0,12,1.34,'sand'),...band(1.34,15,2.6,'cream'),
+    [0,3.94,0,7,2,8,'honey'],[0,5.94,0,7,1.43,8,'gold'],[1,7.37,2,1.65,.3,1.7,'amber'],
+    ...pair(s=>[...band(3.94,5.6,3.3,'cream',s*4.8),[s*4.8,4,0,4.6,3.5,10,'cream'],
+      [s*4.6,7.5,0,3.5,.85,8,'white'],[s*4.5,8.35,-1,2,.51,3.3,'white']])];
+  parts.butterDough=[[0,0,0,13.5,1.08,8.95,'sand'],[0,1.08,0,14.1,3.12,10.2,'cream'],
+    [0,4.2,0,10.6,1.86,8.7,'sand'],[0,6.06,0,5.5,1.33,4.72,'honey'],[0,7.39,0,5.5,.36,4.72,'gold'],
+    [-1.31,7.75,.8,1.9,.17,1.22,'cream'],
+    ...pair(s=>[[s*6.31,1.4,0,3.08,3.31,8.7,'cream'],[s*4.97,4.2,0,4.32,1.61,8.4,'cream'],
+      [s*4.25,5.81,0,3.16,1.13,6.08,'white'],[0,2.14,s*4.3,8.56,2.63,2.92,'cream'],
+      [0,4.77,s*3.84,6.7,1.83,2.91,'cream'],[0,6.6,s*3.42,5.15,.51,1.66,'white']])];
+  parts.cheeseSlice=[...slice,[-.6,3.23,-.5,10.3,.84,9.6,'honey'],[-.6,4.07,-.5,10.3,.45,9.6,'gold'],
+    [-2.7,4.52,2,2.3,.15,1.6,'amber'],[2,4.52,-1,1.7,.16,1.6,'honey'],[-1,4.52,-3,1.3,.16,1,'amber']];
+  const mixingBowl=[...band(0,9,1,'bark'),...band(1,12,2,'chestnut'),...band(3,14,2.4,'timber'),
+    ...band(5.4,15.5,.85,'oak'),...band(6.25,16,.54,'sand'),
+    ...Array.from({length:5},(_,i)=>[3.8+i*.74,6.7+i*1.33,-2,.97,1.62,1.24,'timber']),
+    [6.8,13.64,-2,1.34,.61,1.45,'sand']];
+  parts.puddingMix=[...mixingBowl,...band(6.79,14,.6,'honey'),...band(7.39,11,.29,'gold'),
+    ...[[-4,-2],[0,-3],[2,2],[-2,3]].flatMap(([x,z])=>[
+      [x,7.5,z,3.2,1.27,3,'oak'],[x,8.77,z,2.5,.6,2.3,'cream']])];
+  parts.appleMash=[...mixingBowl,...band(6.79,14,.6,'honey'),...band(7.39,12,.48,'sand'),
+    ...band(7.87,6,.71,'cream',-.64),...band(8.58,4.7,.32,'gold',-.64),
+    ...[[-3.81,-1.65],[.5,-3.73],[3.93,.83],[-2.68,3.26],[1.01,3.16]].flatMap(([x,z],i)=>{
+      const h=1.04+i%3*.42;
+      return [[x,7.87,z,2.57,h,2.21,i%2?'ruby':'vermilion'],[x,7.87+h,z-.36,2.6,.55,1.52,'cream'],
+        [x-.38,8.42+h,z-.42,1.03,.22,.74,'white']]
+    })];
+  for(const [k,base,pulp,glint] of [['strawberryMash','ruby','scarlet','sand'],['blueberryMash','violet','iris','lilac']]){
+    parts[k]=[...mixingBowl,...band(6.79,14,.6,base),...band(7.39,12,.42,pulp),
+      ...[[-4,-1],[0,-3],[1,2],[-2,3],[4,1]].flatMap(([x,z],i)=>[
+        ...band(7.81,3+i%2,1+i%3*.41,base,x,z),[x-.38,8.81+i%3*.41,z,1.4,.29,1,glint]])]
+  }
+  parts.tomatoBase=[...mixingBowl,...band(6.79,14,.6,'scarlet'),...band(7.39,10,.32,'red'),
+    ...tomatoRound(-2,7.71,-1,6.8),[2.5,7.71,2,4,1.58,3.1,'gold'],[2.5,9.29,2,4,.37,3.1,'cream']];
+  function ingredientRig(id){
+    if(id==='flour'||window.Fish?.isFish(id)||Object.hasOwn(window.World?.foodGoods||{},id)||Object.hasOwn(window.Cooking?.intermediates||{},id))
+      return {boxes:parts[id],palette}
+  }
+  parts.flour=[
+    ...band(0,11,1,'oak'),...band(.95,12,7.25,'cream'),...band(8.2,10.5,1.1,'sand'),
+    ...band(9.3,9,.8,'cream'),...band(10.1,10.5,.7,'oak'),...band(10.8,10.5,.66,'sand'),
+    ...band(11.44,9,.35,'timber'),...band(11.75,8.3,.65,'ice'),
+    ...band(12.35,6.3,.8,'white',-.4),...band(13.1,3.4,.94,'white',-.8),
+    ...pair(s=>[[6*s,1.2,0,.9,5.2,5.6,'sand'],[6.45*s,1.4,0,.4,5,1,'oak'],
+      [5.5*s,.2,0,2,1.6,6.6,'cream'],[6*s,6,0,.56,1.5,1,'oak']]),
+    ...pair(s=>[[0,1.7,6*s,6.2,6.5,.4,'jade'],[0,1.7,6.2*s,6.4,.6,.45,'pine'],
+      [0,2.5,6.35*s,.8,5.3,.36,'gold'],...pair(d=>[3.3,5.4].flatMap(y=>[
+        [.88*d,y,6.35*s,1.1,1,.38,'honey'],[1.55*d,y+.6,6.35*s,1,1.2,.4,'cream']
+      ]))])
+  ];
+  parts.wheat=[...[-1,0,1].flatMap(s=>{
+    const x=3.65*s,y=s?6.6:9,z=s?-.7:1.2;
+    return [[x*.64,0,z,1.7,5.5,1.8,'oak'],[x,4,z,1.35,y+1,1.5,'amber'],
+      ...[0,2,4].flatMap(h=>pair(d=>[
+        [x+d*.64,y+h,z,1.28,1.4,2.5,d===1?'amber':'honey'],
+        [x+d*1.32,y+h+.84,z,1.22,1.1,2.36,d===1?'honey':'gold']
+      ])),[x,y+5.35,z,1.4,1.6,1.6,'gold'],[x,y+6.94,z,.84,1.1,1,'cream']]
+  }),[0,2.2,0,7.5,2.2,4.7,'jade'],[0,3.4,0,7.7,.9,4.9,'teal'],[.45,2.6,2.6,2,1.7,1.2,'aqua']];
   parts.cotton=[[0,0,0,1.6,5,1.7,'chestnut'],...leaves,[0,3.74,0,7.9,2.2,6.3,'oak'],
     ...[[-3,0,5],[3,-1,5.4],[.2,2.6,4.8],[0,-.6,8.2]].flatMap(([x,z,y])=>[
       [x,y,z,5,3.7,4.8,'mist'],[x,y+1.1,z,5.2,3.4,5.1,'ice'],[x-.2,y+4.3,z,3.9,1.3,3.6,'white']
@@ -697,7 +1593,7 @@ window.ItemModels=(()=>{
     return model
   }
   function draw(ctx,k,x,y,{yaw=0,scale=1,occlude,grounded=false}={}){
-    if(!Object.hasOwn(Inventory.spec,k))return;
+    if(!Object.hasOwn(Inventory.spec,k)&&!Object.hasOwn(dishes,k))return;
     const {rig,turn,lean,roll,tx,ty,tz,size}=cache.get(k)||fit(k);
     return Skins.drawRig(ctx,rig,x,y,{scale,pitch,occlude},yaw,38,.77,
       // Placed collectibles rest on their model base. Floating pickups and
@@ -714,5 +1610,8 @@ window.ItemModels=(()=>{
       palette:Object.fromEntries([...colors].map(c=>[c,rig.palette[c]])),
       scale:size/16,translation:[tx/16,0,tz/16],yaw:turn}
   }
-  return {draw,collectible}
+  const doughProps={openJug:[...openJug,...band(13.1,4.2,.08,'sea')],egg:parts.egg,palette};
+  return {draw,collectible,dishRig,ingredientRig,doughProps,applePieParts,applePuddingParts,appleSliceParts,
+    applePorkParts,porkSliceParts,porkSandwichParts,tunaSteakParts,squidRingParts,codFilletParts,codBurgerParts,
+    dumplingParts,dumplingBroth,cabbageStripParts}
 })();

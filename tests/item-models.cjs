@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 global.window=global;
 global.document={createElement:require('./canvas-fixture.cjs').captureCanvas};
-for(const file of ['raster','skins','attacks','world','inventory','item-models'])require('../src/'+file+'.js');
+for(const file of ['raster','skins','attacks','cooking','fish','world','inventory','item-models'])require('../src/'+file+'.js');
 
 function draw(k,yaw,scale=1,hide=false){
   let image,count=0,near=-Infinity,far=Infinity;
@@ -41,6 +41,42 @@ for(const k of Object.keys(Inventory.spec)){
 }
 console.log(images.size+' unique 3D items, preview rotation, bounds, depth and occlusion passed.');
 
+// The folding animation places these groups separately. The oven follows
+// the same boxes in order, blending each to the baked palette.
+const {base,rim,fruit,lattice}=ItemModels.applePieParts;
+const pastry=ItemModels.ingredientRig('rawApplePie'),pie=ItemModels.dishRig('applePie');
+assert([base,rim,fruit,lattice].every(group=>group.length>0));
+assert.deepEqual(pastry.boxes,[...base,...rim,...fruit,...lattice]);
+assert.deepEqual(pastry.boxes.map(b=>b.slice(0,6)),pie.boxes.map(b=>b.slice(0,6)));
+assert(!draw('rawApplePie',.35,3.25).equals(draw('applePie',.35,3.25)));
+for(let i=0;i<16;i++)draw('applePie',i*Math.PI/8);
+draw('applePie',.36,.8,true);
+
+// Individual wedges detach for layering, then retain their geometry in the oven.
+assert.deepEqual(ItemModels.ingredientRig('appleSlices').boxes,ItemModels.appleSliceParts.flat());
+const puddingParts=ItemModels.applePuddingParts;
+const mix=ItemModels.ingredientRig('applePuddingMix'),pudding=ItemModels.dishRig('applePudding');
+assert(puddingParts.fruit.length>1&&puddingParts.fruit.every(slice=>slice.length));
+assert.deepEqual(mix.boxes,[...puddingParts.dish,...puddingParts.base,...puddingParts.fruit.flat()]);
+assert.deepEqual(mix.boxes.map(b=>b.slice(0,6)),pudding.boxes.map(b=>b.slice(0,6)));
+assert(!draw('applePuddingMix',.35,3.25).equals(draw('applePudding',.35,3.25)));
+// Slicing, topping and roasting all use the same cut of pork.
+const chop=ItemModels.ingredientRig('porkChop').boxes,roast=ItemModels.dishRig('roastPork').boxes;
+const porkPrep=ItemModels.ingredientRig('applePorkPrep').boxes,withApples=ItemModels.dishRig('applePork').boxes;
+assert.deepEqual(ItemModels.ingredientRig('porkSlices').boxes,ItemModels.porkSliceParts.flat());
+assert.deepEqual(ItemModels.applePorkParts.base,chop);
+assert.deepEqual(porkPrep,[...chop,...ItemModels.applePorkParts.fruit.flat()]);
+assert.deepEqual(withApples.slice(0,roast.length),roast);
+assert.deepEqual(porkPrep.map(b=>b.slice(0,6)),withApples.map(b=>b.slice(0,6)));
+assert(!draw('porkChop',.35,3.25).equals(draw('roastPork',.35,3.25)));
+const {bottom,meat,top}=ItemModels.porkSandwichParts;
+assert.deepEqual(ItemModels.dishRig('porkSandwich').boxes,[...bottom,...meat,...top]);
+assert.deepEqual(meat,roast.map(([x,y,...rest])=>[x,y+meat[0][1],...rest]));
+for(const k of ['appleJam','appleToast','applePudding','roastPork','applePork','tomatoPorkNoodles','porkSandwich']){
+  for(let i=0;i<16;i++)draw(k,i*Math.PI/8);
+  draw(k,.36,.8,true)
+}
+
 // The icon renderer falls back to stone for unknown keys.
 global.document.createElement=tag=>{
   const c=require('./canvas-fixture.cjs').captureCanvas(tag);
@@ -49,7 +85,8 @@ global.document.createElement=tag=>{
 };
 require('../src/icons.js');
 const icons=new Set([Icons.url('stone')]);
-for(const k of [...World.collectibles,'cottonSeed','cotton',...Object.keys(World.forgedGear)]){
+for(const k of [...World.collectibles,'cottonSeed','cotton',...Object.keys(World.forgedGear),
+    'fishingRod',...Object.keys(Fish.species)]){
   const icon=Icons.url(k);
   assert(!icons.has(icon),k+' missing or duplicated item icon');
   icons.add(icon)

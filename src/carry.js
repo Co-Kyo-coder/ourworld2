@@ -61,6 +61,7 @@ window.Carry=(()=>{
   function destination(g,tile){
     const c=g.carry;
     if(c.kind==='block')return g.blockTarget(tile);
+    if(c.kind==='pot')tile=g.workTarget(tile);
     // Starter furnishings can sit between cell centres. Turning one at
     // its original cell should not also shift it to the grid.
     const inPlace=c.turn!=null&&c.turn!==g.w.turnOf(c.o)&&
@@ -98,7 +99,12 @@ window.Carry=(()=>{
     const turn=c.turn??g.w.turnAt(kind,x,z,y,o);
     if(occupied(g,x,z,kind,turn))return '请避开自己和同伴';
     if(g.s.displays?.some(q=>overlaps(x,z,kind,q,turn)))return '请先收回工艺品';
-    if(g.s.objects.some(q=>q!==o&&g.w.intersects(x,z,kind,q,turn)))return '这里已有其他物件';
+    if(g.s.objects.some(q=>q!==o&&!(same&&kind==='stove'&&q.kind==='pot'&&q.x===x&&q.z===z)&&
+        g.w.intersects(x,z,kind,q,turn)))return '这里已有其他物件';
+    if(kind==='largeCabin'){
+      const entrance=World.entranceError(g.w,x,z,y,turn,o);
+      if(entrance)return entrance
+    }
     return World.footprintError(kind,x,z,(i,j)=>{
       if(outside(i,j,g.s.level)||protectedCell(i,j))return '请避开岛心、码头通道和地图边界';
       if(g.s.plots[key(i,j)])return '请避开农田';

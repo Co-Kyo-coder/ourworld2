@@ -520,7 +520,7 @@
        !c.fx.some(f=>f.type==='number'&&f.target===actor.id&&f.slot===impact.slot&&f.volley===impact.volley)&&
        Math.random()<.25)gild(c,actor);
     if(p.clipTime>0&&p.hp>0&&!p.dash&&wears(pack,'climbClip')){
-      p.energy=min(World.maxEnergy(pack),p.energy+12);
+      p.energy=min(World.maxEnergy(pack,env.profile),p.energy+12);
       p.clipTime=0;
       effect(c,'aura',p,.3,{kind:'haste'})
     }
@@ -870,7 +870,7 @@
       if(!press||hand.cooldown>1e-8)return;
       if(p.energy<1){env.notify('体力不足',{bolt:0});return}
       const [dx,dz]=facing(c,env,false,range);
-      const hit=Damage.anchor(env.weapon,env.damageBonus?.(env.weapon,env.weaponId),env.pack);
+      const hit=Damage.anchor(env.weapon,env.damageBonus?.(env.weapon,env.weaponId),env.pack,env.profile);
       s=hand.swing={weapon:env.weapon,weaponId:env.weaponId,at:c.clock,rotating:true,
         dx,dz,cut:0,nextHit:{},range:spec.reach,damage:hit.spin,throwDamage:hit.thrown};
       hand.combo=0;
@@ -915,7 +915,7 @@
     p.attack=0;
     if(!spell||(!spell.speed||spell.life)&&!press)return;
     const cost=env.godMode?0:spellCost(k,env.pack);
-    const power=n=>Damage.spellDamage(n,bonus,env.pack);
+    const power=n=>Damage.spellDamage(n,bonus,env.pack,env.profile);
     if(!(p.mana+1e-8>=cost)){
       if(press||!hand.exhausted)env.notify('魔力不足',{mana:0});
       hand.exhausted=true;return
@@ -1124,7 +1124,7 @@
       hand.lastSwing=c.clock;
       const move=steps[hand.combo];
       const range=spec.reach+(move.reach??0);
-      const damage=Damage.melee(weapon,bonus,env.pack,env.meleeBonus,move);
+      const damage=Damage.melee(weapon,bonus,env.pack,env.meleeBonus,move,env.profile);
       hand.cooldown=(move.duration??spec.delay)+(hand.combo===steps.length-1?hand.saved:0);
       hand.swing={weapon,at:c.clock,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
       if(from)hand.swing.from=from;
@@ -1136,7 +1136,7 @@
       // Use the previous shot's residual drift after aim assist. A rested first shot is exact.
       const rested=kick&&(hand.lastShot==null||c.clock-hand.lastShot>=Damage.lensDelay-1e-8)&&wears(env.pack,'beaconLens');
       const aim=kick&&!rested?hand.drift:0;
-      const shot=Damage.ranged(weapon,bonus,env.pack,rested);
+      const shot=Damage.ranged(weapon,bonus,env.pack,rested,env.profile);
       const {knife,toxin,pellets,spread}=shot;
       hand.cycle=hand.cooldown=shot.delay;
       attackSound(c,hand,env,kick?'shot':'bow');

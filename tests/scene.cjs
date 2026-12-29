@@ -112,6 +112,49 @@ for(const kind of Object.keys(World.recipes)){
     assert.equal(bench.turn,1)
   }finally{Iso.draw=draw}
 }
+// The expedition cutaway follows the camera in the building's local axes.
+// Walk across the threshold both ways so a cached frame cannot leak props.
+{
+  const home=Game.create(document.createElement('canvas')),view=home.view;
+  const cabin={kind:'largeCabin',x:6,z:0,y:0,built:true},chair={kind:'chair',y:0,built:true};
+  const street=Buildings.street,initial=Iso.turn;
+  let cutaway;
+  const frame=inside=>{
+    cutaway=false;view.draw(home,.4);
+    assert.equal(cutaway,inside);
+    assert.equal(!!view.guideBounds('largeCabin',home.p),!inside,'only show the facade outdoors');
+    assert.equal(!!view.guideBounds('chair',home.p),inside,'only show the chair indoors');
+    const target=inside?chair:cabin;
+    const hit=view.pointer(event(...view.screen(target.x,target.z,.5)));
+    assert.equal(hit.o,target,'pick the visible object at its projected position')
+  };
+  Buildings.street=(b,snow,open,vx,vz,draw)=>{
+    if(b.style==='largeCabin'&&open){
+      const [dx,dy]=Iso.project(...World.offset(cabin.turn,vx,vz));
+      assert(Math.abs(dx)<1e-6&&dy>0,'cut the walls facing the camera');
+      cutaway=true
+    }
+    return street(b,snow,open,vx,vz,draw)
+  };
+  try{
+    Object.assign(home.s,{level:5,objects:[cabin,chair],plots:{},minute:480});
+    for(let x=6;x<=10;x++)home.s.edits[World.key(x,-4)]=[0];
+    home.select('carry');
+    for(const turn of [0,1,2,3]){
+      cabin.turn=turn;
+      const [x,z]=World.offset(turn,0,1);
+      Object.assign(chair,{x:cabin.x+3*z,z:cabin.z-3*x});
+      Object.assign(home.p,{x:cabin.x+4*x,z:cabin.z+4*z});
+      home.changed(true);frame(false);
+      home.tick(1,{x:-x,z:-z});frame(true);
+      assert(home.sight().visible({x:cabin.x+5*z,z:cabin.z-5*x,y:0}),'the island remains visible beyond the walls');
+      for(const step of [.37,.63,1,1,1]){
+        view.rotate(home,step,true);frame(true)
+      }
+      home.tick(1,{x,z});frame(false)
+    }
+  }finally{Buildings.street=street;Iso.rotate(initial-Iso.turn)}
+}
 assert(g.award({vase:1}));
 assert(g.bagOp({action:'display',k:'vase',id:g.pack().items.find(i=>i.k==='vase').id}));
 draw();

@@ -9,6 +9,7 @@
   const cross = ([a,b,c],[x,y,z]) => [b*z-c*y,c*x-a*z,a*y-b*x];
   const unit = a => a.map(n => n/Math.hypot(...a));
   const tau = Math.PI*2;
+  const cabinBeam=.45;
   const winterFinish=wear=>wear==='frost'||wear==='blizzard'||wear==='collapse';
 
   // Eight reusable flame poses keep the mesh cache bounded during play.
@@ -165,7 +166,8 @@
       const cut=sides.reduce((n,v,i)=>v<.05?n|1<<i:n,0);
       const key=open?'room:'+cut+':1':'house:'+(b.floors||1)+':'+Number(snow);
       const finish=wear?':'+wear+':'+phase:'';
-      draw(key+':'+w+':'+(open?(style==='clinic'?'clinic':'wood'):style)+finish,x,z);
+      const interior=style==='clinic'||style==='largeCabin'?style:'wood';
+      draw(key+':'+w+':'+(open?interior:style)+finish,x,z);
       if(open&&b.floors===2){
         draw('flight:'+w+':'+(vz>0?1:-1),x,z);
         draw('deck:'+w,x,z,0,true);
@@ -794,6 +796,125 @@
       pennant(0,3.579,1.238,.59,.72,teal);
     }
 
+    function cabinDesk(z){
+      // Built-in writing desk against the back wall. A rolled chart,
+      // two ledgers and a lit reading lamp identify the management point.
+      for(const s of [-1,1]){
+        B(s*.68,.03,z,.26,.72,.67,bark);
+        B(s*.68,.14,z,.29,.08,.71,cedar);
+        B(s*.38,.48,z,.7,.23,.72,oak);
+        B(s*.38,.51,z+.37,.63,.17,.055,cedar);
+        B(s*.38,.565,z+.414,.15,.062,.05,gold);
+      }
+      B(0,.71,z,1.8,.09,.9,bark);
+      B(0,.8,z,1.8,.075,.9,honey);
+      B(0,.875,z,.88,.018,.67,pearl);
+      B(0,.893,z,.72,.012,.55,'#349ebd');
+      B(-.06,.905,z+.04,.37,.018,.24,'#a5d574');
+      B(.06,.905,z-.09,.21,.018,.18,butter);
+      B(.09,.923,z-.04,.095,.038,.095,coral);
+      for(const s of [-1,1])B(s*.427,.893,z,.074,.067,.72,butter);
+      for(let i=0;i<2;i++){
+        const x=.66-.044*i,y=.875+i*.12;
+        B(x,y,z-.12,.33,.12,.43,i?teal:cherry);
+        B(x,y+.03,z-.11,.335,.06,.39,pearl)
+      }
+      lantern(-.65,.875,z-.17);
+    }
+
+    function largeCabin() {
+      const pair=[-1,1],{w,d,wall,post,door:gap}=World.cabinRoom;
+      const span=w+.39,eave=d+.4,ridge=4.56,windowX=(w+gap)/2+.11;
+      B(0,0,0,2*w,.012,2*d,'#392733');
+      for(let i=0;i<5;i++)
+        B(0,.012,d-.61-i*.32,1.51+i*.28,.013,.307,['#bc7444','#945336','#794339','#633738','#4c3034'][i]);
+      B(0,0,d,1.48,.034,.99,cedar);
+      B(0,.034,d,1.23,.018,.76,teal);
+      for(const s of pair)B(0,.052,d+s*.265,1.23,.013,.055,butter);
+      for(let side=0;side<4;side++){
+        const end=side%2,front=side===2,r=end?w:d;
+        const p=wallPlane(side,r),sash=wallPlane(side,r-.3);
+        const spans=front?pair.map(s=>[s*(w+gap)/2,w-gap]):[[0,2*(end?d:w)]];
+        for(const [u,width] of spans){
+          p(u,0,0,width,.21,wall,'#70606a');
+          p(u,.21,0,width,.105,cabinBeam,bark);
+          p(u,.315,0,width,1.99,wall,butter);
+          p(u,.32,.18,width,.14,.11,oak);
+          p(u,2.08,0,width,.19,cabinBeam,bark);
+          p(u,2.26,0,width,.09,cabinBeam,honey)
+        }
+        if(end){
+          Q([p.point(-d-.2,2.25,.19),p.point(d+.2,2.25,.19),p.point(0,ridge-.07,.19)],pearl);
+          for(const s of pair){
+            beam(p.point((d-.08)*s,.42,.2),p.point((d-.43)*s,1.98,.2),.14,oak);
+            beam(p.point((d-.55)*s,2.29,.21),p.point(.11*s,ridge-.65,.21),.11,cedar);
+            casement(sash,s*1.39,.55,1.04,bark,false,teal)
+          }
+          p(0,2.29,.2,.14,ridge-2.53,.14,oak);
+          p(0,.34,.18,.18,1.79,.14,oak)
+        }else{
+          for(const s of pair){
+            casement(sash,windowX*s,.55,1.04,bark,false,teal);
+            p(s*1.26,.34,.17,.14,1.79,.13,oak)
+          }
+          if(!front){
+            p(0,.34,.18,.19,1.79,.14,oak);
+            for(const s of pair)beam(p.point(0,1.05,.2),p.point(s*1.26,2.11,.2),.13,oak)
+          }
+        }
+      }
+      for(const s of pair){
+        for(const t of pair){
+          B(w*s,0,d*t,post,.31,post,bark);
+          B(w*s,.31,d*t,post,2.03,post,oak);
+          B(w*s,.41,d*t,post,.072,post,honey)
+        }
+        B((gap+.12)*s,0,d,.24,2.19,cabinBeam,bark);
+        B((gap+.12)*s,.34,d,.24,.095,.48,honey);
+        B(.82*s,.44,d+.19,.15,1.69,.16,oak);
+        beam([s*.78,1.72,d+.17],[s*.39,2.12,d+.17],.135,oak);
+        lantern(.82*s,1.26,d+.365);
+        planter(windowX*s,.33,d+.295,1.25,s>0?'#ff6177':coral)
+      }
+      // Stagger the courses on the long roof. The entrance gable meets
+      // both slopes of the roof above a deep, permanently open doorway.
+      const clay=['#ff7146','#e95134','#ee5535','#ff6238','#ed5030','#f85d39'];
+      for(const s of pair){
+        const at=(x,v,h=0)=>[x,ridge-(ridge-2.21)*v/eave+h,s*v];
+        B(0,2.09,(eave-.07)*s,2*span-.04,.15,.17,bark);
+        const rows=Math.round(eave/.3);
+        for(let i=0;i<rows;i++){
+          const a=i*eave/rows,b=(i+1)*eave/rows;
+          for(let x=-span-(i%2)*.245,j=0;x<span;x+=.49,j++){
+            const u=Math.max(x,-span),v=Math.min(x+.49,span);
+            Q([at(u,a),at(v,a),at(v,b,.058),at(u,b,.058)],clay[(i*5+j*7+i*j)%clay.length])
+          }
+          Q([at(-span,b,.058),at(span,b,.058),at(span,b,-.035),at(-span,b,-.035)],cherry)
+        }
+        for(const t of pair){
+          beam(at(t*(span-.06),0,-.08),at(t*(span-.06),eave,-.08),.18,bark);
+          beam(at(t*span,0),at(t*span,eave),.092,pine)
+        }
+        const dormer=(u,z,h=0)=>[s*1.32*u,3.77-1.53*u+h,z];
+        for(let i=0;i<5;i++){
+          const a=i/5,b=(i+1)/5;
+          Q([dormer(a,.12),dormer(a,eave),dormer(b,eave,.05),dormer(b,.12,.05)],clay[i]);
+          Q([dormer(b,.12,.05),dormer(b,eave,.05),dormer(b,eave),dormer(b,.12)],cherry)
+        }
+        beam([0,3.73,d+.37],[1.34*s,2.19,d+.37],.176,bark);
+        beam([0,3.77,d+.45],[1.34*s,2.23,d+.45],.084,pine)
+      }
+      const count=Math.round(2*span/.4),step=2*span/count;
+      for(let i=0;i<count;i++)B((i+.5)*step-span,ridge-.045,0,step-.007,.162,.287,i%3?coral:'#ff8544');
+      B(0,2.03,d,2.6,.23,cabinBeam,bark);
+      B(0,2.22,d+.26,2.62,.083,.16,honey);
+      Q([[-1.3,2.24,d+.22],[0,3.75,d+.22],[1.3,2.24,d+.22]],pearl);
+      B(0,2.28,d+.24,.135,1.25,.096,oak);
+      porthole(0,2.79,d+.32,.427);
+      chimney(-.7*w,3.37,-.4*d,1.58);
+      pennant(0,3.73,d+.22,.88,.92,teal)
+    }
+
     function workshop() {
       B(0,.012,0,2.55,.12,1.921,oak);
       for (let i=0;i<7;i++) B(0,.13,(i-3)*.27,2.54,.068,.264,i%3 ? honey : cedar);
@@ -1024,8 +1145,9 @@
         B(.21*i,1.16,.33,.35,.07,.36,pearl)
       }
     }
-    function market(arms=false,field=false) {
-      const cloth=field?'#394568':arms?'#aa3741':teal,trim=field?'#f8aa45':arms?'#ffd786':pearl;
+    function market() {
+      const arms=kind==='armsMarket',field=kind==='supplyMarket',food=kind==='foodMarket';
+      const cloth=food?'#559837':field?'#394568':arms?'#aa3741':teal,trim=food?butter:field?'#f8aa45':arms?'#ffd786':pearl;
       platform(2.2,1.4);
       for(const x of [-.96,.96]){
         B(x,.2,-.55,.14,2.58,.15,oak);
@@ -1062,7 +1184,31 @@
       B(0,.85,.715,2.18,.038,.034,butter);
       B(0,.3,.71,.78,.45,.05,cloth);
       B(0,.29,.74,.8,.033,.035,gold);
-      if(field){
+      if(food){
+        // Tomato medallion and a matching sign high on the striped awning.
+        for(const [y,z,r] of [[.51,.76,.18],[2.61,.34,.24]]){
+          disk(0,y,z,r,pearl);disk(0,y,z+.02,r*.78,cherry);
+          disk(-r*.07,y+r*.08,z+.04,r*.69,coral);
+          for(const d of [-1,1])beam([0,y+r*.56,z+.06],[d*r*.6,y+r*.88,z+.06],r*.25,'#326236');
+          disk(-r*.29,y+r*.23,z+.06,r*.16,butter,6)
+        }
+        B(-.77,.93,.43,.46,.14,.38,cedar);
+        B(-.77,1.03,.43,.5,.055,.41,pine);
+        for(let i=0;i<5;i++){
+          const x=-.77+((i%2)-.5)*.21*(i===4?0:1),z=i===4?.43:.35+.16*(i>>1),y=i===4?1.19:1.07;
+          drum(x,y,z,.105,.14,i%3?coral:gold,7);
+          drum(x,y+.14,z,.045,.04,'#528535',5)
+        }
+        if(role!=='display'){
+          for(const [x,z] of [[.86,.28],[.69,.42]]){
+            drum(x,.93,z,.108,.27,pearl);
+            drum(x,1.19,z,.065,.091,pearl);
+            drum(x,1.28,z,.08,.046,teal)
+          }
+          B(.9,.93,.54,.23,.14,.19,gold);
+          B(.9,1.07,.54,.23,.015,.19,butter)
+        }
+      }else if(field){
         B(0,.37,.77,.10,.32,.04,pearl);B(0,.48,.77,.32,.10,.04,pearl);
         for(const d of [-1,1]){
           if(role==='display'&&d>0)continue;
@@ -1467,6 +1613,206 @@
       for(let i=0;i<3;i++) B(0,.369,(i-1)*.186,1.611,.086,.161,i%2 ? honey : cedar);
       B(0,.576,-.192,1.615,.139,.085,cedar);
       B(0,.752,-.236,1.615,.136,.086,honey);
+    }
+    function oven(){
+      for(const x of [-.43,.43])for(const z of [-.31,.29])B(x,0,z,.15,.16,.15,ink);
+      if(role==='working'){
+        // Leave a real opening between the enamel base, sides and roof.
+        B(0,.11,-.055,1.11,.125,.82,teal);
+        B(0,.765,-.055,1.11,.235,.82,teal);
+        B(0,.235,-.416,1.11,.53,.098,teal);
+        B(0,.235,-.35,.9,.53,.04,'#3e2630');
+        B(0,.235,-.002,.9,.027,.712,ink);
+        B(0,.75,-.002,.9,.015,.712,ink);
+        for(const s of [-1,1]){
+          B(s*.5,.235,-.006,.11,.53,.722,teal);
+          B(s*.435,.244,-.004,.055,.51,.713,'#623238');
+          B(s*.438,.252,.367,.078,.516,.038,ink);
+          for(const y of [.296,.473,.63])B(s*.404,y,.006,.035,.024,.61,'#9b5d47')
+        }
+        B(0,.75,.367,.93,.048,.038,ink);
+        // A firebrick back and low heating elements behind the wire shelf.
+        for(let j=0;j<3;j++)for(let i=0;i<4;i++){
+          B((i-1.5)*.195,.297+j*.147,-.323,.182,.134,.02,(i+j)%2?'#672f2e':'#76362b')
+        }
+        for(const z of [-.21,-.034,.144]){
+          B(0,.261,z,.726,.017,.062,'#b43824');
+          B(0,.278,z,.686,.008,.039,'#ff762a')
+        }
+        // Rack centre (0,.325,.10) is also the origin for the food model.
+        for(const z of [-.14,.34])B(0,.295,z,.796,.03,.02,slate);
+        for(let i=-5;i<=5;i++)B(i*.075,.305,.10,.019,.02,.496,'#bdabb0');
+        // The door folds down around its lower hinge, glass facing up.
+        B(0,.186,.63,.954,.07,.529,ink);
+        B(0,.256,.63,.796,.008,.36,'#54323a');
+        B(0,.264,.63,.754,.005,.315,'#8b4934');
+        for(const x of [-.37,.37])B(x,.198,.37,.098,.089,.084,iron);
+        B(0,.102,.819,.8,.084,.069,gold)
+      }else{
+        B(0,.11,-.055,1.11,.89,.82,teal);
+        // A warm window recessed behind the brass door pull.
+        B(0,.269,.374,.954,.529,.083,ink);
+        B(0,.328,.42,.785,.29,.019,'#9b3f27');
+        B(0,.363,.434,.749,.104,.02,coral);
+        B(0,.381,.447,.554,.112,.019,honey);
+        B(0,.482,.447,.432,.056,.019,butter);
+        B(0,.685,.454,.8,.069,.09,gold)
+      }
+      B(0,.15,-.048,1.16,.063,.86,mint);
+      B(0,.82,-.045,1.16,.214,.88,butter);
+      B(0,1.024,-.041,1.19,.068,.91,pearl);
+      // A slatted cooling rack sits beside the flue.
+      for(const x of [-.054,.368])B(x,1.092,0,.053,.035,.567,iron);
+      for(let i=-2;i<=2;i++)B(.157,1.122,.124*i,.612,.039,.062,slate);
+      for(const s of [-1,1]){
+        for(let i=0;i<3;i++)B(s*.555,.55+i*.074,-.179,.026,.042,.34,ink);
+        B(s*.36,.865,.43,.137,.133,.087,ink);
+        B(s*.36,.892,.477,.041,.082,.041,gold)
+      }
+      disk(0,.941,.409,.076,cherry);
+      for(const x of [-.41,-.14,.14,.41])B(x,.39,-.47,.12,.296,.026,ink);
+      drum(-.32,1.092,-.246,.137,.324,iron);
+      drum(-.32,1.263,-.246,.148,.049,honey);
+      drum(-.32,1.398,-.246,.185,.082,ink);
+      drum(-.32,1.48,-.246,.122,.009,'#171933')
+    }
+    function cuttingBoard(){
+      for(const s of [-1,1]){
+        for(const z of [-.302,.302])B(s*.605,0,z,.137,.784,.139,oak);
+        B(s*.31,.581,.357,.591,.197,.072,teal);
+        B(s*.31,.643,.401,.166,.068,.079,gold)
+      }
+      for(const z of [-.194,0,.194])B(0,.104,z,1.32,.071,.146,cedar);
+      B(0,.571,0,1.35,.232,.72,bark);
+      B(0,.789,0,1.492,.127,.891,cedar);
+      // End-grain chopping block, upright cleaver and a turnip.
+      B(.119,.916,.013,.892,.082,.622,butter);
+      for(const x of [-.193,.078,.349])B(x,.929,.013,.093,.074,.624,pine);
+      if(role!=='working'){
+        B(.212,1,-.045,.337,.216,.051,'#92b3c3');
+        B(.212,1,-.045,.34,.05,.055,pearl);
+        B(.212,1.197,-.045,.34,.034,.055,iron);
+        B(.433,1.132,-.045,.134,.077,.066,iron);
+        beam([.45,1.17,-.045],[.704,1.319,-.045],.092,bark);
+        cone(-.112,1,.113,.066,.118,.142,pearl);
+        for(const s of [-1,1])beam([-.112,1.119,.113],[-.112+s*.105,1.285,.088],.073,s<0?'#52944c':'#9ac746')
+      }
+      // Fold a striped towel over the front edge.
+      B(-.522,.916,.268,.252,.026,.364,mint);
+      B(-.522,.499,.436,.252,.428,.027,mint);
+      for(const y of [.551,.645])B(-.522,y,.441,.256,.05,.018,teal)
+    }
+    function recipeStand(){
+      for(const s of [-1,1]){
+        B(.44*s,0,-.28,.128,1.215,.13,oak);
+        B(.44*s,0,.16,.128,.886,.13,oak);
+        B(.44*s,.11,-.06,.15,.085,.63,cedar);
+        beam([.44*s,.3,.16],[.44*s,1.02,-.28],.072,honey)
+      }
+      B(0,.12,-.06,.88,.074,.52,cedar);
+      B(0,.65,.16,.88,.132,.086,oak);
+      B(0,.68,.204,.36,.074,.025,gold);
+      // Work in the sloping plane of the lectern so the book and tabs sit flush.
+      function plank(x,y,z,w,h,d,color){
+        const rim=t=>[[-1,1],[1,1],[1,-1],[-1,-1]].map(([i,j])=>{
+          const v=z+d*j/2;
+          return [x+w*i/2,1.04+.8*t-.6*v,-.065+.6*t+.8*v]
+        });
+        shell(rim(y),rim(y+h),color)
+      }
+      plank(0,0,0,1.22,.086,.89,cedar);
+      plank(0,.086,.39,1.22,.108,.085,honey);
+      plank(0,.086,-.037,1.08,.042,.76,teal);
+      plank(0,.128,-.037,.082,.036,.75,oak);
+      for(const s of [-1,1]){
+        plank(.26*s,.128,-.037,.478,.062,.698,sand);
+        plank(.26*s,.19,-.037,.478,.02,.698,pearl);
+        plank(.056*s,.21,-.037,.061,.009,.698,butter);
+        plank(.27*s,.21,-.296,.316,.012,.054,s<0?teal:cherry)
+      }
+      // A tomato illustration, two columns of notes and three index tabs.
+      plank(-.27,.21,-.067,.24,.014,.16,coral);
+      plank(-.27,.224,-.067,.16,.012,.23,coral);
+      plank(-.27,.236,-.166,.153,.012,.068,'#539440');
+      plank(-.34,.237,-.09,.045,.012,.044,butter);
+      for(let i=0;i<5;i++){
+        const z=i*.1-.17;
+        plank(.256,.21,z,i%2?.229:.31,.012,.036,iron);
+        if(i>2)plank(-.27,.21,z,.28,.012,.036,oak)
+      }
+      for(const [i,c] of [coral,gold,mint].entries())plank(.547,.153,.16*i-.224,.118,.027,.104,c);
+      plank(0,.2,.24,.07,.027,.44,cherry);
+      plank(0,.227,.431,.078,.02,.055,gold)
+    }
+    function pot(){
+      cone(0,0,0,.211,.296,.1,cherry,12);
+      if(role==='working'){
+        // Open vessel. Keeping the outer shell uncapped exposes the inner wall.
+        const at=(y,r)=>ring(0,y,0,r,12);
+        shell(at(.1,.296),at(.282,.296),coral,false);
+        shell(at(.282,.296),at(.282,.314),ink,false);
+        shell(at(.282,.314),at(.334,.314),ink,false);
+        shell(at(.334,.314),at(.334,.282),butter,false);
+        shell(at(.334,.282),at(.125,.27),iron,false);
+        shell(at(.125,.27),at(.102,.227),slate,false);
+        drum(0,.1,0,.227,.002,iron,12)
+      }else{
+        drum(0,.1,0,.296,.207,coral,12);
+        drum(0,.282,0,.314,.052,ink,12)
+      }
+      for(const s of [-1,1]){
+        for(const z of [-.073,.073])B(.339*s,.212,z,.144,.065,.05,iron);
+        B(.4*s,.212,0,.092,.089,.234,ink)
+      }
+      // Separate rolled rim, domed enamel lid and a brass knob.
+      if(role==='working')return;
+      drum(0,.334,0,.323,.041,butter,12);
+      cone(0,.375,0,.304,.155,.095,'#ff6739',12);
+      drum(0,.47,0,.069,.058,ink);
+      drum(0,.522,0,.091,.067,gold)
+    }
+    function stove(){
+      const top=World.stoveTop;
+      B(0,0,0,.95,.143,.95,iron);
+      B(0,.143,0,.894,.508,.894,oak);
+      for(let i=0;i<3;i++){
+        const y=.156+i*.168;
+        for(const s of [-1,1]){
+          B(.224*s,y,0,.431,.149,.919,i===1?oak:'#c25635');
+          B(.449*s,y,.224*s,.03,.149,.422,i===1?cedar:'#c25635');
+          B(.449*s,y,-.224*s,.03,.149,.422,i===1?'#c25635':cedar)
+        }
+      }
+      B(0,.125,.459,.556,.397,.063,ink);
+      B(0,.187,.49,.416,.244,.019,cherry);
+      for(const x of [-.118,0,.118])B(x,.187,.494,.096,x?.106:.194,.012,x?coral:gold);
+      B(0,top-.188,0,.987,.096,.987,iron);
+      drum(0,top-.092,0,.39,.041,ink,12);
+      drum(0,top-.051,0,.304,.021,coral,12);
+      drum(0,top-.03,0,.207,.019,bark);
+      for(const s of [-1,1]){
+        B(.283*s,top-.078,0,.305,.078,.088,ink);
+        B(0,top-.078,.283*s,.088,.078,.305,ink)
+      }
+    }
+    function mill(){
+      for(const x of [-.328,.328])for(const z of [-.38,.205])B(x,0,z,.157,.365,.155,oak);
+      B(0,.292,-.093,1.071,.137,.957,cedar);
+      drum(0,.429,-.093,.504,.184,slate,12);
+      drum(0,.613,-.093,.445,.05,ink,12);
+      drum(0,.663,-.093,.472,.222,['#b3bfbd','#9baaa9','#a4adad'],12);
+      // Grooves radiate out from the grain inlet on the runner stone.
+      for(let i=0;i<8;i++){
+        const a=i*tau/8,u=Math.sin(a),v=Math.cos(a);
+        beam([.16*u,.88,.16*v-.093],[.422*u,.88,.422*v-.093],.039,slate)
+      }
+      drum(0,.885,-.093,.152,.019,ink);
+      cone(0,.905,-.093,.116,.043,.088,gold);
+      drum(.316,.885,-.176,.077,.35,oak);
+      drum(.316,1.027,-.176,.088,.247,honey);
+      B(0,.466,.421,.304,.074,.242,oak);
+      B(0,0,.433,.549,.198,.327,cedar);
+      B(0,.198,.433,.457,.051,.241,pearl)
     }
     function lamp() {
       drum(0,0,0,.189,.134,ink);
@@ -2148,13 +2494,13 @@
     }
     // Local u follows a wall and v points outwards. The windows can be
     // reversed to show the same frames from the aisle in a cutaway.
-    function wallPlane(side,r,inside=false){
+    function wallPlane(side,r,inside=false,depth=1){
       const sign=side===0||side===3?-1:1;
       function point(u,y,v){
-        const a=sign*(r+(inside?-v:v));
+        const a=sign*(r+(inside?-v:v)*depth);
         return side%2?[a,y,u]:[u,y,a]
       }
-      const panel=(u,y,v,w,h,t,col)=>B(...point(u,y,v),side%2?t:w,h,side%2?w:t,col);
+      const panel=(u,y,v,w,h,t,col)=>B(...point(u,y,v),side%2?t*depth:w,h,side%2?w:t*depth,col);
       panel.point=point;
       return panel
     }
@@ -2324,6 +2670,7 @@
     }
     function streetHouse(w,style,mask,flag,floors,wear,phase){
       const d=w-1,inside=!floors,snow=!inside&&flag,clinic=style==='clinic';
+      const cabin=inside&&style==='largeCabin'?World.cabinRoom:null;
       const industrial=['engine','barracks','timber'].includes(style);
       const flat=industrial||clinic;
       const tones={
@@ -2360,13 +2707,15 @@
       }
       for(let side=0;side<4;side++){
         const long=side%2===0,r=long?d:w,len=long?w:d;
-        const face=wallPlane(side,r,inside);
+        // Keep the same window and trim layout on the cabin's thinner
+        // walls. Only their relief changes, never the length of a panel.
+        const frame=wallPlane(side,r,inside),face=cabin?wallPlane(side,r,true,cabinBeam):frame;
         const door=side===2&&(!inside||flag),low=inside&&!(mask&(1<<side));
-        const gap=1.5;
+        const gap=cabin?.door??1.5;
         const spans=door?[[-(len+gap)/2,len-gap],[(len+gap)/2,len-gap]]:[[0,len*2]];
         for(const [u,width] of spans){
-          face(u,0,0,width,.29,.92,ink);
-          face(u,.29,0,width,.16,.96,wood);
+          frame(u,0,0,width,.29,cabin?.wall??.92,ink);
+          frame(u,.29,0,width,.16,cabin?cabinBeam:.96,wood);
           if(low){
             face(u,.45,0,width,.06,.72,cedar);
             face(u,.51,.26,width,.025,.075,honey);
@@ -2374,11 +2723,11 @@
             continue
           }
           const h=inside?2.72:roofY;
-          face(u,.45,0,width,h-.45,.74,inside?clinic?'#d9efe5':'#ffe1b0':wall);
+          frame(u,.45,0,width,h-.45,cabin?.wall??.74,inside?clinic?'#d9efe5':'#ffe1b0':wall);
           for(let j=0;j<(inside?3:6);j++)
-            face(u,.46+j*(inside?.18:.36),.38,width,inside?.16:.05,.062,inside?j%2?wood:oak:Iso.shade(wall,.78));
+            face(u,.46+j*(inside?.18:.36),cabin?.43:.38,width,inside?.16:.05,.062,inside?j%2?wood:oak:Iso.shade(wall,.78));
           face(u,inside?.98:.68,.42,width,.09,.16,inside?cedar:trim);
-          face(u,h-.23,0,width,.21,.94,wood);
+          frame(u,h-.23,0,width,.21,cabin?cabinBeam:.94,wood);
           face(u,h-.06,0,width,.08,1,inside?oak:pearl);
           if(inside){
             face(u,h+.02,0,width,.06,.75,cedar);
@@ -2404,7 +2753,7 @@
           if(inside&&(glass==='broken'||glass==='boards'))
             glassFall(face,u,width,phase*16+side*2+s+flag*8,!flag&&side===0,winter);
           if(low)continue;
-          if(door)face(1.63*s,0,0,.26,2.77,1,wood);
+          if(door)face((gap+.13)*s,0,0,.26,2.77,1,wood);
           casement(face,u,inside?1.09:.94,width,wood,inside,!inside&&!industrial&&len>=4?tile:false,glass);
           if(!inside&&floors===2)casement(face,u,3.27,width,trim,false,false,pane(side,s,true));
           if(!inside&&snow){
@@ -2468,11 +2817,18 @@
       }
       for(const s of [-1,1])for(const t of [-1,1]){
         const high=!inside||mask&((s>0?2:8)|(t>0?4:1)),h=high?(inside?2.75:roofY):.5;
-        B(w*s,0,d*t,.81,h,.81,wood);B(w*s,0,d*t,.96,.35,.96,iron);
-        B(w*s,h-.15,d*t,.95,.2,.95,trim);B(w*s,h+.05,d*t,.88,.09,.88,inside?honey:pearl);
-        if(high)B(w*s,.55,d*t,.86,.13,.86,industrial?slate:cedar)
+        function post(y,size,height,color){
+          const a=cabin?.post??size;
+          B(w*s,y,d*t,a,height,a,color)
+        }
+        post(0,.81,h,wood);post(0,.96,.35,iron);
+        post(h-.15,.95,.2,trim);post(h+.05,.88,.09,inside?honey:pearl);
+        if(high)post(.55,.86,.13,industrial?slate:cedar)
       }
-      if(inside)return;
+      if(inside){
+        if(cabin)cabinDesk(1-d);
+        return
+      }
       if(flat){
         // Service roofs carry a raised skylight, exhaust ducts and perimeter
         // flashing. Barracks have a signal flag, dispensaries a landing cross.
@@ -5113,6 +5469,7 @@
         drum(0,1.58,0,.42,.17,pearl);drum(0,1.75,0,.23,.12,coral);
         return B(0,.74,.381,.36,.35,.057,ink);
       case 'cabin': return cabin();
+      case 'largeCabin': return largeCabin();
       case 'workshop': return workshop();
       case 'accessoryBench': return accessoryBench();
       case 'gym': return gym();
@@ -5120,9 +5477,7 @@
       case 'smithy': return smithy();
       case 'blastFurnace': return blastFurnace();
       case 'enchant': return enchant();
-      case 'market': return market();
-      case 'armsMarket': return market(true);
-      case 'supplyMarket': return market(false,true);
+      case 'market': case 'armsMarket': case 'supplyMarket': case 'foodMarket': return market();
       case 'factory': return factory();
       case 'greenhouse': return greenhouse();
       case 'tower': return tower();
@@ -5133,6 +5488,12 @@
       case 'sofa': return sofa();
       case 'chair': return chair();
       case 'bench': return bench();
+      case 'oven': return oven();
+      case 'cuttingBoard': return cuttingBoard();
+      case 'recipeStand': return recipeStand();
+      case 'pot': return pot();
+      case 'stove': return stove();
+      case 'mill': return mill();
       case 'lamp': return lamp();
       case 'sign': return sign();
       case 'door': return door();

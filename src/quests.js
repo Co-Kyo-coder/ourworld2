@@ -93,7 +93,7 @@ window.Quests=(()=>{
       if(step.id==='lighthouse')point=closest(w.objects.filter(o=>o.kind==='tower'));
       else if(step.id==='gather')point=closest(w.objects.filter(o=>o.resource));
       else if(step.id==='crop')point=closest(Object.values(g.own.plots));
-      else if(['job','expand'].includes(step.id))point=w.objects.find(o=>o.kind==='cabin');
+      else if(['job','expand'].includes(step.id))point=closest(w.objects.filter(o=>World.isCabin(o.kind)));
       else {point=w.objects.find(o=>o.kind==='boat'||o.kind==='dock');label='出航码头'}
     }else if(task.id==='lostRoute'&&['snowpost','tideport'].includes(step.id)&&step.id===surfaceId(w)){
       if(!run.below){

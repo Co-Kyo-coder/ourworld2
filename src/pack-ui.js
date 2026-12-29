@@ -10,10 +10,12 @@ window.PackUI=(g,ui,helpers)=>{
  const zonePack=z=>shelfIndex(z)>=0?g.container?.shelves?.[shelfIndex(z)]?.grid:z==='box'?g.container?.grid:g.pack();
  const bounds=z=>I.area(zonePack(z),z==='pocket');
  const seed=k=>Object.hasOwn(World.crops,k);
+ const itemName=i=>i.k==='dish'?Cooking.name(i.dish):db[i.k]+(i.thickness?'（'+Cooking.sheetNames[i.thickness]+'）':'');
  const count=k=>(s.bag[k]||0)+(g.run?.loot[k]||0);
  const drawsFromStorage=k=>k==='block'||seed(k);
  const slotCount=(k,stock)=>home()&&drawsFromStorage(k)?World.available(s,k,stock):count(k);
- const sharedCount=i=>spec[i.k].maxDurability||World.isAccessory(i.k)?(i.shared?1:0):(World.isKnife(i.k)?g.run?.knifeLoot?.[I.stackKey(i)]||0:g.run?.loot[i.k]||0);
+ const sharedCount=i=>I.uniqueItem(i.k)?(i.shared?1:0):(World.isKnife(i.k)?g.run?.knifeLoot?.[I.stackKey(i)]||0:g.run?.loot[i.k]||0);
+ const measurements=(i,n=i.n)=>I.isFish(i.k)?Fish.size(i):kg(spec[i.k].g*n)+' kg';
  const selected=k=>I.equipped(g.pack(),k,k===s.weapon?s.weaponId:undefined);
  const bound=k=>I.equipped(g.pack(),k,s.raidCopies?.[k]??(k===s.weapon?s.weaponId:undefined));
  const inHand=i=>i.k===s.weapon&&selected(i.k)?.id===i.id;
@@ -57,8 +59,9 @@ window.PackUI=(g,ui,helpers)=>{
    const i=selected(k);
    return i?'<span class="cue held-weapon" aria-label="'+db[k]+condition(i)+'">'+ico(k)+wearMeter(i)+'</span>':''
  }
- const tint=(k,style='',i)=>I.quality(k,i)?`data-quality="${I.rank(k,i)}" style="--tint:${I.quality(k,i).color};${style}"`:'';
- const qualityName=(k,i)=>I.quality(k,i)?' · '+I.qualityLabel(k,i):'';
+ const tint=(k,style='',i)=>I.preparedFood(k)?`data-prepared style="${style}"`:
+   I.quality(k,i)?`data-quality="${I.rank(k,i)}" style="--tint:${I.quality(k,i).color};${style}"`:'';
+ const qualityName=(k,i)=>!I.preparedFood(k)&&I.quality(k,i)?' · '+I.qualityLabel(k,i):'';
  const previewModel=k=>`<canvas class="item-model" width="112" height="112" data-model="${k}" aria-hidden="true"></canvas>`;
  const reduceMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
  // Discovery is local to the viewer and keyed by the original stack ID.
@@ -139,8 +142,8 @@ window.PackUI=(g,ui,helpers)=>{
      if(button)button.disabled=!enabled
    }
    const info=ui.querySelector('.last-find');
-   info.textContent=I.qualityLabel(found.k,found)+' · '+db[found.k]+(found.n>1?' ×'+found.n:'');
-   info.style.color=I.quality(found.k,found).color
+   info.textContent=(I.preparedFood(found.k)?'':I.qualityLabel(found.k,found)+' · ')+itemName(found)+(found.n>1?' ×'+found.n:'');
+   info.style.color=I.preparedFood(found.k)?'':I.quality(found.k,found).color
  }
  function reset(){
    shelfScroll=0;
@@ -150,7 +153,7 @@ window.PackUI=(g,ui,helpers)=>{
    focus=drag=swap=null;raidView=turn=choosing=moving=false;quantity=skip=0
  }
  function tell(t){notice(t,{bag:null},t)}
- function stamp(){return JSON.stringify([g.pack(),s.day,s.weapon,s.weaponId,s.spell,s.bookSpell,!!g.p.stoneSkin,!!g.p.itemUse,g.run?.loot,g.p.hp,g.p.pinWard>=35,g.container&&[g.container.key,g.container.rev]])}
+ function stamp(){return JSON.stringify([g.pack(),s.day,s.weapon,s.weaponId,s.spell,s.bookSpell,s.breadBuff,s.dishBuff,!!g.p.stoneSkin,!!g.p.itemUse,g.run?.loot,g.p.hp,g.p.pinWard>=35,g.container&&[g.container.key,g.container.rev]])}
  function refresh(){if(active()&&!drag&&prev!==stamp())render()}
  function current(){
    if(!focus||focus.zone==='box'&&pending(focus.id))return;
@@ -176,6 +179,7 @@ window.PackUI=(g,ui,helpers)=>{
    return group&&{group,index:keysFor(group).indexOf(key)}
  }
  function slotItem(k){
+   if(k==='dish')return g.pack().items.find(i=>i.k===k&&(s.raidCopies?.dish==null||s.raidCopies.dish===i.id));
    if(World.isAccessory(k))return boundAccessory(k);
    if(k==='med')return g.salveItem(s.raidCopies?.med)||g.salveItem();
    if(!I.graded(k)&&!World.fieldGoods[k]?.repairSlot)return null;
@@ -205,7 +209,7 @@ window.PackUI=(g,ui,helpers)=>{
        if(!k||group==='belt')continue;
        const item=slotItem(k);
        if(k==='med')salve=item;
-       state.push(!!slotCount(k,stock),slotNumber(k,stock),item?.id,item?.quality)
+       state.push(!!slotCount(k,stock),slotNumber(k,stock),item?.id,item?.quality,item?.dish?.recipe)
      }
    }
    const next=JSON.stringify(state);
@@ -231,21 +235,21 @@ window.PackUI=(g,ui,helpers)=>{
    function button(group,key,j){
      const k=s[group][j];
      const island=group==='belt';
-     const off=k&&!island&&!slotCount(k,stock);
+     const copy=slotItem(k);
+     const off=k&&!island&&(k==='dish'?!copy:!slotCount(k,stock));
      if(hud&&group==='raidExtra'&&(!k||off))return '';
      const bare=hud&&!k&&!island&&j===s[group].findIndex(item=>!item);
      if(!atHome&&hud&&!k&&!bare)return '';
      const n=slotNumber(k,stock);
-     const label=!k?(hud?'切换空手':'空位 · 可绑定物品'):db[k]+(
+     const label=!k?(hud?'切换空手':'空位 · 可绑定物品'):(copy?.dish?esc(itemName(copy)):db[k])+(
        seed(k)?(atHome?' · 点空田播种':' · 回家园播种'):World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k?' · 再按切换法术':'');
-     const copy=slotItem(k);
      const active=display?key===displayKey&&k===display.k:bare?g.tool==='unarmed':hud&&k===g.tool&&(island||atHome&&seed(k)||World.weapons.includes(k)&&copy?.id===s.weaponId);
      const cls=[active?'active':'',!hud&&swap===key?'swap':'',off?'missing':'',!k?'empty':''].join(' ');
      const name=k==='med'&&copy?label+condition(copy):label+qualityName(k,copy);
      const meter=k==='med'&&copy?'<i class="salve-level" style="--left:'+100*I.durability(copy)/I.maxLife(copy)+'%"></i>':'';
      const binding=hud?`data-go="slot:${key}" aria-pressed="${!!active}" data-name="${name}"`:`data-belt="${key}" title="${name}"`;
      return `<button class="${cls}" data-group="${group}" ${tint(k,'',copy)} ${binding} aria-label="${label} ${key}">
-       <b>${key}</b>${k?ico(k):bare?ico('unarmed'):hud?'<span>·</span>':'<span>＋</span>'}${n===null?'':'<em>'+n+'</em>'}${meter}</button>`
+       <b>${key}</b>${k?ico(copy?.dish?.recipe||k):bare?ico('unarmed'):hud?'<span>·</span>':'<span>＋</span>'}${n===null?'':'<em>'+n+'</em>'}${meter}</button>`
    }
    function part(name,groups){
      const slots=groups.flatMap(group=>keysFor(group).map((key,j)=>button(group,key,j))).join('');
@@ -279,6 +283,7 @@ window.PackUI=(g,ui,helpers)=>{
      return g.select(k)
    }
    if(k&&!slotCount(k))return tell('未携带'+db[k]);
+   if(k==='dish'&&!slotItem(k))return tell('这份料理已用完，请重新绑定');
    if(k==='med')return g.heal(false,slotItem(k)?.id);
    if(World.casters.includes(k)&&(g.run||g.tool===k)&&s.weapon===k&&bound(k)?.id===s.weaponId)return slot('T');
    if(!k||World.weapons.includes(k))return g.bagOp({action:'equip',k:k||'unarmed',id:k?bound(k)?.id:undefined});
@@ -289,6 +294,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(k==='balloon')return tell('请在背包选择战利品，点击「气球回收」');
    if(World.fieldGoods[k]&&!World.fieldGoods[k].auto)return g.bagOp({action:'field',k,id});
    if(World.potions.includes(k))return g.bagOp({action:'drink',id});
+   if(spec[k].group==='food')return g.bagOp({action:'eat',id});
    if(spec[k].packType)return g.bagOp({action:'wear',slot:'back',id});
    if(World.isAccessory(k)){
      const p=g.pack(),slot=I.accessorySlot(p,k),item=boundAccessory(k);
@@ -328,7 +334,7 @@ window.PackUI=(g,ui,helpers)=>{
    }
    list[dest.index]=k;
    if(old&&s.raidCopies)delete s.raidCopies[old];
-   if((k==='med'||I.graded(k)||World.fieldGoods[k]?.repairSlot)&&current()?.id&&current()?.k===k&&!external(focus.zone)){
+   if((k==='med'||k==='dish'||I.graded(k)||World.fieldGoods[k]?.repairSlot)&&current()?.id&&current()?.k===k&&!external(focus.zone)){
      s.raidCopies??={};
      s.raidCopies[k]=current().id
    }
@@ -358,16 +364,17 @@ window.PackUI=(g,ui,helpers)=>{
      const active=upcoming()===i.id;
      return `<div class="pack-unknown ${active?'scanning':''}" data-hidden-id="${i.id}" style="${area}${active?'--scanned:'+scanned(i):''}" aria-label="待搜寻">?</div>`
    }
-   const name=db[i.k]+qualityName(i.k,i)+' ×'+i.n+condition(i),chosen=focus?.zone===zone&&focus.id===i.id;
+   const name=esc(itemName(i))+qualityName(i.k,i)+' ×'+i.n+condition(i),chosen=focus?.zone===zone&&focus.id===i.id;
+   const quote=World.quote(s,i.k),price=quote?'每'+(I.isFish(i.k)?Fish.species[i.k].unit:'件')+' '+World.saleValue(quote.unit,i)+' 金币':'不可出售';
    const age=zone==='box'?elapsed-(scan.lit.get(i.id)??-Infinity):Infinity;
    // Let the glow trail into the next slot without extending the scan timer.
    const span=I.quality(i.k,i).glow,fresh=age<span;
    const style=area+(fresh?`--span:${span}s;--elapsed:-${age}s;`:'');
    const art={sword:'packedSword',wood:'packedWood',stone:'packedStone'};
    return `<button class="pack-item piece-${i.k} ${spec[i.k].group} ${chosen?'picked':''} ${i.rot?'rotated':''} ${fresh?'new-find':''}"
-     data-object="${i.id}" data-source="${zone}" ${zone==='box'?'data-loot="'+i.k+'"':''} aria-label="${name}" aria-pressed="${chosen}" ${tint(i.k,style,i)}
-     title="${name} · ${w}×${h} · ${kg(I.mass(i))} kg · ${spec[i.k].max===1?'不可堆叠':'每组 '+spec[i.k].max+' 件'} · 每件 ${World.saleValue(World.quote(s,i.k).unit,i)} 金币">
-     ${ico(art[i.k]||i.k)}${spec[i.k].max>1?'<b>'+i.n+'</b>':''}${(zone==='main'||zone==='pocket')&&inHand(i)?'<i></i>':''}
+     data-object="${i.id}" data-source="${zone}" ${zone==='box'?'data-loot="'+i.k+'"':''} aria-label="${name}${I.isFish(i.k)?' · '+Fish.size(i):''}" aria-pressed="${chosen}" ${tint(i.k,style,i)}
+     title="${name} · ${w}×${h} · ${measurements(i)} · ${spec[i.k].max===1?'不可堆叠':'每组 '+spec[i.k].max+' 件'} · ${price}">
+     ${ico(i.dish?.recipe||art[i.k]||i.k)}${spec[i.k].max>1?'<b>'+i.n+'</b>':''}${(zone==='main'||zone==='pocket')&&inHand(i)?'<i></i>':''}
      ${spec[i.k].maxDurability?wearMeter(i,''):''}${fresh?'<span class="find-fx" aria-hidden="true"></span>':''}</button>`
  }
  function right(actions){
@@ -393,7 +400,7 @@ window.PackUI=(g,ui,helpers)=>{
  function accessorySummary(){
    const p=g.pack(),lines=Object.keys(World.affixes).map(stat=>({stat,value:World.bonus(p,stat)})).filter(a=>a.value);
    return `<div class="accessory-summary"><strong>饰品 · 附加属性合计</strong>
-     <small>体力上限 ${World.maxEnergy(p)}　魔力上限 ${World.maxMana(p)}</small>
+     <small>体力上限 ${World.maxEnergy(p,s)}　魔力上限 ${World.maxMana(p,s)}</small>
      ${lines.length?affixRows(lines,true):'<small>当前没有附加属性加成</small>'}
      <small>包含腐蚀涂层的减益。点选单件饰品可查看固有效果。</small>
      ${btn('返回装备','pack:info')}</div>`
@@ -532,30 +539,33 @@ window.PackUI=(g,ui,helpers)=>{
  function details(i){
    if(!i?.k||moving||drag?.moving)return '';
    const {k,n}=i,def=spec[k],{w,h}=shape({...i,rot:i.rot!==turn});
-   const info=itemStats(k,i),{unit,change}=World.quote(s,k);
+   const info=itemStats(k,i),{unit,change}=World.quote(s,k)||{},name=esc(itemName(i));
    const carried=!external(focus.zone),nearby=g.container?.nearby,worn=focus.zone==='accessory';
    const accessory=World.isAccessory(k),same=accessory&&World.hasAccessory(g.pack(),k);
    const field=World.fieldGoods[k],canUse=g.run||field?.repairSlot||k==='traumaKit';
+   const meal=k==='bread'?World.breadMeal:i.dish,previous=meal&&World.activeFood(s);
+   const fed=previous&&Cooking.alreadyActive(previous,meal);
    const canShield=World.hasAccessory(g.pack(),'nursePin')&&(g.p.pinWard||0)<35;
    const wear=def.packType&&(carried?I.swapBag(g.pack(),null,i.id):I.swapBag(g.pack(),I.bagGrid(def.packType)));
    const blocked=wear?.error;
    const action=(text,key,off=false,on=false)=>btn(text,'pack:'+key,on?'primary':'',off);
-   return `<aside class="item-popover" aria-label="${db[k]}详情">
+   return `<aside class="item-popover" aria-label="${name}详情">
      <button class="dismiss-item" data-go="pack:info" aria-label="关闭物品详情">×</button>
-     <div class="loot-current" ${tint(k,'',i)}>${previewModel(k)}<div><strong>${db[k]}${def.stage?'':qualityName(k,i)}</strong>
+     <div class="loot-current" ${tint(k,'',i)}>${previewModel(i.dish?.recipe||k)}<div><strong>${name}${def.stage?'':qualityName(k,i)}</strong>
        ${def.stage?'<small class="weapon-grade">'+I.qualityLabel(k,i)+'</small>':''}
        ${def.maxDurability?wearMeter(i):''}
-       <small>${World.collectibles.includes(k)?'工艺品 · ':''}${w}×${h} · ${kg(def.packType?I.mass(i):def.g*quantity)} kg</small>
+       <small>${World.collectibles.includes(k)?'工艺品 · ':def.group==='food'?'食物 · ':I.isFish(k)?'渔获 · ':''}${w}×${h} · ${measurements(i,quantity)}</small>
        ${info?'<small>'+info+'</small>':''}
        ${blocked?'<small class="swap-error">'+blocked+'</small>':wear&&g.pack().type!=='none'?
          '<small>物品转入新包 · '+(wear.outgoing?'旧包放不下，丢在脚边':'旧空包收入新包')+'</small>':''}</div></div>
      ${weaponTags(k)}
      ${damagePanel(k,i)}
      <div class="item-summary">
-       <div class="item-description">${accessory?'<b>固有效果</b>　':''}${esc(def.description)}</div>
+       <div class="item-description">${accessory?'<b>固有效果</b>　':''}${esc(k==='dish'?Cooking.describe(i.dish):def.description)}</div>
+       ${previous&&!fed?'<small>吃完后将替换「'+esc(Cooking.name(previous))+'」的增益。</small>':''}
        ${accessory&&i.affixes.length?'<div class="item-affixes" aria-label="附加属性">'+affixRows(i.affixes)+'</div>':''}
        ${g.peer&&g.run&&World.diagrams.includes(k)&&(!carried||!s.bag[k])?'<small>消耗队伍共享的 1 张图纸，只有使用者学会。</small>':''}
-       <small>今日收购 ${World.saleValue(unit,i)} 金币 / ${k==='med'?'罐':'件'}　<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'+':''}${change}%</em>${quantity>1?' · 共 '+World.cents(unit)*quantity/100+' 金币':''}</small>
+       ${unit===undefined?'<small>不可出售</small>':`<small>今日收购 ${World.saleValue(unit,i)} 金币 / ${k==='med'?'罐':I.isFish(k)?Fish.species[k].unit:'件'}　<em class="trend ${change>0?'up':change<0?'down':''}">${change>0?'+':''}${change}%</em>${quantity>1?' · 共 '+World.cents(unit)*quantity/100+' 金币':''}</small>`}
      </div>
      ${n>1?`<div class="loot-amount">${action('−','less',quantity===1)}${action(quantity+' / '+n,'amount',false,quantity<n)}${action('＋','more',quantity===n)}</div>`:''}
      <div class="item-actions">
@@ -569,6 +579,7 @@ window.PackUI=(g,ui,helpers)=>{
          def.group==='weapon'?(carried&&inHand(i)&&(g.run||g.tool===k)?action('空手','unarmed'):action('手持','equip',false,true)):'',
          def.group==='gear'?action('穿戴','wear',false,true):'',
          k==='med'?action('涂抹药膏','heal',g.p.hp>=g.p.maxHp&&!canShield||!!g.p.itemUse,true):'',
+         def.group==='food'?action(fed?'效果生效中':'食用','eat',fed||!!g.p.itemUse,true):'',
          World.potions.includes(k)?action(k==='poisonPotion'?'饮用（中毒）':'饮用','drink',k==='stoneSkin'&&!g.run,true):'',
          carried&&World.casters.includes(k)&&World.knows(s,k)?World.spells.filter(id=>World.canCast(s,id)).map(id=>btn(db[id],'spell:'+id+':'+k,id===World.spellFor(s,k)?'chosen':'')).join(''):'',
          carried&&field&&!field.auto&&k!=='balloon'?action(canUse?field.repairSlot?'开始修理':'使用':'远征时使用','field',!canUse,true):'',
@@ -712,9 +723,9 @@ window.PackUI=(g,ui,helpers)=>{
      if(!put&&!box.warehouse&&!box.nearby)op.ids=box.grid.items.filter(i=>!pending(i.id)).map(i=>i.id);
      pick(null);g.takeLoot(op);render();return
    }
-   if(i&&g.container&&(key==='transfer'||external(focus.zone)&&['wearStore','wear','equip','heal','drink','useDiagram','leave'].includes(key))){
+   if(i&&g.container&&(key==='transfer'||external(focus.zone)&&['wearStore','wear','equip','heal','drink','eat','useDiagram','leave'].includes(key))){
      if(prev!==stamp()){pick(null);render();return tell('物资已变化，请重新选择')}
-     return containerAction(i,focus.zone,quantity,['heal','drink','useDiagram'].includes(key)?'consume':key)
+     return containerAction(i,focus.zone,quantity,['heal','drink','eat','useDiagram'].includes(key)?'consume':key)
    }
    if(key==='recover'&&i){
      const balloon=g.pack().items.find(a=>a.k==='balloon');
@@ -860,13 +871,13 @@ window.PackUI=(g,ui,helpers)=>{
    const note=ui.querySelector('.loot-note');
    if(note){note.textContent=hint();note.classList.remove('bad')}
  }
- function showShadow(shadow,zone,{x,y,w,h,k,rot},amount,bad,swapping){
+ function showShadow(shadow,zone,{x,y,w,h,k,rot,dish},amount,bad,swapping){
    const b=bounds(zone);
    shadow.hidden=false;shadow.classList.toggle('bad',!!bad);
    shadow.classList.toggle('rotated',rot);
    shadow.classList.toggle('swapping',!!swapping);
    shadow.style.cssText=`left:${100*x/b.w}%;top:${100*y/b.h}%;width:${100*w/b.w}%;height:${100*h/b.h}%`;
-   shadow.innerHTML=ico(k);shadow.dataset.amount=amount
+   shadow.innerHTML=ico(dish?.recipe||k);shadow.dataset.amount=amount
  }
  function preview(cx,cy){
    hidePreview();
@@ -875,14 +886,14 @@ window.PackUI=(g,ui,helpers)=>{
    if(!grid){
      if(drag?.moving){
        const ghost=ui.querySelector('.loot-ghost');
-       ghost.hidden=false;ghost.innerHTML=ico(i.k);
+       ghost.hidden=false;ghost.innerHTML=ico(i.dish?.recipe||i.k);
        ghost.style.transform=`translate(${cx-23}px,${cy-23}px)`
      }
      return
    }
    const {plan,error}=placement(zone,x,y,targetId),bad=error||plan?.error,other=plan?.swapped;
    const amount=bad?'×':other?'互换':plan.stack?'+'+plan.n:quantity;
-   const front=plan?.stack?{...plan.stack,...shape(plan.stack)}:{x,y,w,h,k:i.k,rot:i.rot!==turn};
+   const front=plan?.stack?{...plan.stack,...shape(plan.stack)}:{x,y,w,h,k:i.k,dish:i.dish,rot:i.rot!==turn};
    showShadow(grid.querySelector('.pack-shadow'),zone,front,amount,bad,other);
    if(other){
      const back=ui.querySelector('[data-zone="'+focus.zone+'"] .pack-return');
@@ -891,11 +902,11 @@ window.PackUI=(g,ui,helpers)=>{
    const note=ui.querySelector('.loot-note');
    if(note){
      note.classList.toggle('bad',!!bad);
-     if(other){note.textContent=db[i.k]+' 与 '+db[other.k]+' 互换位置';return}
+     if(other){note.textContent=itemName(i)+' 与 '+itemName(other)+' 互换位置';return}
      if(!bad&&g.run&&zone==='box'&&focus.zone!=='box'&&plan.n>sharedCount(i)){
-       note.textContent=db[i.k]+' ×'+plan.n+' · 撤离前记得取回';return
+       note.textContent=itemName(i)+' ×'+plan.n+' · 撤离前记得取回';return
      }
-     note.textContent=bad||db[i.k]+' ×'+plan.n+' · '+(plan.stack?'合并':zone==='box'?'放入容器':zone==='pocket'?'放入随身栏':'放入背包')
+     note.textContent=bad||itemName(i)+' ×'+plan.n+' · '+(plan.stack?'合并':zone==='box'?'放入容器':zone==='pocket'?'放入随身栏':'放入背包')
    }
  }
  function cancel(){
@@ -1026,6 +1037,7 @@ window.PackUI=(g,ui,helpers)=>{
    if(!a)return;
    e.preventDefault();
    if(!drag)pick(a.dataset.source,+a.dataset.object);
+   if(!drag&&personal(focus?.zone)&&spec[current()?.k]?.group==='food')return command('eat');
    rotate()
  });
  return {view,search,header,drawHero,positionDetails,reset,command,rotate,refresh,update,slot,updateBelt,beltHTML,weaponStatus,weaponTags,damagePanel,lineText}

@@ -127,16 +127,19 @@ test('can relocate every original and crafted kind except dock and boat',()=>{
   }
   assert.equal(Carry.canTake({kind:'worker'}),false);
   assert.equal(Carry.canTake(null),false);
+  g.s.level=5;
   for(const kind of Object.keys(World.recipes)){
     if(!Object.hasOwn(World.size,kind))continue;
-    const o={kind,x:-3,z:0,built:true};
+    // Leave the island spawn outside both foundations.
+    const x=kind==='largeCabin'?5:3;
+    const o={kind,x:-x,z:0,built:true};
     g.s.objects=[o];
     g.s.plots={};
     g.changed(true);
     move(g,0,1);
     assert.equal(Carry.take(g,{o}),'');
-    commit(g,3,0);
-    assert.deepEqual(o,{kind,x:3,z:0,y:0,built:true});
+    commit(g,x,0);
+    assert.deepEqual(o,{kind,x,z:0,y:0,built:true});
   }
 });
 

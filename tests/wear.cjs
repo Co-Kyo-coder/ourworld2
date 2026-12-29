@@ -65,7 +65,8 @@ for(const metal of ['iron','steel']){
 const rig=Skins.weaponRig();
 assert.equal(rig,Skins.weaponRig());
 const models=new Set();
-for(const k of [...World.weapons,...Object.keys(World.forgedGear),'helmet','armor','canvas','trail','survey']){
+for(const k of [...World.weapons,...Object.keys(World.forgedGear),'helmet','armor','canvas','trail','survey',
+    'fishingRod','rodMiddle','rodEnd']){
   const boxes=rig.parts[k];
   assert(boxes?.length,k+' missing mesh');
   for(const box of boxes){
@@ -80,6 +81,25 @@ for(const k of [...World.weapons,...Object.keys(World.forgedGear),'helmet','armo
     const opts={gear:suit,weapon:k,dy:0,dx:1};
     assert(!frame(base,opts).equals(frame(base,{...opts,attack:.45})),k+' lacks an attack pose');
   }
+}
+// The scene draws the line separately. Its anchor must stay on the last
+// guide through casting, walking, a camera turn and the pull of a hooked fish.
+function rodTip(work,options={}){
+  let image,span,ox,oy;
+  const ctx={drawImage(canvas,x,y){image=canvas.rgba;span=canvas.width;ox=-x;oy=-y}};
+  const pose=Skins.draw(ctx,base,0,0,{tool:'fishingRod',dx:1,dy:0,pitch:0,
+    fishing:{phase:'waiting'},work,...options});
+  const [x,y]=pose.rodTip;
+  assert(x+ox>0&&x+ox<span-1&&y+oy>0&&y+oy<span-1,'rod stays inside the pose buffer');
+  assert(image[((y+oy)*span+x+ox)*4+3],'the line starts on the rod');
+  return pose.rodTip
+}
+const wind=rodTip(.24),reach=rodTip(.5),rest=rodTip(1);
+assert(wind[0]<0&&reach[0]>rest[0]&&reach[1]>rest[1]);
+assert(rodTip(1,{fishing:{phase:'hooked'},reel:1})[1]<rest[1]-10);
+for(let i=0;i<8;i++)for(const work of [.24,.45,1]){
+  const yaw=i*Math.PI/4;
+  rodTip(work,{dx:Math.sin(yaw),dy:Math.cos(yaw),pitch:.588,scale:1.25,time:.4,moving:true,side:.6})
 }
 // Measure the visible geometry at game scale from the side, independently
 // of the world camera, trails, impact particles and attack cooldowns.

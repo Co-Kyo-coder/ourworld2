@@ -870,6 +870,31 @@ test('the terrain gun adds 9 without disturbing custom home keys or expedition s
   assert.deepEqual(s.raidBelt,raid)
 });
 
+test('workshop tools preserve custom bindings in both unlock orders and stay off the expedition belt',()=>{
+  for(const [first,second] of [['fishingRod','terraform'],['terraform','fishingRod']]){
+    const g=island(),s=g.own,{bar,click}=packPanel(g);
+    s.belt=['hammer','hoe','water','pick','carry'];
+    g.action('learn',first);
+    assert.equal(I.homeKey(s,first),'9');
+    assert.equal(I.homeKey(s,second),undefined);
+    click({belt:'9'});click({belt:'X'});
+    const restored=Game.decode(structuredClone(s));
+    assert.deepEqual(restored.belt,s.belt);
+    g.action('learn',second);
+    assert.deepEqual(s.belt,['hammer','hoe','water','pick','carry',second,first]);
+    assert.equal(I.homeKey(s,first),'X');
+    assert.equal(I.homeKey(s,second),'0');
+    assert.match(bar.beltHTML(true),/slot:0/);
+    bar.slot('0');assert.equal(g.tool,second);
+    click({belt:'0'});click({belt:'5'});
+    assert.equal(I.homeKey(s,second),'5');
+    assert.equal(I.homeKey(s,'hammer'),'0');
+    assert.deepEqual(Game.decode(structuredClone(s)).belt,s.belt);
+    g.start(map);assert(g.run);
+    assert.doesNotMatch(bar.beltHTML(),/fishingRod|terraform/)
+  }
+});
+
 test('retiring the seed tool upgrades default saves while preserving custom tools and seed bindings',()=>{
   const s=island().own;
   s.belt=['pick','hoe','hammer','seed','water','carry'];
@@ -957,18 +982,70 @@ test('placing a selected stack releases it, including after splitting and mergin
   assert.doesNotMatch(bar.view(),/item-popover/);check(g)
 });
 
-test('every item has a description above its current price, and the two books act as ordinary materials',()=>{
+test('prepared ingredients stack and survive a save split across the pack, warehouse and ground',()=>{
+  const prepared=Object.keys(Cooking.intermediates);
+  assert.equal(prepared.length,83);
+  for(const k of ['appleSlices','rawApplePie','appleMash','applePuddingMix'])assert(prepared.includes(k));
+  for(const k of prepared){
+    const g=island(),def=I.spec[k];
+    assert.equal(World.db[k],Cooking.intermediates[k]);
+    assert.equal(def.group,'material');
+    assert.equal(def.quality,0);
+    assert(Number.isInteger(def.g)&&def.g>0);
+    assert.equal(def.max,I.spec.flour.max);
+    assert(g.award({[k]:2})&&g.award({[k]:1}),k);
+    assert.equal(item(g,k).n,3);
+    assert(!g.bagOp({action:'eat',id:item(g,k).id}));
+    assert(wh.move(g,{id:item(g,k).id,one:true}));
+    assert(g.bagOp({action:'leave',id:item(g,k).id,n:1}));
+    const h=Game.create(),s=h.own,[drop]=h.groundDrops();
+    assert.equal(item(h,k).n,1);
+    assert.equal(wh.count(s,k),1);
+    assert.equal(World.available(s,k),2);
+    assert.deepEqual(drop.loot,{[k]:1});
+    at(h,drop);h.useNearby();
+    assert(wh.move(h,{k}));
+    assert.equal(item(h,k).n,3);
+    assert.equal(s.bag[k],3);
+    check(h)
+  }
+});
+test('all tradable items show a description above the bid, prepared dishes show their recipe, and the two books act as materials',()=>{
   assert.equal(World.db.blueprint,'易燃易爆物质妥善存储方案书');
   assert.equal(World.db.blastPlan,'钢铁是怎样炼成的');
   for(const [k,def] of Object.entries(I.spec)){
     const g=island(),{bar,click}=packPanel(g);
     assert(def.description?.trim(),k);
-    assert(Number.isFinite(World.quote(g.own,k).unit),k);
-    if(!item(g,k))assert(g.award({[k]:1}),k);
+    if(k==='dish'){
+      const dish={recipe:'strawberryToast'};
+      assert(!World.quote(g.own,k));
+      assert(g.award({dish:1},{},false,{dish}));
+      click({object:item(g,k).id});
+      const popup=bar.view().split('class="item-popover"')[1];
+      assert(popup.includes(Cooking.name(dish))&&popup.includes(Cooking.describe(dish)));
+      assert.match(popup,/data-model="strawberryToast"/);
+      assert.doesNotMatch(popup,/今日收购|undefined/);
+      continue
+    }
+    if(!item(g,k))assert(g.award({[k]:1},{},false,I.isFish(k)?Fish.roll(()=>.5,k):0),k);
     const id=item(g,k).id;
     click({object:id});
     const popup=bar.view().split('class="item-popover"')[1];
+    if(Object.hasOwn(Cooking.intermediates,k)){
+      assert(!World.quote(g.own,k));
+      assert(popup.includes(def.description));
+      assert.match(popup,/不可出售/);
+      assert.doesNotMatch(popup,/今日收购|pack:eat|undefined/);
+      continue
+    }
+    assert(Number.isFinite(World.quote(g.own,k).unit),k);
     assert(popup?.includes(def.description)&&popup.indexOf(def.description)<popup.indexOf('今日收购'),k);
+    if(I.isFish(k)){
+      const fish=item(g,k);
+      assert(popup.includes(Fish.size(fish)));
+      assert(popup.includes('今日收购 '+World.saleValue(World.quote(g.own,k).unit,fish)+' 金币'));
+      assert.doesNotMatch(popup,/pack:eat|undefined/)
+    }
     if(k==='blueprint'||k==='blastPlan'){
       assert.equal(def.group,'material');
       assert(!World.diagrams.includes(k)&&!World.diagramTargets[k]&&!World.buildingPlans[k]);

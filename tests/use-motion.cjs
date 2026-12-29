@@ -26,6 +26,13 @@ test('medicine and repair poses move the actual glove to the contact point',()=>
   assert(wrist('adrenaline',1.34).x-wrist('adrenaline',.4).x>8);
   assert(wrist('repairKit',.33).y-wrist('repairKit',.48).y>14)
 });
+test('eating lifts the food to the mouth and renders the selected dish in both hands',()=>{
+  assert(wrist('bread',1.47).y-wrist('bread',.21).y>6);
+  const meal=recipe=>frame('dish',1,{itemUse:{k:'dish',dish:{recipe},duration:2,elapsed:1}}).rgba;
+  const toast=meal('strawberryToast');
+  assert(!toast.equals(meal('blueberryToast')));
+  assert(!toast.equals(meal('tomatoSoup')))
+});
 test('item poses suppress held tools and gestures, sparks only appear after contact',()=>{
   for(const k of ['med','elixir','vigor','manaPotion','stoneSkin','stimulant','adrenaline',
     'traumaKit','repairKit','helmetRepairKit','armorRepairKit']){

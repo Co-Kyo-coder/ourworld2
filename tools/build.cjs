@@ -36,12 +36,17 @@ const style=text('src/style.css').replace('url("google-g.png")',()=>
   'url("data:image/png;base64,'+fs.readFileSync('src/google-g.png').toString('base64')+'")')
  .replace(/url\("(pier|planks)\.svg"\)/g,(_,name)=>
   'url("data:image/svg+xml;base64,'+fs.readFileSync('src/'+name+'.svg').toString('base64')+'")');
-const shell=text('src/shell.html').replace('/*STYLE*/',()=>style+'\n'+text('src/pack.css')+'\n'+text('src/story.css')).replace('<!--SCRIPTS-->',()=>scripts);
+const kitchenStyle=text('src/kitchen.css');
+const shell=text('src/shell.html').replace('/*STYLE*/',()=>style+'\n'+text('src/pack.css')+'\n'+text('src/story.css')+'\n'+kitchenStyle).replace('<!--SCRIPTS-->',()=>scripts);
 const html=shell.replace('/*DATA*/',()=>data);
 fs.writeFileSync('index.html',html);
 // File previews can serve the offline game over HTTPS instead of file:.
 const standalone=shell.replace('/*DATA*/',()=>'window.TIDEHAVEN_OFFLINE=true;'+data);
 fs.writeFileSync(dir+'/Tidehaven.html',standalone);
+const kitchenModules=[...require('./modules.cjs').core,'buildings','nature','icons','item-models','kitchen-food','kitchen-hands','kitchen-view','kitchen-ui'];
+fs.writeFileSync(dir+'/厨房试玩.html',text('tools/kitchen-preview.html')
+ .replace('/*STYLE*/',()=>style+'\n'+kitchenStyle)
+ .replace('<!--MODULES-->',()=>kitchenModules.map(n=>embed(code[files.indexOf(n)])).join('\n')));
 // Run the real offline entry point with a disposable island and a local
 // forecast scrubber. The preview's storage bindings precede every module.
 const tidePreview=text('tools/tide-preview.html')
@@ -60,7 +65,7 @@ const galleryPreview=(file,modules=gallery)=>text(file)
 fs.writeFileSync(dir+'/黄金卿预览.html',galleryPreview('tools/royal-preview.html'));
 fs.writeFileSync(dir+'/怪物动作预览.html',galleryPreview('tools/enemy-preview.html'));
 fs.writeFileSync(dir+'/雾海异影预览.html',galleryPreview('tools/fog-preview.html',gallery.filter(n=>n!=='maps')));
-const artModules=['raster','icons','skins','attacks','world','inventory','item-models'];
+const artModules=['raster','icons','skins','attacks','cooking','fish','world','inventory','item-models'];
 const vm=require('node:vm'),catalog=vm.createContext({});
 catalog.window=catalog;
 for(const mod of artModules){
