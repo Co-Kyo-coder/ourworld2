@@ -39,7 +39,7 @@ window.StoryUI=(g,tools)=>{
   }
   function content(id){
     if(id==='arrival')return arrival();
-    if(id==='gift')return '<p>启用后，按 P 打开通讯录。新入住的岛民会自动加入，你可以随时拨号或回拨未接来电。</p>'+
+    if(id==='gift')return '<p>启用后，按 '+esc(g.bindings?.label('KeyP')??'P')+' 打开通讯录。新入住的岛民会自动加入，你可以随时拨号或回拨未接来电。</p>'+
       '<div class="gift-item">'+ico('phone')+'海岛电话　·　永久保留，不占背包</div><div class="row">'+
       btn(visit?'启用并申请拜访':'启用并出航','takePhone','primary')+btn('启用，稍后再走','keepPhone')+'</div>'
   }
@@ -173,7 +173,8 @@ window.StoryUI=(g,tools)=>{
     }
     const name=box.querySelector('strong'),body=box.querySelector('span');
     if(name.textContent!==person.name)name.textContent=person.name;
-    if(body.textContent!==tip.body)body.textContent=tip.body;
+    const text=g.bindings?.hint(tip.body)??tip.body;
+    if(body.textContent!==text)body.textContent=text;
     position()
   }
   return {content,draw,imported,onOpen,action,update,position};

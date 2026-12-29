@@ -136,7 +136,7 @@ window.Lighting=(()=>{
  }
  // Orthographic shadow map shared by the ground, trees and actors. Work
  // in the sun's projection, so a camera turn needs no new caster geometry.
- function sunlight(w,region,objects,cut,propLift){
+ function sunlight(w,region,objects,cut,propLift,buffers={}){
    const N=Iso.shadowScale,snow=w.theme==='snow';
    let sun;
    const {cells,topCount,walls}=region;
@@ -148,7 +148,12 @@ window.Lighting=(()=>{
    if(topCount<=1)return null;
    const pad=ceil(2.15*max(5,region.highest))+1;
    const W=(x1-x0+2*pad)*N,L=(z1-z0+2*pad)*N;
-   const map=Iso.buffer(W,L,true),{depth}=map;
+   // A block edit needs fresh casters and a full depth clear in advance(),
+   // but on a large island the backing store alone costs several MiB.
+   if(buffers.width!==W||buffers.height!==L){
+     buffers.map=Iso.buffer(W,L,true);buffers.width=W;buffers.height=L
+   }
+   const map=buffers.map,{depth}=map;
    const point=(x,z,h)=>[(x-x0+pad+h*sun.x)*N,(z-z0+pad+h*sun.z)*N,h];
    function stamp({key,x,z,y}){
      const m=Iso.sunShadow(key,sun),[u,v]=point(x,z,y);
@@ -289,7 +294,7 @@ window.Lighting=(()=>{
        }
      }
    }
-   const sprites=new WeakMap();
+   const sprites=buffers.sprites??=new WeakMap();
    function drawModel(ctx,o,m,x,y,power){
      let cache=sprites.get(o);
      const angle=Iso.projection();
@@ -313,8 +318,8 @@ window.Lighting=(()=>{
    }
    // Cast each solid box before the camera hides back faces, the legs
    // underneath a pack, etc. The moving pose never enters the terrain cache.
-   const radius=112,stride=2*radius,rig=Iso.buffer(stride,stride,true);
-   const ink=canv(stride,stride).getContext('2d'),pose=ink.createImageData(stride,stride);
+   const radius=112,stride=2*radius,rig=buffers.rig??=Iso.buffer(stride,stride,true);
+   const ink=buffers.ink??=canv(stride,stride).getContext('2d'),pose=buffers.pose??=ink.createImageData(stride,stride);
    const silhouette=new Uint32Array(pose.data.buffer);
    function actor(ctx,mask,o,worldU,worldV,x,y,feet,lift,power,clip){
      const [dx,dy]=project(sun.x,sun.z),[ex,ez]=Iso.inverse(1,0),[fx,fz]=Iso.inverse(0,1);
@@ -382,12 +387,12 @@ window.Lighting=(()=>{
      illuminate.castBox=castBox;
      return illuminate
    }
-   let air,glow;
+   let {air,glow}=buffers;
    function bloom(lit,ox,oy){
      const {width,height,data}=lit;
      if(air?.width!==width||air.height!==height){
-       air=canv(width,height);
-       glow=canv(ceil(width/16),ceil(height/16)).getContext('2d')
+       air=buffers.air=canv(width,height);
+       glow=buffers.glow=canv(ceil(width/16),ceil(height/16)).getContext('2d')
      }
      const ctx=air.getContext('2d');
      ctx.clearRect(0,0,width,height);

@@ -9,6 +9,8 @@ test('wheat can be bought as seed, watered, saved, harvested and sold',()=>{
   s.objects.push({kind:'market',x:-2,z:1,y:0,built:true});
   s.friends.push({id:s.queue.pop(),job:'trade'});
   s.coins=100;
+  s.marketSeed=0; // Follow a reproducible series of shipments.
+  while(s.day<60&&!World.inStock(s,'wheatSeed'))s.day++;
   g.action('buy','wheatSeed');
   assert.equal(s.bag.wheatSeed,4);
   for(const tool of ['hoe','wheatSeed','water']){

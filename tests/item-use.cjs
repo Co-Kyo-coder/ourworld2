@@ -141,7 +141,7 @@ test('a hit stops salve without charging the unspent portion',()=>{
   ticks(g,20);assert.equal(g.salveItem().durability,85)
 });
 
-test('the guest predicts the same half speed as the host for home repairs and shared salve',()=>{
+test('guest movement stays in sync during home repairs and independent uses of two looted salves',()=>{
   for(const raid of [false,true]){
     const a=tab(new Map(),{maps:[map]}),b=tab(new Map(),{maps:[map]}),h=a.g,v=b.g;
     assert(v.award({repairKit:1}));v.action('equip','sword');item(v,'sword').durability=2;
@@ -150,20 +150,23 @@ test('the guest predicts the same half speed as the host for home repairs and sh
     if(raid){
       h.start(map);flush();
       h.run.drops.push({x:h.p.x,z:h.p.z,y:h.p.y,loot:{med:1}});
-      h.useNearby();flush();assert(shared(h))
+      h.useNearby();flush();assert(shared(h));assert(!shared(v));
+      h.run.drops.push({x:h.peer.x,z:h.peer.z,y:h.peer.y,loot:{med:1}});
+      h.interact(null,true);flush()
     }
     h.peer.hp=15;
     host(.06,{});flush();guest(.01,{});flush();
     if(raid){
       assert(shared(v));
       v.heal(false,shared(v).id);flush();
-      h.p.hp=10;assert(!h.heal(false,shared(h).id));assert(!h.p.itemUse)
+      h.p.hp=10;assert(h.heal(false,shared(h).id));assert(h.p.itemUse)
     }else assert(use(v,'repairKit'));
     flush();host(.06,{});flush();
     const x=h.peer.x;
     for(let i=0;i<6;i++){
       const input=blockedPress();
       guest(.06,input);v.tick(.06,input);flush();h.tick(.06,{});host(.06,{});flush();
+      if(raid&&i===1)h.cancelItemUse();
       for(const p of [h.peer,v.p]){
         assert(Math.abs(p.x-x-3.95*.06*(i+1)/2)<1e-6);
         assert(!p.dash&&!p.lift&&!p.attack)
@@ -171,13 +174,11 @@ test('the guest predicts the same half speed as the host for home repairs and sh
     }
     v.cancelItemUse();flush();
     if(raid){
-      assert.equal(h.peer.hp,20);
-      for(const g of [v,h])assert.equal(shared(g).durability,95);
+      assert.equal(h.peer.hp,20);assert.equal(h.p.hp,11);
+      assert.equal(shared(v).durability,95);assert.equal(shared(h).durability,99);
       h.finish(true,'ok');flush();
-      for(const g of [v,h]){
-        assert.equal(g.own.bag.med,4);
-        assert.equal(g.salveItem().durability,95)
-      }
+      for(const g of [v,h])assert.equal(g.own.bag.med,4);
+      assert.equal(v.salveItem().durability,95);assert.equal(h.salveItem().durability,99)
     }else{
       assert.equal(item(v,'sword').durability,6);
       assert.equal(h.coop.pack.items.find(i=>i.k==='repairKit').durability,96)

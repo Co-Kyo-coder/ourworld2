@@ -12,7 +12,7 @@ window.World = (()=>{
   size.foodMarket=[2.2,1.4];
   size.accessoryBench=[2,1.2];
   const stoveTop=.84;
-  Object.assign(size,{oven:[1.2,1],cuttingBoard:[1.5,.9],pot:[.9,.7],stove:[1,1],recipeStand:[1.24,.94],mill:[1.2,1.2]});
+  Object.assign(size,{oven:[1.2,1],cuttingBoard:[1.5,.9],pot:[.9,.7],stove:[1,1],recipeStand:[1.24,.94],mill:[1.2,1.2],waterPurifier:[1,1],quarry:[2,2],lumberyard:[2,2]});
   // Same centre-to-wall distances as expedition street houses.
   const cabinRoom={style:'largeCabin',w:4,d:3,door:.7,wall:.38,post:.6};
   size.largeCabin=[2*cabinRoom.w+1,2*cabinRoom.d+1];
@@ -57,7 +57,7 @@ window.World = (()=>{
   const db={
     goldrealm:'黄金乡',goldChart:'黄金乡航线图纸',goldIngot:'金锭',cursedGold:'巫诅之金',
     woodDoor:'木门',fenceGate:'栅栏门',accessoryBench:'饰品装配桌',
-    oven:'烤箱',cuttingBoard:'砧板台',pot:'煮锅',stove:'灶台',recipeStand:'食谱架',mill:'磨盘',
+    oven:'烤箱',cuttingBoard:'砧板台',pot:'煮锅',stove:'灶台',recipeStand:'食谱架',mill:'磨盘',waterPurifier:'海水净化器',quarry:'采石场',lumberyard:'伐木场',
     warehouse:'仓库',gym:'健身房',alchemy:'炼药桌',smithy:'铁匠铺',enchant:'附魔台',market:'贸易站',armsMarket:'武器贸易站',supplyMarket:'远行物资站',
     foodMarket:'食品售货铺',dish:'自制料理',
     book:'书',magicBook:'魔法书',castingUnit:'施术单元',castingCore:'施术核心',magicCrystal:'具魔结晶',
@@ -65,7 +65,8 @@ window.World = (()=>{
     staff:'简易法杖',unarmed:'空手',ironOre:'铁矿',charcoal:'木炭',steel:'精钢',
     cottonSeed:'棉花种子',cotton:'棉花',
     wheatSeed:'小麦种子',wheat:'小麦',flour:'面粉',cabbageSeed:'白菜种子',
-    bread:'烤面包',
+    soybeanSeed:'大豆种子',soybean:'大豆',soyMilk:'豆浆',soyMeal:'豆粕',
+    bread:'烤面包',appleFruit:'苹果',honey:'蜂蜜',
     snakeSeed:'蛇舌草种子',snakeGrass:'蛇舌草',poisonPotion:'剧毒药水',poisonStoneArrow:'淬毒石箭',poisonIronArrow:'淬毒铁箭',
     stoneArrow:'石箭',ironArrow:'铁箭',wireSeed:'钢丝棉种子',softWire:'细软钢丝',fiber:'硬化纤维',
     furnace:'冶铁升级',blastFurnace:'高炉',blastPlan:'钢铁是怎样炼成的',collector:'简易采集装置',
@@ -88,6 +89,7 @@ window.World = (()=>{
   const originalRecipes={
     warehouse:{wood:4,stone:2},
     oven:{stone:3,iron:2},cuttingBoard:{wood:2},pot:{iron:1},stove:{stone:2,iron:1},recipeStand:{wood:2},mill:{wood:1,stone:3},
+    waterPurifier:{wood:1,stone:2,iron:1},quarry:{wood:4,stone:2,iron:1},lumberyard:{wood:2,stone:4,iron:1},
     cabin:{wood:10,stone:6},largeCabin:{wood:16,stone:8},workshop:{wood:6,stone:4},factory:{wood:8,iron:5,core:1},greenhouse:{wood:7,stone:4},
     gym:{wood:5,stone:3,iron:1},alchemy:{wood:4,stone:2},smithy:{wood:4,stone:6,iron:2},
     blastFurnace:{stone:8,iron:3},enchant:{stone:5,iron:2,core:1},market:{wood:5,stone:2,iron:1},armsMarket:{wood:6,stone:2,iron:4},supplyMarket:{wood:5,stone:3,iron:2},
@@ -99,10 +101,144 @@ window.World = (()=>{
   const buildGroups={
     家具:['sofa','chair','bench','lamp','sign'],
     厨房家具:['oven','cuttingBoard','pot','stove','recipeStand'],
-    生产:['smithy','blastFurnace','factory','alchemy','enchant','accessoryBench','mill'],
+    生产:['smithy','blastFurnace','factory','alchemy','enchant','accessoryBench','mill','waterPurifier','quarry','lumberyard'],
     设施:['warehouse','market','foodMarket','armsMarket','supplyMarket','greenhouse','gym','tower'],
     建筑:['cabin','largeCabin','workshop','woodDoor','fence','fenceGate']
   };
+  // Each completed cycle produces one jug and one portion of salt. A full
+  // water tank pauses filtration. Excess salt never blocks fresh water.
+  const purifierCapacity=64,purifierInterval=3*60*1000;
+  function purifierState(o,now=Date.now()){
+    const elapsed=Math.max(0,now-(o.waterSince??now));
+    const count=Math.min(purifierCapacity,Math.floor(elapsed/purifierInterval));
+    // Both stores grow on the same clock. Only their difference needs saving.
+    // Existing purifiers start with a portion of salt for each saved jug.
+    const salt=Math.min(purifierCapacity,Math.max(0,count+(o.saltOffset??0)));
+    const full=count===purifierCapacity;
+    return {count,salt,full,remaining:full?0:purifierInterval-elapsed%purifierInterval}
+  }
+  function drainPurifier(o,n,now,salt=0){
+    const state=purifierState(o,now);
+    // Rebase on the actual capped amounts, discarding any overflow. Removing
+    // only salt must never restart the water clock or release a full tank.
+    o.saltOffset=(state.salt-salt)-(state.count-n);
+    if(n)o.waterSince=Math.max(o.waterSince,now-purifierCapacity*purifierInterval)+n*purifierInterval
+  }
+  // Saved real-time timestamps also cover time offline. Neither opening a
+  // menu nor loading an island credits stock to inventory or resets a tank.
+  function purifierSupply(s,now=Date.now()){
+    let count=0,salt=0,nextAt=Infinity;
+    for(const o of s.objects||[])if(o.kind==='waterPurifier'&&o.waterSince!=null){
+      const tank=purifierState(o,now);
+      count+=tank.count;salt+=tank.salt;
+      if(!tank.full)nextAt=Math.min(nextAt,now+tank.remaining)
+    }
+    return {count,salt,nextAt}
+  }
+  // Check the entire draw before changing a tank. Prefer the fullest store
+  // of each ingredient. The caller commits only once all outputs fit.
+  function planPurifierDraw(s,{waterJug=0,salt=0}){
+    const now=Date.now(),sources=[];
+    for(const o of s.objects||[])if(o.kind==='waterPurifier'&&o.waterSince!=null){
+      const tank=purifierState(o,now);
+      if(tank.count||tank.salt)sources.push({o,tank,water:0,salt:0})
+    }
+    function reserve(key,field,amount){
+      if(!amount)return true;
+      sources.sort((a,b)=>b.tank[key]-a.tank[key]);
+      for(const source of sources){
+        source[field]=Math.min(amount,source.tank[key]);
+        amount-=source[field];
+        if(!amount)return true
+      }
+      return false
+    }
+    if(!reserve('count','water',waterJug)||!reserve('salt','salt',salt))return null;
+    return ()=>{for(const {o,water,salt} of sources)if(water||salt)drainPurifier(o,water,now,salt)}
+  }
+  // A completed cycle always gives one main item. Bonus weights are
+  // percentages within the loot pool, conditional on a successful roll.
+  const worksiteRecipes={
+    quarry:{main:'stone',tool:'pick',bonuses:{ironOre:65,sulfur:25,magicCrystal:10}},
+    lumberyard:{main:'wood',tool:'axe',bonuses:{pineSeed:35,appleSeed:20,bushSeed:20,appleFruit:15,honey:10}}
+  };
+  const siteCapacity=256,siteInterval=3*60*1000,siteBonusChance=1/8;
+  const isWorksite=kind=>Object.hasOwn(worksiteRecipes,kind);
+  function worksites(s){
+    const sites=s.objects.filter(o=>isWorksite(o.kind));
+    let last=s.lastSite||0;
+    for(const o of sites)if(o.site>last)last=o.site;
+    // An imported island can already be at the highest valid ID.
+    let used;
+    for(const o of sites)if(!o.site){
+      if(last>=999999999){
+        used=new Set(sites.map(site=>site.site));
+        last=0
+      }
+      while(used?.has(last+1))last++;
+      o.site=++last
+    }
+    if(last)s.lastSite=last;
+    return sites
+  }
+  const siteWorker=(s,o)=>o?.site&&s.friends.find(f=>f.job===o.kind&&f.site===o.site);
+  const siteElapsed=(o,now)=>(o.workProgress||0)+(o.workSince==null?0:Math.max(0,now-o.workSince));
+  function siteFull(o,now=Date.now()){
+    const {main}=worksiteRecipes[o.kind];
+    return siteElapsed(o,now)>=(siteCapacity-(o.siteStock?.[main]||0))*siteInterval
+  }
+  // The interaction prompt can ask every frame. Preview the same sequence
+  // until the next production cycle, without advancing the saved seed.
+  const siteRollCache=new WeakMap();
+  function siteRolls(o,cycles){
+    const start=o.siteSeed??0,cached=siteRollCache.get(o);
+    if(cached&&cached.start===start&&cached.cycles===cycles)return cached;
+    const pool=Object.entries(worksiteRecipes[o.kind].bonuses),extra={};
+    let seed=start;
+    for(let i=0;i<cycles;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const roll=seed/4294967296;
+      if(roll>=siteBonusChance)continue;
+      let pick=roll/siteBonusChance*100;
+      for(const [k,weight] of pool){
+        if(pick<weight){extra[k]=(extra[k]||0)+1;break}
+        pick-=weight
+      }
+    }
+    const result={start,cycles,seed,extra};
+    siteRollCache.set(o,result);
+    return result
+  }
+  function siteState(o,now=Date.now()){
+    const {main,bonuses}=worksiteRecipes[o.kind];
+    const elapsed=siteElapsed(o,now),stock=o.siteStock||{};
+    const made=Math.min(siteCapacity-(stock[main]||0),Math.floor(elapsed/siteInterval));
+    const count=(stock[main]||0)+made,full=count===siteCapacity,goods={[main]:count};
+    // Finish a partially earned guaranteed eighth item from an old save.
+    const phase=o.sitePhase||0,legacy=phase?Math.min(made,8-phase):0;
+    const {seed,extra}=siteRolls(o,made-legacy);
+    for(const k in bonuses){
+      const promised=phase+legacy===8&&k===(o.kind==='quarry'?'ironOre':'pineSeed');
+      const n=(stock[k]||0)+(extra[k]||0)+Number(promised);
+      if(n)goods[k]=Math.min(siteCapacity,n)
+    }
+    return {goods,seed,phase:(phase+legacy)%8,full,
+      remaining:full?0:siteInterval-elapsed%siteInterval}
+  }
+  function settleSite(o,working,now,taken={}){
+    const {goods,phase,seed,full,remaining}=siteState(o,now);
+    for(const k of Object.keys(goods))goods[k]-=taken[k]||0;
+    if(phase)o.sitePhase=phase;else delete o.sitePhase;
+    o.siteSeed=o.siteSeed==null&&o.workSince==null?Math.floor(Math.random()*4294967296):seed;
+    o.siteStock=goods;o.workProgress=full?0:siteInterval-remaining;
+    if(working)o.workSince=now;
+    else delete o.workSince
+  }
+  function siteDescription(kind){
+    const {main,bonuses}=worksiteRecipes[kind];
+    const items=Object.keys(bonuses).map(k=>db[k]);
+    return '指派 1 名居民，每 '+siteInterval/60000+' 分钟产 1 份'+db[main]+'，有 '+siteBonusChance*100+'% 的概率额外获得 1 份'+items.slice(0,-1).join('、')+'或'+items.at(-1)+'。离线也生产，'+db[main]+'存满 '+siteCapacity+' 份后暂停。'
+  }
   const gymMultipliers=[1,2,3,5,8,12,20,32,64,128],maxGymLevel=gymMultipliers.length;
   // Each row branches from an island level. Expanding makes the row available
   // for research, but never pays for a building or teaches its recipes.
@@ -117,7 +253,10 @@ window.World = (()=>{
     }},
     {cost:{wood:6,stone:4},nodes:{
       market:[{wood:2,stone:1},'每座站需单独指派一名居民值守，可出售战利品、购买补给。'],
-      foodMarket:[{wood:2,stone:1},'指派一名居民看店，购买面粉、牛奶、鸡蛋等食材和五种香料。每天零点补货。'],
+      foodMarket:[{wood:2,stone:1},'指派一名居民看店，购买面粉、牛奶、鸡蛋等食材，以及盐和香料。每天零点补货。'],
+      waterPurifier:[{stone:2},'建在户外。现实时间每 '+purifierInterval/60000+' 分钟产 1 壶清水和 1 份盐，可存 '+purifierCapacity+' 壶清水和 '+purifierCapacity+' 份盐。水满暂停，离线计时。厨房可直接用盐和水，磨盘和炼药桌可直接用水。'],
+      quarry:[{wood:2,iron:1},siteDescription('quarry')],
+      lumberyard:[{stone:2,iron:1},siteDescription('lumberyard')],
       recipeStand:[{wood:1},'靠近按 F 翻阅食谱，查看收集进度和每道料理的做法。'],
       armsMarket:[{wood:3,iron:2},'每天上架 4 种武器、1 件护具和 1 个背包，也收购闲置装备。需指派店员。'],
       supplyMarket:[{wood:3,iron:1},'指派一名居民值守，每天从药品、特殊弹药和野外装备中抽取 6 种上架。'],
@@ -133,7 +272,7 @@ window.World = (()=>{
       lamp:[{iron:1},'夜间照亮道路和周围的设施。'],
       stove:[{stone:2},'灶台上可以放一口煮锅。拿起煮锅，点灶台即可放上去。'],
       pot:[{iron:1},'带锅盖的煮锅。建造或搬运时，点击灶台或地面放置。放在灶台上可以煮制和油炸。'],
-      mill:[{stone:2},'建在户外平地上。每份小麦可磨成 1 份面粉。'],
+      mill:[{stone:2},'建在户外平地上。小麦磨面粉，生大豆加清水磨豆浆，烤大豆榨油并产出豆粕。'],
       sign:[{wood:1},'标记道路，靠近按 F 查看航行手册。'],
       bench:[{wood:2},'在路边或庭院设置休息处。']
     }},
@@ -165,7 +304,7 @@ window.World = (()=>{
   const greenhouseRate=1.7,cropTime=30*60*greenhouseRate;
   const saplings={pineSeed:'pine',appleSeed:'apple',bushSeed:'bush'};
   const isSapling=k=>Object.values(saplings).includes(k);
-  const crops={seed:'turnip',snakeSeed:'snakeGrass',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur',cottonSeed:'cotton',wheatSeed:'wheat',cabbageSeed:'cabbage',...saplings};
+  const crops={seed:'turnip',snakeSeed:'snakeGrass',spore:'herb',wireSeed:'softWire',sulfurSeed:'sulfur',cottonSeed:'cotton',wheatSeed:'wheat',cabbageSeed:'cabbage',soybeanSeed:'soybean',...saplings};
   const seedChoices=s=>Object.keys(crops).filter(k=>k==='seed'||k==='spore'||available(s,k)>0);
   const rescueChance=.15;
   const restraints={suspended:'放下并解绳',caged:'开笼并解绳',seated:'解开绳索'};
@@ -409,6 +548,17 @@ window.World = (()=>{
   const stoneSkinDefense=5;
   const salve={capacity:100,rate:15};
   const potions=['elixir','poisonPotion','vigor','stoneSkin','manaPotion'];
+  const medicines=new Set(['med',...potions,'traumaKit','stimulant','adrenaline']);
+  // Keep one medicine per newly generated source. Base loot precedes bonus
+  // rolls, so an event cannot replace the medicine already in a container.
+  function limitMedicineLoot(loot){
+    let found=false;
+    for(const k of Object.keys(loot)){
+      if(!medicines.has(k)||!(loot[k]>0))continue;
+      if(found)delete loot[k];
+      else{loot[k]=1;found=true}
+    }
+  }
   const repairBox=(name,repairSlot,target)=>({
     name,repairSlot,maxDurability:100,price:100,limit:2,rank:2,g:600,
     description:'在家园或远征时修理'+target+'。装备品质越高，修复同等耐久消耗越多。随时可停，余量留到下次。'
@@ -429,24 +579,25 @@ window.World = (()=>{
   };
   for(const [k,v] of Object.entries(fieldGoods))db[k]=v.name;
   const foodGoods={
-    waterJug:{name:'清水',price:1,g:250,text:'一壶清澈的淡水，和面、煮汤都用得上。'},
+    waterJug:{name:'清水',price:1,g:250,text:'和面、磨豆浆、酿药时能直接用海水净化器里的清水，也可在食品售货铺购买。'},
     milk:{name:'牛奶',price:3,g:200,text:'装在玻璃瓶里的鲜奶，入口带着淡淡的甜香。'},
     egg:{name:'鸡蛋',price:2,g:60,text:'浅褐色的蛋壳里藏着一颗金黄的蛋黄。'},
     butter:{name:'黄油',price:4,g:80,text:'用油纸包好的奶黄色方块，遇热就会融化。'},
     strawberry:{name:'草莓',price:3,g:80,text:'一捧熟透的红草莓，果香浓郁。'},
     blueberry:{name:'蓝莓',price:3,g:80,text:'果皮上还带着一层薄薄的白霜，酸甜多汁。'},
-    appleFruit:{name:'苹果',price:3,g:150,text:'采集苹果树就能得到。红润的果皮下是清脆多汁的果肉。'},
-    honey:{name:'蜂蜜',price:4,g:100,text:'琥珀色的花蜜，舀起一勺能拉出细丝。'},
+    appleFruit:{name:db.appleFruit,price:3,g:150,text:'采集苹果树就能得到。红润的果皮下是清脆多汁的果肉。'},
+    honey:{name:db.honey,price:4,g:100,text:'琥珀色的花蜜，舀起一勺能拉出细丝。'},
     cheese:{name:'奶酪',price:4,g:100,text:'切成三角的熟成奶酪，带着浓郁的奶香。'},
     tomato:{name:'番茄',price:2,g:150,text:'饱满的红番茄，切开就会流出酸甜的汁水。'},
     cabbage:{name:'白菜',price:2,g:250,text:'浅绿的叶片裹着脆嫩的白梗。可以切丝煮面，也能剁成菜糜包水饺。在农田里种白菜就能收获。'},
     porkChop:{name:'猪排',price:8,g:260,text:'一块厚切的无骨猪排，不能生吃。可以直接烤，搭配苹果片一起烤，或切片下锅煮。'},
-    cookingOil:{name:'食用油',price:3,g:120,text:'金黄的植物油。放进灶台上的煮锅，可以炸鳕鱼排或鱿鱼圈。'},
+    cookingOil:{name:'食用油',price:3,g:120,text:'磨盘压榨烤大豆可得，也可在食品售货铺购买。能炸豆腐块、鳕鱼排或鱿鱼圈。'},
     scallion:{name:'葱',price:1,g:15},
     ginger:{name:'姜',price:2,g:20},
     garlic:{name:'蒜',price:2,g:15},
     clove:{name:'丁香',price:3,g:5},
-    starAnise:{name:'八角',price:3,g:5}
+    starAnise:{name:'八角',price:3,g:5},
+    salt:{name:'盐',price:1,g:20}
   };
   for(const k of window.Cooking?.spices||[])foodGoods[k].text=Cooking.spiceTip(k);
   for(const [k,v] of Object.entries(foodGoods))db[k]=v.name;
@@ -469,7 +620,7 @@ window.World = (()=>{
       make:{steel:7,cotton:5},time:14000,bid:56,text:'胸前的钢板锤出一道脊，底下垫了好几层棉。'}
   };
   const plans={
-    flour:{wheat:1},
+    flour:{wheat:1},soyMilk:{soybean:1},soyMeal:{roastedSoybeans:1},
     med:{herb:4,cotton:2},
     elixir:{turnip:2,herb:1},poisonPotion:{snakeGrass:2},vigor:{turnip:1,spore:2},stoneSkin:{herb:2,stone:3},manaPotion:{herb:2,spore:1},
     book:{wood:2,herb:1},magicBook:{book:1,herb:2},castingUnit:{castingCore:1,iron:1},staff:{wood:4,herb:2},
@@ -511,7 +662,7 @@ window.World = (()=>{
     effect:'加入家园工具栏。到岸边向水面抛竿，能钓到鱼、虾蟹、鱿鱼和章鱼。每次鱼获的大小和重量各不相同。'};
   const productionTrees=['smithy','factory','alchemy','enchant','workshop','accessoryBench'];
   // These stations unlock their recipe at the cabin and have no research tab.
-  const directProduction={blastFurnace:'冶炼精钢',mill:'研磨面粉'};
+  const directProduction={blastFurnace:'冶炼精钢',mill:'磨面粉、磨豆浆、榨油'};
   const trainingNode=(name,icon,stat,gain,cost)=>({name,icon,stat,gain,cost,effect:affixes[stat].name+' +'+gain});
   const trees={
     cabin:{name:'岛屿',icon:'house',nodes:cabinNodes},
@@ -609,6 +760,8 @@ window.World = (()=>{
     sealRing:'雪松哨站 · 机械犬、侦察雪橇、除雪者，林场 · 伐木机，农庄 · 收割机',hawser:'青苔旧港 · 捕捞机械、重型搬运机'
   };
   const originalPlans={...plans,collector:{steel:2,wood:2,iron:1}},bulkPlans={...plans};
+  // Older orders paid only for the solids. Keep that cost for cancellations.
+  for(const k of [...potions,'soyMilk'])plans[k]={...plans[k],waterJug:1};
   for(const k of weapons)if(plans[k]){
     // Coat fresh blades so forging never consumes a player's higher-quality knives.
     bulkPlans[k]=k==='poisonKnife'?{...bulkPlans.knife,poisonPotion:1}:materialCost(plans[k]);
@@ -663,7 +816,7 @@ window.World = (()=>{
   const health=(s,pack=s?.pack)=>100+gymBonus(s,'vitality')+bonus(pack,'hp')+foodBonus(s).hp;
   const maxEnergy=(pack,owner)=>100+gymBonus(owner,'endurance')+bonus(pack,'energy')+foodBonus(owner).energy;
   const maxMana=(pack,owner)=>mana.max+gymBonus(owner,'focus')+bonus(pack,'mana')+foodBonus(owner).mana;
-  const stations={med:'alchemy',manaPotion:'elixir',charcoal:'furnace',iron:'furnace',steel:'blastFurnace',flour:'mill'};
+  const stations={med:'alchemy',manaPotion:'elixir',charcoal:'furnace',iron:'furnace',steel:'blastFurnace',flour:'mill',soyMilk:'mill',soyMeal:'mill'};
   const planSkill=k=>stations[k]||k;
   const planNeeds=k=>k==='manaPotion'?['elixir','magicBook']:[planSkill(k)];
   // Some basic recipes come with the station itself, researched at the cabin.
@@ -751,7 +904,7 @@ window.World = (()=>{
     canvasPack:{n:1,price:15},trailPack:{n:1,price:30},surveyPack:{n:1,price:45},
     wood:{n:4,price:6},stone:{n:4,price:6},iron:{n:2,price:10},med:{n:1,price:30},
     pineSeed:{n:3,price:6},appleSeed:{n:3,price:6},bushSeed:{n:3,price:5},
-    wheatSeed:{n:4,price:5},cabbageSeed:{n:4,price:5},
+    wheatSeed:{n:4,price:5},cabbageSeed:{n:4,price:5},soybeanSeed:{n:4,price:5},
     cottonSeed:{n:4,price:6},snakeSeed:{n:4,price:5},seed:{n:4,price:5},spore:{n:3,price:6},sulfurSeed:{n:3,price:9},ammo:{n:12,price:18},core:{n:1,price:75}
   };
   Object.assign(sell,{pineSeed:1,appleSeed:1,bushSeed:1});
@@ -765,7 +918,7 @@ window.World = (()=>{
   Object.assign(sell,specialties,{snakeSeed:1,snakeGrass:2,poisonStoneArrow:.7,poisonIronArrow:1});
   for(const k of accessoryIds){sell[k]=accessories[k].boss?45:16;sell[k+'Plan']=52}
   Object.assign(sell,{goldChart:18,goldIngot:60,cursedGold:0,cottonSeed:1,cotton:2});
-  Object.assign(sell,{wheatSeed:1,wheat:2,bread:5,flour:3,cabbageSeed:1});
+  Object.assign(sell,{wheatSeed:1,wheat:2,bread:5,flour:3,cabbageSeed:1,soybeanSeed:1,soybean:2,soyMilk:3,soyMeal:2});
   for(const [k,v] of Object.entries(foodGoods))sell[k]=v.price*.4;
   for(const [k,piece] of Object.entries(forgedGear))sell[k]=piece.bid;
   const fish=window.Fish?.species||{};
@@ -774,12 +927,13 @@ window.World = (()=>{
   const laterIngredients=['appleFruit','porkChop'];
   const newProducts=['goldChart','goldIngot','cursedGold','poisonKnife','poisonPotion','snakeSeed','snakeGrass','poisonStoneArrow','poisonIronArrow',...accessoryIds,...accessoryPlans,
     ...commonArt.filter(k=>!['vase','whale','watch'].includes(k)),'cottonSeed','cotton',...Object.keys(forgedGear),'helmetRepairKit','armorRepairKit',
-    'wheatSeed','wheat','bread','flour',...Object.keys(foodGoods).filter(k=>!laterIngredients.includes(k)&&k!=='cookingOil'&&k!=='cabbage'),
-    ...laterIngredients,...Object.keys(fish),'cookingOil','cabbageSeed','cabbage'];
+    'wheatSeed','wheat','bread','flour',...Object.keys(foodGoods).filter(k=>!laterIngredients.includes(k)&&k!=='cookingOil'&&k!=='cabbage'&&k!=='salt'),
+    ...laterIngredients,...Object.keys(fish),'cookingOil','cabbageSeed','cabbage','salt','soybeanSeed','soybean','soyMilk','soyMeal'];
   const productIds=[...Object.keys(sell).filter(k=>!newProducts.includes(k)),...newProducts];
   // Reserve the retired slot so later products keep their daily prices and stock.
   productIds.splice(productIds.indexOf('charcoal'),0,null);
-  const shelfPool=['wood','iron','surveyPack','med','seed','ammo','stone','core','spore','canvasPack','trailPack',...Object.keys(saplings)];
+  const marketSlots=8;
+  const shelfPool=Object.keys(shop).filter(k=>k!=='sulfurSeed');
   const stockMultiplier=10;
   function stationStock(trade,o,k,limit=fieldGoods[k]?.limit??stockMultiplier){
     return {limit,left:Math.max(0,limit-(trade.armSales?.[o.stall]?.[k]||0))}
@@ -819,22 +973,23 @@ window.World = (()=>{
     const {bought}=tradeDay(s),shops=markets(s);
     station??=shops.find(o=>o.kind==='market'&&trader(s,o));
     if(station&&(station.kind!=='market'||!shops.includes(station)))return [];
-    const size=4+s.day%3;
-    const ids=Array.from({length:size},(_,i)=>shelfPool[((s.day-1)*5+i)%shelfPool.length]);
-    if(ids.includes('seed'))ids.splice(ids.indexOf('seed')+1,0,'snakeSeed');
-    ids.push('cottonSeed','wheatSeed','cabbageSeed');
+    // Ordinary goods share the island's purchase ledger. Give every regular
+    // stall the same draw before reserving space for resident and plan rolls.
+    const ids=dailyPicks([...shelfPool],marketSlots,s.day,s.marketSeed??0,1174);
     // Roll once per island, effect and day. Moving the clerk cannot reroll or refill stock.
     for(const effect of activeEffects(s,trader(s,station),station)){
-      if(effect.type==='stock'&&hash(s.day,s.marketSeed,effect.salt)<effect.chance&&!ids.includes(effect.item))
-        ids.unshift(effect.item)
+      if(effect.type==='stock'&&hash(s.day,s.marketSeed,effect.salt)<effect.chance&&!ids.includes(effect.item)){
+        ids.pop();ids.unshift(effect.item)
+      }
     }
-    return ids.map(k=>{
+    const lots=ids.map(k=>{
       const limit=stockMultiplier*(shop[k].price>=30?1:2+Math.floor(hash(s.day,productIds.indexOf(k),732)*4));
       return {k,n:shop[k].n,limit,left:Math.max(0,limit-(bought[k]||0)),...quote(s,k)}
-    })
+    });
+    return station?withPlan(s,station,lots):lots
   }
   const inStock=(s,k,station)=>shelf(s,station).some(i=>i.k===k&&i.left>0);
-  const jobs={farm:'种地',craft:'制作',trade:'贸易'};
+  const jobs={farm:'种地',craft:'制作',trade:'贸易',quarry:'采石',lumberyard:'伐木'};
   const jobCount=(s,job)=>s.friends.reduce((n,f)=>n+(f.job===job?1:0),0);
   const isMarket=k=>k==='market'||k==='armsMarket'||k==='supplyMarket'||k==='foodMarket';
   // Coordinates change when a stall is carried. Keep its inventory and clerk on a stable ID.
@@ -894,26 +1049,34 @@ window.World = (()=>{
     })
   }
   const planChance=.05;
-  function marketOffers(s,o){
-    if(!markets(s).includes(o))return [];
-    const trade=tradeDay(s);
-    const offer=(k,base,n=1)=>({...quote(s,k),change:0,pressure:0,k,n,base,price:base,...stationStock(trade,o,k)});
-    if(o.kind==='foodMarket')return [offer('flour',6),...Object.entries(foodGoods).map(([k,v])=>offer(k,v.price))];
+  function fixedOffer(s,o,k,base,n=1){
+    return {...quote(s,k),change:0,pressure:0,k,n,base,price:base,...stationStock(tradeDay(s),o,k)}
+  }
+  function withPlan(s,o,lots){
     const seed=s.marketSeed+o.stall*193;
-    const lots=o.kind==='market'?shelf(s,o):o.kind==='armsMarket'?armsShelf(s,o):
-      dailyPicks(Object.entries(fieldGoods),6,s.day,seed,1173).map(([k,v])=>offer(k,v.price,v.n));
     if(hash(s.day,seed,1171)<planChance){
       const k=tradePlans[Math.floor(hash(s.day,seed,1172)*tradePlans.length)];
-      lots.unshift(offer(k,Inventory.rank(k)===4?500:200))
+      if(o.kind==='market')lots.pop();
+      lots.unshift(fixedOffer(s,o,k,Inventory.rank(k)===4?500:200))
     }
     return lots
+  }
+  function marketOffers(s,o){
+    if(o?.kind==='market')return shelf(s,o);
+    if(!markets(s).includes(o))return [];
+    const offer=(k,base,n)=>fixedOffer(s,o,k,base,n);
+    if(o.kind==='foodMarket')return [offer('flour',6),...Object.entries(foodGoods).map(([k,v])=>offer(k,v.price))];
+    const seed=s.marketSeed+o.stall*193;
+    const lots=o.kind==='armsMarket'?armsShelf(s,o):
+      dailyPicks(Object.entries(fieldGoods),6,s.day,seed,1173).map(([k,v])=>offer(k,v.price,v.n));
+    return withPlan(s,o,lots)
   }
   const craftBonusPerWorker=25;
   const craftBonus=s=>jobCount(s,'craft')*craftBonusPerWorker;
   const queueSize=8,maxBatches=99;
   // Milliseconds per batch, including recipes that make multiple items.
   const batchTime={
-    flour:2000,
+    flour:2000,soyMilk:2000,soyMeal:3000,
     charcoal:1350,iron:2500,steel:7500,collector:9500,stoneArrow:1800,ironArrow:2800,fiber:3500,
     poisonPotion:2800,poisonStoneArrow:1800,poisonIronArrow:1800,poisonKnife:4200,
     med:4000,elixir:2400,vigor:2100,stoneSkin:4200,manaPotion:3600,
@@ -928,6 +1091,12 @@ window.World = (()=>{
   const batchDuration=(base,bonus)=>Math.round(base*100/(100+bonus));
   const craftTime=(s,k)=>batchDuration(batchTime[k],craftBonus(s));
   const orderTime=(order,bonus)=>order.n*batchDuration(order.base,bonus);
+  // Claim all products of a batch together, including oil from pressing beans.
+  function craftOutput(k,n=1){
+    const goods={[k]:n*(count[k]||1)};
+    if(k==='soyMeal')goods.cookingOil=n;
+    return goods
+  }
   const batchCost=(k,n,legacy=false,withParts=true)=>Object.fromEntries(Object.entries((legacy?originalPlans:withParts?plans:bulkPlans)[k]).map(([id,m])=>[id,m*n]));
   const ordersAt=(s,kind)=>s.orders.filter(order=>recipeStation(order.k)===kind);
   // The first unclaimed order is either ready or currently running.
@@ -1042,7 +1211,8 @@ window.World = (()=>{
     if(isAccessory(k))sources.sort((a,b)=>a.item.quality-b.item.quality);
     return sources.slice(0,n)
   }
-  const available=(s,k,stock)=>owned(s,k,stock)+(k==='goldIngot'?owned(s,'cursedGold',stock):0);
+  const available=(s,k,stock)=>owned(s,k,stock)+(k==='goldIngot'?owned(s,'cursedGold',stock):
+    k==='waterJug'?purifierSupply(s).count:k==='salt'?purifierSupply(s).salt:0);
   const afford=(s,cost,stock)=>Object.keys(cost).every(k=>available(s,k,stock)>=cost[k]+(k==='goldIngot'?cost.cursedGold||0:0));
   function substitute(cost,from,to,n){
     if(!n)return cost;
@@ -1333,6 +1503,7 @@ window.World = (()=>{
       const event=selected.find(e=>e.x===o.x&&e.z===o.z);
       if(!event||o.kind!=='container')return o;
       const loot={...o.loot};add(loot,event.loot);
+      limitMedicineLoot(loot);
       return {...o,loot,event:event.hot?'alarm':'aid',name:(event.hot?'警戒物资 · ':'增援物资 · ')+o.name}
     });
     const snow=map.theme==='snow';
@@ -1642,12 +1813,15 @@ window.World = (()=>{
     for(const [i,o] of objects.entries()){
       if(o.keyNpc==='herbalist')o.characterId=herbalist;
       // Roll once per expedition on the host's copy, never on a reopened box or a manual drop.
-      if(rollLoot&&o.loot&&['container','locker','firstaid'].includes(o.kind)){
-        o.loot={...o.loot};add(o.loot,valuables());
-        add(o.loot,accessoryDrop(o));
-        if(o.kind!=='firstaid'){
-          add(o.loot,smithDrop(o.kind==='locker'));add(o.loot,magicDrop(o.kind))
+      if(o.loot){
+        o.loot={...o.loot};
+        if(rollLoot&&['container','locker','firstaid'].includes(o.kind)){
+          add(o.loot,valuables());add(o.loot,accessoryDrop(o));
+          if(o.kind!=='firstaid'){
+            add(o.loot,smithDrop(o.kind==='locker'));add(o.loot,magicDrop(o.kind))
+          }
         }
+        limitMedicineLoot(o.loot)
       }
       o.y=o.storey?flight.top*(o.storey===2?1:o.storey):heightAt(o.x,o.z);
       chunk(o.x,o.z).objects.push(o);
@@ -1847,9 +2021,11 @@ window.World = (()=>{
   }
   return {seaLevel:-.57,home,homePapers,hasReadPaper,homeBoat,raid,flight,voyage,surfaces,shapes,stairDirs,finishKey,restraints,bounds,initial,variant,bottom,coast,coastRadii,dist,db,key,size,isHomeDoor,recipes,buildGroups,islandLevels,buildingPlans,count,warehouses,connected,stored,materials,available,afford,add,names,outside,protectedCell,footprintError,buildError,buildLock,gatherable,gatherTime,weather,climates,overlaps,
     dimensions,offset,isCabin,cabinRoom,breakReach,cabinTiles,deskDistance,entranceError,expandIsland,landArea,gearVisibility,routeLock,routeItems,storyRoutes,charted,storyOpen,isDiagram,crateGear,payment,substitute,carriedMaterial,assemblyInputs,accessories,accessoryPlans,weaponPlans,stageGear,accessoryDrop,affixes,stoneSkinDefense,isAccessory,hasAccessory,bonus,maxEnergy,maxMana,addWard,tickWard,absorbWard,
+    isWorksite,worksites,siteWorker,siteState,siteFull,settleSite,worksiteRecipes,siteCapacity,siteInterval,siteBonusChance,
+    purifierCapacity,purifierInterval,purifierState,drainPurifier,purifierSupply,planPurifierDraw,
     stoveTop,breadBonus,hasBread,breadMeal,activeFood,setFood,foodBonus,validDish,directProduction,
     maxGymLevel,gymLevel,gymTraining,validGymLevels,
-    salve,saleValue,isKnife,poison,poisonText,arrows,arrowOrder,stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,foodGoods,marketOffers,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,forgedGear,
-    jobs,jobCount,residentEffects,activeEffects,hasTrader,trader,markets,isMarket,armsShelf,acceptsSale,currentStage,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,queueSize,maxBatches,batchCost,partSources,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
+    salve,limitMedicineLoot,saleValue,isKnife,poison,poisonText,arrows,arrowOrder,stockMultiplier,originalRecipes,saplings,isSapling,fieldGoods,foodGoods,marketOffers,marketSlots,planChance,exclusiveWeapon,canForge,maxForgeLevel,forgeLevel,upgradeCost,forgedGear,
+    jobs,jobCount,residentEffects,activeEffects,hasTrader,trader,markets,isMarket,armsShelf,acceptsSale,currentStage,craftBonusPerWorker,craftBonus,craftTime,batchTime,orderTime,craftHeads,craftOutput,queueSize,maxBatches,batchCost,partSources,ordersAt,newTrade,tradeDay,tradeLoot,quote,shelf,cents,
     productionTrees,trees,skills,knows,validSkills,health,oldSkills,weapons,weaponTags,attacks,swordDamage,scaledDamage,weaponEffect,isCombatTool,armory,hidden,diagrams,diagramTargets,diagramKnown,forgeLoot,smithDrop,monsterDrop,cropTime,greenhouseRate,crops,seedFor,seedChoices,rescueChance,herbalist,hasHerbalist,cartridges,supplies,inStock,parents,visibleSkill,missingSkill,potions,spells,casters,spellSlot,spellFor,canCast,scrolls,magicLoot,magicDrop,plans,planSkill,planNeeds,recipeStation,recipeLock,mana,expeditionLoot,sell,shop,tradeArt,collectibles,placeables,valuables};
 })();

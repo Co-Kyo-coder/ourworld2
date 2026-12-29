@@ -12,14 +12,34 @@ function client(storage=new Map()){
 const state=(role,away=false,generation=0)=>({online:true,requests:[],visits:[],
   room:role?{role,peer:{name:'Test'},generation,away,remaining:away?180000:0}:null});
 const offline={...state(null),online:false};
-function loot(g){
+function loot(g,visitor,flush){
   const o=g.w.objects.find(o=>o.kind==='container');
-  o.loot={gun:1};
+  o.loot=visitor?{gun:1,knife:3}:{gun:1};
   Object.assign(g.p,{x:o.x,z:o.z+1,y:g.w.floor(o.x,o.z+1)});
   g.interact();
   const {grid,key,rev}=g.container;
   assert(g.takeLoot({action:'equip',k:'gun',id:grid.items[0].id,n:1,key,rev,quick:true}));
+  if(visitor){
+    for(const p of [g.peer,visitor.p])Object.assign(p,{x:g.p.x,z:g.p.z,y:g.p.y});
+    visitor.useNearby();flush();
+    const box=visitor.container;
+    visitor.takeLoot({action:'take',k:'knife',id:box.grid.items[0].id,n:3,key:box.key,rev:box.rev,quick:true});flush();
+    assert.equal(g.coop.loot.knife,3)
+  }
   return o
+}
+function checkOwnership(h,v){
+  assert.deepEqual({...h.run.loot},{gun:1});
+  assert.deepEqual({...v.run.loot},{knife:3});
+  assert.deepEqual({...h.coop.loot},{knife:3});
+  assert.deepEqual({...v.run.knifeLoot},{...h.coop.knifeLoot});
+  assert.equal(Object.values(v.run.knifeLoot)[0],3);
+  assert.deepEqual({...h.run.knifeLoot},{})
+}
+function checkReturned(h,v){
+  for(const g of [h,v])assert.equal(g.own.returned,1);
+  assert.equal(h.own.bag.gun,1);assert(!h.own.bag.knife);
+  assert.equal(v.own.bag.knife,3);assert(!v.own.bag.gun)
 }
 test('reloading midway down a companionway retains the exact tread and continues to the engine room',()=>{
   const {g,storage}=client();
@@ -101,7 +121,8 @@ test('vehicle cargo survives a partial take, reload and empty reopen without ref
   assert(g.takeLoot(first));g.save();
   const h=client(storage).g;
   assert.equal(h.find(),h.w.vehicles[0].storage);h.interact();
-  assert.deepEqual({...h.container.goods},{med:loot.med-1,herb:loot.herb});
+  assert.equal(loot.med,1);
+  assert.deepEqual({...h.container.goods},{herb:loot.herb});
   for(let n=h.container.grid.items.length;n>0;n--)assert(h.takeLoot(op(h)));
   h.closeSearch();h.interact();
   assert.equal(h.container.grid.items.length,0);
@@ -229,7 +250,7 @@ test('a checkpoint past the 180 second window forfeits carried items only once',
 for(const disconnected of ['host','guest'])test(disconnected+' reconnects to the original run after a transient network loss',()=>{
   const a=client(),b=client(),{flush,host,guest}=link(a,b);
   const h=a.g,v=b.g;
-  h.start(maps[0]);flush();loot(h);host(.1,{});flush();
+  h.start(maps[0]);flush();loot(h,v,flush);host(.1,{});flush();
   h.peer.hp=53;h.p.hp=42;
   const before=h.run.seconds;
   a.net.state(disconnected==='host'?offline:state('host',true));
@@ -239,14 +260,14 @@ for(const disconnected of ['host','guest'])test(disconnected+' reconnects to the
   a.net.state(state('host',false,1));b.net.state(state('guest',false,1));flush();
   host(.1,{});flush();guest(.1,{});flush();
   assert(!h.reconnect&&!v.reconnect);assert.equal(v.p.hp,53);assert.equal(h.p.hp,42);
-  assert.equal(v.run.loot.gun,1);assert.equal(h.run.loot.gun,1);
+  checkOwnership(h,v);
   h.finish(true,'安全撤离');flush();
-  for(const g of [h,v]){assert.equal(g.own.bag.gun,1);assert.equal(g.own.returned,1)}
+  checkReturned(h,v)
 });
 for(const role of ['host','guest'])test(role+' reload during a co-op raid keeps the old cargo and floor',()=>{
   let a=client(),b=client();
   const first=link(a,b);
-  a.g.start(maps[0]);first.flush();loot(a.g);
+  a.g.start(maps[0]);first.flush();loot(a.g,b.g,first.flush);
   a.g.changeFloor(true);
   a.g.p.hp=62;a.g.peer.hp=42;
   first.host(.1,{});first.flush();first.guest(.1,{});first.flush();
@@ -258,11 +279,12 @@ for(const role of ['host','guest'])test(role+' reload during a co-op raid keeps 
   host(.1,{});flush();guest(.1,{});flush();
   assert.equal(a.g.p.hp,62);assert.equal(b.g.p.hp,42);
   for(const g of [a.g,b.g]){
-    assert(g.run.below);assert.equal(g.run.loot.gun,1);assert.equal(g.own.raids,1);
+    assert(g.run.below);assert.equal(g.own.raids,1);
     assert(!g.reconnect)
   }
+  checkOwnership(a.g,b.g);
   a.g.finish(true,'安全撤离');flush();
-  assert.equal(b.g.own.bag.gun,1);assert.equal(a.g.own.bag.gun,1)
+  checkReturned(a.g,b.g)
 });
 
 test('a team wipe blocks a new raid until both empty inventories have synced',()=>{

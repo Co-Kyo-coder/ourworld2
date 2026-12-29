@@ -7,7 +7,30 @@ const maps=require('./routes-fixture.cjs');
 const [snow,port]=maps;
 const kinds=m=>new Set(m.enemies.map(e=>e.kind));
 assert.deepEqual([...kinds(snow)].filter(k=>kinds(port).has(k)).sort(),['crawler','drone','guard','repair','security']);
+// Cap all medicines together when a source is created. Neither the
+// original map data nor later deposits into the same container are capped.
+const medicines=['med',...World.potions,'traumaKit','stimulant','adrenaline'];
+const medicineCount=loot=>medicines.reduce((n,k)=>n+(loot[k]||0),0);
+{
+  const supplies={herb:5,ammo:20,repairKit:2,flare:2};
+  for(const k of medicines){
+    const goods={...supplies,[k]:3};
+    World.limitMedicineLoot(goods);
+    assert.deepEqual(goods,{...supplies,[k]:1})
+  }
+  const loot={...supplies,elixir:3,med:1,traumaKit:2},map={...snow.basement};
+  map.objects=map.objects.map(o=>o.kind==='container'?{...o,loot}:o);
+  const box=World.raid(map,false).objects.find(o=>o.kind==='container');
+  assert.deepEqual(box.loot,{...supplies,elixir:1});
+  World.add(box.loot,{med:2,elixir:4});
+  assert.deepEqual(box.loot,{...supplies,elixir:5,med:2});
+  assert.deepEqual(loot,{...supplies,elixir:3,med:1,traumaKit:2})
+}
 for(const m of maps){
+  for(const floor of [m,m.basement].filter(Boolean)){
+    for(const o of [...floor.objects,...floor.vehicles||[],...floor.events||[]])
+      if(o.loot)assert(medicineCount(o.loot)<=1,floor.id+' '+(o.name||o.model))
+  }
   const reports=new Set(),templates=JSON.stringify(m);
   for(let i=0;i<120;i++){
     const seed=Math.imul(i+1,0x9e3779b9)>>>0,run=World.voyage(m,seed);
@@ -25,7 +48,10 @@ for(const m of maps){
     reports.add(run.report);
     assert.equal(run.objects.filter(o=>o.event==='aid').length,1);
     assert.equal(run.objects.filter(o=>o.event==='alarm').length,1);
-    for(const o of run.objects.filter(o=>o.loot))for(const id of Object.keys(o.loot))assert(World.expeditionLoot.has(id),id);
+    for(const o of run.objects.filter(o=>o.loot)){
+      for(const id of Object.keys(o.loot))assert(World.expeditionLoot.has(id),id);
+      assert(medicineCount(o.loot)<=1,m.id+' '+o.name+' after event bonuses')
+    }
     for(const e of run.enemies)assert(Combat.types[e.kind],e.kind);
     assert(run.enemies.some(e=>e.patrol));
     if(m.stage>1){
@@ -114,13 +140,16 @@ const fresh=()=>{const {g,ctx}=tab();g.start({...ctx.Maps[1],enemies:[]});return
   const take=c=>({...c.grid.items[0],key:c.key,rev:c.rev,quick:true});
   const stale=take(h.container);
   v.takeLoot(take(v.container));team.flush();
-  assert(!h.takeLoot(stale));assert.equal(h.container.goods.med,loot.med-1);
+  assert(!h.takeLoot(stale));assert.equal(loot.med,1);assert(!h.container.goods.med);
   assert.equal(h.container.grid.items.filter(i=>i.k==='med').length,loot.med-1);
   for(const i of [...h.container.grid.items]){
     assert(h.takeLoot({...i,key:h.container.key,rev:h.container.rev,quick:true}));team.flush()
   }
   team.host(.1,{});team.flush();
-  assert.deepEqual({...h.run.loot},{...loot});
+  const {med,...rest}=loot;
+  assert.deepEqual({...h.run.loot},rest);
+  assert.deepEqual({...h.coop.loot},{med});
+  assert.deepEqual({...v.run.loot},{med});
   for(const g of [h,v]){
     const {storage:o}=g.w.vehicles[0];
     assert(o.used&&o.searched);assert(!g.container.grid.items.length)

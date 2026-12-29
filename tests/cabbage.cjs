@@ -11,6 +11,8 @@ test('cabbage seed can be bought, planted and harvested across a save',()=>{
   s.coins=100;
   assert.equal(World.seedFor.cabbage,'cabbageSeed');
   assert(!World.seedChoices(s).includes('cabbageSeed'));
+  s.marketSeed=0; // Follow a reproducible series of shipments.
+  while(s.day<60&&!World.inStock(s,'cabbageSeed'))s.day++;
   g.action('buy','cabbageSeed');
   assert.equal(s.bag.cabbageSeed,4);
   assert(World.seedChoices(s).includes('cabbageSeed'));

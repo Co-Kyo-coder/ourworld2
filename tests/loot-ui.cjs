@@ -18,13 +18,13 @@ function fixture(goods,manual=false,render=()=>{}){
       if(q==='[data-model]')return null;
       return {style:{setProperty(k,v){rings.push([q,k,v])}},classList:{add(){}},set outerHTML(html){seen.push(html)}}
     }};
-  const ui=PackUI(g,panel,{render,notice(){},ico:k=>'['+k+']',btn:(t,cmd)=>t+' '+cmd,esc:t=>t});
+  const ui=PackUI(g,panel,{render,notice(){},ico:k=>'['+k+']',btn:(t,cmd,cls,disabled)=>t+' '+cmd+(disabled?' disabled':''),esc:t=>t});
   const click=(i,shiftKey=false,zone='box')=>{
     const dataset={source:zone,object:String(i.id),zone};
     events.click({shiftKey,preventDefault(){},stopPropagation(){},target:{closest:()=>({dataset,closest:()=>({dataset})})}})
   };
   ui.reset();
-  return {g,grid,ui,click,seen,sounds,ops,rings}
+  return {g,grid,ui,click,seen,sounds,ops,rings,panel,events}
 }
 
 test('all items have a display quality and basic resources stay white or green',()=>{
@@ -165,6 +165,65 @@ test('warehouse refresh checks identity and revision without serializing the she
   g.container.rev++;ui.refresh();assert.equal(renders,1);
   ui.search();g.container.key++;ui.refresh();assert.equal(renders,2);
   ui.search();g.p.hp--;ui.refresh();assert.equal(renders,3)
+});
+
+test('organizing the pack clears selection and drag without restarting a search',()=>{
+  let renders=0;
+  const {g,ui,grid,click,ops,sounds,events,panel}=fixture({wood:1,watch:1},false,()=>renders++);
+  g.takeLoot=assert.fail;
+  const html=ui.search();
+  assert.match(html,/personal-grid.*整理背包 pack:organize/s);
+  assert.doesNotMatch(html,/整理仓库/);
+  ui.update(.15+.37);
+  click(grid.items[0]);
+  assert.match(ui.search(),/item-popover/);
+  events.pointerdown({pointerId:1,target:{closest:()=>({dataset:{source:'box',object:'1'},getBoundingClientRect:()=>({})})}});
+  ui.command('organizeStore');
+  ui.command('organize');
+  assert.deepEqual(ops.splice(0),[{action:'organize'}]);
+  const after=ui.search();
+  assert.doesNotMatch(after,/item-popover|\bpicked\b/);
+  assert.match(after,/--scanned:50.00%/);
+  ui.update(.37);
+  assert.deepEqual(sounds,['reveal0','reveal4']);
+  renders=0;g.p.hp--;ui.refresh();assert.equal(renders,1);
+  g.container=null;ui.reset();ui.command('bags');
+  assert.match(ui.view(),/bag-picker.*整理背包/s);
+  ui.command('organize');
+  assert.doesNotMatch(ui.view(),/bag-picker/);
+  assert.deepEqual(ops.splice(0),[{action:'organize'}]);
+  g.guest=true;
+  for(const type of ['canvas','none']){
+    g.packPreview=I.place(I.empty(type),'wood',1,0,0,false,true).pack;
+    assert.match(ui.view(),/整理背包 pack:organize disabled/);
+    ui.command('organize')
+  }
+  g.packPreview=null;panel.classList.contains=()=>false;
+  ui.command('organize');assert.equal(ops.length,0)
+});
+
+test('one warehouse command covers linked shelves, returns to the first and rejects stale views',()=>{
+  const {g,ui,click,ops,panel}=fixture({},true);
+  const first=I.storeGrid(),last=I.insert(I.storeGrid(),{wood:1}).pack;
+  g.run=null;g.bagOp=assert.fail;
+  g.container={warehouse:true,key:7,rev:3,grid:first,used:2,shelves:[{x:1,z:1,grid:first},{x:2,z:1,grid:last}]};
+  const html=ui.search();
+  assert.equal(html.match(/整理仓库 pack:organizeStore/g).length,1);
+  assert.match(html,/2 座相连.*整理仓库.*整理背包/s);
+  const list={dataset:{},scrollHeight:900,addEventListener(k,fn){this[k]=fn}};
+  const query=panel.querySelector;
+  panel.querySelector=q=>q==='.shelves,.nearby-list'?list:query(q);
+  ui.positionDetails();list.scrollTop=440;list.scroll();
+  click(last.items[0],false,'shelf-1');
+  assert.match(ui.search(),/item-popover/);
+  ui.command('organizeStore');
+  assert.deepEqual(ops.splice(0),[{action:'organize',key:7,rev:3}]);
+  assert.doesNotMatch(ui.search(),/item-popover/);
+  list.dataset={};ui.positionDetails();assert.equal(list.scrollTop,0);
+  g.container.rev++;ui.command('organizeStore');
+  last.items=[];g.container.used=0;
+  assert.match(ui.search(),/整理仓库 pack:organizeStore disabled/);
+  ui.command('organizeStore');assert.equal(ops.length,0)
 });
 
 test('both bulk directions work without selection and search only sends revealed IDs',()=>{

@@ -11,6 +11,54 @@ const g=Game.create(document.createElement('canvas')),skin=g.mySkin;
 const facility={kind:'cuttingBoard',x:-2,z:1,y:0,built:true};
 g.own.objects=[facility,{kind:'oven',x:0,z:-1,y:0,built:true}];
 g.changed(true);
+// Deliver captured pointer events to the real kitchen listeners. Hit testing
+// must use the surface under the pointer, not the card that captured it.
+function dragCard(panel,cook,end='drop'){
+  const main=panel.querySelector('.cook-main'),surface=panel.querySelector('canvas');
+  assert.match(panel.html??panel.innerHTML,new RegExp('data-cook="'+cook+'"(?![^>]*disabled)'));
+  assert(!surface.ondrop&&!surface.ondragover);
+  let captured,icon,prevented=false;
+  const card={dataset:{cook},setPointerCapture(id){captured=id},
+    querySelector:key=>{assert.equal(key,'img');return {cloneNode:()=>({style:{},remove(){icon=null}})}}};
+  main.append=node=>icon=node;
+  const event=(clientX,clientY,pointerId=4)=>({
+    target:{closest:()=>card},pointerId,button:0,pointerType:end==='scroll'?'touch':'mouse',
+    clientX,clientY,detail:1,preventDefault(){prevented=true}
+  });
+  main.onpointerdown(event(710,90));
+  assert.equal(captured,4);
+  main.onpointermove(event(708,91));
+  assert(!icon);
+  if(end==='tap'){
+    main.onpointerup(event(708,91));main.onclick(event(708,91));
+    return
+  }
+  if(end==='scroll'){
+    main.onpointermove(event(710,126));assert(!icon&&!prevented);
+    main.onpointercancel(event(710,126));
+    return
+  }
+  main.onpointermove(event(540,164));
+  assert.equal(icon.className,'cook-drag');
+  const first=icon.style.transform;
+  main.onpointerup(event(430,190,5));
+  main.onpointermove(event(320,200));
+  assert.notEqual(icon.style.transform,first);
+  if(end==='cancel')main.onpointercancel(event(320,200));
+  if(end==='lost')main.onlostpointercapture(event(320,200));
+  const click=main.onclick,prior=document.elementFromPoint;
+  document.elementFromPoint=(x,y)=>{
+    assert.deepEqual([x,y],[320,200]);
+    return end==='outside'?null:surface
+  };
+  try{main.onpointerup(event(320,200))}finally{
+    if(prior)document.elementFromPoint=prior;
+    else delete document.elementFromPoint
+  }
+  assert(!icon);
+  prevented=false;
+  click(event(320,200));assert(prevented,'ignore the click synthesized after a drag')
+}
 function draw(h,extra={}){
   const op=Kitchen.operation(h);
   KitchenView.draw(canvas,{time:1.23,station:h?.station||'cuttingBoard',tool:op?.tool,output:op?.output,done:h?.done,
@@ -143,10 +191,10 @@ test('the first-person controls support paused pouring, opening an egg and conti
   assert.match(panel.html,/猪排.*切肉片.*任意生面条.*番茄片.*生猪肉片.*开火搅拌/);
   assert.doesNotMatch(panel.html,/评分|厚|薄|稀有|优良/);
   assert(!panel.html.includes('data-cook="start"'));
-  press('station:cuttingBoard');press('item:flour');
+  press('station:cuttingBoard');press('pantry');press('item:flour');
   assert.match(panel.html,/data-cook="start"[^>]*disabled/);
   assert.match(panel.html,/从食材栏再放入清水或鸡蛋/);
-  surface.ondrop({preventDefault(){},dataTransfer:{getData:()=> 'item:waterJug'}});
+  dragCard(panel,'item:waterJug');
   assert.match(panel.html,/data-cook="item:egg"[^>]*disabled/);
   assert.match(panel.html,/data-cook="start"[^>]*>和面</);
   press('start');ui.update(.5);
@@ -165,9 +213,10 @@ test('the first-person controls support paused pouring, opening an egg and conti
   assert.equal(Kitchen.result(s.kitchen.previous),'wetFlour');
   assert.doesNotMatch(panel.html,/接着揉面|加水进度|评分|140/);
   press('drawer');
-  assert.match(panel.html,/擀面杖.*菜刀.*汤勺/);
+  assert.match(panel.html,/data-model="hand"/);
+  assert.doesNotMatch(panel.html,/data-cook="(?:tool:stir|reserve:flour|reserve:waterJug)"/);
   press('reserve:egg');press('reserve:egg');press('drawer');
-  press('cancel');press('item:egg');press('item:flour');press('start');ui.update(.5);
+  press('cancel');press('pantry');press('item:egg');press('item:flour');press('start');ui.update(.5);
   assert.equal(Kitchen.motion(s.kitchen),'crack');
   assert(!panel.html.includes('choose:'));
   point('down');point('up');
@@ -205,7 +254,7 @@ test('the first-person controls support paused pouring, opening an egg and conti
   assert.match(panel.html,/体力上限 \+20.*替换原有食物增益，持续到死亡/);
   assert.match(panel.html,/烤面包/);press('take');
   assert.equal(s.bag.egg,0);assert.equal(s.bag.waterJug,1);
-  press('station:cuttingBoard');press('item:bread');press('start');ui.update(.5);
+  press('station:cuttingBoard');press('pantry');press('item:bread');press('start');ui.update(.5);
   for(const x of [61,39,50]){point('down',x,55);point('up',x,55)}
   assert(!Kitchen.result(s.kitchen));
   assert.match(panel.html,/3 刀/);
@@ -220,7 +269,9 @@ test('the first-person controls support paused pouring, opening an egg and conti
   assert.equal(s.bag.bread,1);
   press('take');assert.equal(s.bag.breadSlices,1);assert.equal(s.bag.bread,0);
   assert(game.award({dough:1,cheese:1,butter:1}));ui.render();
-  press('pantry');assert(!panel.html.includes('item:dough'));press('pantry');
+  assert(!panel.html.includes('item:dough'));press('pantry');
+  assert(panel.html.includes('item:dough'));press('pantry');
+  assert(!panel.html.includes('item:dough'));
   press('tool:roll');assert(!panel.html.includes('item:cheese'));
   press('item:dough');ui.update(.5);
   assert.equal(Kitchen.motion(s.kitchen),'roll');
@@ -231,7 +282,7 @@ test('the first-person controls support paused pouring, opening an egg and conti
   point('up',52,74);ui.update(.3);
   assert(!Kitchen.result(s.kitchen));
   assert.doesNotMatch(panel.html+stages.innerHTML,/评分|品质|稀有|普通|优良|适合|\d+ 分/);
-  press('drawer');press('tool:cut');
+  press('tool:cut');
   assert.equal(Kitchen.result(s.kitchen.previous),'doughSheet');
   assert.doesNotMatch(panel.html,/评分|品质|稀有|普通|优良|适合|\d+ 分/);
   assert.equal(s.bag.dough,1);
@@ -249,9 +300,10 @@ test('the first-person controls support paused pouring, opening an egg and conti
   assert.equal(s.pack.items.find(i=>i.k==='cheeseDough').quality,1)
 });
 
-function playableKitchen(){
+function playableKitchen(start='cuttingBoard'){
   const game=Game.create(document.createElement('canvas')),s=game.own;
-  s.objects=[facility,{kind:'oven',x:0,z:0},{kind:'stove',x:2,z:1},{kind:'pot',x:2,z:1}].map(o=>({...o,y:0,built:true}));
+  s.objects=[facility,{kind:'oven',x:0,z:0},{kind:'stove',x:2,z:1},{kind:'pot',x:2,z:1},
+    {kind:'recipeStand',x:-2,z:-1}].map(o=>({...o,y:0,built:true}));
   game.changed(true);
   const main={},stages={};
   let surface;
@@ -261,7 +313,7 @@ function playableKitchen(){
   },querySelectorAll(){return []},querySelector(key){
     return {canvas:surface,'.cook-main':main,'.cook-stages':stages}[key]
   }};
-  const ui=KitchenUI(game,panel,facility,true);
+  const ui=KitchenUI(game,panel,s.objects.find(o=>o.kind===start),true);
   const press=cook=>{
     assert(panel.html.includes('data-cook="'+cook+'"'),cook);
     assert(!panel.html.match(new RegExp('data-cook="'+cook+'"[^>]*disabled')),cook);
@@ -277,21 +329,190 @@ function playableKitchen(){
   return {game,s,ui,press,point,time,tap,panel,get surface(){return surface}}
 }
 
+function assertModel(panel,action,model){
+  const button=panel.html.split('data-cook="'+action+'"')[1]?.split('</button>')[0];
+  assert(button,action);
+  assert.match(button,new RegExp('<canvas[^>]*data-model="'+model+'"'),action)
+}
+
+test('every kitchen entry opens on its own surface with the pantry shut and only its own tools',()=>{
+  const stationTools={cuttingBoard:['cut','hand','roll','spread'],pot:['fry','stir'],stove:['fry','stir'],oven:['mitt']};
+  for(const [station,tools] of Object.entries(stationTools)){
+    const {game,ui,panel}=playableKitchen(station);
+    assert(game.award({tomato:1,cookingOil:1,dough:1}));
+    ui.render();
+    assert.match(panel.html,/cook-main cook-playing/,station);
+    assert.match(panel.html,/<canvas[^>]*class="cook-view"/,station);
+    assert.match(panel.html,/data-cook="pantry"/,station);
+    assert.doesNotMatch(panel.html,/data-cook="item:/,station);
+    const keys=[...panel.html.matchAll(/data-cook="tool:(\w+)"/g)].map(m=>m[1]);
+    assert.deepEqual(keys.sort(),tools,station);
+    for(const key of keys)assertModel(panel,'tool:'+key,key);
+    for(const k of ['cuttingBoard','pot','oven'])assertModel(panel,'station:'+k,k);
+    assertModel(panel,'book','recipeStand')
+  }
+  const {ui,panel,press,game,s}=playableKitchen('recipeStand');
+  ui.render();
+  assert.match(panel.html,/data-cook="pick:tomatoNoodles"/);
+  assert.doesNotMatch(panel.html,/data-cook="item:/);
+  press('station:pot');assert.match(panel.html,/data-cook="tool:stir"/);
+  s.objects=s.objects.filter(o=>o.kind!=='pot');game.changed(true);
+  KitchenUI(game,panel,s.objects.find(o=>o.kind==='stove'),true).render();
+  assert.match(panel.html,/cook-main cook-playing/);
+  assertModel(panel,'station:stove','stove');
+  assert.match(panel.html,/把煮锅放到灶台/);
+  assert.doesNotMatch(panel.html,/data-cook="(?:tool:|fire:|item:)/)
+});
+
+test('a standalone cookbook never opens a missing workstation',()=>{
+  const {game,s,panel}=playableKitchen('recipeStand');
+  const stand=s.objects.find(o=>o.kind==='recipeStand');
+  s.objects=[stand];game.changed(true);
+  KitchenUI(game,panel,stand,true).render();
+  assert.match(panel.html,/data-cook="pick:tomatoNoodles"/);
+  assert.doesNotMatch(panel.html,/data-cook="station:/);
+  assert.match(panel.html,/data-cook="book"[^>]*disabled/)
+});
+
+test('the open pantry lists a new jug from a distant purifier as soon as it fills',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  const {game,s,ui,panel,press}=playableKitchen();
+  const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()};
+  s.objects.push(tank);game.changed(true);assert(game.award({flour:1}));
+  ui.render();press('pantry');press('item:flour');
+  t.mock.timers.tick(179999);ui.update(.1);
+  assert.doesNotMatch(panel.html,/data-cook="item:waterJug"/);
+  t.mock.timers.tick(1);ui.update(.1);
+  assert.match(panel.html,/净化器.*data-cook="item:waterJug"/);
+  press('item:waterJug');press('start');
+  assert.equal(Kitchen.motion(s.kitchen),'pour');
+  press('cancel');assert.equal(World.purifierState(tank).count,1);
+  assert(!s.bag.waterJug)
+});
+
+test('an open oven pantry and an open boiling pot both offer freshly purified salt',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  for(const kind of ['oven','pot']){
+    const {game,s,ui,panel,press,time}=playableKitchen(kind);
+    const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()};
+    const boiling=kind==='pot',ingredient=boiling?'cutNoodles':'porkChop',action=boiling?'season:salt':'spice:salt';
+    s.objects.push(tank);game.changed(true);
+    assert(game.award({[ingredient]:1}));
+    ui.render();press('pantry');press('item:'+ingredient);
+    if(boiling){press('start');press('fire:2');press('seasoning')}
+    t.mock.timers.tick(World.purifierInterval-1);ui.update(.1);
+    assert(!panel.html.includes('data-cook="'+action+'"'));
+    t.mock.timers.tick(1);ui.update(.1);
+    assert.match(panel.html,/净化器/);
+    assert.doesNotMatch(panel.html,/没有香料|没有调味料/);
+    press(action);
+    if(!boiling){press('start');press('fire:2')}
+    time(boiling?32:19);press('finish');
+    assert.equal(World.purifierState(tank).salt,1);
+    press('take');
+    assert.deepEqual(s.pack.items.find(i=>i.dish).dish.spices,['salt']);
+    assert.equal(World.purifierState(tank).salt,0);
+    assert.equal(World.purifierState(tank).count,1);
+    assert(!s.bag.salt)
+  }
+});
+
+test('the oven keeps dried dough and a low-scoring roast ready for pickup instead of restarting',()=>{
+  const {game,s,ui,panel,press,time}=playableKitchen('oven');
+  assert(game.award({dough:1,porkChop:1}));
+  ui.render();
+  for(const key of ['dough','porkChop']){
+    press('pantry');press('item:'+key);press('start');press('fire:3');
+    time(17);
+    assert(s.kitchen.done);assert.equal(s.kitchen.fire,0);
+    assert.doesNotMatch(panel.html,/重试|再试一次/);
+    if(key==='dough')assert.match(panel.html,/烤干面包.*碾成面包糠/);
+    else assert.match(panel.html,/料理评分.*加热过久/);
+    press('take');assert(!s.bag[key])
+  }
+  assert.equal(s.bag.dryBread,1);
+  assert(s.pack.items.find(i=>i.dish?.recipe==='roastPork').dish.score<=10)
+});
+
+test('the right shelf filters by stock and switching stations closes it without spending food',()=>{
+  const {game,s,ui,panel,press}=playableKitchen();
+  const pantry={kind:'warehouse',x:-7,z:0,y:0,built:true,grid:Inventory.storeGrid()};
+  pantry.grid=Inventory.insert(pantry.grid,{tomato:2},2).pack;
+  s.objects.push(pantry);game.changed(true);
+  assert(game.award({flour:1,blueberry:1}));
+  const before=Kitchen.stock(s);
+  const listed=()=>[...panel.html.matchAll(/data-cook="item:(\w+)"/g)].map(m=>m[1]).sort();
+  ui.render();press('pantry');
+  assert.deepEqual(listed(),['flour','tomato']);
+  press('station:pot');assert.deepEqual(listed(),[]);
+  press('pantry');assert.deepEqual(listed(),['blueberry']);
+  press('station:oven');assert.deepEqual(listed(),[]);
+  press('pantry');assert.deepEqual(listed(),[]);
+  assert.match(panel.html,/没有可用的食材/);
+  assert.deepEqual(Kitchen.stock(s),before)
+});
+
+test('choosing a model first offers its ingredients and starts the matching operation',()=>{
+  const {game,s,ui,press,panel}=playableKitchen();
+  assert(game.award({dough:1,flour:1,waterJug:1,blueberry:1,honey:1,breadedCod:1,cookingOil:1}));
+  assert(game.award({breadSlices:1,cheese:1,butter:1}));
+  const before=Kitchen.stock(s);
+  ui.render();
+  for(const [station,model,ingredients,motion] of [
+    ['cuttingBoard','hand',['flour','waterJug'],'pour'],
+    ['cuttingBoard','spread',['breadSlices','cheese','butter'],'spread'],
+    ['pot','stir',['blueberry','honey'],'stir'],
+    ['pot','fry',['breadedCod','cookingOil'],'fry'],
+    ['oven','mitt',['dough'],'bake']
+  ]){
+    press('station:'+station);press('tool:'+model);
+    for(const k of ingredients)press('item:'+k);
+    assert.equal(Kitchen.motion(s.kitchen),motion,model);
+    assert.doesNotMatch(panel.html,/data-cook="(?:item|reserve|mix):/);
+    press('cancel');
+    assert.doesNotMatch(panel.html,/data-cook="item:/);
+    assert.deepEqual(Kitchen.stock(s),before)
+  }
+});
+
+test('utensils can finish a cut, open a lid and control heat with the ingredient shelf closed',()=>{
+  const {game,s,ui,panel,press,time,tap}=playableKitchen();
+  assert(game.award({tomato:1,cutNoodles:1,dough:1}));
+  ui.render();press('tool:cut');press('item:tomato');time(2);
+  tap(50);press('tool:cut');
+  assert.equal(Kitchen.result(s.kitchen),'tomatoSlices');
+  press('take:pot');press('pantry');press('item:cutNoodles');press('tool:stir');
+  assertModel(panel,'lid','lid');
+  assert.doesNotMatch(panel.html,/id="cook-drawer"/);
+  press('lid');assert(s.kitchen.lid);
+  press('tool:stir');assert(!s.kitchen.lid);
+  press('tool:stir');assert.equal(s.kitchen.fire,2);
+  assertModel(panel,'fire:3','fire');
+  press('fire:3');assert.equal(s.kitchen.fire,3);
+  time(22);press('finish');press('take');
+  assert.equal(s.pack.items.find(i=>i.dish).dish.recipe,'tomatoNoodles');
+  press('station:oven');press('tool:mitt');press('item:dough');press('tool:mitt');
+  assert.equal(s.kitchen.fire,2);
+  time(19);press('tool:mitt');
+  assert.equal(Kitchen.result(s.kitchen),'bread');
+  press('take');assert.equal(s.bag.bread,1)
+});
+
 test('the knife and pin switch on the same dough, and the drawer adds both fillings before folding',()=>{
   const {game,s,ui,press,point,time,tap,panel}=playableKitchen();
   assert(game.award({dough:2,cabbage:1,porkMince:1}));
-  ui.render();press('item:cabbage');press('start');time(2);
+  ui.render();press('pantry');press('item:cabbage');press('start');time(2);
   for(const x of knifePositions('cabbage','cabbageMince'))tap(x);
   assert.match(panel.html,/已切成白菜糜/);
   press('finish');press('take');
   press('tool:cut');press('item:dough');time(2);
   assert.equal(Kitchen.step(s.kitchen),'cut');
-  press('drawer');press('tool:roll');assert.equal(Kitchen.step(s.kitchen),'roll');
+  press('tool:roll');assert.equal(Kitchen.step(s.kitchen),'roll');
   press('tool:cut');tap(50);press('finish');
   assert.equal(Kitchen.result(Kitchen.resting(s.kitchen)),'doughPortions');
   press('take:oven');press('start');press('fire:2');time(19);press('finish');
   assert.equal(Kitchen.result(s.kitchen),'miniBread');press('take');
-  press('station:cuttingBoard');press('item:dough');press('tool:cut');time(2);
+  press('station:cuttingBoard');press('pantry');press('item:dough');press('tool:cut');time(2);
   tap(50);press('finish');
   assert.equal(Kitchen.step(s.kitchen),'roll');
   point('down',50,40);point('move',50,70);time(4);point('up',50,70);
@@ -312,10 +533,10 @@ test('the knife and pin switch on the same dough, and the drawer adds both filli
 test('the cookbook previews fillings independently of the board and collects all flavors on one page',()=>{
   const {game,s,ui,press,point,time,panel}=playableKitchen();
   assert(game.award({smallSheet:2,codMince:2,squidMince:1,tomatoMince:1}));
-  ui.render();press('item:codMince');press('book');press('pick:dumplings');
+  ui.render();press('pantry');press('item:codMince');press('book');press('pick:dumplings');
   assert.equal((panel.html.match(/data-cook="pick:dumplings"/g)||[]).length,1);
   assert.doesNotMatch(panel.html,/data-cook="pick:[^"]+Dumplings"/);
-  assert.match(panel.html,/全部 47/);
+  assert.match(panel.html,/全部 53/);
   press('filling:tomatoMince');press('filling:cabbageMince');press('filling:codMince');
   assert.match(panel.html,/番茄鳕鱼水饺.*番茄糜.*鳕鱼糜/);
   assert.match(panel.html,/data-cook="filling:porkMince"[^>]*disabled/);
@@ -332,7 +553,7 @@ test('the cookbook previews fillings independently of the board and collects all
     press('take:pot');press('start');press('fire:2');time(32);press('finish');press('take');
     assert.deepEqual(s.cookbook,['dumplings']);
     if(raw==='rawCodSquidDumplings'){
-      press('station:cuttingBoard');press('item:smallSheet');press('item:codMince');press('start')
+      press('station:cuttingBoard');press('pantry');press('item:smallSheet');press('item:codMince');press('start')
     }
   }
   assert.deepEqual(s.pack.items.filter(i=>i.dish).map(i=>i.dish.recipe),['codSquidDumplings','codDumplings']);
@@ -347,7 +568,7 @@ test('rolling the whole dough lets the player wrap a bun from the drawer and sen
   ui.render();press('book');press('pick:buns');press('filling:porkMince');
   assert.match(panel.html,/白菜猪肉烤包子.*整团擀成.*烤箱.*生包子/);
   assert.doesNotMatch(panel.html,/切成面剂子|生水饺/);
-  press('station:cuttingBoard');press('item:dough');press('start');time(2);
+  press('station:cuttingBoard');press('pantry');press('item:dough');press('start');time(2);
   point('down',50,40);point('move',50,70);time(4);point('up',50,70);press('finish');
   assert.equal(Kitchen.result(s.kitchen.previous),'doughSheet');
   press('drawer');press('mix:porkMince');press('mix:cabbageMince');
@@ -366,60 +587,118 @@ test('rolling the whole dough lets the player wrap a bun from the drawer and sen
   assert(!s.bag.dough&&!s.bag.cabbageMince&&!s.bag.porkMince)
 });
 
+test('dragging fish stays in the kitchen and cancellation, scrolling and taps remain distinct',()=>{
+  const {game,s,ui,panel,press}=playableKitchen(),fish=Fish.roll(()=>.42,'cod');
+  assert(game.award({cod:1},{},false,fish));ui.render();
+  press('pantry');
+  for(const end of ['outside','cancel','lost','scroll']){
+    dragCard(panel,'item:cod',end);
+    assert(!panel.html.includes(Fish.size(fish)));
+    assert.equal(s.bag.cod,1)
+  }
+  dragCard(panel,'item:cod');assert(panel.html.includes(Fish.size(fish)));
+  dragCard(panel,'item:cod');assert(panel.html.includes(Fish.size(fish)));
+  dragCard(panel,'item:cod','tap');assert(!panel.html.includes(Fish.size(fish)))
+});
+
 test('the seafood cookbook and first-person controls take a chosen cod through breading, frying and assembly',()=>{
   const view=playableKitchen(),{game,s,ui,press,point,time,tap,panel}=view;
   const fish=[.25,.65].map(n=>Fish.roll(()=>n,'cod'));
   for(const i of fish)assert(game.award({cod:1},{},false,i));
   assert(game.award({bread:2,flour:1,cookingOil:1}));
   ui.render();press('book');press('filter:seafood');press('pick:codBurger');
-  assert.match(panel.html,/海鲜 20/);
+  assert.match(panel.html,/海鲜 21/);
   assert.match(panel.html,/生鳕鱼排.*食用油.*油炸.*面包片.*夹入炸鳕鱼排/);
   assert.match(panel.html,/可选 · 面包糠/);
   assert(!panel.html.includes('pick:applePie'));
   press('pick:friedSquid');
   assert.match(panel.html,/切鱿鱼圈.*烤干面包.*碾成面包糠.*生鱿鱼圈.*面粉.*面包糠.*裹糠鱿鱼圈.*食用油.*油炸.*炸鱿鱼圈/);
   assert.match(panel.html,/必备 · 面包糠/);
-  press('station:oven');press('item:bread');press('start');press('fire:2');
+  press('station:oven');press('pantry');press('item:bread');press('start');press('fire:2');
   time(25);assert.equal(Kitchen.result(s.kitchen),'dryBread');
   press('take:cuttingBoard');press('start');time(2);
   assert.equal(Kitchen.step(s.kitchen),'crush');
   point('down',50,40);point('move',50,70);time(4);point('up',50,70);
   assert(s.kitchen.progress>.9);press('finish');press('take');
   assert.equal(s.bag.breadCrumbs,1);
-  press('item:cod');assert(panel.html.includes(Fish.size(fish[0])));
+  press('pantry');press('item:cod');assert(panel.html.includes(Fish.size(fish[0])));
   press('changeCatch');assert(panel.html.includes(Fish.size(fish[1])));
   press('start');time(2);tap(50);press('finish');
   assert(!panel.html.includes('take:pot'));
   press('drawer');press('mix:flour');press('mix:breadCrumbs');time(2);
   assert.equal(Kitchen.motion(s.kitchen),'coat');
   tap(50);tap(50);assert.equal(Kitchen.result(s.kitchen),'breadedCod');
-  press('take:pot');
+  press('take:pot');press('pantry');
   assert.equal(s.bag.cod,2);assert(!s.bag.breadedCod);
   assert.doesNotMatch(panel.html,/data-cook="item:(flour|breadCrumbs)"/);
   press('item:cookingOil');press('start');
   assert.match(panel.html,/捞出/);assert(!panel.html.includes('data-cook="lid"'));
   press('fire:2');time(19);press('finish');press('take');
   assert.equal(game.pack().items.find(i=>i.k==='cod').mm,fish[0].mm);
-  press('station:cuttingBoard');press('item:bread');press('start');time(2);
+  press('station:cuttingBoard');press('pantry');press('item:bread');press('start');time(2);
   tap(50);press('finish');press('drawer');press('mix:friedCod');time(2);
   tap(50);press('finish');press('take');
   assert.deepEqual(s.cookbook,['friedCod','codBurger']);
   assert.equal(game.pack().items.find(i=>i.dish).dish.recipe,'codBurger');
   assert(game.award({squid:1},{},false,Fish.roll(()=>.5,'squid')));
   assert(game.award({flour:1,cookingOil:1,breadCrumbs:1}));ui.render();
-  press('item:squid');press('start');time(2);
+  press('pantry');press('item:squid');press('start');time(2);
   for(const x of [34,42,50,58,66])tap(x);
   press('finish');press('drawer');press('mix:flour');
   assert.match(panel.html,/还需要面包糠/);
-  view.surface.ondrop({preventDefault(){},dataTransfer:{getData:()=> 'mix:breadCrumbs'}});
+  dragCard(panel,'mix:breadCrumbs');
   tap(50);tap(50);assert.equal(Kitchen.result(s.kitchen),'breadedSquid');
-  press('take:pot');press('item:cookingOil');press('start');
+  press('take:pot');press('pantry');press('item:cookingOil');press('start');
   assert.doesNotMatch(panel.html,/鱼排|搅拌/);
   press('fire:2');time(19);press('finish');
   assert.equal(Kitchen.result(s.kitchen),'friedSquid');
   press('take');
   assert.deepEqual(s.cookbook,['friedCod','codBurger','friedSquid']);
   assert.equal(s.bag.breadCrumbs,0)
+});
+
+test('one salt sets tofu and only spare salt can season the dish when moving between counters',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
+  for(const purified of [false,true])for(const extra of [false,true]){
+    const {game,s,ui,press,time,tap,panel}=playableKitchen('pot');
+    assert(game.award({soyMilk:1,cabbageSlices:1}));
+    if(purified){
+      s.objects.push({kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()});
+      game.changed(true)
+    }else{
+      assert(game.award({salt:1}));
+      if(extra)require('./warehouse-fixture.cjs').seed(s,{salt:1})
+    }
+    ui.render();press('pantry');
+    if(purified){
+      assert.doesNotMatch(panel.html,/data-cook="item:salt"/);
+      t.mock.timers.tick((extra?2:1)*World.purifierInterval);ui.update(.1);
+      assert.match(panel.html,/净化器/)
+    }
+    press('item:salt');press('item:soyMilk');
+    assert.doesNotMatch(panel.html,/data-cook="spice:/);
+    press('start');press('fire:2');press('drawer');
+    assert.doesNotMatch(panel.html,/data-cook="season(?:ing|:)/);
+    press('drawer');time(32);press('finish');
+    assert.equal(Kitchen.result(s.kitchen),'tofu');
+    press('take:cuttingBoard');press('start');time(2);tap(50);press('finish');
+    assert.equal(Kitchen.result(s.kitchen),'tofuCubes');
+    press('take:pot');press('pantry');press('item:cabbageSlices');
+    assert.equal(panel.html.includes('data-cook="spice:salt"'),extra);
+    assert.doesNotMatch(panel.html,/data-cook="item:salt"/);
+    if(extra)press('spice:salt');
+    press('start');
+    assert(Kitchen.valid(s));
+    assert(game.kitchen.command(s.objects.find(o=>o.kind==='pot'),'season',{item:'salt'}));
+    press('fire:2');time(32);press('finish');press('take');
+    assert.equal(World.available(s,'salt'),0);
+    if(purified)assert.equal(World.purifierSupply(s).salt,0);
+    assert.equal(World.available(s,'soyMilk'),0);
+    assert.equal(World.available(s,'cabbageSlices'),0);
+    const dish=s.pack.items.find(i=>i.dish).dish;
+    assert.equal(dish.recipe,'cabbageTofu');
+    assert.deepEqual(dish.spices,extra?['salt']:undefined)
+  }
 });
 
 test('spices can be dragged, deselected and added to an open pot without changing the recipe',()=>{
@@ -439,16 +718,20 @@ test('spices can be dragged, deselected and added to an open pot without changin
   }
   ui.render();press('book');
   assert.match(panel.innerHTML,/推荐香料.*蒜 · 攻击力 \+1%/);
-  press('station:pot');press('item:tomatoSlices');
+  press('station:pot');press('pantry');press('item:tomatoSlices');
   assert(!panel.innerHTML.includes('spice:'));
-  press('item:cutNoodles');press('spice:clove');
+  press('item:cutNoodles');
+  assert.doesNotMatch(panel.innerHTML,/data-cook="spice:ginger"/);
+  press('spice:clove');
   assert.match(panel.innerHTML,/没有额外属性/);
   press('spice:clove');
-  canvas.ondrop({preventDefault(){},dataTransfer:{getData:()=> 'spice:scallion'}});
+  dragCard(panel,'spice:scallion');
   assert.match(panel.innerHTML,/香料加成.*体力恢复 \+3%/);
   press('start');press('lid');
   assert.match(panel.innerHTML,/data-cook="seasoning"[^>]*disabled/);
-  press('lid');press('seasoning');press('season:garlic');press('season:starAnise');
+  press('lid');press('seasoning');
+  assert.doesNotMatch(panel.innerHTML,/data-cook="season:ginger"/);
+  press('season:garlic');press('season:starAnise');
   assert.match(panel.innerHTML,/葱、蒜、八角/);
   press('fire:2');for(let n=0;n<32;n++)ui.update(.25);
   press('finish');
@@ -483,7 +766,7 @@ test('the ladle follows a continuous drag from cold mixing through a separate ho
     for(let i=1;i<=n;i++){point('move',i);ui.update(.1)}
     point('up',n)
   }
-  ui.render();press('item:blueberry');press('item:honey');press('start');ui.update(.5);
+  ui.render();press('pantry');press('item:blueberry');press('item:honey');press('start');ui.update(.5);
   circle(35);
   assert(Math.abs(s.kitchen.progress-3.5)<.001);
   assert(!s.kitchen.done);

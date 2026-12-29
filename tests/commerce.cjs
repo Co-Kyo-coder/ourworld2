@@ -44,6 +44,8 @@ test('salve trades by the jar and pays for only the remaining doses',()=>{
   assert.deepEqual(World.shop.med,{n:1,price:30});
   assert.equal(World.sell.med,12);
   assert.equal(World.saleValue(12,{k:'sword',durability:1}),12);
+  s.marketSeed=0; // Use the quote for a real shipment on this island.
+  while(s.day<60&&!World.inStock(s,'med',shop))s.day++;
   const lot=World.marketOffers(s,shop).find(o=>o.k==='med');
   assert.equal(lot.n,1);
   const jars=()=>s.pack.items.filter(i=>i.k==='med');
@@ -223,6 +225,44 @@ test('merchants keep rare daily plans and distinct daily stock limits through re
   assert.deepEqual(armourGrades,new Set([0,1,2,3,4]));
   assert(plans.every(n=>n>8&&n<45))
 });
+test('a plan and the herbalist share the eight regular slots and retain their own purchase counts',()=>{
+  const g=island(),s=g.own;
+  const [a,b]=[-2,1].map(x=>({kind:'market',x,z:1,y:0,built:true}));
+  s.objects.push(a,b);
+  s.friends.push({id:World.herbalist,job:'trade'},{id:s.queue.shift(),job:'trade'});
+  s.coins=5000;s.marketSeed=0; // Reproduce both special shipments at the first stall.
+  const plan=o=>World.diagrams.includes(o.k);
+  const regular=o=>!plan(o)&&o.k!=='sulfurSeed';
+  let lots,plain;
+  for(;s.day<=365;s.day++){
+    lots=World.marketOffers(s,a);plain=World.marketOffers(s,b);
+    if(lots.some(plan)&&lots.some(o=>o.k==='sulfurSeed')&&plain.every(regular))break
+  }
+  assert(s.day<=365);
+  assert.equal(lots.length,8);assert.equal(plain.length,8);
+  assert.deepEqual(World.shelf(s,a),lots);
+  assert.deepEqual(lots.filter(regular),plain.slice(0,6));
+  const diagram=lots.find(plan),special=lots.find(o=>o.k==='sulfurSeed');
+  const shared=lots.find(o=>regular(o)&&!Inventory.spec[o.k].packType);
+  for(const {k} of plain.slice(6)){
+    assert(!World.inStock(s,k,a));
+    g.action('buy',k,null,a);
+    assert.equal(s.coins,5000)
+  }
+  for(const lot of [diagram,special,shared]){
+    g.action('buy',lot.k,null,a);
+    assert.equal(World.shelf(s,a).find(o=>o.k===lot.k).left,lot.limit-1)
+  }
+  assert.deepEqual(s.trade.bought,{sulfurSeed:1,[shared.k]:1});
+  assert.deepEqual(s.trade.armSales,{[a.stall]:{[diagram.k]:1}});
+  assert.equal(World.shelf(s,b).find(o=>o.k===shared.k).left,shared.limit-1);
+  assert.equal(s.bag[diagram.k],1);assert.equal(s.bag.sulfurSeed,special.n);
+  const restored=Game.create().own;
+  assert.deepEqual(World.shelf(restored,World.markets(restored)[0]),World.shelf(s,a));
+  restored.day++;
+  assert(World.shelf(restored).every(o=>o.left===o.limit));
+  assert.deepEqual(restored.trade.bought,{});assert.equal(restored.trade.armSales,undefined)
+});
 test('supply rotation is local to each stall and unshelved purchases are rejected',()=>{
   const g=island(),s=g.s;
   const shops=[-2,3].map(x=>({kind:'supplyMarket',built:true,x,z:1,y:0}));
@@ -314,7 +354,7 @@ test('medicines, field repair, air drop and temporary extraction use the real ra
   g.p.energy=0;
   assert(use(g,'flare'));g.tick(.1,{});assert(g.p.energy>2.6);
   for(let i=0;i<81;i++)g.tick(.1,{});
-  assert(g.run.drops.some(d=>d.airdrop&&d.loot.core));
+  assert(g.run.drops.some(d=>d.airdrop&&d.loot.core&&d.loot.med===1&&d.loot.ammo===18));
   g.p.x+=3;
   assert(!use(g,'beacon'));assert(!g.run.beacon);assert.equal(g.s.bag.beacon,1);
   g.p.x-=6; // Shoreline, clear of the supply drop.

@@ -23,7 +23,10 @@ test('team messages use roster names, reject invalid text and stay out of saves'
   }
   assert.equal(chat.messages.length,0);
   assert.equal(a.wire.length,0);
-  assert(chat.send('  码头\n集合！ '));flush();
+  assert(chat.send('  码头\n集合！ '));
+  assert.deepEqual(only(a,'chat'),{type:'chat',text:'码头 集合！'});
+  flush();
+  assert.equal(b.g.chat.messages[0].name,'partner');
   assert.equal(b.g.chat.messages[0].text,'码头 集合！');
   for(let i=0;i<61;i++)a.net.receive({type:'chat',text:'私人消息'+i,name:'假名',mine:true});
   assert.equal(chat.messages.length,60);

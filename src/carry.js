@@ -4,7 +4,7 @@ window.Carry=(()=>{
   const {key,overlaps,size,dist,outside,protectedCell}=World;
   const canTake=o=>!!o&&(o.kind==='display'?World.collectibles.includes(o.k):Object.hasOwn(size,o.kind)&&o.kind!=='dock'&&o.kind!=='boat');
   const occupied=(g,x,z,kind,turn)=>[g.p,g.peer,...(g.run?.allies||[]),...(g.locals||[])].some(a=>
-    a&&!(a.stall&&a.stall===g.carry?.o?.stall)&&overlaps(x,z,kind,a,turn));
+    a&&!(a.stall&&a.stall===g.carry?.o?.stall)&&!(a.site&&a.site===g.carry?.o?.site)&&overlaps(x,z,kind,a,turn));
 
   function access(g){
     if(g.run||g.guest||!g.w.home||g.own&&g.s!==g.own)return '只能在自己的岛上搬运';

@@ -100,7 +100,7 @@ function prepare(g,station,inputs,output){
 
 test('all dishes can be made and collected by taking one output per operation',()=>{
   const g=kitchen(),s=g.own;
-  const store=wh.seed(s,{...Object.fromEntries(Object.keys(World.foodGoods).map(k=>[k,20])),flour:80,waterJug:80});
+  const store=wh.seed(s,{...Object.fromEntries(Object.keys(World.foodGoods).map(k=>[k,20])),flour:80,waterJug:80,soyMilk:20,tomato:30,porkChop:30,cabbage:30});
   for(const k of Object.keys(Fish.species)){
     const n=Cooking.ids.filter(id=>Cooking.recipes[id].needs.includes(k)).length;
     assert(n>0,k+' must have a recipe');
@@ -117,12 +117,12 @@ test('all dishes can be made and collected by taking one output per operation',(
   }
   for(const id of Cooking.ids){
     make(id);
-    // The completed cookbook holds more servings than a starter pack.
+    // Keep room in the pantry for the remaining raw ingredients.
     const serving=g.pack().items.find(i=>i.dish?.recipe===id);
-    if(serving&&!Cooking.next(id).length)assert(wh.move(g,{id:serving.id}),id)
+    if(serving&&!Cooking.next(id).length)assert(g.bagOp({action:'leave',id:serving.id}),id)
   }
   assert.deepEqual(new Set(s.cookbook),new Set(Cooking.bookIds));
-  assert.equal(s.cookbook.length,47);
+  assert.equal(s.cookbook.length,53);
   for(const k of ['bread','tomatoSalad',...Object.keys(Cooking.intermediates)])assert(!Kitchen.stock(s)[k],k)
 });
 for(const sheet of ['smallSheet','doughSheet','eggSheet'])test(sheet+' accepts every single or pair of fillings for the correct appliance',()=>{
@@ -159,8 +159,8 @@ for(const sheet of ['smallSheet','doughSheet','eggSheet'])test(sheet+' accepts e
       raws.add(raw);meals.add(dish)
     }
   }
-  assert.equal(raws.size,21);assert.equal(meals.size,21);
-  assert.equal(Cooking.presets[preset].variants.length,21);
+  assert.equal(raws.size,28);assert.equal(meals.size,28);
+  assert.equal(Cooking.presets[preset].variants.length,28);
   assert(!Cooking.valid({recipe:preset}))
 });
 test('a whole wrapper goes straight into a bun, keeping the filling, water and thickness across storage',()=>{
@@ -320,7 +320,7 @@ test('a chosen catch follows its measurements across storage and never falls bac
   assert.match(act(g,board,'take'),/重新选料/);
   assert.equal(g.own.bag.cod,1);assert.equal(g.own.bag.codFillets,1)
 });
-test('drying whole or sliced bread until dark brown yields crushable bread without changing ordinary baking',()=>{
+test('drying whole or sliced bread until dark brown yields crushable bread',()=>{
   for(const bread of ['bread','breadSlices']){
     let g=kitchen();
     assert(g.award({[bread]:1}));
@@ -348,6 +348,51 @@ test('drying whole or sliced bread until dark brown yields crushable bread witho
     assert(!g.own.cookbook?.length)
   }
 });
+test('a plain loaf can dry on the first bake, with manual or automatic removal',()=>{
+  for(const dough of ['dough','eggDough'])for(const manual of [true,false]){
+    let g=kitchen();
+    assert(g.award({[dough]:1},{},false,2));
+    start(g,'oven',dough);assert.equal(act(g,'oven','fire',{level:2}),'');
+    for(let i=0;i<(manual?23:26);i++)g.kitchen.tick(find(g,'oven'),.25);
+    if(manual)assert.equal(act(g,'oven','finish'),'');
+    assert.equal(g.own.kitchen.fire,0);assert.equal(g.own.bag[dough],1);
+    g=Game.create();take(g,'dryBread');
+    assert(!g.own.bag[dough]&&!g.own.bag.bread&&!g.own.cookbook?.length);
+    prepare(g,board,['dryBread'],'breadCrumbs');
+    assert.equal(g.own.bag.breadCrumbs,1)
+  }
+});
+
+test('early, late and unattended dishes are collectible with low scores across all heating methods',()=>{
+  for(const [station,inputs,id] of [
+    ['oven',['porkChop'],'roastPork'],
+    ['pot',['cutNoodles'],'noodles'],
+    ['pot',['cookingOil','breadedCod'],'friedCod']
+  ])for(const heat of [30,94,100]){
+    const g=kitchen(),s=g.own;
+    for(const key of inputs)assert(g.award({[key]:1},{},false,key==='cookingOil'?0:2));
+    start(g,station,...inputs);
+    const tool=Kitchen.step(s.kitchen);
+    if(tool==='boil')assert.equal(act(g,station,'lid'),'');
+    assert.equal(act(g,station,'fire',{level:3}),'');
+    const o=find(g,station);
+    for(let i=0;i<150&&s.kitchen.heat<heat;i++)g.kitchen.tick(o,.1);
+    if(heat!==100)assert.equal(act(g,station,'finish'),'');
+    const h=s.kitchen;
+    assert(h.done&&!h.lid&&!h.fire);
+    assert.equal(Kitchen.heatIssue(h),heat<65?'火候不足':'加热过久');
+    assert.equal(Kitchen.result(h),id);
+    const score=Kitchen.score(s,h);
+    assert(score>=0&&score<=(heat===100?10:35));
+    for(const key of inputs)assert.equal(s.bag[key],1);
+    const loaded=Game.create();take(loaded,id);
+    const dish=loaded.pack().items.find(i=>i.k==='dish').dish;
+    assert.equal(dish.score,score);assert.equal(dish.quality||0,0);
+    for(const key of inputs)assert(!loaded.own.bag[key]);
+    assert(act(loaded,station,'take'))
+  }
+});
+
 test('the frying pot rejects loose flour and crumbs even when all the ingredients are available',()=>{
   const g=kitchen();
   assert(g.award({cookingOil:1,flour:1,breadCrumbs:1,codFillets:1,squidRings:1,flouredCod:1,breadedSquid:1}));
@@ -395,11 +440,8 @@ test('cod fillets fry with or without crumbs and carry seasoning into the burger
     assert(!g.own.kitchen.prep);
     assert(act(g,'pot','lid'));assert(act(g,'pot','season',{item:'ginger'}));
     assert.equal(act(g,'pot','fire',{level:2}),'');
-    for(let i=0;i<26;i++)g.kitchen.tick(find(g,'pot'),.25);
-    assert(!g.own.kitchen.fire);
     assert.equal(g.own.bag.cookingOil,1);assert.equal(g.own.bag[portion],1);
     assert.equal(g.own.bag.breadCrumbs,coated?0:1);
-    assert.equal(act(g,'pot','fire',{level:2}),'');
     for(let i=0;i<17;i++)g.kitchen.tick(find(g,'pot'),.25);
     g.save();g=Game.create();
     assert.equal(g.own.kitchen.heat,68);
@@ -538,10 +580,10 @@ test('the board opens through F and every stage ends with an explicit pickup, ev
   assert(act(h,board,'fire',{level:3}));
   assert.equal(act(h,'oven','fire',{level:3}),'');
   assert(act(h,'oven','finish'));
-  for(let i=0;i<40;i++)h.kitchen.tick(find(h,'oven'),.1);
-  assert.equal(h.own.kitchen.heat,0);
+  for(let i=0;i<30;i++)h.kitchen.tick(find(h,'oven'),.1);
+  assert.equal(act(h,'oven','finish'),'');
   assert.equal(h.own.bag.dough,1);
-  finish(h);take(h,'bread');
+  take(h,'bread');
   assert.equal(h.own.bag.bread,1);assert.equal(h.own.bag.dough,0);
   assert.deepEqual(h.own.cookbook,['bread'])
 });

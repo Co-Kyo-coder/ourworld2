@@ -30,6 +30,7 @@ window.QuestUI=(g,tools)=>{
       help='本次携带 '+total+' 件物资。'+(total>=3?'已经足够，安全撤离后结算。':'搜查物资并装进背包，还差 '+(3-total)+' 件。')
     }
     else if(current?.id==='rescue'&&g.run?.allies.some(a=>a.characterId===World.herbalist))help='草药商已跟上队伍。等她进入绿圈，再按 F 撤离。';
+    if(help&&g.bindings)help=g.bindings.hint(help);
     return '<article class="quest-detail"><div class="quest-title">'+ico(t.icon)+'<div><small>'+t.kind+
       (pin&&!t.claimed?'　◆ 追踪中':'')+'</small><h2>'+t.name+'</h2></div></div><p>'+t.description+'</p>'+
       '<div class="quest-progress"><i style="width:'+100*progress+'%"></i></div>'+
@@ -90,7 +91,8 @@ window.QuestUI=(g,tools)=>{
     tracker.classList.toggle('reward',items.some(i=>i.done&&!i.claimed));
     const pending=items.filter(i=>i.done&&!i.claimed).map(i=>i.id);
     if(previous)for(const id of pending)if(!previous.includes(id)){
-      notice('任务达成 · '+items.find(t=>t.id===id).name+'，按 L 领奖',{book:null},'任务达成 · 按 L 领奖')
+      const prompt='按 '+(g.bindings?.label('KeyL')??'L')+' 领奖';
+      notice('任务达成 · '+items.find(t=>t.id===id).name+'，'+prompt,{book:null},'任务达成 · '+prompt)
     }
     if(page()==='quests'&&previous&&previous.join()!==pending.join()){onOpen();render()}
     previous=pending

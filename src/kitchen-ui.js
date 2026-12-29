@@ -4,9 +4,10 @@ window.KitchenUI=(g,root,facility,preview)=>{
  const C=Cooking,K=Kitchen,api=g.kitchen,s=g.own;
  const img=id=>'<img alt="" draggable="false" src="'+Icons.url(id)+'">';
  const btn=(action,label,cls='',disabled=false)=>'<button type="button" data-cook="'+action+'" class="'+cls+'" '+(disabled?'disabled':'')+'>'+label+'</button>';
- const kinds=['cuttingBoard','pot','oven'];
+ const kinds=['cuttingBoard','pot','oven','stove'];
  const nearby=k=>api.nearby().find(o=>o.kind===k&&(k!=='pot'||api.supported(o)))||api.nearby().find(o=>o.kind===k);
  const stationName=k=>World.db[k];
+ const interactKey=()=>g.bindings?.label('KeyF')??'F';
  facility=api.station(facility);
  let kind=s.kitchen?.station||(kinds.includes(facility.kind)?facility.kind:kinds.find(nearby)||'cuttingBoard');
  let focus=!s.kitchen&&facility.kind==='recipeStand'?'tomatoNoodles':'';
@@ -18,7 +19,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
    d.minces.every(k=>previewMinces.includes(k)))?.dish||id;
  let onlySeafood=false,selectedCatch;
  let inputs=[],added='',changedAt=-1;
- let drawerOpen=false,pantryOpen=true,toolFilter='',pending=[],reserved=[];
+ let drawerOpen=false,toolFilter='',pending=[],reserved=[],tank,drag;
  let chosen=[],seasoned=[],seasonOpen=false;
  let pointer=null,marks=[],canvas,heldId=null,notice='',elapsed=0,age=0;
  let camera,playing=false,entered=0,look=null,yaw=0,tilt=0,lastStation;
@@ -73,23 +74,24 @@ window.KitchenUI=(g,root,facility,preview)=>{
    const shown=previewDish(),r=C.recipes[shown];
    const ingredientName=k=>({waterJug:'清水或鸡蛋',wetFlour:'加水或加蛋面粉',dough:'面团或鸡蛋面团',
      doughSheet:'面饼或鸡蛋面饼',cutNoodles:focus==='noodles'?'生面条':'任意生面条'})[k]||C.label(k);
-   const method=p=>p.output==='cheeseDough'?'包入奶酪，可加黄油':p.tool==='boil'?'开火搅拌':p.title;
+   const method=p=>p.output==='tofu'?'点豆腐':p.output==='cheeseDough'?'包入奶酪，可加黄油':p.tool==='boil'?'开火搅拌':p.title;
    const plan=focus==='codBurger'?[...C.recipes.friedCod.list,...r.list]:r.list;
    const steps=C.presets[focus]?pastrySteps(plan):plan.map(p=>'<li><b>'+stationName(p.station)+'</b> '+p.inputs.map(ingredientName).join(' ＋ ')+
      '　<span>'+method(p)+' → '+ingredientName(p.output)+'</span></li>').join('');
    const coat=plan.find(p=>p.tool==='coat');
-   const tip=coat?'<div class="cook-note"><b>'+(coat.inputs.includes('breadCrumbs')?'必备':'可选')+' · 面包糠</b>　面包或面包片烤至深褐，在砧板台碾碎。裹好面粉后再裹面包糠，然后下锅油炸。食用油在食品售货铺购买。</div>':'';
+   const beans=r.needs.includes('soyMilk')?'<div class="cook-note"><b>备豆腐</b>　用磨盘把 1 份生大豆和 1 壶清水磨成豆浆，加盐下锅。盐可直接用净化器里的，也可在食品售货铺购买。豆腐粗切成块，密切成糜。'+(focus==='friedTofu'?'烤大豆放进磨盘可榨出食用油。':'')+'</div>':'';
+   const tip=coat?'<div class="cook-note"><b>'+(coat.inputs.includes('breadCrumbs')?'必备':'可选')+' · 面包糠</b>　把面团、面包或面包片烤至深褐，再在砧板台碾碎。裹好面粉后再裹面包糠，然后下锅油炸。食用油可在食品售货铺购买，也可以用磨盘压榨烤大豆。</div>':'';
    const pairs=C.spices.filter(k=>C.spiceBuff(shown,k)).map(k=>img(k)+C.label(k)+' · '+C.bonusText(C.spiceBuff(shown,k)));
-   return '<section class="cook-book"><div class="cook-caption"><strong>食谱册</strong><span>取出成品后点亮</span></div>'+
+   return '<section class="cook-book"><div class="cook-caption"><strong>食谱册</strong><span>已收录　'+(s.cookbook?.length||0)+' / '+C.bookIds.length+'</span></div>'+
      '<div class="cook-tabs">'+btn('filter:all','全部 '+C.bookIds.length,onlySeafood?'':'chosen')+
      btn('filter:seafood','海鲜 '+seafood.length,onlySeafood?'chosen':'')+'</div>'+
      '<div class="cook-list">'+list+'</div></section><section class="cook-counter">'+
-     '<div class="cook-scene"><canvas></canvas><span>成品</span></div><div class="cook-recipe">'+img(shown)+'<h2>'+r.name+
-     '</h2><b>'+C.bonusText(r.buff)+'</b></div>'+(C.presets[focus]?fillingOptions():'')+'<ol class="cook-method">'+steps+'</ol>'+tip+
+     '<div class="cook-recipe">'+img(shown)+'<h2>'+r.name+
+     '</h2><b>'+C.bonusText(r.buff)+'</b></div>'+(C.presets[focus]?fillingOptions():'')+'<ol class="cook-method">'+steps+'</ol>'+beans+tip+
      (pairs.length?'<div class="cook-pairs">推荐香料'+pairs.map(v=>'<span>'+v+'</span>').join('')+'</div>':'')+'</section>'
  }
  function spiceTray(output,counts,inPot=false){
-   const cards=C.spices.map(k=>{
+   const cards=C.spices.filter(k=>counts[k]>0).map(k=>{
      const buff=C.spiceBuff(output,k),selected=seasoned.includes(k);
      const carried=selected&&(inPot||!chosen.includes(k)),left=counts[k]||0;
      const perk=buff?C.bonusText(buff).replace('体力恢复','回体').replace('上限','').replace('攻击力','攻击'):'仅调味';
@@ -97,16 +99,43 @@ window.KitchenUI=(g,root,facility,preview)=>{
      return btn(action+k,img(k)+'<i>'+(selected?'✓':left)+'</i><span>'+C.label(k)+'</span><small>'+perk+'</small>',
        'cook-entry'+(buff?' paired':'')+(selected?' selected':''),carried||!selected&&!left)
    }).join('');
+   if(!cards)return '';
    return '<div class="cook-spices"><div class="cook-caption"><strong>可选香料</strong><span>'+
      (inPot?'点选后直接入锅':'每种最多一份')+'</span></div><div class="cook-list">'+cards+'</div></div>'
  }
- const tools=[['roll','rollingPin','擀面杖'],['cut','cleaver','菜刀'],['stir','cookLadle','汤勺']];
- const toolFor=p=>K.rolling(p?.tool)?'roll':p?.tool==='boil'?'stir':p?.tool;
- const selection=()=>K.match(kind,inputs,toolFilter==='cut'?'cut':undefined);
- const rack=(active,canUse)=>'<div class="cook-tools" aria-label="厨具">'+tools.map(([key,icon,name])=>
-   btn('tool:'+key,img(icon)+'<span>'+name+'</span>',key===active?'chosen':'',!canUse(key))).join('')+'</div>';
+ // Each model is both the grip and its hit area. A tool can be picked before
+ // ingredients, or applied directly to a compatible portion already laid out.
+ const utensils={cuttingBoard:['roll','cut','spread','hand'],pot:['stir','fry'],oven:['mitt'],stove:[]};
+ const labels={roll:'擀面杖',cut:'菜刀',spread:'抹刀',hand:'手套',stir:'汤勺',fry:'漏勺',mitt:'隔热手套'};
+ const toolFor=p=>!p?'':K.rolling(p.tool)?'roll':p.tool==='boil'?'stir':p.tool==='bake'?'mitt':
+   ['cut','spread','stir','fry'].includes(p.tool)?p.tool:'hand';
+ const choices=items=>K.compatible(kind,items).filter(p=>!toolFilter||toolFor(p)===toolFilter);
+ const selection=()=>choices(inputs).find(p=>p.inputs.length===inputs.length);
+ function model(action,key,name,selected=false,disabled=false){
+   return '<button type="button" data-cook="'+action+'" aria-pressed="'+!!selected+'"'+
+     (disabled?' disabled':'')+'><canvas data-model="'+key+'" width="70" height="56" aria-hidden="true"></canvas><span>'+name+'</span></button>'
+ }
+ function stations(){
+   const tabs=kinds.filter(nearby).map(k=>model('station:'+k,k,stationName(k),!focus&&kind===k)).join('');
+   return '<nav class="cook-stations" aria-label="附近的厨房用具">'+tabs+
+     model('book','recipeStand','食谱册',!!focus,!!focus&&!tabs)+'</nav>'
+ }
+ function rack(h){
+   if(focus||kind==='stove'||h?.done)return '';
+   const op=K.operation(h),active=h?toolFor(op):toolFilter;
+   const possible=K.compatible(kind,inputs);
+   let buttons='';
+   for(const key of utensils[kind]){
+     const usable=h?canSwitch(h,key):possible.some(p=>toolFor(p)===key);
+     if(h&&!usable)continue;
+     buttons+=model('tool:'+key,key,labels[key],key===active,!usable)
+   }
+   if(op?.tool==='boil')buttons+=model('lid','lid',h.lid?'揭盖':'盖锅盖',h.lid);
+   if(K.heating(op?.tool))buttons+=model('fire:'+(h.fire%3+1),'fire',['点火','小火','中火','大火'][h.fire],!!h.fire);
+   return '<nav class="cook-tools" aria-label="厨具">'+buttons+'</nav>'
+ }
  const card=(key,action,n,selected=false,disabled=false)=>btn(action+':'+key,img(key)+'<span>'+C.label(key)+'</span><i>'+(selected?'✓':n)+'</i>',
-   'cook-entry'+(selected?' selected':'')+(!n&&!selected?' empty':''),disabled);
+   'cook-entry'+(selected?' selected':''),disabled);
  const onTable=h=>h.done?[K.result(h)]:K.untouched(h)?h.inputs:[];
  function canMix(h,k){
    const table=onTable(h);
@@ -121,24 +150,30 @@ window.KitchenUI=(g,root,facility,preview)=>{
    const next=K.operation(h)?.output;
    return toolFor(K.match(kind,[next]))===key
  }
- function drawer(h){
-   const toggle='<button type="button" data-cook="drawer" class="cook-handle" aria-expanded="'+drawerOpen+
-     '" aria-controls="cook-drawer">'+(drawerOpen?'收起 ›':'‹ 食材栏')+'</button>';
+ function shelf(content,hint){
+   const action=playing?'drawer':'pantry';
+   const toggle='<button type="button" data-cook="'+action+'" class="cook-handle" aria-expanded="'+drawerOpen+
+     '" aria-controls="cook-drawer">'+(drawerOpen?'收起 ›':img('cabbage')+'<span>食材栏</span><b>‹</b>')+'</button>';
    if(!drawerOpen)return toggle;
-   const counts=K.stock(s);
+   return '<aside id="cook-drawer" class="cook-drawer">'+
+     '<div class="cook-caption"><strong>食材栏</strong><span>'+((kind==='cuttingBoard'&&tank.count||tank.salt)?'背包·仓库·净化器':'背包 ＋ 仓库')+'</span>'+toggle+'</div>'+
+     '<div class="cook-shelves">'+(content||'<p class="cook-empty">没有可用的食材</p>')+'</div>'+
+     '<small>'+hint+'</small></aside>'
+ }
+ function drawer(h){
+   if(!drawerOpen)return shelf();
+   const counts=K.stock(s,tank);
    for(const u of K.ingredients(used))counts[u.key]=(counts[u.key]||0)-1;
-   const keys=[...new Set(K.compatible(kind,[]).flatMap(p=>p.inputs))].filter(k=>counts[k]>0);
+   const seasonable=K.step(h)==='boil'&&C.canSeason(K.operation(h).output);
+   const keys=[...new Set(K.compatible(kind,[]).flatMap(p=>p.inputs))]
+     .filter(k=>counts[k]>0&&(k!=='salt'||!seasonable&&counts.soyMilk>0));
    const here=keys.filter(k=>pending.includes(k)||canMix(h,k));
    const later=keys.filter(k=>!here.includes(k));
    const list=(ids,action,picks)=>'<div class="cook-list cook-pantry">'+ids.map(k=>card(k,action,counts[k],picks.includes(k))).join('')+'</div>';
-   const season=K.step(h)==='boil'&&!h.lid&&!seasonOpen?spiceTray(K.operation(h).output,K.stock(s),true):'';
-   return '<aside id="cook-drawer" class="cook-drawer">'+
-     '<div class="cook-caption"><strong>食材栏</strong>'+toggle+'</div>'+
-     rack(!h.done&&toolFor(K.operation(h)),key=>canSwitch(h,key))+
-     '<div class="cook-shelves">'+(here.length?'<h3>加入当前食材</h3>'+list(here,'mix',pending):'')+
-     season+'<h3>下一份备料</h3>'+
-     (later.length?list(later,'reserve',reserved):'<small>没有其他可用食材</small>')+'</div>'+
-     '<small>'+(reserved.length?'已备好　'+reserved.map(C.label).join('、'):'点选或拖到台上，再点一次拿回。')+'</small></aside>'
+   const season=seasonable&&!h.lid?spiceTray(K.operation(h).output,counts,true):'';
+   return shelf(season+(here.length?'<h3>加入当前食材</h3>'+list(here,'mix',pending):'')+
+     (later.length?'<h3>下一份备料</h3>'+list(later,'reserve',reserved):''),
+     reserved.length?'已备好　'+reserved.map(C.label).join('、'):'点选或拖到台上，再点一次拿回。')
  }
  function pantry(counts){
    const held=K.result(carrying);
@@ -146,7 +181,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
      for(const u of K.ingredients(K.materials(s,carrying)))counts[u.key]=(counts[u.key]||0)-1;
      counts[held]=(counts[held]||0)+1
    }
-   const possible=K.compatible(kind,inputs),p=selection();
+   const possible=choices(inputs),p=selection();
    const fish=inputs.find(Inventory.isFish),catches=fish?K.catches(s,fish):[];
    selectedCatch=catches.find(i=>K.sameCatch(i,selectedCatch))||catches[0];
    const specimen=selectedCatch?'<div class="cook-needs cook-catch">'+C.label(fish)+'　'+Fish.size(selectedCatch)+
@@ -158,22 +193,20 @@ window.KitchenUI=(g,root,facility,preview)=>{
    const carried=seasoning?K.flavor(s,{inputs}):[];
    chosen=seasoning?chosen.filter(k=>!carried.includes(k)):[];
    seasoned=C.ordered([...carried,...chosen]);
-   const all=[...new Set(K.compatible(kind,[]).filter(a=>!toolFilter||toolFor(a)===toolFilter).flatMap(a=>a.inputs))]
-     .filter(k=>!C.isRawPastry(k)||counts[k]||inputs.includes(k));
+   const all=[...new Set(choices([]).flatMap(a=>a.inputs))]
+     .filter(k=>counts[k]>0&&(k!=='salt'||inputs.includes(k)||counts.soyMilk>0&&possible.some(a=>a.inputs.includes(k))));
    const canAdd=k=>!inputs.includes(k)&&possible.some(a=>a.inputs.includes(k));
-   const rank=k=>inputs.includes(k)?0:canAdd(k)?counts[k]?1:2:3;
+   const rank=k=>inputs.includes(k)?0:canAdd(k)?1:2;
    all.sort((a,b)=>rank(a)-rank(b));
-   const cards=all.map(k=>{
-     const selected=inputs.includes(k),n=counts[k]||0;
-     const vacant=!n&&!selected;
-     return card(k,'item',n,selected,vacant||!selected&&!canAdd(k))
-   }).join('');
+   const cards=drawerOpen?all.map(k=>card(k,'item',counts[k],inputs.includes(k),!inputs.includes(k)&&!canAdd(k))).join(''):'';
    const slots=inputs.map(k=>btn('item:'+k,img(k)+C.label(k)+(k===sheet&&thickness&&!sizes?'（'+C.sheetNames[thickness]+'）':'')+' ×','chosen')).join('')+sizes;
    const missing=p?K.missing({inputs:[...inputs,...chosen]},counts):[];
    const unsupported=kind==='pot'&&!api.supported(facility);
    let guide;
-   if(!inputs.length)guide=kind==='pot'?'从食材栏放入食材。试试把番茄片和生面条一起煮。':
-     kind==='oven'?'放进面团、猪排或其他待烤食材，再选择火力。':'放上食材切配或和面。每一步做好后都可以取出。';
+   if(kind==='stove')guide='用搬运工具把煮锅放到灶台上，再来开火。';
+   else if(!inputs.length)guide=toolFilter?'已拿起'+labels[toolFilter]+'，从食材栏选取食材。':
+     kind==='pot'?'选取食材下锅，或拿起汤勺、漏勺。':
+     kind==='oven'?'从右侧取出食材放进烤箱。':'拿起左侧的厨具，或从右侧取出食材。';
    else if(missing.length)guide='还缺少'+missing.join('、');
    else if(kind==='cuttingBoard'&&inputs.length===1&&inputs[0]==='flour')guide='从食材栏再放入清水或鸡蛋，也可以给鳕鱼排或鱿鱼圈裹粉。';
    else if(p?.inputs[0]==='flour')guide=inputs.includes('egg')?'点击「和面」，敲开鸡蛋，把蛋液打入面粉。':'点击「和面」，按住面粉中央倒水。';
@@ -181,12 +214,16 @@ window.KitchenUI=(g,root,facility,preview)=>{
    else if(p?.output==='smallSheet')guide='把面剂子擀成圆薄的小面饼，再取菜糜或肉糜包水饺。';
    else if(p?.tool==='roll')guide='整团擀成面饼可以包包子，换菜刀切面剂子可以做饺子皮。';
    else if(p?.output==='doughPortions')guide='切好的面剂子可以烤小面包，或擀成饺子皮。';
+   else if(p?.output==='roastedSoybeans')guide='烤到豆皮变成金褐色后出炉，收进背包再去磨盘榨油。';
+   else if(p?.output==='tofuCubes')guide='粗切成豆腐块，沿整块豆腐密密剁细可做豆腐糜。';
+   else if(p?.output==='tofu'&&!unsupported)guide='豆浆和盐各一份。开火搅拌，等豆浆凝成块时关火。';
+   else if(inputs.includes('soyMilk')&&!p)guide=counts.salt?'再放一份盐，就能开火点豆腐。':'还缺一份盐，等净化器产盐或去食品售货铺购买。';
    else if(p?.output==='cabbageSlices')guide='切成白菜丝煮面，或剁成白菜糜做馅。';
    else if(C.isRawPastry(p?.output))guide=p.inputs.length===3?'先放'+C.label(p.inputs[1])+'，再放'+C.label(p.inputs[2])+'，最后捏紧收口。':
      '可以直接包单馅'+(C.isRawBun(p.output)?'包子':'水饺')+'，也可以再选另一种糜。';
    else if(C.isBun(p?.output))guide='将生包子放进烤箱，等面皮烤至金黄时出炉。';
    else if(inputs.includes('smallSheet'))guide='从食材栏任选一种或两种糜做水饺馅。';
-   else if(inputs.some(C.isMince))guide='选面饼或鸡蛋面饼做包子，选小面饼做水饺。馅料任选一两种。';
+   else if(kind==='cuttingBoard'&&inputs.some(C.isMince))guide='选面饼或鸡蛋面饼做包子，选小面饼做水饺。馅料任选一两种。';
    else if(p?.tool==='crush')guide=C.steps.crush.hint;
    else if(p?.output==='dryBread')guide='把面包烤到深褐色，再放到砧板台碾成面包糠。';
    else if(p?.output==='codBurger')guide='轻点面包片夹入炸鳕鱼排，铺好后合上汉堡。';
@@ -218,26 +255,15 @@ window.KitchenUI=(g,root,facility,preview)=>{
      const perks=seasoned.map(k=>C.spiceBuff(p.output,k)).filter(Boolean).map(C.bonusText);
      guide=perks.length?'香料加成　'+perks.join(' · '):'这份搭配只改变风味，没有额外属性。'
    }
-   if(!nearby(kind))guide='靠近'+stationName(kind)+'按 F 开始操作。';
+   if(!nearby(kind))guide='靠近'+stationName(kind)+'按 '+interactKey()+' 开始操作。';
    const disabled=!p||missing.length||!nearby(kind)||unsupported&&K.heating(p?.tool);
-   return '<section class="cook-counter"><div class="cook-scene"><canvas></canvas><span>'+stationName(kind)+'</span></div>'+
-     '<div class="cook-load">'+(slots||'<small>等待放入食材</small>')+'</div>'+specimen+
+   const spices=drawerOpen&&seasoning?spiceTray(p.output,counts):'';
+   const side=kind==='stove'?'':shelf((cards?'<div class="cook-list cook-pantry">'+cards+'</div>':'')+spices,
+     '点选或拖入食材，再点一次即可拿回。');
+   return '<div class="cook-overlay">'+(slots?'<div class="cook-load">'+slots+'</div>':'')+specimen+
      '<div class="cook-help" role="status">'+(notice||guide)+'</div>'+
-     '<div class="cook-ctrl">'+btn('start',p?p.title:'开始加工','cook-go',disabled)+
-     (p?.tool==='roll'&&C.isDough(p.inputs[0])?btn('tool:cut','切面剂子','',disabled):'')+
-     (inputs.length?btn('clear',held?'放回'+stationName(carrying.station):'全部拿回'):'')+'</div></section>'+
-     (pantryOpen?'<section class="cook-book"><div class="cook-caption"><strong>食材栏</strong><span>背包 ＋ 仓库</span></div>'+
-     rack(toolFilter,key=>possible.some(a=>toolFor(a)===key)||!inputs.length&&!!nearby(key==='stir'?'pot':'cuttingBoard'))+
-     '<div class="cook-list cook-pantry">'+cards+'</div>'+(seasoning?spiceTray(p.output,counts):'')+
-     '<div class="cook-details"><small>点选或拖入食材，再点一次即可拿回。</small></div></section>':'')
- }
- function workspace(counts){
-   const tabs=kinds.map(k=>btn('station:'+k,stationName(k),!focus&&kind===k?'chosen':'',!nearby(k))).join('');
-   const history=btn('book','食谱册　'+(s.cookbook?.length||0)+' / '+C.bookIds.length,focus?'chosen':'');
-   return '<div class="cook-main"><div class="cook-head">'+img('book')+'<h1>海岛厨房</h1><div class="cook-tabs">'+tabs+history+
-     (focus?'':btn('pantry',pantryOpen?'收起食材栏':'展开食材栏'))+'</div>'+
-     (preview?btn('reset','重置试玩'):'<button class="close" data-go="close" aria-label="离开厨房">×</button>')+
-     '</div><div class="cook-layout'+(focus?' reading':pantryOpen?'':' collapsed')+'">'+(focus?book():pantry(counts))+'</div></div>'
+     (inputs.length?'<div class="cook-ctrl">'+btn('start',p?p.title:'开始加工','cook-go',disabled)+
+       btn('clear',held?'放回'+stationName(carrying.station):'全部拿回')+'</div>':'')+'</div>'+side
  }
  function storage(portion){
    const ready=K.result(portion);
@@ -245,17 +271,18 @@ window.KitchenUI=(g,root,facility,preview)=>{
    return btn('take','收进背包')+targets.map(k=>btn('take:'+k,k==='pot'?'放进煮锅':k==='oven'?'放进烤箱':'放上砧板')).join('')
  }
  function render(){
+   tank=World.purifierSupply(s);
    if(!playing&&!carrying&&s.kitchen?.done)advance();
    const h=carrying?null:s.kitchen,tool=K.step(h),phase=K.motion(h);
    const ready=K.result(h),active=C.steps[tool],hot=K.heating(tool);
    const o=facility=facility.kind===kind&&api.near(facility)?facility:nearby(kind)||facility;
    const available=kind===o.kind&&(!hot||api.supported(o));
    const title=stationName(kind),current=ready||h?.inputs[0];
-   let guide='',controls='',tray='',effect='';
+   let guide='',controls='',effect='';
    if(h){
      used=K.materials(s,h);
      seasoned=K.flavor(s,h,used);
-     if(!available)guide='需要'+(hot&&kind==='pot'?'灶台上的煮锅':title)+'。请靠近它按 F 继续。';
+     if(!available)guide='需要'+(hot&&kind==='pot'?'灶台上的煮锅':title)+'。请靠近它按 '+interactKey()+' 继续。';
      else if(ready){
        const meal=C.ids.includes(ready);
        const quality=meal&&ready!=='bread'?K.quality(s,h,used):0;
@@ -267,10 +294,16 @@ window.KitchenUI=(g,root,facility,preview)=>{
        if(C.isMince(ready))guide='取整张面饼做包子，取小面饼做水饺，也可以先把馅收进背包。';
        if(C.isRawBun(ready))guide='包子已捏好。送进烤箱烤至金黄，或先收进背包。';
        if(C.isRawDumpling(ready))guide='水饺已经包好，放进煮锅煮熟，也可以先收进背包。';
+       if(ready==='roastedSoybeans')guide='收进背包，用磨盘榨油，可同时获得豆粕和食用油。';
+       if(ready==='tofu')guide='放上砧板，粗切成豆腐块，密切成豆腐糜。';
+       if(ready==='tofuCubes')guide='下锅配番茄片、白菜丝或猪肉糜，或加食用油炸。';
+       if(ready==='tofuMince')guide='可以包水饺、包子，或加猪肉糜和鸡蛋烤豆腐肉饼。';
        if(ready==='cabbageSlices')guide='把白菜丝和生面条一起下锅，还可以加生猪肉片。';
        if(ready==='puddingMix')guide='可以直接送进烤箱，也可以先在砧板台铺上苹果片。';
        if(ready==='appleSlices')guide='苹果片可以留在砧板台包馅、铺料，也可以放进煮锅。';
-       if(ready==='dryBread')guide='把烤干面包放到砧板台，前后推拉擀面杖碾成面包糠。';
+       if(ready==='dryBread')guide='面包已烤干。放到砧板台，前后推拉擀面杖碾成面包糠。';
+       const issue=K.heatIssue(h);
+       if(issue&&ready!=='roastedSoybeans')guide=issue+'，评分降低。'+guide;
        if(ready==='breadCrumbs')guide='在砧板上取面粉和生鱿鱼圈或生鳕鱼排，裹好再下锅。';
        if(ready==='codFillets')guide='打开食材栏取面粉裹鱼排，也可以再加面包糠。';
        if(ready==='squidRings')guide='取面粉和面包糠裹好再炸。生圈也可以烤或煮海鲜煲。';
@@ -288,7 +321,6 @@ window.KitchenUI=(g,root,facility,preview)=>{
          '点击下刀。沿整块食材密密切细，可剁成'+C.label(C.minceOf(current))+'。';
        if(C.isDough(current))guide='在面团上点击分切。收刀后可以擀饺子皮，也可以烤小面包。';
        controls=btn('undo','撤回一刀','',!h.cuts.length)+btn('finish','收刀','cook-go',!h.cuts.length);
-       if(C.isDough(current)&&!h.cuts.length&&!drawerOpen)controls+=btn('tool:roll','改用擀面杖')
      }else if(K.manual(phase)){
        guide=active.hint;
        if(phase==='layer'){
@@ -300,7 +332,6 @@ window.KitchenUI=(g,root,facility,preview)=>{
          else guide='轻点面包铺上馅料，铺好后收手。'
        }
        controls=btn('finish',manualLabel[phase],'cook-go',!h.progress);
-       if(phase==='roll'&&!h.progress&&C.isDough(current)&&!drawerOpen)controls+=btn('tool:cut','切面剂子');
        if(phase==='roll'&&current==='doughPortions')guide=K.resting(h)&&nearby('oven')?
          '推拉擀面杖做饺子皮，或直接放进烤箱烤小面包。':'前后推拉擀面杖，把小面饼擀薄，擀好后收杖。'
      }else if(phase==='fill'){
@@ -308,18 +339,23 @@ window.KitchenUI=(g,root,facility,preview)=>{
        if(h.progress===0&&h.inputs.includes('cheese')&&!h.inputs.includes('butter')){
          const amount=K.stock(s).butter||0;
          if(!amount)guide='把右边的奶酪拖到面饼上。';
-         controls=btn('add:butter',img('butter')+'食材栏 · 取黄油（剩 '+amount+'）','',!amount)
+         else controls=btn('add:butter',img('butter')+'食材栏 · 取黄油（剩 '+amount+'）','',!amount)
        }
      }else if(hot){
-       const drying=K.operation(h).output==='dryBread';
-       guide=drying?'等面包烤到深褐色再出炉。':h.lid?'盖锅盖升温更快，揭盖才能观察汤色和搅拌。':active.hint;
+       const output=K.operation(h).output;
+       guide=output==='bread'?'金黄时出炉是烤面包，继续烤到深褐色就能得到烤干面包。':
+         output==='dryBread'?'等面包烤到深褐色再出炉。':h.lid?'盖锅盖升温更快，揭盖才能观察汤色和搅拌。':active.hint;
+       if(output==='tofu'&&!h.lid)guide='按住锅内画圈搅拌，等豆浆凝成块时关火。';
        if(C.isRawBun(current))guide='看包子表面的颜色，烤至金黄时出炉。';
        controls=[1,2,3].map(n=>btn('fire:'+n,['小火','中火','大火'][n-1],n===h.fire?'chosen':'')).join('')+
-         (tool==='boil'?btn('lid',h.lid?'揭盖':'盖锅盖')+btn('seasoning',seasonOpen?'收起香料':'调味',seasonOpen?'chosen':'',h.lid):'')+
+         (tool==='boil'&&C.canSeason(output)?btn('seasoning',seasonOpen?'收起香料':'调味',seasonOpen?'chosen':'',h.lid):'')+
          btn('finish',tool==='bake'?'出炉':tool==='fry'?'捞出':'关火','cook-go',!h.fire);
-       if(tool==='boil'&&seasonOpen&&!h.lid)tray=spiceTray(K.operation(h).output,K.stock(s),true)
      }else guide=active.hint;
      if(!ready&&K.resting(h))controls+=storage(h.previous);
+     if(seasonOpen){
+       const left=K.remainingStock(s,h,tank);
+       if(!C.spices.some(k=>left[k]>0))guide='没有可用的香料。海水净化器产出的盐可直接调味。'
+     }
      if(pending.length){
        const items=[...onTable(h),...pending];
        const more=K.compatible(kind,items).map(p=>p.inputs.filter(k=>!items.includes(k)).map(C.label).join('、'));
@@ -330,23 +366,28 @@ window.KitchenUI=(g,root,facility,preview)=>{
    const wasPlaying=playing;
    playing=!!h;
    if(o!==lastStation||!wasPlaying&&playing){entered=elapsed;lastStation=o;yaw=tilt=0}
-   root.innerHTML=playing?`<div class="cook-main cook-playing${drawerOpen?' with-drawer':''}">
-     <canvas aria-label="${title}，${guide}"></canvas>
-     <div class="cook-bar">
-       ${img(current)}<div><strong>${ready?C.label(ready):h.inputs.map(C.label).join(' ＋ ')}</strong><small>${title}${seasoned.length?' · '+seasoned.map(C.label).join('、'):''}</small></div>
-       <div class="cook-stages">${renderSteps(h)}</div>
-       ${preview?'':'<button class="close" data-go="close" aria-label="暂停并离开厨房">×</button>'}
-     </div>
-     <div class="cook-overlay">${tray}<div class="cook-help" role="status">${notice||guide+effect}</div>
-       <div class="cook-ctrl">${controls}</div></div>
-     <div class="cook-look">右键拖动环顾</div>
-     ${drawer(h)}
-   </div>`:workspace(K.stock(s));
-   root.querySelector('.cook-main').onclick=e=>{
-     const b=e.target.closest('[data-cook]');
-     if(b&&!b.disabled)go(b.dataset.cook)
-   };
+   const close=preview?btn('reset','重置试玩','cook-exit'):
+     '<button type="button" class="cook-exit" data-go="close" aria-label="离开厨房"><b>×</b> 离开</button>';
+   const header=playing?'<div class="cook-bar">'+img(current)+'<div><strong>'+
+     (ready?C.label(ready):h.inputs.map(C.label).join(' ＋ '))+'</strong><small>'+
+     title+(seasoned.length?' · '+seasoned.map(C.label).join('、'):'')+'</small></div>'+
+     '<div class="cook-stages">'+renderSteps(h)+'</div></div>':stations();
+   const contents=playing?'<div class="cook-overlay"><div class="cook-help" role="status">'+
+     (notice||guide+effect)+'</div><div class="cook-ctrl">'+controls+'</div></div>'+drawer(h):
+     focus?book():pantry(K.stock(s,tank));
+   const old=canvas,scroll=root.querySelector('.cook-shelves')?.scrollTop;
+   root.innerHTML='<div class="cook-main cook-playing'+(focus?' reading':drawerOpen?' with-drawer':'')+'">'+
+     '<canvas class="cook-view" aria-label="'+(focus?C.label(previewDish()):title)+'"></canvas>'+
+     header+close+rack(h)+contents+'<div class="cook-look">右键拖动环顾</div></div>';
+   bindCards(root.querySelector('.cook-main'));
    canvas=root.querySelector('canvas');
+   // Keep the cached island and depth buffers alive throughout a batch.
+   if(old&&canvas.replaceWith){
+     old.setAttribute('aria-label',canvas.getAttribute('aria-label'));
+     canvas.replaceWith(old);canvas=old
+   }
+   for(const node of root.querySelectorAll('canvas[data-model]'))KitchenView.tool(node,node.dataset.model);
+   if(scroll&&drawerOpen&&!focus)root.querySelector('.cook-shelves').scrollTop=scroll;
    if(focus){
      const entry=root.querySelector('.cook-list .selected');
      if(entry){
@@ -355,22 +396,59 @@ window.KitchenUI=(g,root,facility,preview)=>{
      }
    }
    pointer=null;heldId=null;marks=[];look=null;stroke=0;gripped=finishing=false;reach=null;
-   if(playing)bindCanvas(!!active&&available&&(!hot||tool==='boil'&&h.fire&&!h.lid));
-   if(!focus){
-     for(const b of root.querySelectorAll('.cook-pantry button:enabled,.cook-spices button:enabled')){
-       b.draggable=true;
-       b.ondragstart=e=>e.dataTransfer.setData('text/plain',b.dataset.cook)
-     }
-     canvas.ondragover=e=>e.preventDefault();
-     canvas.ondrop=e=>{
-       e.preventDefault();
-       const code=e.dataTransfer.getData('text/plain');
-       if(!playing&&code.startsWith('item:')&&!inputs.includes(code.slice(5)))go(code)
-       else if(!playing&&code.startsWith('spice:')&&!seasoned.includes(code.slice(6)))go(code)
-       else if(playing&&/^(mix|reserve|season):/.test(code))go(code)
-     }
-   }
+   bindCanvas(!!active&&available&&(!hot||tool==='boil'&&h.fire&&!h.lid));
    draw()
+ }
+ // Keep the drag inside this panel. Capture on the card so a normal tap
+ // still clicks it and crossing the canvas cannot start a cooking gesture.
+ function bindCards(main){
+   drag=null;
+   let skip;
+   main.onclick=e=>{
+     const b=e.target.closest('[data-cook]');
+     if(!b||b.disabled)return;
+     if(b===skip&&e.detail!==0){skip=null;e.preventDefault();return}
+     go(b.dataset.cook)
+   };
+   main.onpointerdown=e=>{
+     if(focus||e.button!==0||e.isPrimary===false||drag||heldId!==null||finishing)return;
+     skip=null;
+     const b=e.target.closest('.cook-pantry button:enabled,.cook-spices button:enabled');
+     if(!b)return;
+     b.setPointerCapture(e.pointerId);
+     drag={b,id:e.pointerId,x:e.clientX,y:e.clientY}
+   };
+   main.onpointermove=e=>{
+     if(!drag||e.pointerId!==drag.id)return;
+     if(!drag.icon){
+       const dx=e.clientX-drag.x,dy=e.clientY-drag.y,touch=e.pointerType==='touch';
+       if(Math.hypot(dx,dy)<(touch?9:5))return;
+       skip=drag.b;
+       // Let a vertical swipe scroll the shelf without lifting a card.
+       if(touch&&Math.abs(dy)>Math.abs(dx))return;
+       drag.icon=drag.b.querySelector('img').cloneNode();
+       drag.icon.className='cook-drag';
+       main.append(drag.icon)
+     }
+     drag.icon.style.transform='translate('+e.clientX+'px,'+e.clientY+'px)'
+   };
+   main.onlostpointercapture=main.onpointercancel=e=>{
+     if(!drag||e.pointerId!==drag.id)return;
+     drag.icon?.remove();drag=null
+   };
+   main.onpointerup=e=>{
+     if(!drag||e.pointerId!==drag.id)return;
+     if(!drag.icon)main.onpointermove(e);
+     const {b,icon}=drag;
+     drag=null;
+     if(!icon)return;
+     icon.remove();e.preventDefault();
+     if(b.disabled||document.elementFromPoint(e.clientX,e.clientY)!==canvas)return;
+     const code=b.dataset.cook;
+     if(!playing&&code.startsWith('item:')&&!inputs.includes(code.slice(5)))go(code);
+     else if(!playing&&code.startsWith('spice:')&&!seasoned.includes(code.slice(6)))go(code);
+     else if(playing&&/^(mix|reserve|season):/.test(code))go(code)
+   }
  }
  // A single-input operation on the same counter is ready to use immediately.
  // The first gesture commits to it. Until then, the previous portion can
@@ -384,20 +462,21 @@ window.KitchenUI=(g,root,facility,preview)=>{
  function useTool(key){
    const h=carrying?null:s.kitchen;
    if(!h){
-     if(toolFilter===key)toolFilter='';
-     else{
-       kind=key==='stir'?'pot':'cuttingBoard';
-       toolFilter=key;
-       if(toolFor(selection())===key)return go('start')
-     }
+     if(!utensils[kind].includes(key))return;
+     toolFilter=toolFilter===key?'':key;
+     drawerOpen=true;
+     if(toolFilter&&selection())return go('start')
    }else if(canSwitch(h,key)){
-     drawerOpen=false;
+     drawerOpen=seasonOpen=false;
      if(h.lid)return go('lid');
      if(h.done)advance();
      else if(toolFor(K.operation(h))!==key){
        if(!K.untouched(h))return go('finish');
        notice=api.command(facility,'combine',{inputs:h.inputs,tool:key})
-     }
+     }else if(K.heating(K.step(h))){
+       if(!h.fire)return go('fire:2');
+       if(key!=='stir')return go('finish')
+     }else if(h.progress&&(K.manual(K.step(h))||K.step(h)==='cut'))return go('finish')
    }
    render()
  }
@@ -423,16 +502,17 @@ window.KitchenUI=(g,root,facility,preview)=>{
    // Keep the source batch intact while the player picks ingredients at
    // another station. Backing out returns to the same counter and portion.
    if(carrying&&(action==='clear'||action==='station'||action==='item'&&id===K.result(carrying))){
-     kind=carrying.station;carrying=null;inputs=[];chosen=[];toolFilter='';focus='';
+     kind=carrying.station;carrying=null;inputs=[];chosen=[];toolFilter='';focus='';drawerOpen=false;
      return render()
    }
    if(action==='take'&&id&&nearby(id)&&Object.hasOwn(C.intermediates,K.result(K.resting(h)))){
      carrying=K.resting(h);added=K.result(carrying);inputs=[added];kind=id;changedAt=elapsed;
-     pending=[];reserved=[];chosen=[];pantryOpen=true;drawerOpen=false;seasonOpen=false;
+     pending=[];reserved=[];chosen=[];toolFilter='';drawerOpen=seasonOpen=false;
      return render()
    }
-   if(action==='drawer')drawerOpen=!drawerOpen;
-   else if(action==='pantry')pantryOpen=!pantryOpen;
+   if(action==='drawer'||action==='pantry'){
+     drawerOpen=!drawerOpen;seasonOpen=false
+   }
    else if(action==='mix')mix(h,id);
    else if(action==='reserve'){
      if(reserved.includes(id))reserved=reserved.filter(k=>k!==id);
@@ -449,17 +529,20 @@ window.KitchenUI=(g,root,facility,preview)=>{
        if(previewMinces.length>1)previewMinces=previewMinces.filter(k=>k!==id)
      }else if(previewMinces.length<2)previewMinces.push(id)
    }else if(action==='book'||action==='pick'){
+     if(action==='book'&&focus&&!nearby(kind))return;
      focus=action==='book'?focus?'':onlySeafood?'codChowder':'tomatoNoodles':id
    }else if(action==='station'){
      if(kind!==id){inputs=[];chosen=[]}
-     kind=id;focus='';toolFilter='';pantryOpen=true
+     kind=id;focus='';toolFilter='';drawerOpen=false
    }else if(action==='clear'){inputs=[];chosen=[];toolFilter=''}
    else if(action==='sheet')thickness=Number(id);
    else if(action==='changeCatch'&&selectedCatch){
      const choices=K.catches(s,selectedCatch.k);
      selectedCatch=choices[(choices.findIndex(c=>K.sameCatch(c,selectedCatch))+1)%choices.length]
    }
-   else if(action==='seasoning')seasonOpen=!seasonOpen;
+   else if(action==='seasoning'){
+     drawerOpen=seasonOpen=!seasonOpen;
+   }
    else if(action==='spice'){
      if(chosen.includes(id))chosen=chosen.filter(k=>k!==id);
      else if(C.spices.includes(id)&&!seasoned.includes(id)&&K.stock(s)[id]){
@@ -468,7 +551,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
    }
    else if(action==='item'){
      if(inputs.includes(id))inputs=inputs.filter(k=>k!==id);
-     else if(K.stock(s)[id]&&K.compatible(kind,[...inputs,id]).length){
+     else if(K.stock(s)[id]&&choices([...inputs,id]).length){
        inputs.push(id);added=id;
        if(toolFilter&&toolFor(selection())===toolFilter)return go('start')
      }
@@ -481,7 +564,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
      if(notice)release=null;
      if(!notice){
        if(action==='add'||action==='season')added=id;
-       if(['start','cancel','take'].includes(action)){carrying=null;chosen=[];selectedCatch=undefined;toolFilter='';drawerOpen=false;pantryOpen=true}
+       if(['start','cancel','take'].includes(action)){carrying=null;chosen=[];selectedCatch=undefined;toolFilter='';drawerOpen=false}
        if(action!=='fire'&&action!=='lid')pending=[];
        if(['start','lid','cancel','finish','take'].includes(action))seasonOpen=false
      }
@@ -514,7 +597,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
      if(finishing||heldId!==null&&heldId!==e.pointerId)return;
      if(look){
        yaw=Math.max(-.46,Math.min(.46,look.yaw+(e.clientX-look.x)*.004));
-       tilt=Math.max(-.2,Math.min(.18,look.tilt+(e.clientY-look.y)*.002));return
+       tilt=Math.max(-.2,Math.min(.18,look.tilt+(e.clientY-look.y)*.002));viewChanged=true;return
      }
      if(!interactive)return;
      const p=point(e);
@@ -561,7 +644,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
    };
    canvas.oncontextmenu=e=>e.preventDefault();
    canvas.onpointerdown=e=>{
-     if(heldId!==null||finishing)return;
+     if(heldId!==null||finishing||e.isPrimary===false)return;
      if(e.button===2)look={x:e.clientX,y:e.clientY,yaw,tilt};
      else if(e.button!==0||!interactive)return;
      e.preventDefault();heldId=e.pointerId;marks=[];release=null;canvas.setPointerCapture(e.pointerId);move(e)
@@ -649,13 +732,17 @@ window.KitchenUI=(g,root,facility,preview)=>{
    marks=[reach,reach];stroke=0
  }
 
+ let viewChanged=false,viewWidth,viewHeight;
  function draw(){
+   viewChanged=false;viewWidth=window.innerWidth;viewHeight=window.innerHeight;
    const h=playing?s.kitchen:null,phase=K.motion(h),o=facility;
    const operation=K.operation(h),example={inputs:focus?[previewDish()]:inputs,progress:0,heat:0,spices:focus?[]:seasoned,thickness:thickness||undefined};
    const staging=h&&pending.length>0;
    if(staging)example.inputs=[...onTable(h),...pending];
-   const ratio=playing?canvas.clientWidth/(canvas.clientHeight||1):16/9;
-   const w=Math.round(Math.min(800,640*ratio)),v=Math.round(w/ratio);
+   const ratio=(canvas.clientWidth||640)/(canvas.clientHeight||360);
+   // Render to a low-resolution grid, like the island, and let the browser
+   // upscale nearest-neighbour. Gesture coordinates still use the true viewport.
+   const w=Math.round(Math.min(640,Math.max(304,304*ratio),640*ratio)),v=Math.round(w/ratio);
    if(w>0&&v>0&&(canvas.width!==w||canvas.height!==v)){canvas.width=w;canvas.height=v}
    const surface=focus?'cuttingBoard':kind;
    const light=.82+.18*Math.max(0,Math.sin((s.minute-360)*Math.PI/720));
@@ -676,13 +763,14 @@ window.KitchenUI=(g,root,facility,preview)=>{
    }
    const showTopping=surface==='oven'&&(h?.inputs||inputs).some(k=>Inventory.isFish(k)||C.isRawBun(k)||
      ['doughPortions','rawApplePie','applePuddingMix','porkChop','applePorkPrep','tunaSteaks','squidRings','bread','breadSlices'].includes(k));
-   camera=KitchenView.draw(canvas,{station:surface,facility:o,world:g.w,skin:g.mySkin,active:playing,
-     batch:h&&!staging?{...h,spices:seasoned}:example,tool:staging?undefined:operation?.tool,output:operation?.output,done:!staging&&h?.done,added,
+   const approach=playing?(s.reduceFlash||heldId!==null?0:Math.max(0,1-(elapsed-entered)*3)**2):1;
+   camera=KitchenView.draw(canvas,{counter:true,reading:!!focus,station:surface,facility:o,world:g.w,skin:g.mySkin,active:playing,
+     batch:h&&!staging?{...h,spices:seasoned}:example,tool:staging?undefined:operation?.tool,output:K.result(h)||operation?.output,done:!staging&&h?.done,added,
      transition:s.reduceFlash?1:Math.min(1,(elapsed-changedAt)/.34),...action,release,
-     pointer:hand,prep,marks,swirl,viewYaw:yaw,
+     pointer:hand,prep,marks,swirl,viewYaw:yaw+approach*(focus?0:surface==='oven'?-.23:-.16),
      viewPitch:tilt+(showTopping ? .32 : 0),
      light:Math.round(light*20)/20,
-     entry:playing&&!s.reduceFlash&&!heldId?Math.max(0,1-(elapsed-entered)*3)**2:0,
+     entry:approach*(surface==='oven'?2.1:1),
      lid:playing&&h.lid,fire:h?.fire||0,time:s.reduceFlash?0:elapsed,supported:api.supported(o)});
    if(K.manual(phase)){
      const finish=root.querySelector('[data-cook="finish"]');
@@ -695,7 +783,7 @@ window.KitchenUI=(g,root,facility,preview)=>{
    if(elapsed-changedAt>=.34)release=null;
    if(playing)advanceHands(dt);
    const boiling=K.step(s.kitchen)==='boil';
-   const error=api.tick(facility,dt,boiling?marks:undefined);
+   const cooked=api.tick(facility,dt,boiling?marks:undefined);
    if(boiling)marks=marks.slice(-1);
    // The spoon tracks the hand. The broth trails the spoon and coasts to
    // rest. Do not reset the current when the lid or seasoning tray changes.
@@ -704,8 +792,10 @@ window.KitchenUI=(g,root,facility,preview)=>{
      const advance=flow*(1-Math.exp(-dt*4.8));
      swirl+=advance;flow-=advance;pendingTurn=0
    }
-   if(error){notice=error;render()}
-   else if((playing||added)&&age>=1/30){
+   if(cooked){notice='';drawerOpen=seasonOpen=false;pending=[];render()}
+   // Refresh water and salt without interrupting a drag or cooking gesture.
+   else if(drawerOpen&&!focus&&!drag&&!look&&heldId===null&&!finishing&&Date.now()>=tank.nextAt)render();
+   else if(age>=1/30&&(playing||added||look||viewChanged||viewWidth!==window.innerWidth||viewHeight!==window.innerHeight)){
      age=0;draw();
      if(elapsed-changedAt>=.34)added=''
    }

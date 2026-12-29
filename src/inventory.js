@@ -38,6 +38,10 @@ window.Inventory=(()=>{
  item('cotton',1,1,20,50,'material');
  item('wheatSeed',1,1,20,10,'nature');
  item('cabbageSeed',1,1,20,10,'nature');
+ item('soybeanSeed',1,1,20,10,'nature');
+ item('soybean',1,1,20,100,'nature');
+ item('soyMilk',1,1,20,300,'material');
+ item('soyMeal',1,1,20,75,'material');
  item('wheat',1,1,20,100,'nature');
  item('flour',1,1,20,100,'material');
  item('wireSeed',1,1,20,10,'nature');
@@ -115,12 +119,16 @@ window.Inventory=(()=>{
    weatherLog:'研究院封存的等压线图，标出了安全航道。带回家园，在灯塔与封存航线图拼合。',
    seed:'埋进翻好的菜地，浇过水就能长出白萝卜。',
    spore:'细小的心心草种子。播种浇水后，能收获炼药用的心心草。',
-   snakeSeed:'普通贸易站随萝卜种子一同上架。每株收获 2 份蛇舌草，返还 1 颗种子。',
+   snakeSeed:'普通贸易站随机上架。每株收获 2 份蛇舌草，返还 1 颗种子。',
    snakeGrass:'细长的叶尖像分叉的蛇信。可在炼药桌研究和调配剧毒药水。',
-   cottonSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份棉花和 1 颗种子。',
+   cottonSeed:'普通贸易站随机上架。播种浇水后，每株可收获 2 份棉花和 1 颗种子。',
    cotton:'从棉桃里摘出的白絮，铁匠用它给铁甲、精钢甲和头盔做内衬。',
-   wheatSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份小麦和 1 颗种子。',
-   cabbageSeed:'普通贸易站常年有售。播种浇水后，每株可收获 2 份白菜和 1 颗种子。',
+   wheatSeed:'普通贸易站随机上架。播种浇水后，每株可收获 2 份小麦和 1 颗种子。',
+   cabbageSeed:'普通贸易站随机上架。播种浇水后，每株可收获 2 份白菜和 1 颗种子。',
+   soybeanSeed:'普通贸易站随机上架。播种浇水后，每株可收获 2 份大豆和 1 颗种子。',
+   soybean:'每份生大豆加 1 壶清水，在磨盘磨成豆浆。也可以先用烤箱烤熟，再用磨盘榨油。',
+   soyMilk:'用生大豆和清水磨成的豆浆。与一份盐放进煮锅，加热搅拌做成豆腐。',
+   soyMeal:'烤大豆榨油后留下的豆粕，可以在普通贸易站出售。',
    wheat:'一束晒干的金黄麦穗，饱满的麦粒带着淡淡的谷香。',
    flour:'用磨盘将小麦磨成的细粉。',
    poisonPotion:'可在铁匠铺研究和制作淬毒飞刀、淬毒铁箭和淬毒石箭。饮用后自己'+World.poisonText,
@@ -236,6 +244,9 @@ window.Inventory=(()=>{
    flouredCod:[280,'裹了薄薄一层面粉的鳕鱼排。与食用油一起放进煮锅油炸。'],
    breadedCod:[310,'鳕鱼排外裹着面包糠。与食用油一起放入煮锅，炸到金黄酥脆。'],
    breadedSquid:[220,'裹好面粉和面包糠的鱿鱼圈。与食用油一起放进煮锅油炸。'],
+   roastedSoybeans:[95,'将大豆放进烤箱烤熟。放入磨盘，每份可榨出 1 份食用油和 1 份豆粕。'],
+   tofu:[250,'豆浆加盐煮成的豆腐。放上砧板台，粗切成块，也可以剁成豆腐糜。'],
+   tofuCubes:[250,'与番茄片、白菜丝或猪肉糜一起煮，配对虾和鸡蛋做羹，或加食用油炸至金黄。'],
    dryBread:[140,'烤到水分散尽的面包，在砧板台上用擀面杖碾碎就能得到面包糠。'],
    breadCrumbs:[140,'烤干面包碾出的碎屑，在砧板台裹到鱼排或鱿鱼圈上。炸鱿鱼圈必需，炸鳕鱼排可选。品质越高，料理评分加成越多。'],
    applePorkPrep:[410,'铺好苹果片的生猪排，放进烤箱一起烤熟。'],
@@ -256,9 +267,10 @@ window.Inventory=(()=>{
    tomatoBase:[430,'番茄片拌入牛奶和黄油，煮开后就是番茄浓汤。']
  };
  for(const {source,mince,name} of window.Cooking?.fillings||[]){
-   const grams={porkChop:260,tomato:150,cabbage:250,goldenTuna:320,cod:260,squid:180}[source];
+   const grams={porkChop:260,tomato:150,cabbage:250,goldenTuna:320,cod:260,squid:180,tofu:250}[source];
    prepared[mince]=[grams,'剁细的'+name+'。配整张面饼包包子，配小面饼包水饺，可再搭配另一种糜。']
  }
+ if(prepared.tofuMince)prepared.tofuMince[1]+='也可加猪肉糜和鸡蛋烤成豆腐肉饼。';
  for(const {variants} of Object.values(window.Cooking?.presets||{})){
    for(const {minces,raw} of variants){
      const bun=Cooking.isRawBun(raw),sheet=bun?'doughSheet':'smallSheet';
@@ -291,7 +303,7 @@ window.Inventory=(()=>{
    {name:'专属',color:'#ff555c',wait:.98,glow:.8,chance:0,damage:0,life:0}
  ];
  const tiers=[
-   'wood stone ironOre charcoal block seed spore snakeSeed snakeGrass cottonSeed cotton wheatSeed wheat cabbageSeed flour bread herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
+   'wood stone ironOre charcoal block seed spore snakeSeed snakeGrass cottonSeed cotton wheatSeed wheat cabbageSeed soybeanSeed soybean soyMilk soyMeal flour bread herb turnip stoneArrow plume pelt scrap lacquer ammo canvasPack',
    'poisonPotion poisonStoneArrow fang carapace bearing sealRing hawser iron wire wireSeed softWire fiber sulfurSeed sulfur powder med ironArrow shell book elixir trailPack',
    'poisonIronArrow optic steel collector core brassKey pass lens castingCore magicCrystal castingUnit vigor manaPotion stoneSkin blastPlan surveyPack',
    'wolfBell conch blueprint '+World.scrolls.join(' ')+' wildCrossbowPlan longbowPlan fanbowPlan shellPlan rapierPlan daggerPlan spearPlan glaivePlan tridentPlan halberdPlan maulPlan macePlan greataxePlan anchorPlan',
@@ -315,7 +327,8 @@ window.Inventory=(()=>{
  // Accessories have grades too, but are forged with their own affixes.
  const rolledEquipment=k=>World.weapons.includes(k)||!!gearSlot(k);
  const graded=k=>!!(spec[k]?.stage||spec[k]?.slot);
- const preparedFood=k=>Object.hasOwn(prepared,k);
+ // Roasted beans are a uniform mill input. Cancelled orders refund them by quantity.
+ const preparedFood=k=>k!=='roastedSoybeans'&&Object.hasOwn(prepared,k);
  const validQuality=(k,q)=>q===undefined||(preparedFood(k)?[0,1,2].includes(q):graded(k)&&
    (World.exclusiveWeapon(k)?q===red:Number.isInteger(q)&&q>=0&&q<=gold));
  const validSheet=(k,i)=>i?.thickness===undefined||
@@ -621,10 +634,13 @@ window.Inventory=(()=>{
    const bag=totals(p);
    return Object.keys({...bag,...counts}).every(k=>(bag[k]||0)===(counts[k]||0))
  }
- function slot(p,i,small=false){
+ function slot(p,i,small=false,start=0){
    const {w,h}=area(p,small);
    i.pocket=small;
-   for(i.y=0;i.y<h;i.y++)for(i.x=0;i.x<w;i.x++)if(fits(p,i))return true;
+   for(let n=start;n<w*h;n++){
+     i.x=n%w;i.y=Math.floor(n/w);
+     if(fits(p,i))return true
+   }
    return false
  }
  function autoSlot(p,i,small=false){
@@ -633,6 +649,95 @@ window.Inventory=(()=>{
    i.rot=!i.rot;
    return slot(p,i,small)
  }
+ // Work on copies of the whole group. A shelf's item IDs are local to that
+ // shelf, so allocate new ones only after a complete layout has succeeded.
+ const groups=['weapon','gear','pack','accessory','supply','aid','food','fish','material','nature','rare','junk'];
+ const kindOrder=new Map(Object.keys(spec).map((k,j)=>[k,j]));
+ const size=i=>spec[i.k].w*spec[i.k].h;
+ const footprint=i=>spec[i.k].w+'x'+spec[i.k].h;
+ const bySize=(a,b)=>size(b)-size(a);
+ const byKind=(a,b)=>groups.indexOf(spec[a.k].group)-groups.indexOf(spec[b.k].group)||
+   bySize(a,b)||kindOrder.get(a.k)-kindOrder.get(b.k)||rank(b.k,b)-rank(a.k,a)||b.n-a.n;
+ function arrange(original,heldId,tracked){
+   const grids=original.map(copy),source=new Map(),items=[],partial=new Map();
+   grids.forEach((p,j)=>p.items.forEach((i,n)=>{
+     if(i.pocket)return;
+     source.set(i,{j,old:original[j].items[n]});
+     if(i.id===heldId)items.unshift(i);
+     else items.push(i)
+   }));
+   // Fill the held stack first so merging throwing knives cannot unequip it.
+   const cargo=items.filter(i=>{
+     const cap=spec[i.k].max;
+     if(cap===1)return true;
+     const key=stackKey(i),stack=partial.get(key);
+     if(stack&&sameStack(stack,i)){
+       const n=Math.min(cap-stack.n,i.n);
+       stack.n+=n;i.n-=n
+     }
+     if(i.n)partial.set(key,i);
+     return i.n>0
+   }).sort(byKind);
+   function layout(){
+     const first=new Map();
+     for(const p of grids)p.items=p.items.filter(i=>i.pocket);
+     for(const i of cargo){
+       // Occupied squares only increase during a pass. For each shape,
+       // resume on the last shelf after its most recently used square.
+       const key=footprint(i),cursor=first.get(key);
+       let j=cursor?.j??0;
+       for(;j<grids.length;j++){
+         const p=grids[j],resume=cursor?.j===j;
+         i.rot=resume&&cursor.rot;
+         if(slot(p,i,false,resume?cursor.next:0))break;
+         if(!i.rot&&spec[i.k].w!==spec[i.k].h){
+           i.rot=true;
+           if(slot(p,i))break
+         }
+       }
+       if(j===grids.length)return false;
+       first.set(key,{j,next:i.y*area(grids[j]).w+i.x+1,rot:i.rot});
+       grids[j].items.push(i)
+     }
+     return true
+   }
+   if(!layout()){
+     cargo.sort(bySize);
+     if(!layout()){
+       // Interlocking rectangles need not fit a greedy layout. The original
+       // cells always suffice, even when every single square was occupied.
+       const positions=new Map();
+       grids.forEach((p,j)=>{
+         p.items=p.items.filter(i=>i.pocket);
+         for(const i of original[j].items.filter(i=>!i.pocket).sort((a,b)=>a.y-b.y||a.x-b.x)){
+           const key=footprint(i);
+           if(!positions.has(key))positions.set(key,[]);
+           positions.get(key).push({j,x:i.x,y:i.y,rot:i.rot})
+         }
+       });
+       for(const i of cargo){
+         const {j,x,y,rot}=positions.get(footprint(i)).shift();
+         grids[j].items.push(Object.assign(i,{x,y,rot}))
+       }
+     }
+   }
+   let moved;
+   grids.forEach((p,j)=>{
+     for(const i of p.items){
+       if(i.pocket)continue;
+       const from=source.get(i);
+       if(from.j!==j)i.id=p.next++;
+       if(from.old===tracked)moved={j,id:i.id}
+     }
+   });
+   if(!grids.every(p=>valid(p,null,!!p.warehouse)))return {error:'没有足够的空间整理物品'};
+   return {grids,moved}
+ }
+ function organize(p,heldId){
+   const result=arrange([p],heldId);
+   return result.error?result:{pack:result.grids[0]}
+ }
+ const organizeStores=(grids,tracked)=>arrange(grids,undefined,tracked);
  const validAmount=(k,n)=>Object.hasOwn(spec,k)&&Number.isInteger(n)&&n>=1&&n<=spec[k].max;
  // Old repair kits and salves were 1×1 stacks of up to five. Preserve the
  // original cell and ID, then fill unused cells before reporting overflow.
@@ -1052,5 +1157,6 @@ window.Inventory=(()=>{
  return {accessorySlots,accessorySlot,affixCount,corrosionChance,rollAccessory,validAccessory,capacity,isFish,validCatch,uniqueItem,itemSource,
    graded,preparedFood,rolledEquipment,pieceDefense,gearLife,setGearLife,gearItem,validCondition,validSheet,
    hasPreparation,validPreparation,preparation,samePreparation,legacyStacks,unpackSupply,
+   organize,organizeStores,
    packs,pocket,box,warehouse,storeGrid,nearbyGrid,spec,qualities,gold,red,qualityChances,quality,qualityLabel,rank,validQuality,rollQuality,damageBonus,maxLife,sameStack,stackKey,durability,repairPlan,equipped,selectWeapon,depositError,depositItems,canStack,gearSlots,gearSlot,limit,home,homeKey,keys,keysFor,prepareBelt,empty,copy,shape,area,mass,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,bagGrid,swapBag,collectBag,wear,prepare};
 })();

@@ -78,11 +78,11 @@ function coast(plan,info,seed){
     // The cabinet, desk and bed leave a clear aisle from the south door.
     reserve(x-7,z-6,x+7,z+7);
     const upper={
-      伐木工宿舍:['夜班宿舍','lodge',{med:3,herb:4}],
+      伐木工宿舍:['夜班宿舍','lodge',{med:1,herb:4}],
       巡山队哨所:['山火瞭望室','barracks',{core:1,stoneArrow:16}],
       佃户小院:['阁楼种箱','books',{spore:3,wireSeed:2}],
       水利员宿舍:['泵站图纸室','books',{wire:5,core:1,goldChart:1}],
-      船工饭铺:['风干鱼库','cafe',{turnip:5,med:3}],
+      船工饭铺:['风干鱼库','cafe',{turnip:5,med:1}],
       潮汐学堂:['海图室','books',{core:1,lacquer:3,goldChart:1}],
       淘金客栈:['称金房','books',{watch:1,core:2}],
       远航商会:['遗物寄存处','barracks',{ammo:18,shell:8,med:1}]
@@ -186,20 +186,20 @@ function timberland(plan){
   place(53,143,'伐木营地');place(44,71,'鹿鸣岭');place(79,125,'放排场');place(136,40,'北线索道');
   place(154,137,'河东货场');place(129,100,'检修坡');
   house(43,133,'伐木工宿舍','lodge','closet',{herb:5,wire:3},'ivy','fallenChair');
-  house(66,140,'山脚食堂','cafe','pantry',{turnip:5,med:2},'boards','barrel');
+  house(66,140,'山脚食堂','cafe','pantry',{turnip:5,med:1},'boards','barrel');
   house(42,108,'木材检尺房','timber','work',{wood:12,iron:4},'storm','fallenBench');
-  house(65,105,'林区诊所','clinic','meds',{med:4,spore:2},'ivy','fallenCart');
+  house(65,105,'林区诊所','clinic','meds',{med:1,spore:2},'ivy','fallenCart');
   house(47,72,'护林小屋','lodge','files',{brassKey:1,ammo:9},'storm','fallenChair');
   house(43,32,'巡山队哨所','barracks','gear',{shell:6,stoneArrow:12},'boards','bags');
   house(132,111,'绞盘修理所','engine','work',{iron:5,wire:4},'storm','fallenBench');
   house(151,54,'索道值班室','books','files',{watch:1,core:1,goldChart:1},'ruin','fallenShelf');
   house(153,84,'锯片工房','timber','gear',{ironOre:8,iron:4},'boards','engine');
-  house(179,105,'旧工头的家','lodge','closet',{lacquer:3,med:2},'ivy','desk');
+  house(179,105,'旧工头的家','lodge','closet',{lacquer:3,med:1},'ivy','desk');
   house(142,140,'运材行','shop','work',{wood:14,scrap:5},'salt','barrel');
   monument('sawmill',163,83,'高架锯台');
   radio(163,86,'放排绞盘','木筏已在东滩靠岸。警铃引来了两只机械蟹。',{grant:'winch',brief:'东滩木筏已放下',alarm:[[166,90],[158,96]]});
   cache(182,66,'封存木场',{key:'brassKey',hint:'鹿鸣岭护林小屋的档案柜里有黄铜钥匙。'},'巡山队封条箱',{greataxe:1,core:3,iron:6},'sawbot',['cutLogs','stump']);
-  villager(50,148,'forester','检尺员 · 老柏','瞧我这袖子。昨晚给鹿让道，慢了半步。\n领头那只我认得，左耳缺个角。以前我穿黄雨衣，它就跟我一路走到河边。\n现在见它低头，你可得往旁边躲。','药跟箭都带上。要开东边的木场，去鹿鸣岭护林小屋翻翻档案柜，钥匙在里头。',{med:2,stoneArrow:10});
+  villager(50,148,'forester','检尺员 · 老柏','瞧我这袖子。昨晚给鹿让道，慢了半步。\n领头那只我认得，左耳缺个角。以前我穿黄雨衣，它就跟我一路走到河边。\n现在见它低头，你可得往旁边躲。','药跟箭都带上。要开东边的木场，去鹿鸣岭护林小屋翻翻档案柜，钥匙在里头。',{med:1,stoneArrow:10});
   radio(59,68,'林间录音机','〔敲门声，两下〕“七号？你怎么从河边跑回来了？等等，我给你开。哎，头低一点，低一点！”');
   radio(152,141,'装船清单','白鸥号　最后一批木料暂存河东货场。船先去风车农庄接人，保管费记船东账上。');
   put('sign',57,161,{name:'南溪渡口',text:'往北　伐木营地、鹿鸣岭\n往东北　放排场、运材桥\n东滩木筏由高架锯台的绞盘放行。'});
@@ -209,10 +209,10 @@ function timberland(plan){
   for(const [x,z] of [[43,146],[58,152],[71,135],[35,76],[60,76],[63,72],[68,92],[134,100],[150,95],[164,74],[169,90],[186,83],[164,134]])prop('stump',x,z);
   prop('cutLogs',56,173);prop('stump',52,171);
   box(56,171,'防水行囊','pack',{med:1,ammo:6});box(63,59,'护林人箭囊','case',{stoneArrow:15,herb:2});
-  box(33,91,'割脂工的桶','case',{lacquer:4,wood:8});box(124,34,'索道急救包','aid',{med:3});
+  box(33,91,'割脂工的桶','case',{lacquer:4,wood:8});box(124,34,'索道急救包','aid',{med:1});
   box(174,122,'退役工具车','trolley',{wire:4,scrap:4});box(190,97,'木排工腰包','pack',{wire:3,ammo:9});
-  event(76,136,false,'放排场','pack',{wood:9},{iron:3,med:2});
-  event(42,96,false,'西坡林道','aid',{herb:3},{med:3,stoneArrow:10});
+  event(76,136,false,'放排场','pack',{wood:9},{iron:3,med:1});
+  event(42,96,false,'西坡林道','aid',{herb:3},{med:1,stoneArrow:10});
   event(132,135,false,'东岸滩头','case',{ironOre:5},{wire:3,core:1});
   event(60,78,true,'鹿鸣岭','gear',{ammo:9},{shell:8,core:2});
   event(147,96,true,'高架锯台','work',{wire:3},{iron:6,castingCore:1});
@@ -279,11 +279,11 @@ function windfarm(plan){
   monument('windmill',101,100,'双风车台');monument('windmill',119,100,'');
   monument('windmill',46,116,'西岭磨坊');
   house(95,164,'佃户小院','lodge','closet',{wire:3,turnip:4},'ivy','desk');
-  house(122,164,'麦香食铺','cafe','pantry',{turnip:7,med:2},'salt','barrel');
-  house(49,140,'牧场诊室','clinic','meds',{med:4,herb:4},'boards','fallenCart');
+  house(122,164,'麦香食铺','cafe','pantry',{turnip:7,med:1},'salt','barrel');
+  house(49,140,'牧场诊室','clinic','meds',{med:1,herb:4},'boards','fallenCart');
   house(32,137,'挤奶工宿舍','lodge','closet',{scrap:3,ammo:8},'ivy','fallenChair');
   house(47,94,'洗种房','shop','seeds',{wireSeed:3,seed:6},'storm','planter');
-  house(57,54,'西渠宿舍','lodge','closet',{herb:4,med:2},'boards','bags');
+  house(57,54,'西渠宿舍','lodge','closet',{herb:4,med:1},'boards','bags');
   house(96,69,'育种室','clinic','samples',{spore:3,wireSeed:2},'ivy','plant');
   house(121,69,'农事档案室','books','files',{wire:3,watch:1},'storm','fallenShelf');
   house(97,112,'磨粉间','cafe','pantry',{turnip:5,herb:4},'salt','oven');
@@ -297,7 +297,7 @@ function windfarm(plan){
   radio(185,67,'东渠水闸','东渠通水，粮仓的东闩已收回。泵房南边响起了警报。',{grant:'east',brief:'东渠已通水',alarm:[[174,66],[191,72]]});
   cache(110,102,'风车粮仓',{needs:['west','east'],hint:'先启动东西两处水闸'},'封蜡种箱',{wireSeed:5,spore:5,magicCrystal:3,castingCore:2},'reaper',['hayBale','barrel']);
   radio(106,94,'仓内留声机','“各家听好了，别再生火做饭了。第二声汽笛一响，都到南田埠来。白鸥号接咱们去白沙渔村。”');
-  villager(114,152,'farmer','守田人 · 芦婶','我就去田里赶了趟猪，回来喊谁都不应。\n挨家推门进去看，饭还冒热气呢。大人孩子一个都找不着。\n村长录的那盘带子在风车底下的粮仓里。东西两道闸都得开，仓门才拉得动。','西闸在磨坊北头，东闸在泵房东南角。路上当心点，那猪还在地里。',{med:2,herb:4});
+  villager(114,152,'farmer','守田人 · 芦婶','我就去田里赶了趟猪，回来喊谁都不应。\n挨家推门进去看，饭还冒热气呢。大人孩子一个都找不着。\n村长录的那盘带子在风车底下的粮仓里。东西两道闸都得开，仓门才拉得动。','西闸在磨坊北头，东闸在泵房东南角。路上当心点，那猪还在地里。',{med:1,herb:4});
   radio(125,80,'田间广播','“老齐！老齐！……老齐！”〔收割机鸣笛〕“我问你家到了几口人，摁喇叭我怎么记？”');
   put('sign',114,140,{name:'收获广场',text:'往北上坡　双风车台、风车粮仓\n去西渠　上风车台后往西过木桥\n去东堤　沿东边田埂往北走'});
   put('sign',112,85,{name:'风车粮仓北坡',text:'往北到试验田路口\n向西　西渠水闸　　向东　东渠水闸\n两闸通水后，请从粮仓南门进。'});
@@ -308,10 +308,10 @@ function windfarm(plan){
   box(112,171,'田头的午餐包','pack',{med:1,turnip:3});box(104,150,'稻草下的挎包','pack',{herb:4,ammo:6});
   box(24,91,'除草工具','case',{iron:4,wire:3});box(111,51,'田畔样本','samples',{spore:3,herb:3});
   box(136,76,'轻便播种车','trolley',{seed:8,wireSeed:2});box(143,113,'水渠工具袋','pack',{iron:4,wire:3});
-  box(192,99,'堤岸钓具','creel',{wire:5,med:2});box(52,65,'秋播留种','seeds',{seed:5,spore:2});
-  event(121,145,false,'南田垄','pack',{herb:3},{med:3,ammo:8});
+  box(192,99,'堤岸钓具','creel',{wire:5,med:1});box(52,65,'秋播留种','seeds',{seed:5,spore:2});
+  event(121,145,false,'南田垄','pack',{herb:3},{med:1,ammo:8});
   event(47,128,false,'集市','case',{turnip:4},{wireSeed:3,herb:2});
-  event(164,121,false,'灌溉所','aid',{med:2},{iron:5,wire:3});
+  event(164,121,false,'灌溉所','aid',{med:1},{iron:5,wire:3});
   event(30,83,true,'西渠','gear',{wire:4},{core:2,shell:8});
   event(186,74,true,'东渠','work',{iron:4},{magicCrystal:2,core:1});
   event(127,98,true,'风车台','safe',{watch:1},{castingCore:2,wireSeed:2});
@@ -375,16 +375,16 @@ function whitebay(plan){
   place(170,126,'潮汐鱼市');place(165,66,'避风所');place(103,53,'北环海堤');
   place(53,107,'修船铺');place(62,142,'盐仓码头');place(179,107,'东岸发电房');
   house(136,154,'补网婆婆家','nets','creel',{wire:5,herb:2},'salt','nets');
-  house(158,154,'船工饭铺','cafe','pantry',{turnip:6,med:2},'ivy','barrel');
+  house(158,154,'船工饭铺','cafe','pantry',{turnip:6,med:1},'ivy','barrel');
   house(179,116,'鱼市冰库','shop','gear',{wire:3,iron:5},'salt','barrel');
   house(182,133,'旧鱼行','shop','safe',{watch:1,lacquer:3},'ruin','fallenBench');
-  house(152,127,'海堤药局','clinic','meds',{med:4,herb:4},'storm','fallenCart');
+  house(152,127,'海堤药局','clinic','meds',{med:1,herb:4},'storm','fallenCart');
   house(152,69,'岸防所','barracks','gear',{ammo:14,shell:6},'boards','barracks');
-  house(171,61,'海难避风所','lodge','closet',{med:3,wire:4},'storm','cot');
+  house(171,61,'海难避风所','lodge','closet',{med:1,wire:4},'storm','cot');
   house(186,51,'气象联络点','books','files',{core:1,scrap:4},'salt','charts');
   house(107,43,'潮汐学堂','books','files',{watch:1,herb:4},'ivy','fallenShelf');
   house(43,84,'灯塔守望室','lodge','files',{iron:3,wire:4},'boards','desk');
-  house(62,87,'水手宿舍','lodge','closet',{ammo:10,med:2},'ruin','bags');
+  house(62,87,'水手宿舍','lodge','closet',{ammo:10,med:1},'ruin','bags');
   house(46,105,'船底修理铺','engine','work',{ironOre:8,iron:3},'storm','engine');
   house(61,106,'帆具行','nets','creel',{wire:5,wood:8},'salt','nets');
   house(57,145,'晒盐人家','lodge','pantry',{turnip:4,lacquer:4},'ivy','barrel');
@@ -392,8 +392,8 @@ function whitebay(plan){
   radio(54,57,'修复灯塔','灯塔打出了回港信号。西岸可以登船，封潮盐仓也能进了。东北避风所的窗口有人回灯。',{grant:'beacon',needs:['power'],hint:'先到修船铺或发电房供电',brief:'灯已亮，去东北避风所',alarm:[[49,61],[60,52]]});
   radio(51,112,'接通备用电缆','西岸备用线已接通。沿岸往北上坡，到灯塔底座检修。',{grant:'power',brief:'已供电，去西北岬灯塔'});
   radio(179,107,'启动发电机','东岸发电机已向西北岬供电。灯塔还得上山修。',{grant:'power',brief:'已供电，去西北岬灯塔',alarm:[[183,110],[172,106]]});
-  villager(146,151,'weaver','织网人 · 阿婶','白鸥号上的阿屿？我才给他送过汤。\n人在东北边的避风所。门就开这么一条缝，我只好把碗搁在门槛上。\n他说西北岬的灯一亮他就出来。那盏灯，你会修吗？','带上这卷线。西岸修船铺、东岸发电房，挑个顺路的给灯塔送上电就成。',{med:2,wire:2});
-  villager(165,66,'sailor','白鸥号水手 · 阿屿','三短一长，回港。是你把灯修好的？\n那晚风往岸上吹，我们收了帆，海流还是拖着白鸥号往外海跑。\n我往水里扔了只空桶。船都过了防波堤了，桶还在那根红浮标旁边打转。\n你要回去，灯塔底下有渡船。碰上阿婶，跟她说碗搁门口了。','这块表是从船上带下来的。你拿着吧，还有些零件和药。',{watch:1,core:2,med:3},{needs:['beacon'],hint:'点亮灯塔后再来找水手'});
+  villager(146,151,'weaver','织网人 · 阿婶','白鸥号上的阿屿？我才给他送过汤。\n人在东北边的避风所。门就开这么一条缝，我只好把碗搁在门槛上。\n他说西北岬的灯一亮他就出来。那盏灯，你会修吗？','带上这卷线。西岸修船铺、东岸发电房，挑个顺路的给灯塔送上电就成。',{med:1,wire:2});
+  villager(165,66,'sailor','白鸥号水手 · 阿屿','三短一长，回港。是你把灯修好的？\n那晚风往岸上吹，我们收了帆，海流还是拖着白鸥号往外海跑。\n我往水里扔了只空桶。船都过了防波堤了，桶还在那根红浮标旁边打转。\n你要回去，灯塔底下有渡船。碰上阿婶，跟她说碗搁门口了。','这块表是从船上带下来的。你拿着吧，还有些零件和药。',{watch:1,core:2,med:1},{needs:['beacon'],hint:'点亮灯塔后再来找水手'});
   cache(69,136,'封潮盐仓',{needs:['beacon'],hint:'点亮灯塔恢复盐仓门禁'},'白鸥号救生柜',{trident:1,core:3,wire:6},'reefcrab',['netRack','lobsterPot']);
   radio(111,56,'海堤留声筒','“白鸥号，报一下航向。”\n“报……一……下……航……向。”\n“把监听关了。怎么又是我自己的声音？”');
   put('sign',151,165,{name:'晒网滩',text:'往北上石阶　潮汐鱼市\n鱼市以北　发电房、拱桥\n去修船铺请过桥往西。'});
@@ -403,15 +403,15 @@ function whitebay(plan){
   for(const [x,z] of [[145,166],[143,149],[144,149],[151,150],[162,129],[173,124],[174,124],[181,122],[191,130],[41,92],[36,118],[37,118],[66,145]])prop('lobsterPot',x,z);
   m.reserve(55,59,57,62);prop('netRack',52,56);prop('netRack',146,172);prop('lobsterPot',145,171);
   box(151,171,'赶海鱼篓','creel',{herb:3,med:1});box(134,142,'船主防水袋','pack',{wire:4,ammo:7});
-  box(191,119,'退冰车','trolley',{iron:4,scrap:6});box(145,88,'海堤救生包','aid',{med:3});
+  box(191,119,'退冰车','trolley',{iron:4,scrap:6});box(145,88,'海堤救生包','aid',{med:1});
   box(168,39,'桅顶工具箱','gear',{iron:4,core:1});box(93,49,'遗失的书袋','schoolbag',{watch:1,herb:2});
-  box(59,60,'灯油储柜','fuel',{wire:4,iron:3});box(49,92,'值班水手背包','pack',{med:2,stoneArrow:12});
+  box(59,60,'灯油储柜','fuel',{wire:4,iron:3});box(49,92,'值班水手背包','pack',{med:1,stoneArrow:12});
   box(38,109,'退役船机','work',{ironOre:7,iron:3});box(70,148,'盐工行囊','pack',{lacquer:3,herb:4});
-  event(161,144,false,'晒网滩','creel',{wire:3},{med:3,ammo:9});
-  event(120,50,false,'北环海堤','aid',{herb:3},{med:3,spore:2});
+  event(161,144,false,'晒网滩','creel',{wire:3},{med:1,ammo:9});
+  event(120,50,false,'北环海堤','aid',{herb:3},{med:1,spore:2});
   event(37,91,false,'西村','pack',{wood:6},{iron:4,wire:4});
   event(171,113,true,'鱼市','gear',{iron:3},{core:2,shell:7});
-  event(176,69,true,'避风所','case',{med:2},{magicCrystal:2,watch:1});
+  event(176,69,true,'避风所','case',{med:1},{magicCrystal:2,watch:1});
   event(58,48,true,'灯塔顶坪','safe',{wire:4},{castingCore:2,iron:5});
   pack('tern',[143,159],[163,148],[159,120],[170,129],[148,104],[137,98],[114,98],[83,98],[43,97],[30,82],[65,113],[61,137],[93,54],[129,53],[167,71],[177,39]);
   pack('reefcrab',[158,145],[181,123],[164,114],[150,91],[125,98],[62,100],[43,75],[66,141],[158,51],[175,68]);

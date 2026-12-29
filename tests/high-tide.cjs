@@ -83,7 +83,8 @@ test('waves approach on passable outdoor tiles from four sides, persist and leav
   assert.equal(g.run.c.enemies.length,0);
   jump(g,start);ticks(g,2.1);
   const c=g.run.c;
-  assert.equal(c.enemies.length,4);
+  assert.equal(c.enemies.length,5);
+  assert.equal(c.tideEvent.next,c.enemies[0].arrival+22);
   assert.deepEqual(new Set(c.enemies.map(e=>e.kind)),new Set(['tideRay','tideBell','tideMaw']));
   const sides=new Set();
   for(const e of c.enemies){
@@ -95,7 +96,7 @@ test('waves approach on passable outdoor tiles from four sides, persist and leav
   assert(g.save());
   const loaded=Game.create(undefined,{resume:true}),saved=loaded.run.c;
   assert.deepEqual(saved.tideEvent,c.tideEvent);
-  ticks(loaded,.8);assert.equal(saved.enemies.length,4);
+  ticks(loaded,.8);assert.equal(saved.enemies.length,5);
   assert(saved.enemies.every(e=>World.dist(e,loaded.p)<6));
   const bell=saved.enemies.find(e=>e.kind==='tideBell');
   Object.assign(bell,{hp:1,poisonTicks:1,poisonNext:.01});
@@ -122,12 +123,29 @@ test('doors and the underground floor are safe from new waves, skipped waves do 
   assert.equal(g.run.c.enemies.length,0);
   beach(g);ticks(g,2.5);
   const wave=g.run.c.enemies;
-  assert.equal(wave.length,4);
+  assert.equal(wave.length,5);
   g.changeFloor(true);ticks(g,.1);
   assert(!g.run.c.tideEvent&&!g.run.c.enemies.some(e=>e.fromTide));
   jump(g,start+World.weather(at(start),snow).tideLeft*2+1);
   g.changeFloor(false);ticks(g,.1);
   assert(!g.run.c.tideEvent&&!g.run.c.enemies.some(e=>e.fromTide))
+});
+
+test('a sheltered partner draws no extra attackers and the next wave tops up to seven when both are outside',()=>{
+  const g=island();g.start(snow);beach(g);
+  const {c}=g.run,sky=World.weather(at(onset(snow)),snow);
+  const room=g.w.objects.find(o=>o.kind==='station');
+  const partner={x:room.x,z:room.z,y:room.y,hp:100};
+  const wave=()=>Combat.tideWave(c,g.w,sky,[g.p,partner],[]);
+  wave();c.clock=2;wave();
+  assert.equal(c.enemies.length,5);
+  assert(c.enemies.every(e=>e.pursuit===0));
+  Object.assign(partner,{x:71,z:167,y:g.p.y});
+  c.clock=24;wave();
+  assert.equal(c.enemies.length,7);
+  assert.equal(c.enemies.filter(e=>e.arrival===24).length,2);
+  c.clock=46;wave();assert.equal(c.enemies.length,7);
+  assert.equal(c.tideEvent.wave,2)
 });
 
 test('both clients get local calls, share one set of attackers and see them recede together',()=>{
@@ -144,31 +162,41 @@ test('both clients get local calls, share one set of attackers and see them rece
     assert.equal(c.who,who);assert.equal(c.topic,'tide')
   }
   jump(h,start);ticks(h,2.4);sync();
-  const pack=g=>JSON.stringify(g.run.c.enemies.map(e=>[e.id,e.kind,e.x,e.z]));
-  assert(h.run.c.enemies.length>=4&&h.run.c.enemies.length<=7);
+  const pack=g=>JSON.stringify(g.run.c.enemies.map(e=>[e.id,e.kind,e.x,e.z,e.pursuit]));
+  const {c}=h.run;
+  assert.equal(c.enemies.length,7);
+  assert.equal(c.enemies.filter(e=>e.pursuit===0).length,4);
   assert.equal(pack(h),pack(v));
   const before=pack(v);
-  ticks(v,5);assert.equal(pack(v),before);
+  ticks(v,22.5);assert.equal(pack(v),before);
+  // Clear the first wave, then let the host advance past its saved deadline.
+  c.enemies=[];c.clock=c.tideEvent.next;
+  ticks(h,.05);sync();
+  assert.equal(c.enemies.length,7);
+  assert.equal(c.enemies.filter(e=>e.pursuit===1).length,4);
+  assert.notEqual(pack(h),before);assert.equal(pack(h),pack(v));
   jump(h,start+World.weather(at(start),snow).tideLeft*2);
   ticks(h,.1);sync();assert.equal(pack(h),'[]');assert.equal(pack(v),'[]');
   assert.equal(h.own.phone.calls.length,1);assert.equal(v.own.phone.calls.length,1)
 });
 
-test('the tide repeats in bounded waves, then aborts attacks before the last silhouettes fade',()=>{
+test('the tide replenishes every 22 seconds up to five, then aborts attacks before the last silhouettes fade',()=>{
   const g=island(),start=onset(snow);
   g.start(snow);beach(g);
   const {c,allies}=g.run,sky=World.weather(at(start+10),snow);
   const wave=()=>Combat.tideWave(c,g.w,sky,[g.p],allies);
-  wave();c.clock=2;wave();
-  assert.equal(c.enemies.length,4);
-  c.clock=27.9;wave();
-  assert.equal(c.enemies.length,4);
-  c.clock=28.1;wave();
+  wave();c.clock=1.99;wave();assert.equal(c.enemies.length,0);
+  c.clock=2;wave();assert.equal(c.enemies.length,5);
+  const survivor=c.enemies[0];c.enemies=[survivor];
+  c.clock=23.99;wave();assert.deepEqual(c.enemies,[survivor]);
+  c.clock=24;wave();assert.equal(c.enemies.length,5);
+  assert.equal(c.enemies.filter(e=>e.arrival===24).length,4);
+  assert.equal(c.tideEvent.next,46);
+  c.clock=46;wave();assert.equal(c.enemies.length,5);
+  assert.equal(c.tideEvent.wave,2);
+  c.enemies.length=0;c.clock=49.99;wave();assert.equal(c.enemies.length,0);
+  c.clock=50;wave();
   assert.equal(c.enemies.length,5);
-  c.clock=55;wave();
-  assert.equal(c.enemies.length,5);
-  c.enemies.length=0;c.clock+=5;wave();
-  assert.equal(c.enemies.length,4);
   assert.equal(c.tideEvent.wave,3);
   for(const e of c.enemies)e.charge={skill:'dart',total:1,left:.01};
   jump(g,start+World.weather(at(start),snow).tideLeft*2-2);
@@ -202,7 +230,7 @@ test('only stage two mixes the inland brood into repeat waves, with at most one 
     const wave=()=>Combat.tideWave(c,g.w,sky,[g.p],[]);
     wave();
     for(let i=0;i<10;i++){
-      c.clock+=27;wave();
+      c.clock=c.tideEvent.next;wave();
       for(const e of c.enemies)seen.add(e.kind);
       assert(c.enemies.length<=5);
       const giants=c.enemies.filter(e=>e.kind==='tideGiant');

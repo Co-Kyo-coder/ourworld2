@@ -218,6 +218,10 @@
     c.enemies=c.enemies.filter(e=>!e.fromTide||party.some(a=>dist(a,e)<22));
     const active=c.enemies.filter(e=>e.fromTide);
     const remaining=(players.length===2?7:5)-active.length;
+    // Alternate who gets the fourth pursuer when both players are exposed.
+    // The pair still shares a single cap, including survivors of earlier waves.
+    if(outdoors.length===2&&event.wave%2)outdoors.reverse();
+    const perPlayer=outdoors.length===2?4:5;
     // Stagger the heavy arrival across waves. Co-op gets the same one
     // giant limit, even if the players are standing on opposite beaches.
     const pool=c.stage>=2?tideKinds:coastalTide;
@@ -225,7 +229,7 @@
     let cursor=c.stage>=2?(event.wave*5)%pool.length:event.wave%pool.length;
     let count=0;
     for(const p of outdoors){
-      const limit=min(remaining,count+(outdoors.length===2?3:4));
+      const limit=min(remaining,count+perPlayer);
       if(count>=limit)break;
       const rotation=(event.wave*2.4+.3)+players.indexOf(p)*PI/4;
       for(const t of tideApproaches(w,p,party,rotation)){
@@ -240,7 +244,7 @@
       }
     }
     if(count)event.wave++;
-    event.next=c.clock+(count?26:4)
+    event.next=c.clock+(count?22:4)
   }
 
   // Test the actual body width so a follower cannot slide through diagonal gaps.
@@ -678,7 +682,7 @@
         if(actor.kind==='goldLord')effect(c,'goldBloom',actor,.93,{radius:2.8,skill:'fall'});
         else effect(c,actor.kind==='warden'?'blast':'iceBurst', actor, .75, {radius:2.8});
       }
-      const loot = boss ? { core: 3, castingCore: 2, magicCrystal: 2, med: 2 }
+      const loot = boss ? { core: 3, castingCore: 2, magicCrystal: 2, med: 1 }
         : actor.kind==='goldGuardian'?{pelt:2,fang:2}
         : actor.kind==='goldDigger'?{iron:2,knife:3}
         : actor.kind==='goldRider'?{iron:3,core:1,bearing:1}
@@ -702,7 +706,7 @@
       if(pos.kind==='tideBloom')shot.spore=true
     }
     c.shots.push(shot);
-    if(pos.kind!=='goldLord')effect(c, 'flash', { x: pos.x + dx * .78, z: pos.z + dz * .78 }, .12, { dx,dz,kind,hostile: kind === 'zap' });
+    if(pos.kind!=='goldLord'&&kind!=='sentinel')effect(c, 'flash', { x: pos.x + dx * .78, z: pos.z + dz * .78 }, .12, { dx,dz,kind,hostile: kind === 'zap' });
     return shot
   }
   function impact(c,env,s,victim){
@@ -924,6 +928,7 @@
       // One active summon per caster. No player references in replicated state.
       c.summons=c.summons.filter(a=>a.slot!==slot);
       const summon={x:p.x,z:p.z,slot,kind:k,life:spell.life,cooldown:0,damage:power(spell.damage)};
+      if(k==='sentinel')summon.y=p.y;
       if(k==='slime'){
         for(const offset of [.75,-.75]){
           const side={x:p.x-offset*dz,z:p.z+offset*dx};
@@ -2280,7 +2285,8 @@
     for(const f of c.fx)if(arrowFlash(f))stamp(f)
   }
   function trajectory(s,project){
-    const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64);
+    // The bolt leaves the floating crystal, then levels out at hit height.
+    const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64+(s.kind==='sentinel'?1.34*max(0,1-(s.travel-n)/2):0));
     const [x,y]=pos(0),from=pos(min(s.travel,.58)),tail=pos(min(s.travel,1.35));
     const [dx,dy]=unit(x-from[0],y-from[1]);
     return {x,y,from,tail,dx,dy}
@@ -2808,8 +2814,8 @@
     }
     ctx.globalAlpha = 1;
     for(const a of c.summons){
-      if(!illuminate(a))continue;
-      const tower=a.kind==='sentinel',color=magic[a.kind].color;
+      if(a.kind==='sentinel'||!illuminate(a))continue;
+      const color=magic[a.kind].color;
       if(a.kind==='slime'){
         const hop=abs(sin(time*(a.moving?7:4))),[x,y]=project(a.x,a.z,.1+hop*(a.moving ? .38 : .12));
         const height=round(9+hop*3),width=round(8-hop);
@@ -2822,12 +2828,7 @@
         dot(x-3,y-height+2,'#f2ffd2',3);dot(x,y-3,'#328950',2);
         continue
       }
-      const [x,y]=project(a.x,a.z,tower?1.35:1.2+.17*sin(time*6));
-      if(tower){
-        const foot=project(a.x,a.z,.12);
-        line(foot,[x,y],OUT,9);line(foot,[x,y],color,3);
-        for(let j=0;j<3;j++)dot(x,foot[1]-j*6,'#865734',11-j*2)
-      }
+      const [x,y]=project(a.x,a.z,1.2+.17*sin(time*6));
       dot(x,y,OUT,11);dot(x,y,color,9);dot(x,y,'#fffdf5',5);
       flare(x,y,time*2,10,color);
       for(const side of [-1,1])dot(x+side*8,y+sin(time*8)*3,color,3)
@@ -2839,7 +2840,15 @@
       }
       if (!illuminate(s)) continue;
       const {x,y,from,tail,dx,dy}=trajectory(s,project);
-      if(magic[s.kind]){
+      if(s.kind==='sentinel'){
+        const kink=min(3,s.travel*5);
+        const bend=[(tail[0]+from[0])*.5-dy*kink,(tail[1]+from[1])*.5+dx*kink];
+        for(const size of [4,1]){
+          const ink=size===4?'#ffac39ac':'#fffbd1';
+          line(tail,bend,ink,size);line(bend,from,ink,size);line(from,[x,y],ink,size)
+        }
+        dot(x,y,magic.sentinel.color,6);dot(x,y,'#fffdf3',4)
+      }else if(magic[s.kind]){
         const color=magic[s.kind].color;
         line(tail,from,color+'77',3);line(from,[x,y],color,4);
         dot(x,y,color,8);dot(x,y,'#fffdf3',4);flare(x,y,time*7,8,color)

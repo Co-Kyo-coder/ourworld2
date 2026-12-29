@@ -190,14 +190,16 @@ window.KitchenFood=(()=>{
     ginger:[[-168,-82,-176,84,-124,15,.42],[-127,-112,-141,127,-111,68,-.31]],
     garlic:[[-145,66,79,140,-68,-26,.64],[-112,100,129,152,-40,20,-.3]],
     clove:[[144,-71,-28,-68,24,31,.55],[113,-108,23,-111,18,-48,-.93]],
-    starAnise:[[150,72,42,9,105,37,.27]]
+    starAnise:[[150,72,42,9,105,37,.27]],
+    salt:[[-72,-28,-126,14,-92,47,.62],[28,44,95,-59,51,55,-.38],
+      [91,-18,-50,164,-14,-85,.35],[-37,97,-134,-123,104,-6,.19]]
   };
   function seasoning(keys,pot,oven){
     const list=[];
     for(const key of keys){
       for(const [u,v,a,b,s,t,angle] of sprinkles[key]||[]){
         const x=pot?a:oven?s:u,z=pot?b:oven?t:v;
-        const r=key==='starAnise'?.046:key==='scallion'?.017:.029;
+        const r=key==='starAnise'?.046:key==='scallion'||key==='salt'?.017:.029;
         list.push({key,x:x*.001,z:z*.001,y:-Infinity,r,angle})
       }
     }
@@ -225,7 +227,8 @@ window.KitchenFood=(()=>{
     const worked=amount=>lerp(Kitchen.effort(tool,amount),1,settle);
     const pulse=!done&&n&&tr<1?sin(PI*tr):0;
     const dumplingDish=!pot&&!tool&&Object.hasOwn(ItemModels.dumplingParts,inputs[0]);
-    const bowl=!pot&&!tool&&(dumplingDish||has('noodles')||has('tomatoNoodles')||has('tomatoPorkNoodles')||
+    const tofuDish=!pot&&!tool&&(has('tomatoTofu')||has('cabbageTofu')||has('porkTofu')||has('prawnTofu'));
+    const bowl=!pot&&!tool&&(dumplingDish||tofuDish||has('noodles')||has('tomatoNoodles')||has('tomatoPorkNoodles')||
       has('wideNoodles')||has('fineNoodles')||has('cabbageNoodles')||has('cabbagePorkNoodles'));
     const strips=inputs.find(k=>k==='cutNoodles'||k==='wideStrips'||k==='fineStrips');
     // Most browning happens just before the food is ready. Hold the
@@ -247,9 +250,9 @@ window.KitchenFood=(()=>{
       // the spreading jam and the second bread layer of a sandwich.
       if(spices&&!pot&&!f)for(const p of spices){
         if(Math.abs(p.x-x)<=w/2&&Math.abs(p.z-z)<=d/2)p.y=max(p.y,y+h);
-        else if(oven&&seafood&&!Number.isFinite(p.y)){
-          // A seasoning aimed at the hole in a squid ring should land
-          // on the nearest rim rather than disappear through the shelf.
+        else if(oven&&(seafood||has('tofuMince'))&&!Number.isFinite(p.y)){
+          // A seasoning aimed between patties or inside a squid ring
+          // lands on the nearest rim instead of falling through the rack.
           const u=max(x-w/2,min(x+w/2,p.x)),v=max(z-d/2,min(z+d/2,p.z));
           const distance=(u-p.x)**2+(v-p.z)**2;
           if(!p.edge||distance<p.edge.distance||distance===p.edge.distance&&y+h>p.edge.y)
@@ -281,7 +284,13 @@ window.KitchenFood=(()=>{
         }
       }
       const box=orient(angle);
-      if(key==='scallion'){
+      if(key==='salt'){
+        // Blue shadow edges keep the coarse crystals visible on pale dough.
+        box(-5,0,0,16,10,14,'#96b9cd');
+        box(-5,10,0,14,5,13,'#f9ffff');
+        box(10,0,10,10,9,10,'#ddf6ff');
+        box(11,0,-12,8,7,8,white)
+      }else if(key==='scallion'){
         // Leave a hole through the chopped green onion rings.
         for(const side of [-1,1]){
           box(11*side,0,0,8,12,18,'#318042');
@@ -423,7 +432,7 @@ window.KitchenFood=(()=>{
       const original=[];
       source((...box)=>original.push(box));
       for(const {a,b,mid,fan,lay,left,right} of pieces(key)){
-        const angle=-fan*min(apple?1.54:tomato?1.12:pork?1.27:.94,.19/(b-a)),c=cos(angle),s=sin(angle);
+        const angle=key==='tofu'?0:-fan*min(apple?1.54:tomato?1.12:pork?1.27:.94,.19/(b-a)),c=cos(angle),s=sin(angle);
         const boxes=[];
         let bottom=Infinity;
         for(const [x,y,z,w,h,d,color] of original){
@@ -436,7 +445,14 @@ window.KitchenFood=(()=>{
         // When the fan opens, the curved end caps settle onto the board.
         const turn=!lay&&!lift?undefined:([x,y,z])=>[mid+(apple?.204:tomato?.17:.103)*fan+c*(x-mid)-s*y,
           lift-bottom*lay+c*y+s*(x-mid),z+.056*fan*fan];
-        for(const box of boxes)B(...box,turn);
+        if(key==='tofu'&&lay){
+          // On release, separate the two rows without changing any of
+          // the player's actual knife positions along the slab.
+          for(const [x,y,z,w,h,d,c] of boxes)for(const side of [-1,1]){
+            const near=max(0,z*side-d/2),far=z*side+d/2;
+            B(x,y,side*((near+far)/2+.014*lay),w,h,far-near,c,turn)
+          }
+        }else for(const box of boxes)B(...box,turn);
         for(const side of [-1,1]){
           const gap=side<0?left:right,x=side<0?a:b;
           // A hairline cut has no room for individual seeds or marbling.
@@ -1142,6 +1158,14 @@ window.KitchenFood=(()=>{
         return wrapFilledDough(minces,large)
       }
       if(has('doughPortions'))return rollPortion();
+      if(has('tofu')){
+        if(tool==='cut'&&batch.cuts?.length)
+          return sliceMesh('tofu',box=>place('tofu',0,0,0,.5808,.149,.308,box));
+        return place('tofu',0,drop('tofu'),0,.5808,.149,.308)
+      }
+      if(has('tofuCubes'))return place('tofuCubes',0,drop('tofuCubes'),0,.47,.136,.325);
+      if(has('soyMilk'))return place('soyMilk',0,drop('soyMilk'),0,.406,.19,.406);
+      if(has('soybean')||has('roastedSoybeans')||has('soyMeal'))return place(inputs[0],0,drop(inputs[0]),0,.46,.128,.35);
       if(has('cabbage')){
         if(tool==='cut'&&batch.cuts?.length)
           return sliceMesh('cabbage',box=>place('cabbage',0,0,0,.5808,.228,.329,box));
@@ -1229,8 +1253,28 @@ window.KitchenFood=(()=>{
         place(topping,-.027,lift+height*(1-.28*cooked)+drop(topping)*.48,0,
           .139+.024*cooked,.064*(1-cooked),.112)
     }
+    function patties(){
+      // Until the egg sets, show the two heaps of mince and the yolk
+      // separately. The patties firm up first and brown on the hot rack.
+      const set=smooth(heat/37),loose=1-set;
+      if(loose){
+        const size=.21-.042*set;
+        for(const key of ['tofuMince','porkMince'])if(has(key))
+          place(key,key==='tofuMince'?-.124:.124,drop(key)*.48,.059,size,.116*loose,size*.84);
+        if(has('egg')){
+          const y=drop('egg')*.48;
+          band(0,y,-.091,size,.019*loose,size*.71,white);
+          yolk(0,y+.019*loose,-.091,loose)
+        }
+      }
+      if(set)place('tofuPatties',0,0,0,.459,.098,.359,
+        (x,y,z,w,h,d,c)=>B(x,y*set,z,w,h*set,d,toast(blend(y>.064?cream:'#de9d82',c,cooked))))
+    }
     function baking(){
       const id=inputs[0],height=drop(id)*.48;
+      if(id==='soybean'||id==='roastedSoybeans')
+        return morph(rig(id),rig('roastedSoybeans'),id==='soybean'&&!done?cooked:1,height,.469,.12,.349);
+      if(has('tofuMince')||has('porkMince')||has('egg'))return patties();
       if(seafood)return roastSeafood();
       if(Cooking.isRawBun(id)){
         const width=.338+.035*cooked,output=Kitchen.match('oven',inputs).output;
@@ -1241,8 +1285,9 @@ window.KitchenFood=(()=>{
         return morph(rig(id),rig('miniBread'),cooked,height,width,.128+.106*cooked,width)
       }
       if(id==='cheese'||id==='butter')return place(id,0,height,0,.139,.064,.112);
-      if(id==='dryBread'||id==='bread'||id==='breadSlices'){
-        if(id==='dryBread'||done)return dryBread(height);
+      if(id==='dryBread'||done&&frame.output==='dryBread')return dryBread(height);
+      if(id==='bread'||id==='breadSlices'){
+        if(done)return dryBread(height);
         // Drying is the one operation that needs to pass the usual
         // serving window. Both cuts get a dark crust only once dry.
         const drying=.36*smooth(heat/72)+.2*smooth((heat-70)/20)+(heat>90?.44:0);
@@ -1406,7 +1451,14 @@ window.KitchenFood=(()=>{
       const oiled=has('cookingOil'),rings=coated==='breadedSquid';
       const oil=blend('#ffdb68','#d27a1f',cooked),y=-.045+drop('cookingOil')*.34;
       if(oiled)liquid(y,oil);
-      if(coated){
+      if(has('tofuCubes')){
+        const base=y-.018+drop('tofuCubes');
+        morph(rig('tofuCubes'),rig('friedTofu'),cooked,base,.376-.021*cooked,.078+.012*cooked,.261,
+          (x,b,z,w,h,d,c)=>{
+            B(x,b,z,w,h,d,c);
+            floatSpices(x,z,min(w,d)*.51,b+h)
+          })
+      }else if(coated){
         const base=(oiled?y-.014:-.232)+drop(coated);
         const width=rings?(oiled?.36-.017*cooked:.301):(oiled?.38-.022*cooked:.334);
         const depth=rings?width:oiled?.297-.02*cooked:.254;
@@ -1443,7 +1495,7 @@ window.KitchenFood=(()=>{
         const i=slices.length,a=current(10+i),x=u*cos(a)-v*sin(a),z=u*sin(a)+v*cos(a);
         const t=a+heading+.09*cooked*sin(heat*.16+i),c=cos(t),s=sin(t);
         const r=max(width,depth)*.41,base=y-.068*h+.002*sin(heat*.08+i)-.059*dip(x,z,r);
-        const soft=.62*smooth((heat-i*1.3)/65)+.38*cooked,lift=drop(key);
+        const soft=bowl?1:.62*smooth((heat-i*1.3)/65)+.38*cooked,lift=drop(key);
         const turn=([j,b,k])=>[x+c*j-s*k,base+lift+b,z+s*j+c*k];
         for(const [j,b,k,w,l,d,color,material] of rig(id)){
           const px=j*width,pz=k*depth,py=b*h;
@@ -1459,7 +1511,7 @@ window.KitchenFood=(()=>{
         }
         slices.push([x,z,r])
       }
-      if(has('prawn')){
+      if(has('prawn')||has('prawnTofu')){
         const pair=has('squidRings');
         piece('prawn','prawn',pair?-.081:0,-.092,-.21,.247,.053,.123);
         piece('prawn','prawn',pair?.084:0,.088,PI-.23,.24,.053,.125)
@@ -1601,6 +1653,75 @@ window.KitchenFood=(()=>{
         }
       }
     }
+    function curdle(){
+      const solid=done||has('tofu'),milk=has('soyMilk')||solid;
+      const set=solid?1:has('salt')&&milk?smooth((heat-18)/57):0;
+      const y=milk?-.038+.32*drop('soyMilk'):-.232;
+      const tint=toast(blend('#fff4cc','#d9bb6d',cooked));
+      if(milk)liquid(y,tint);
+      // The recipe's salt dissolves into the milk. Flecks of curd
+      // collect towards the centre as the whey turns golden.
+      const salt=has('salt')&&!solid?1-smooth(heat/40):0;
+      const size=(.015+.052*sin(set*PI))*(1-set);
+      for(let i=0;i<24&&set<1;i++){
+        const a=i*2.4+current(i),r=.042+.008*i,x=r*cos(a),z=r*sin(a);
+        if(salt){
+          const s=(.016+.004*(i%3))*salt;
+          B(x,y+.002+drop('salt'),z,s,s*.75,s,i%3?'#f6ffff':'#9bbcd2')
+        }
+        if(milk)B(x*(1-set),y,z*(1-set),size,size*.61,size*.83,white)
+      }
+      if(set){
+        const h=.112*set;
+        place('tofu',0,y-.032*set+drop('tofu'),0,.372*set,h,.25*set,
+          (x,b,z,w,h,d,c)=>B(x,b,z,w,h,d,toast(c)))
+      }
+      if(milk)simmer(y,tint)
+    }
+    function tofuStew(){
+      const tomato=has('tomatoSlices')||has('tomatoTofu'),cabbage=has('cabbageSlices')||has('cabbageTofu');
+      const pork=has('porkMince')||has('porkTofu'),prawn=has('prawn')||has('prawnTofu'),egg=has('egg')||has('prawnTofu');
+      const sauce=tomato?'#df512b':cabbage?'#c8ce77':pork?'#ac4e22':egg?'#ffc964':'#dab178';
+      const y=bowl?.143:-.038,tint=toast(blend(egg?'#fff3cc':'#e4dcaf',sauce,cooked));
+      if(bowl)servingBowl();
+      liquid(y,tint);
+      if(tomato)tomatoesInPot(y,tint);
+      if(cabbage)cabbageInPot(y);
+      if(prawn)poach(y);
+      if(egg){
+        // The yolk breaks up into ribbons between the prawns.
+        const t=bowl?1:smooth(heat/53);
+        yolk(0,y+.007+drop('egg'),0,1-t);
+        for(let i=0;i<11;i++)
+          streak(y+.003,.04+.019*i,i*2.4+current(i),.54+t,.018*t,i%2?gold:flour)
+      }
+      if(pork){
+        const meat=toast(blend('#d86468','#8f391c',cooked)),fat=toast(blend('#ffafa2','#cd7736',cooked));
+        for(let i=0;i<21;i++){
+          const a=i*2.4+current(i),r=.044+.009*i,x=cos(a)*r,z=sin(a)*r;
+          const b=y+drop('porkMince')-.03*dip(x,z,.02);
+          B(x,b,z,.036,.021,.039,meat);
+          B(x+.01,b+.019,z-.009,.03,.013,.026,fat);
+          floatSpices(x,z,.02,b+.032)
+        }
+      }
+      if(bowl||has('tofuCubes')){
+        const cube=rig('tofuCubes',ItemModels.tofuCubeParts[0]);
+        const lift=drop('tofuCubes');
+        const spots=prawn?[[-.18,-.05],[.16,.088],[.05,-.192],[-.03,.19],[.179,-.078],[-.16,.11]]:
+          [[-.167,.123],[-.056,-.062],[.026,-.185],[.077,.016],[.055,.149],[.197,-.042]];
+        for(const [i,[u,v]] of spots.entries()){
+          const a=current(i),x=u*cos(a)-v*sin(a),z=u*sin(a)+v*cos(a);
+          const yaw=a+i*1.74,c=cos(yaw),s=sin(yaw);
+          const base=y-.019+.006*sin(heat*.09+i)-.056*dip(x,z,.046);
+          const turn=([j,b,k])=>[x+c*j-s*k,base+b+lift,z+s*j+c*k];
+          for(const [j,b,k,w,h,d,color] of cube)
+            B(j*.084,b*.081,k*.084,w*.084,h*.081,d*.084,toast(blend(color,tint,cooked*(.42-.32*b))),turn);
+          floatSpices(x,z,.049,base+.081)
+        }
+      }
+      simmer(y,tint)
+    }
     function potMix(){
       const blue=has('blueberry')||has('blueberryMash'),fruit=blue||has('strawberry')||has('strawberryMash');
       const apple=has('appleSlices')||has('appleMash');
@@ -1663,9 +1784,11 @@ window.KitchenFood=(()=>{
       simmer(y,tint)
     }
 
-    if(bowl)return dumplingDish?boilDumplings():noodles();
+    if(bowl)return dumplingDish?boilDumplings():tofuDish?tofuStew():noodles();
     if(pot){
       if(coated||has('cookingOil'))fry();
+      else if(has('soyMilk')||has('salt')||has('tofu'))curdle();
+      else if(has('tofuCubes')||has('porkMince')||has('prawn')&&has('egg'))tofuStew();
       else if(rawDumpling)boilDumplings();
       else if(seafood||strips||has('porkSlices')||has('cabbageSlices')||has('tomatoSlices')&&inputs.length===1)noodles();
       else potMix()
@@ -1678,6 +1801,7 @@ window.KitchenFood=(()=>{
     else if(has('porkSandwich')||has('codBurger'))return place(inputs[0],0,drop(inputs[0]),0,.477,.229,.352);
     else if(!tool&&inputs.length===1&&Cooking.ids.includes(inputs[0])&&inputs[0]!=='bread'){
       const k=inputs[0],jar=k.endsWith('Jam');
+      if(k==='friedTofu'||k==='tofuPatties')return place(k,0,drop(k),0,.49,.134,.365);
       if(k==='friedSquid'||k==='grilledSquid')
         return place(k,0,drop(k),0,.484,k==='friedSquid'?.101:.082,.446);
       return place(k,0,drop(k),0,jar?.277:.535,jar?.33:.226,jar?.285:.387)

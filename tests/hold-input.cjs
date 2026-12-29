@@ -43,7 +43,7 @@ async function start(resource=false,panels=false){
   Object.assign(ctx,{
     document:Object.assign(element('document'),{getElementById:element}),
     addEventListener:element('window').addEventListener,
-    performance:{now:()=>now},requestAnimationFrame:fn=>frame=fn,
+    performance:{now:()=>now},innerWidth:640,innerHeight:480,requestAnimationFrame:fn=>frame=fn,
     Interface:()=>({open(){},update(){updates++},closeGestures(){}})
   });
   let ui;
@@ -62,21 +62,56 @@ async function start(resource=false,panels=false){
     ctx.Interface=(game,clear)=>{ui=create(game,clear);ui.update=()=>updates++;g.notice=()=>{};return ui}
   }
   await main.runInContext(ctx);
-  return {g,send,ui,net,element,document:ctx.document,panel:element('panel'),get updates(){return updates},advance(n){for(let i=0;i<n;i++)frame(now+=20)}}
+  return {g,send,ui,net,element,document:ctx.document,panel:element('panel'),get updates(){return updates},advance(n,ms=20){for(let i=0;i<n;i++)frame(now+=ms)}}
 }
+
+test('native text selection and image dragging leave game gestures alone while inputs stay editable',async()=>{
+  const {send}=await start();
+  function blocked(type,target){
+    let prevented=false;
+    send('document',type,{target,preventDefault(){prevented=true}});
+    return prevented
+  }
+  for(const tagName of ['CANVAS','IMG','SPAN','BUTTON','CODE']){
+    assert(blocked('selectstart',{nodeType:3,parentElement:{tagName}}));
+    assert(blocked('dragstart',{tagName}))
+  }
+  for(const tagName of ['INPUT','TEXTAREA'])assert(!blocked('selectstart',{tagName}));
+  assert(!blocked('selectstart',{isContentEditable:true}))
+});
+
+test('a long co-op frame advances both clocks without repeating key presses or drawing twice',async()=>{
+  const app=await start(),{g,net,send,advance}=app;
+  net.state({room:{role:'host',peer:{name:'小满'}},requests:[],visits:[]});
+  const inputs=[],tick=g.tick;
+  let draws=0;
+  g.view.draw=()=>draws++;
+  g.tick=(dt,input)=>{inputs.push({dt,...input});tick(dt,input)};
+  const before=g.t;
+  for(const code of ['Space','ShiftLeft','KeyJ'])send('document','keydown',{code});
+  advance(1,100);
+  assert.equal(g.t-before,.1);
+  assert.equal(app.updates,1);assert.equal(draws,1);
+  assert.equal(inputs.length,2);
+  assert(inputs.every(i=>i.dt<=.05&&i.attack));
+  for(const key of ['jump','dash','tap'])assert.deepEqual(inputs.map(i=>i[key]),[true,false]);
+  advance(1,3000);
+  assert(Math.abs(g.t-before-.25)<1e-8,'a suspended tab must not simulate the whole pause')
+});
 
 test('team chat releases controls, respects IME selection and closes without opening another panel',async()=>{
   const {g,ui,send,element,document,net,advance}=await start(false,true);
-  const input=element('chatText'),history=[],key=(code,fields)=>send('document','keydown',{code,...fields});
+  const input=element('chatText'),history=[],preview=[],key=(code,fields)=>send('document','keydown',{code,...fields});
   Object.assign(input,{tagName:'INPUT',focus(){document.activeElement=this},blur(){document.activeElement=null}});
   element('chatPanel').contains=target=>target===input;
   element('chatToggle').setAttribute=()=>{};
   document.createElement=()=>({append(...nodes){this.children=nodes}});
   element('chatHistory').append=p=>history.push(p);
-  element('chatPreview').append=()=>{};
+  element('chatPreview').append=p=>preview.push(p);
   advance(1);key('Enter');
   assert(!ui.chat.writing&&element('teamChat').hidden);
-  net.state({room:{role:'host',peer:{name:'阿鱼'}},requests:[],visits:[]});
+  const room={role:'host',peer:{name:'阿鱼'}};
+  net.state({name:'青禾',room,requests:[],visits:[]});
   advance(1);
   assert(!element('teamChat').hidden);
   send('scene','pointerdown');assert(g.task?.hold);
@@ -95,8 +130,12 @@ test('team chat releases controls, respects IME selection and closes without ope
   key('Enter',{target:input});
   assert(!ui.chat.writing&&!document.activeElement);
   assert.equal(g.chat.messages[0].text,'去码头等我！');
+  assert.equal(g.chat.messages[0].name,'青禾');
   net.receive({type:'chat',name:'假名',text:'<b>到了</b>'});advance(1);
-  assert.equal(history[1].children[0].textContent,'阿鱼');
+  for(const lines of [history,preview]){
+    assert.equal(lines[0].children[0].textContent,'青禾（我）');
+    assert.equal(lines[1].children[0].textContent,'阿鱼')
+  }
   assert.equal(history[1].children[1],'<b>到了</b>');
   element('chatToggle').onclick();
   input.value='取消发送';
@@ -104,10 +143,107 @@ test('team chat releases controls, respects IME selection and closes without ope
   assert(!ui.chat.writing&&!ui.page);
   assert.equal(input.value,'');
   assert.equal(g.chat.messages.length,2);
+  net.state({name:'  ',room,requests:[],visits:[]});
+  assert(g.chat.send('我来了'));advance(1);
+  assert.equal(preview[2].children[0].textContent,'岛民（我）');
+  assert.equal(history[0].children[0].textContent,'青禾（我）');
   key('Enter');g.interruptMenu();
   assert(!ui.chat.writing);
   key('KeyB');assert.equal(ui.page,'bag');
   key('Enter');assert(!ui.chat.writing)
+});
+
+test('speech follows the rendered players, separates nearby speakers and expires per sender',async()=>{
+  const {g,element,document,net,advance}=await start(false,true);
+  document.createElement=()=>({append(){}});
+  element('chatHistory').append=element('chatPreview').append=()=>{};
+  let measures=0;
+  function balloon(id){
+    const el=element(id),span={};
+    Object.assign(el,{span,querySelector:()=>span,offsetHeight:40,
+      style:{setProperty(k,v){this[k]=v}},classList:{toggle(k,v){this[k]=v}}});
+    Object.defineProperty(el,'offsetWidth',{get(){measures++;return 120}});
+    return el
+  }
+  const mine=balloon('myBubble'),peer=balloon('peerBubble');
+  net.state({name:'青禾',room:{role:'host',peer:{name:'阿鱼'}},requests:[],visits:[]});
+  const heads={mine:{x:.5,y:.5,feet:.6},peer:{x:.5,y:.5,feet:.6}};
+  g.view.draw=()=>{g.view.chatHeads=heads};
+  assert(g.chat.send('去码头'));
+  net.receive({type:'chat',text:'<b>到了</b>'});
+  advance(1);
+  assert(!mine.hidden&&!peer.hidden);
+  assert.equal(mine.span.textContent,'去码头');
+  assert.equal(peer.span.textContent,'<b>到了</b>');
+  assert.equal(mine.style.transform,'translate(192px,182px)');
+  assert.equal(peer.style.transform,'translate(328px,182px)');
+  assert.equal(measures,2);
+  heads.peer={x:.99,y:-.05,feet:.1};
+  heads.mine.x=.4;
+  advance(1);
+  assert.equal(peer.style.transform,'translate(510px,66px)');
+  assert(peer.classList.below);
+  assert.equal(mine.style.transform,'translate(196px,182px)');
+  assert.equal(measures,2,'moving a player does not remeasure text');
+  heads.peer=null;advance(1);
+  assert(peer.hidden&&!mine.hidden);
+  heads.peer={x:.7,y:.6,feet:.7};
+  advance(1,3500);
+  assert(!peer.hidden&&!peer.classList.below);
+  assert(g.chat.send('最后一句'));
+  advance(1,2500);
+  assert(peer.hidden&&!mine.hidden);
+  assert.equal(mine.span.textContent,'最后一句');
+  advance(1,3500);
+  assert(mine.hidden&&peer.hidden);
+  assert.equal(g.chat.messages.length,3);
+  net.receive({type:'chat',text:'出发'});advance(1);
+  assert(!peer.hidden);
+  net.state({room:null,requests:[],visits:[]});advance(1);
+  assert(mine.hidden&&peer.hidden);
+  assert.equal(peer.span.textContent,'')
+});
+
+test('capturing a key takes priority over bag, chat, Escape and gameplay and refreshes the manual',async()=>{
+  const {g,send,ui,panel}=await start(true,true);
+  const key=code=>send('document','keydown',{code});
+  const click=go=>send('document','click',{target:{closest:()=>({dataset:{go}})}});
+  key('Escape');click('bindings');click('bindKey:KeyF');
+  key('Enter');assert.equal(ui.page,'bindings');
+  key('Escape');assert.equal(ui.page,'bindings');
+  assert.equal(g.bindings.code('KeyF'),'KeyF');
+  click('bindKey:KeyF');key('KeyB');
+  assert.equal(ui.page,'bindings');
+  assert.equal(g.bindings.code('KeyB'),'KeyF');
+  assert.equal(g.bindings.code('KeyF'),'KeyB');
+  click('help');assert.match(panel.innerHTML,/<kbd>B<\/kbd> 互动/);
+  assert.match(panel.innerHTML,/F 或头像打开个人页/);
+  key('Escape');key('KeyF');assert.equal(ui.page,'bag');
+  key('KeyF');assert(!ui.page);
+  key('KeyB');assert(g.task?.hold);
+  send('window','keyup',{code:'KeyB'});assert(!g.task)
+});
+
+test('remapped controls release held input and keep shortcut actions separate from physical key names',async()=>{
+  const {g,send,ui,advance}=await start(false,true);
+  const key=code=>send('document','keydown',{code}),up=code=>send('window','keyup',{code});
+  for(const [action,code] of Object.entries({KeyW:'KeyU',KeyQ:'KeyY',KeyJ:'KeyK',Digit2:'KeyO',ShiftLeft:'KeyB',Space:'KeyF'}))
+    assert(g.bindings.bind(action,code).saved);
+  const inputs=[],turns=[],slots=[];
+  g.view.movement=(x,y)=>[x,y];g.view.rotate=(game,delta)=>turns.push(delta);
+  g.tick=(dt,input)=>inputs.push(input);ui.slot=k=>slots.push(k);
+  key('KeyW');key('KeyJ');key('Digit2');advance(1);
+  assert.equal(inputs.at(-1).z,0);assert(!inputs.at(-1).attack);assert.deepEqual(slots,[]);
+  for(const code of ['KeyU','KeyY','KeyK','KeyO','KeyB','KeyF'])key(code);
+  advance(2);
+  assert.deepEqual(slots,['2']);assert(!ui.page);
+  assert.equal(inputs.at(-1).z,-1);assert(inputs.at(-1).attack);
+  assert(inputs.at(-2).tap&&inputs.at(-2).dash&&inputs.at(-2).jump);
+  assert(!inputs.at(-1).tap&&!inputs.at(-1).dash&&!inputs.at(-1).jump);
+  assert(turns.length>0&&turns.every(n=>n<0));
+  for(const code of ['KeyU','KeyY','KeyK','KeyO','KeyB','KeyF'])up(code);
+  const count=turns.length;advance(2);
+  assert.equal(turns.length,count);assert.equal(inputs.at(-1).z,0);assert(!inputs.at(-1).attack)
 });
 
 test('R rotates a selected building once per press and still recalls after leaving the tool',async()=>{

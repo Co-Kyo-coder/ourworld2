@@ -94,3 +94,32 @@ test('the host accepts a guest swap once and rejects a stale target on replay',(
   assert.equal(JSON.stringify(a.g.coop.cargo),after);
   assert.equal(JSON.stringify(a.g.pack()),hostBefore)
 });
+
+test('a guest can swap a find with a personal stack then drop the only copy for the host',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g,{host,flush}=link(a,b);
+  h.start(a.ctx.Maps[0]);flush();
+  const hostBefore=JSON.stringify(h.pack());
+  h.run.drops.push({x:h.peer.x,z:h.peer.z,y:h.peer.y,loot:{med:1},durability:42});
+  h.interact(null,true);flush();host(.1,{});flush();
+  const found=g=>g.pack().items.find(i=>i.k==='med'&&i.shared);
+  const jar=found(v),seed=item(v.pack(),'seed');
+  assert.equal(jar.durability,42);
+  v.bagOp(drop(jar,seed));flush();host(.1,{});flush();
+  assert.equal(found(v).shared,jar.shared);
+  assert.deepEqual([found(v).x,found(v).y],[seed.x,seed.y]);
+  assert.deepEqual([item(v.pack(),'seed').x,item(v.pack(),'seed').y],[jar.x,jar.y]);
+  assert.equal(v.run.loot.med,1);assert.equal(h.coop.loot.med,1);
+  v.bagOp({action:'leave',id:jar.id,k:'med',n:1});flush();host(.1,{});flush();
+  assert(!v.run.loot.med&&!h.coop.loot.med&&!found(v));
+  assert.equal(JSON.stringify(h.pack()),hostBefore);
+  assert.equal(h.groundDrops().length,1);
+  const [pile]=h.groundDrops();
+  assert.equal(pile.loot.med,1);assert(!pile.personal?.med);
+  Object.assign(h.p,{x:pile.x,z:pile.z,y:pile.y});
+  h.useNearby();flush();host(.1,{});flush();
+  assert.equal(found(h).durability,42);assert.equal(h.run.loot.med,1);
+  assert(!h.groundDrops().length&&!found(v));
+  h.finish(true,'test');flush();
+  assert.equal(a.ctx.Game.create().own.bag.med,4);
+  assert.equal(b.ctx.Game.create().own.bag.med,3)
+});

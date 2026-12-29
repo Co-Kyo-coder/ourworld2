@@ -29,6 +29,14 @@
   }
   let onState, onMessage, onNotice, account, current, retry, started = false, paused = false;
   let delay = 800, replaced = false;
+  let trace;
+  function measure(out,data,body) {
+    if (!trace?.active) return;
+    // Reuse the encoded message. Most frame and input JSON is ASCII.
+    const size = /[^\x00-\x7f]/.test(body) ? encoder.encode(body).length : body.length;
+    trace.packet(out,data,size);
+    if (out) trace.maximum('bufferedBytes',current?.direct?.channel?.bufferedBytes);
+  }
   function call(fn, value) {
     try { fn?.(value); }
     catch (err) { console.error('联机事件处理失败', err); }
@@ -159,6 +167,7 @@
       return false;
     }
     c.queue.push({route, body, room:route === 'send' ? c.room : ''});
+    if (route==='send' && state.room?.mode==='relay') measure(true,data,body);
     drain(c);
     return true;
   }
@@ -240,8 +249,10 @@
         },
         onData(text) {
           if (!active() || link.status!=='open') return;
+          const start=trace?.active?now():null;
           let data;
           try { data=JSON.parse(text); } catch { return failed('直连消息格式错误'); }
+          measure(false,data,text);
           if (data?.type==='endAck') {
             if (role==='host' && pendingEnd?.room===key && pendingEnd.id===data.id) rememberEnd(null);
             return;
@@ -251,6 +262,7 @@
             catch { return failed('结算未完成，请重试直连'); }
             link.channel.send(JSON.stringify({type:'endAck',id:data.receipt}));
           } else deliver(c,data);
+          trace?.cost('receive',start);
         }
       });
     } catch { failed('无法创建直连，请检查浏览器支持'); }
@@ -273,22 +285,31 @@
     if (pendingEnd && host && (data?.type==='start'||data?.type==='resume')) rememberEnd(null);
     if (end) rememberEnd({room:c.room,id,body});
     if (!link.channel.send(body)) return false;
+    measure(true,data,body);
     if (host && (end || data?.type==='start' || data?.type==='resume')) {
       link.atSea=!end;
       enqueue('send',{type:'voyage',generation:link.generation,map:end?null:data.map});
     }
     return true;
   }
-  // Measure the actual round trip to the other player, not the web page
-  // load time. The online panel samples only while it is visible.
+  // The HUD and the room panel share one round trip on the gameplay channel.
   const now=()=>window.performance?.now() ?? Date.now();
+  const probeInterval=3000;
+  let probeId=0;
   function latency() {
     const c=current,room=state.room;
-    if (!c || !state.online || room?.link!=='open' || room.away) return null;
+    if (!c || c.controller.signal.aborted || !state.online || room?.link!=='open' || room.away) return null;
     const t=now();
-    if (!c.probe || t-c.probe.start>=3000) {
-      const id=(c.probe?.id||0)+1;
-      if (send({type:'probe',id})) c.probe={id,start:t,ms:c.probe?.answered?c.probe.ms:null};
+    if (!c.probe || t-c.probe.start>=probeInterval) {
+      // Drop stale readings after a missed reply or a suspended tab. Give
+      // gameplay priority when the channel is full.
+      const ms=c.probe?.answered && t-c.probe.start<2*probeInterval?c.probe.ms:null;
+      // On a slow relay all HTTP slots can be in use every frame. Allow a
+      // probe to wait for the next slot, never add one behind queued sends.
+      if (c.queue.length || c.exclusive || c.direct?.channel?.backlogged) return ms;
+      const id=++probeId;
+      if (!send({type:'probe',id})) return null;
+      c.probe={id,start:t,ms};
     }
     return c.probe?.ms ?? null;
   }
@@ -299,6 +320,7 @@
       if (c.probe && !c.probe.answered && c.probe.id===data.id) {
         c.probe.answered=true;
         c.probe.ms=Math.max(1,Math.round(now()-c.probe.start));
+        trace?.maximum('rttMs',c.probe.ms);
       }
     } else call(onMessage,data);
   }
@@ -401,7 +423,15 @@
         while ((end = pending.indexOf('\n\n')) >= 0) {
           const frame = pending.slice(0, end);
           pending = pending.slice(end + 2);
-          if (frame.startsWith('data: ')) receive(c, JSON.parse(frame.slice(6)));
+          if (frame.startsWith('data: ')) {
+            const start=trace?.active?now():null;
+            const event=JSON.parse(frame.slice(6));
+            if (event.type==='message' && c.room===event.room && state.room?.mode==='relay') {
+              measure(false,event.data,frame);
+              receive(c,event);
+              trace?.cost('receive',start);
+            } else receive(c,event);
+          }
         }
       }
     } catch (err) {
@@ -427,7 +457,8 @@
       }
     }
   }
-  function start(stateHandler, messageHandler, noticeHandler) {
+  function start(stateHandler, messageHandler, noticeHandler, diagnostics) {
+    trace=diagnostics;
     onState = stateHandler;
     onMessage = messageHandler;
     onNotice = noticeHandler;

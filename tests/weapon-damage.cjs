@@ -32,7 +32,7 @@ test('the first swing or volley matches the inspected copy for every weapon at o
   }
 });
 
-test('mixed volleys combine shared loot and personal arrows without spending or stacking toxin',()=>{
+test('mixed volleys combine looted and carried arrows without spending or stacking toxin',()=>{
   const bag={blastArrow:1,ironArrow:5},loot={poisonStoneArrow:2};
   const {show}=inspect('fanbow',{physical:5,alchemy:5},bag);
   const {lines}=show(loot);

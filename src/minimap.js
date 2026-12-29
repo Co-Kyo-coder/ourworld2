@@ -315,7 +315,7 @@ window.Mini = (()=>{
       if(!seen(plot))continue;
       const [x,y]=pos(plot),r=Math.max(1,Math.floor(k*.4));
       box(x-r,y-r,r*2,r*2,'#ac7647');
-      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='cotton'?'#fff3dc':plot.plant==='wheat'?'#ffe992':plot.plant==='cabbage'?'#d9f4a3':plot.plant==='snakeGrass'?'#a4ef61':plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
+      if(plot.plant)box(x-1,y-1,3,3,plot.plant==='turnip'?white:plot.plant==='cotton'?'#fff3dc':plot.plant==='wheat'?'#ffe992':plot.plant==='cabbage'?'#d9f4a3':plot.plant==='soybean'?'#ffb65e':plot.plant==='snakeGrass'?'#a4ef61':plot.plant==='softWire'?'#89dfff':plot.plant==='herb'?'#ff8bb1':'#ffd647');
     }
     const visible=w.near?w.near(actor.x,actor.z,large?36:16):w.objects;
     const room=w.roomAt?.(p.x,p.z);

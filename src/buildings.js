@@ -14,6 +14,8 @@
 
   // Eight reusable flame poses keep the mesh cache bounded during play.
   const smithyModel=(lit,t=0)=>lit?'smithy:lit:'+Math.floor(t*10)%8:'smithy';
+  // The crystal travels four native pixels. Keep only five poses per yaw.
+  const sentinelModel=t=>'sentinel:'+Math.round(2*Math.sin(t*3.6));
   // Keep the yaw separate from pose keys (e.g. fire frames and open hinges).
   function homeModel(name,turn,open){
     if(name==='fence'||World.isHomeDoor(name))name+=open?':open':':closed';
@@ -1368,6 +1370,46 @@
       }
     }
 
+    function sentinel() {
+      const lift=(Number(role)||0)*.05,core=1.98+lift;
+      const steel='#405576',rim='#a5bcd1',bronze='#863e32',copper='#ffa43e',spark='#fff9ac';
+      // A ballasted foot with four brass-capped outriggers.
+      drum(0,0,0,.53,.16,ink);
+      cone(0,.16,0,.55,.41,.17,steel);
+      drum(0,.32,0,.42,.075,rim);
+      const arms=[[1,0],[-1,0],[0,1],[0,-1]];
+      for(const [x,z] of arms){
+        B(x*.43,.02,z*.43,.27,.2,.27,ink);
+        B(x*.43,.22,z*.43,.23,.1,.23,slate);
+        B(x*.44,.32,z*.44,.12,.065,.12,gold)
+      }
+      // Dark ceramic between the three copper windings.
+      drum(0,.39,0,.245,.66,ink);
+      for(const y of [.43,.63,.83]){
+        drum(0,y,0,.33,.07,bronze);
+        drum(0,y+.07,0,.36,.055,copper)
+      }
+      drum(0,1,0,.41,.12,steel);
+      cone(0,1.12,0,.42,.32,.12,rim);
+      drum(0,1.24,0,.26,.07,ink);
+      drum(0,1.31,0,.145,.085,gold);
+      // Forked crown and insulators. The two arcs bend as the gem rises.
+      for(const [x,z] of arms){
+        const point=(r,h)=>[x*r,h,z*r];
+        beam(point(.29,1.06),point(.54,1.32),.145,steel);
+        B(x*.54,1.28,z*.54,.14,.28,.14,ink);
+        B(x*.54,1.45,z*.54,.19,.1,.19,gold);
+        B(x*.54,1.55,z*.54,.11,.14,.11,spark);
+        if(lift<0?z:x){
+          const arc=[point(.54,1.69),point(.32,1.78+lift),point(.44,1.92+lift),point(.15,core)];
+          for(let i=1;i<arc.length;i++)beam(arc[i-1],arc[i],.042,spark)
+        }
+      }
+      const waist=ring(0,core,0,.27,6);
+      shell(ring(0,core-.38,0,.024,6),waist,['#ffa625','#e77325',gold],false);
+      shell(waist,ring(0,core+.41,0,.018,6),[spark,'#ffbf28','#fffbd6'],false);
+      for(const [x,z] of arms)B(x*.21,core-.02,z*.21,.075,.15,.075,'#fffef3')
+    }
     function tower() {
       drum(0,.007,0,1.046,.172,iron);
       drum(0,.172,0,.972,.152,slate);
@@ -1615,7 +1657,10 @@
       B(0,.752,-.236,1.615,.136,.086,honey);
     }
     function oven(){
-      for(const x of [-.43,.43])for(const z of [-.31,.29])B(x,0,z,.15,.16,.15,ink);
+      for(const x of [-.43,.43])for(const z of [-.31,.29]){
+        B(x,0,z,.15,.16,.15,ink);
+        B(x,.05,z,.161,.036,.161,honey)
+      }
       if(role==='working'){
         // Leave a real opening between the enamel base, sides and roof.
         B(0,.11,-.055,1.11,.125,.82,teal);
@@ -1628,48 +1673,92 @@
           B(s*.5,.235,-.006,.11,.53,.722,teal);
           B(s*.435,.244,-.004,.055,.51,.713,'#623238');
           B(s*.438,.252,.367,.078,.516,.038,ink);
-          for(const y of [.296,.473,.63])B(s*.404,y,.006,.035,.024,.61,'#9b5d47')
+          for(const y of [.296,.473,.63]){
+            B(s*.404,y,.006,.035,.024,.61,'#9b5d47');
+            B(s*.4,y+.022,.006,.023,.009,.604,'#dc8c52')
+          }
+          B(s*.501,.236,.359,.038,.533,.012,'#309f90');
+          B(s*.52,.236,.357,.012,.535,.012,mint);
+          for(const y of [.296,.473,.63])B(s*.436,y,.387,.028,.03,.013,slate)
         }
         B(0,.75,.367,.93,.048,.038,ink);
-        // A firebrick back and low heating elements behind the wire shelf.
-        for(let j=0;j<3;j++)for(let i=0;i<4;i++){
-          B((i-1.5)*.195,.297+j*.147,-.323,.182,.134,.02,(i+j)%2?'#672f2e':'#76362b')
+        B(0,.752,.385,.776,.011,.01,iron);
+        // Running-bond firebricks catch more of the glow near the elements.
+        for(let j=0;j<3;j++){
+          const y=.296+j*.147;
+          for(let i=0;i<4+j%2;i++){
+            const x=(i-1.5-j%2*.5)*.195;
+            const tone=['#a5482a','#85372e','#692f2f'][j];
+            B(x,y,-.323,.183,.134,.02,i%2?tone:['#933d26','#793328','#602b2e'][j]);
+            B(x,y+.002,-.313,.169,.009,.005,j?'#9e4934':'#e78439')
+          }
         }
         for(const z of [-.21,-.034,.144]){
           B(0,.261,z,.726,.017,.062,'#b43824');
-          B(0,.278,z,.686,.008,.039,'#ff762a')
+          B(0,.278,z,.686,.008,.039,'#ff762a');
+          B(0,.286,z,.586,.006,.013,gold)
         }
         // Rack centre (0,.325,.10) is also the origin for the food model.
         for(const z of [-.14,.34])B(0,.295,z,.796,.03,.02,slate);
-        for(let i=-5;i<=5;i++)B(i*.075,.305,.10,.019,.02,.496,'#bdabb0');
+        for(let i=-5;i<=5;i++){
+          B(i*.075,.305,.10,.019,.02,.496,'#bdabb0');
+          B(i*.075,.305,.349,.018,.018,.009,iron)
+        }
+        B(0,.295,.353,.8,.012,.01,iron);
         // The door folds down around its lower hinge, glass facing up.
         B(0,.186,.63,.954,.07,.529,ink);
         B(0,.256,.63,.796,.008,.36,'#54323a');
         B(0,.264,.63,.754,.005,.315,'#8b4934');
-        for(const x of [-.37,.37])B(x,.198,.37,.098,.089,.084,iron);
+        for(const x of [-.37,.37]){
+          B(x,.198,.37,.098,.089,.084,iron);
+          B(x,.284,.37,.054,.01,.046,honey);
+          B(x*1.18,.256,.637,.047,.009,.433,iron);
+          for(const z of [.448,.813])B(x*1.18,.265,z,.028,.008,.028,honey)
+        }
+        for(let i=0;i<5;i++){
+          B(-.246+i*.036,.269,.535+i*.039,.064,.002,.042,'#ae6240');
+          B(.149+i*.029,.269,.632+i*.03,.036,.002,.031,'#ab5939')
+        }
         B(0,.102,.819,.8,.084,.069,gold)
       }else{
         B(0,.11,-.055,1.11,.89,.82,teal);
         // A warm window recessed behind the brass door pull.
         B(0,.269,.374,.954,.529,.083,ink);
-        B(0,.328,.42,.785,.29,.019,'#9b3f27');
-        B(0,.363,.434,.749,.104,.02,coral);
+        B(0,.313,.414,.826,.333,.023,'#c4793d');
+        B(0,.333,.429,.775,.294,.022,'#9b3f27');
+        B(0,.363,.441,.749,.104,.02,coral);
         B(0,.381,.447,.554,.112,.019,honey);
         B(0,.482,.447,.432,.056,.019,butter);
-        B(0,.685,.454,.8,.069,.09,gold)
+        B(-.295,.517,.445,.094,.038,.02,'#f69853');
+        B(-.218,.554,.445,.108,.037,.02,'#f69853');
+        for(const s of [-1,1]){
+          B(.359*s,.684,.43,.092,.073,.058,honey);
+          B(.344*s,.239,.407,.122,.075,.049,iron)
+        }
+        B(0,.691,.467,.794,.064,.061,gold);
+        B(0,.744,.472,.723,.016,.053,butter)
       }
       B(0,.15,-.048,1.16,.063,.86,mint);
+      B(0,.208,-.046,1.14,.022,.845,'#0e575d');
       B(0,.82,-.045,1.16,.214,.88,butter);
+      B(0,.803,-.045,1.16,.027,.88,honey);
       B(0,1.024,-.041,1.19,.068,.91,pearl);
       // A slatted cooling rack sits beside the flue.
       for(const x of [-.054,.368])B(x,1.092,0,.053,.035,.567,iron);
       for(let i=-2;i<=2;i++)B(.157,1.122,.124*i,.612,.039,.062,slate);
       for(const s of [-1,1]){
-        for(let i=0;i<3;i++)B(s*.555,.55+i*.074,-.179,.026,.042,.34,ink);
+        for(let i=0;i<3;i++){
+          B(s*.555,.55+i*.074,-.179,.026,.042,.34,ink);
+          B(s*.56,.537+i*.074,-.179,.028,.011,.338,mint)
+        }
+        B(s*.546,.232,.309,.045,.563,.045,mint);
+        B(s*.433,.833,-.479,.075,.147,.021,honey);
         B(s*.36,.865,.43,.137,.133,.087,ink);
         B(s*.36,.892,.477,.041,.082,.041,gold)
       }
-      disk(0,.941,.409,.076,cherry);
+      disk(0,.93,.406,.094,oak);
+      disk(0,.93,.409,.077,coral);
+      B(-.021,.933,.411,.044,.041,.012,butter);
       for(const x of [-.41,-.14,.14,.41])B(x,.39,-.47,.12,.296,.026,ink);
       drum(-.32,1.092,-.246,.137,.324,iron);
       drum(-.32,1.263,-.246,.148,.049,honey);
@@ -1678,40 +1767,96 @@
     }
     function cuttingBoard(){
       for(const s of [-1,1]){
-        for(const z of [-.302,.302])B(s*.605,0,z,.137,.784,.139,oak);
+        for(const z of [-.302,.302]){
+          B(s*.605,0,z,.137,.784,.139,oak);
+          B(s*.605,0,z,.157,.094,.161,bark);
+          B(s*.605,.091,z,.157,.037,.161,honey);
+          B(s*.605,.5,z,.15,.077,.157,cedar)
+        }
+        B(s*.675,.271,0,.029,.14,.61,cedar);
+        for(const z of [-.303,.303])B(s*.69,.307,z,.016,.057,.053,gold);
         B(s*.31,.581,.357,.591,.197,.072,teal);
-        B(s*.31,.643,.401,.166,.068,.079,gold)
+        B(s*.31,.743,.391,.536,.023,.013,mint);
+        B(s*.31,.644,.397,.216,.069,.026,bark);
+        B(s*.31,.657,.418,.166,.054,.053,gold);
+        B(s*.31,.697,.441,.14,.015,.012,butter)
       }
-      for(const z of [-.194,0,.194])B(0,.104,z,1.32,.071,.146,cedar);
+      for(const z of [-.194,0,.194])B(0,.104,z,1.32,.071,.183,cedar);
+      // Store spare cutting boards and a glazed crock under the drawers.
+      for(let i=0;i<3;i++)B(-.229,.175+i*.061,.012,.454,.059,.379,i%2?cedar:honey);
+      B(-.247,.175,.012,.063,.201,.392,bark);
+      B(.278,.175,.023,.274,.235,.272,teal);
+      B(.278,.371,.023,.298,.061,.292,mint);
+      B(.278,.431,.023,.236,.048,.233,honey);
+      B(.278,.223,.162,.119,.102,.017,butter);
       B(0,.571,0,1.35,.232,.72,bark);
-      B(0,.789,0,1.492,.127,.891,cedar);
-      // End-grain chopping block, upright cleaver and a turnip.
+      B(0,.789,0,1.492,.093,.891,oak);
+      for(let i=-2;i<=2;i++)B(0,.882,.178*i,1.492,.034,.174,i%2?'#c77841':'#d98e4d');
+      for(const s of [-1,1]){
+        // Copper straps wrap the corners, clear of the cutting surface.
+        for(const t of [-1,1]){
+          if(role==='working'&&t<0)continue;
+          B(s*.682,.801,t*.394,.129,.116,.104,bark);
+          B(s*.682,.815,t*.395,.12,.104,.104,honey);
+          B(s*.678,.919,t*.394,.042,.006,.042,oak);
+          B(s*.678,.844,t*.445,.032,.04,.008,oak)
+        }
+        for(let i=0;i<3;i++){
+          B(s*.636,.916,-.257+i*.079,.122-i*.023,.002,.009,i%2?cedar:honey);
+          B(s*(.139+.081*i),.916,.387+i*.015,.124,.002,.006,i%2?cedar:honey)
+        }
+      }
+      // A dark lower bevel makes the maple block stand proud of the worktop.
+      B(.119,.916,.013,.914,.032,.645,bark);
+      B(.119,.924,.013,.91,.036,.638,honey);
       B(.119,.916,.013,.892,.082,.622,butter);
       for(const x of [-.193,.078,.349])B(x,.929,.013,.093,.074,.624,pine);
       if(role!=='working'){
         B(.212,1,-.045,.337,.216,.051,'#92b3c3');
         B(.212,1,-.045,.34,.05,.055,pearl);
         B(.212,1.197,-.045,.34,.034,.055,iron);
+        B(.104,1.129,-.045,.032,.048,.057,iron);
         B(.433,1.132,-.045,.134,.077,.066,iron);
         beam([.45,1.17,-.045],[.704,1.319,-.045],.092,bark);
+        beam([.454,1.173,-.045],[.499,1.2,-.045],.098,gold);
+        for(const x of [.559,.652])B(x,1.155+(x-.45)*.587,-.045,.031,.031,.097,honey);
         cone(-.112,1,.113,.066,.118,.142,pearl);
+        drum(-.112,1.132,.113,.121,.038,coral);
         for(const s of [-1,1])beam([-.112,1.119,.113],[-.112+s*.105,1.285,.088],.073,s<0?'#52944c':'#9ac746')
       }
       // Fold a striped towel over the front edge.
       B(-.522,.916,.268,.252,.026,.364,mint);
       B(-.522,.499,.436,.252,.428,.027,mint);
-      for(const y of [.551,.645])B(-.522,y,.441,.256,.05,.018,teal)
+      for(const y of [.551,.645]){
+        B(-.522,y,.441,.256,.05,.018,teal);
+        B(-.522,y+.055,.441,.256,.017,.018,butter)
+      }
+      for(let i=0;i<4;i++)B(-.612+i*.061,.468,.436,.034,.043,.026,butter)
     }
     function recipeStand(){
       for(const s of [-1,1]){
         B(.44*s,0,-.28,.128,1.215,.13,oak);
         B(.44*s,0,.16,.128,.886,.13,oak);
+        for(const z of [-.28,.16]){
+          B(.44*s,0,z,.161,.089,.162,bark);
+          B(.44*s,.089,z,.156,.035,.156,honey);
+          B(.44*s,.604,z,.144,.066,.148,teal)
+        }
         B(.44*s,.11,-.06,.15,.085,.63,cedar);
-        beam([.44*s,.3,.16],[.44*s,1.02,-.28],.072,honey)
+        beam([.44*s,.3,.16],[.44*s,1.02,-.28],.072,honey);
+        B(.44*s,.696,.226,.056,.057,.027,gold)
       }
       B(0,.12,-.06,.88,.074,.52,cedar);
+      B(0,.126,.199,.887,.045,.023,honey);
       B(0,.65,.16,.88,.132,.086,oak);
       B(0,.68,.204,.36,.074,.025,gold);
+      // Bound volumes have gilt bands on their spines, visible from the front.
+      for(const [i,c] of [cherry,teal,coral,iron].entries()){
+        const x=i*.122-.305,h=[.354,.405,.296,.339][i];
+        B(x,.194,0,.117,h,.342,c);
+        B(x,.21,.172,.105,.033,.016,honey);
+        B(x,.113+h,.172,.105,.038,.016,butter)
+      }
       // Work in the sloping plane of the lectern so the book and tabs sit flush.
       function plank(x,y,z,w,h,d,color){
         const rim=t=>[[-1,1],[1,1],[1,-1],[-1,-1]].map(([i,j])=>{
@@ -1720,12 +1865,19 @@
         });
         shell(rim(y),rim(y+h),color)
       }
+      plank(0,-.044,0,1.163,.044,.839,bark);
       plank(0,0,0,1.22,.086,.89,cedar);
       plank(0,.086,.39,1.22,.108,.085,honey);
+      plank(0,.165,.435,1.175,.025,.013,pine);
+      for(const x of [-.546,.546]){
+        plank(x,.086,.39,.092,.114,.098,bark);
+        plank(x,.113,.439,.047,.052,.013,gold)
+      }
       plank(0,.086,-.037,1.08,.042,.76,teal);
       plank(0,.128,-.037,.082,.036,.75,oak);
       for(const s of [-1,1]){
         plank(.26*s,.128,-.037,.478,.062,.698,sand);
+        plank(.26*s,.161,-.037,.485,.01,.702,butter);
         plank(.26*s,.19,-.037,.478,.02,.698,pearl);
         plank(.056*s,.21,-.037,.061,.009,.698,butter);
         plank(.27*s,.21,-.296,.316,.012,.054,s<0?teal:cherry)
@@ -1745,55 +1897,303 @@
       plank(0,.227,.431,.078,.02,.055,gold)
     }
     function pot(){
-      cone(0,0,0,.211,.296,.1,cherry,12);
+      // The rolled enamel edge and the copper foot stay on the pot with or
+      // without its lid. Leave the mouth clear for the working ingredients.
+      const at=(y,r)=>ring(0,y,0,r,12);
+      drum(0,0,0,.227,.027,ink,12);
+      shell(at(.027,.227),at(.099,.294),cherry,false);
+      shell(at(.099,.294),at(.119,.297),'#cc3a28',false);
+      shell(at(.119,.297),at(.248,.297),coral,false);
+      shell(at(.248,.297),at(.265,.298),'#ff8148',false);
+      shell(at(.265,.298),at(.286,.32),ink,false);
+      shell(at(.286,.32),at(.313,.32),'#364359',false);
+      shell(at(.313,.32),at(.326,.32),honey,false);
+      shell(at(.326,.32),at(.334,.312),pine,false);
+      shell(at(.334,.312),at(.334,.282),butter,false);
+      // Paired glints in the glaze and a little anchor on the front.
+      B(-.162,.191,.238,.021,.047,.012,'#ffad71');
+      B(-.139,.222,.248,.021,.016,.012,butter);
+      B(0,.139,.287,.018,.091,.007,butter);
+      B(0,.196,.287,.058,.016,.008,butter);
+      B(0,.139,.287,.081,.017,.008,butter);
+      for(const s of [-1,1])B(s*.042,.15,.287,.016,.024,.008,butter);
       if(role==='working'){
-        // Open vessel. Keeping the outer shell uncapped exposes the inner wall.
-        const at=(y,r)=>ring(0,y,0,r,12);
-        shell(at(.1,.296),at(.282,.296),coral,false);
-        shell(at(.282,.296),at(.282,.314),ink,false);
-        shell(at(.282,.314),at(.334,.314),ink,false);
-        shell(at(.334,.314),at(.334,.282),butter,false);
-        shell(at(.334,.282),at(.125,.27),iron,false);
-        shell(at(.125,.27),at(.102,.227),slate,false);
-        drum(0,.1,0,.227,.002,iron,12)
-      }else{
-        drum(0,.1,0,.296,.207,coral,12);
-        drum(0,.282,0,.314,.052,ink,12)
+        const steel=['#566a80','#687d91','#607488','#52667d','#566a80','#728fa3',
+          '#647b92','#53667f','#62778c','#5a7086','#637a93','#778da3'];
+        shell(at(.334,.282),at(.315,.277),'#d1aa77',false);
+        shell(at(.315,.277),at(.293,.277),'#36455c',false);
+        shell(at(.293,.277),at(.132,.27),steel,false);
+        shell(at(.132,.27),at(.102,.227),'#96aabd',false);
+        drum(0,.1,0,.23,.002,iron,12);
+        // Capacity marks sit just inside the back wall.
+        for(let i=0;i<5;i++){
+          const y=.157+i*.026;
+          B(-.029,y,-.26-i*.001,.044+(i%2?0:.034),.007,.006,'#bdcfda')
+        }
       }
       for(const s of [-1,1]){
-        for(const z of [-.073,.073])B(.339*s,.212,z,.144,.065,.05,iron);
-        B(.4*s,.212,0,.092,.089,.234,ink)
+        for(const z of [-.076,.076]){
+          B(.339*s,.213,z,.14,.055,.049,iron);
+          B(.345*s,.254,z,.038,.018,.049,honey);
+          B(.4*s,.299,z,.038,.006,.031,gold)
+        }
+        B(.399*s,.208,0,.098,.076,.241,ink);
+        B(.399*s,.28,0,.092,.019,.224,'#47566b');
+        B(.416*s,.298,-.02,.009,.005,.101,slate)
       }
-      // Separate rolled rim, domed enamel lid and a brass knob.
       if(role==='working')return;
-      drum(0,.334,0,.323,.041,butter,12);
-      cone(0,.375,0,.304,.155,.095,'#ff6739',12);
-      drum(0,.47,0,.069,.058,ink);
-      drum(0,.522,0,.091,.067,gold)
+      drum(0,.334,0,.323,.032,butter,12);
+      shell(at(.366,.316),at(.39,.289),cherry,false);
+      shell(at(.39,.289),at(.459,.167),'#ff6739',false);
+      cone(0,.459,0,.167,.112,.021,'#ff9253',12);
+      drum(0,.475,0,.077,.047,ink);
+      drum(0,.522,0,.091,.048,gold);
+      cone(0,.57,0,.091,.07,.019,butter);
+      B(-.133,.442,.114,.055,.019,.034,butter);
+      B(-.176,.423,.111,.029,.024,.032,'#ffb673')
     }
     function stove(){
       const top=World.stoveTop;
-      B(0,0,0,.95,.143,.95,iron);
-      B(0,.143,0,.894,.508,.894,oak);
+      B(0,0,0,.924,.074,.924,ink);
+      B(0,.074,0,.955,.069,.955,iron);
+      B(0,.143,0,.894,.508,.894,'#733c36');
+      // Stagger the firebrick joints, including on the back of the hearth.
       for(let i=0;i<3;i++){
         const y=.156+i*.168;
         for(const s of [-1,1]){
-          B(.224*s,y,0,.431,.149,.919,i===1?oak:'#c25635');
-          B(.449*s,y,.224*s,.03,.149,.422,i===1?cedar:'#c25635');
-          B(.449*s,y,-.224*s,.03,.149,.422,i===1?'#c25635':cedar)
+          const edge=i===1?.339:.225,w=i===1?.207:.434;
+          B(edge*s,y,0,w,.149,.92,s===1?'#be5035':'#cc623b');
+          B(.449*s,y,edge*s,.03,.149,w,'#ae4c38');
+          B(.449*s,y,-edge*s,.03,.149,w,cedar)
+        }
+        if(i===1){
+          B(0,y,0,.433,.149,.92,cedar);
+          B(0,y,0,.928,.149,.433,'#c45938')
         }
       }
-      B(0,.125,.459,.556,.397,.063,ink);
-      B(0,.187,.49,.416,.244,.019,cherry);
-      for(const x of [-.118,0,.118])B(x,.187,.494,.096,x?.106:.194,.012,x?coral:gold);
-      B(0,top-.188,0,.987,.096,.987,iron);
-      drum(0,top-.092,0,.39,.041,ink,12);
-      drum(0,top-.051,0,.304,.021,coral,12);
-      drum(0,top-.03,0,.207,.019,bark);
-      for(const s of [-1,1]){
-        B(.283*s,top-.078,0,.305,.078,.088,ink);
-        B(0,top-.078,.283*s,.088,.078,.305,ink)
+      // Recessed firebox, iron lintel and broken tongues of flame.
+      B(0,.125,.463,.586,.362,.051,ink);
+      B(0,.486,.463,.445,.065,.052,ink);
+      B(0,.174,.49,.46,.268,.009,'#7c2523');
+      B(0,.172,.491,.423,.095,.013,coral);
+      for(const [x,h] of [[-.128,.149],[-.042,.219],[.045,.125],[.129,.196]]){
+        B(x,.202,.496,.071,h,.006,'#ff7932');
+        B(x,.19,.498,.062,h*.63,.004,gold)
       }
+      B(0,.128,.487,.644,.049,.026,slate);
+      B(0,top-.19,0,.962,.041,.962,ink);
+      B(0,top-.149,0,.987,.057,.987,iron);
+      // The pot rests on four raised bars, never on the glowing coals.
+      drum(0,top-.092,0,.397,.036,ink,12);
+      drum(0,top-.056,0,.338,.009,'#812b2b',12);
+      const hot=ring(0,top-.045,0,.278,12);
+      shell(ring(0,top-.04,0,.321,12),hot,'#ff7638',false);
+      shell(hot,ring(0,top-.033,0,.217,12),[coral,gold,'#e75323'],false);
+      drum(0,top-.047,0,.214,.016,bark);
+      for(const [x,z,w,glow] of [[-.09,-.074,.099,coral],[.023,.07,.118,gold],[.092,-.054,.081,coral],[-.089,.062,.089,gold]]){
+        B(x,top-.031,z,w,.012,.095,glow===gold?cherry:ink);
+        B(x,top-.019,z-.013,w*.61,.007,.037,glow)
+      }
+      for(const s of [-1,1]){
+        for(const t of [-1,1]){
+          B(s*.385,top-.092,t*.385,.112,.019,.112,ink);
+          B(s*.385,top-.073,t*.385,.067,.019,.067,honey);
+          B(s*.385,top-.054,t*.385,.021,.003,.051,oak)
+        }
+        B(s*.478,top-.091,0,.02,.007,.91,slate);
+        B(0,top-.091,s*.478,.91,.007,.02,slate);
+        B(s*.286,top-.086,0,.315,.072,.103,ink);
+        B(0,top-.086,s*.286,.103,.072,.315,ink);
+        B(s*.286,top-.014,0,.304,.014,.078,iron);
+        B(0,top-.014,s*.286,.078,.014,.304,iron);
+        B(s*.263,.39,.489,.034,.034,.015,honey)
+      }
+    }
+    function waterPurifier(){
+      const x=-.127,z=-.074,filter=.35,aqua='#91f2ff',blue='#237bc9';
+      // Enamel pump housing, recessed drip tray and a red-handled brass tap.
+      B(0,0,0,.946,.092,.87,ink);
+      B(0,.092,0,.919,.068,.848,pearl);
+      B(0,.16,-.105,.904,.305,.613,teal);
+      B(x,.167,.206,.456,.292,.032,ink);
+      B(x,.16,.331,.444,.044,.256,iron);
+      for(let i=-2;i<=2;i++)B(x+i*.079,.204,.338,.04,.015,.192,slate);
+      B(x,.359,.315,.097,.087,.238,honey);
+      B(x,.302,.428,.116,.118,.109,gold);
+      B(x,.446,.339,.058,.067,.063,iron);
+      B(x,.493,.339,.251,.061,.073,coral);
+      for(let j=0;j<3;j++)B(.307,.215+j*.073,.207,.168,.029,.026,ink);
+
+      // Use broad blue facets and a pale meniscus to read as glass at island scale.
+      const tank=(y,r)=>ring(x,y,z,r);
+      drum(x,.465,z,.351,.099,pearl);
+      shell(tank(.564,.328),tank(.633,.329),blue,false);
+      shell(tank(.633,.329),tank(1.002,.329),
+        ['#34bdf1','#299cdd',blue,'#37c3f1','#36aad9','#2692d4','#5bdcfb','#239edb'],false);
+      shell(tank(1.002,.329),tank(1.041,.329),aqua,false);
+      shell(tank(1.041,.329),tank(1.135,.329),'#c9eaef',false);
+      for(const s of [-1,1]){
+        B(x-.076*s,.848,z+.303*s,.047,.226,.011,pearl);
+        B(x+.067*s,.708,z+.303*s,.05,.051,.011,aqua)
+      }
+      drum(x,1.135,z,.355,.071,teal);
+      cone(x,1.206,z,.342,.29,.072,pearl);
+      drum(x,1.278,z,.125,.074,iron);
+
+      // Intake at the back. A copper elbow feeds the tank from the filter.
+      B(.252,0,-.444,.099,.351,.092,iron);
+      B(.252,.269,-.42,.142,.116,.152,honey);
+      for(let i=0;i<3;i++)B(-.283+i*.12,.211,-.414,.062,.157,.02,ink);
+      drum(filter,.465,z,.14,.131,ink);
+      drum(filter,.596,z,.117,.414,pearl);
+      for(const y of [.59,.92])drum(filter,y,z,.129,.065,honey);
+      drum(filter,1.01,z,.142,.082,teal);
+      B(filter,1.092,z,.086,.309,.095,cedar);
+      B((x+filter)/2,1.329,z,filter-x,.082,.088,honey);
+      for(const u of [x,filter])B(u,1.322,z,.12,.108,.117,gold)
+    }
+    // Both work faces are just behind the +Z rim, within reach of a
+    // resident standing outside it. Keep the stroke above the timber clear.
+    function lumberyard(){
+      const spruce='#125758',fir='#22786c',green='#41a481';
+      platform(1.96,1.96);
+      // An open-sided drying rack. Planked ends and crossed rear bracing
+      // leave the end grain visible from both sides of the island.
+      for(const s of [-1,1]){
+        B(.844*s,0,-.48,.228,.31,.85,bark);
+        for(const z of [-.817,-.139]){
+          B(.844*s,.211,z,.146,z<-.5?1.65:1.425,.142,oak);
+          B(.844*s,.266,z,.177,.156,.175,iron);
+          B(.844*s,1.412,z,.179,.107,.183,honey)
+        }
+        for(const y of [.475,1.056])B(.853*s,y,-.479,.101,.149,.688,cedar);
+        beam([.844*s,1.199,-.847],[.844*s,1.625,-.095],.081,honey);
+        beam([.78*s,.365,-.891],[-.742*s,1.54,-.891],.073,cedar)
+      }
+      for(const z of [-.722,-.23])B(0,.21,z,1.843,.135,.157,oak);
+      for(let row=0;row<3;row++)for(let i=0;i<3-row;i++){
+        const x=.479*(i-1+row*.5);
+        rawLog(x,.57+row*.403,-.432,.25,.379+.031*((row+i)%3))
+      }
+      B(0,1.56,-.091,1.871,.14,.133,bark);
+      B(0,1.8,-.819,1.871,.134,.138,bark);
+      for(let i=-3;i<=3;i++){
+        const x=.28*i;
+        const course=(y,z,c)=>{
+          Q([[x-.14,y,z],[x-.14,y-.166,z+.51],[x+.14,y-.166,z+.51],[x+.14,y,z]],c);
+          B(x,y-.236,z+.507,.277,.075,.05,spruce)
+        };
+        course(1.876,-.481,i%2?fir:green);
+        course(2.054,-.97,i%2?green:fir)
+      }
+      B(0,2.016,-.94,1.954,.087,.086,spruce);
+      B(0,1.541,.01,.37,.104,.075,honey);
+      for(const s of [-1,1]){
+        B(s*.838,1.615,.053,.106,.12,.053,gold);
+        beam([s*.838,1.721,.01],[s*.838,2.081,-.939],.046,pine)
+      }
+      // A split blank sits on a bark-covered chopping block.
+      const z=.612;
+      cone(0,.21,z,.371,.302,.38,[oak,bark,'#814335',cedar,bark,oak],10);
+      drum(0,.59,z,.302,.023,honey,10);
+      drum(0,.613,z,.232,.009,pine);
+      drum(0,.622,z,.174,.281,[oak,cedar,oak,bark]);
+      drum(0,.903,z,.167,.021,butter);
+      B(.038,.924,z,.031,.005,.291,oak);
+      // Spare broad axe, planks bound for shipping, and fresh chips.
+      const x=-.651;
+      drum(x,.21,.523,.198,.261,oak);
+      drum(x,.471,.523,.197,.032,pine);
+      beam([x+.073,.251,.424],[x-.045,1.185,.752],.098,honey);
+      B(x+.036,.49,.516,.112,.074,.111,teal);
+      B(x-.024,.998,.703,.413,.138,.139,iron);
+      B(x-.13,.968,.706,.206,.204,.156,slate);
+      B(x-.239,.912,.706,.079,.299,.163,pearl);
+      B(x+.065,1.024,.779,.071,.076,.032,gold);
+      for(let j=0;j<4;j++){
+        B(.672+j%2*.034,.21+j*.115,.503,.419,.106,.802-j*.033,j%2?honey:cedar);
+        B(.672+j%2*.034,.23+j*.115,.911-j*.0165,.414,.079,.023,pine)
+      }
+      B(.689,.216,.578,.467,.477,.097,teal);
+      B(.689,.693,.578,.211,.032,.099,mint);
+      for(const [u,v] of [[-.522,.853],[-.412,.757],[.368,.28],[.251,.921],[-.281,.231],[-.749,.782]])
+        B(u,.211,v,.12,.036,.069,u<-.5?honey:butter)
+    }
+    function quarry(){
+      const granite='#92a3ae',chalk='#d4ddd7',blue='#40617b';
+      // The near ledge is split along a row of iron wedges. Vary the
+      // chamfers so unworked stone reads differently from dressed slabs.
+      function stone(x,y,z,w,h,d,c){
+        const a=w/2,b=d/2,t=Math.min(w,h,d)*.24;
+        const edge=(v,s)=>[[-a+t,b],[a-t,b],[a,b-t],[a,-b+t],[a-t,-b],[-a+t,-b],[-a,-b+t],[-a,b-t]]
+          .map(([u,k])=>[x+u*s,v,z+k*s]);
+        const bottom=edge(y,1),shoulder=edge(y+h-t*.56,1),top=edge(y+h,.82);
+        shell(bottom,shoulder,[c,slate,c,iron,c,slate,c,iron],false);
+        shell(shoulder,top,[chalk,granite,slate,granite],false);
+        Q(top,c)
+      }
+      B(0,0,0,1.959,.154,1.948,ink);
+      B(0,.154,0,1.942,.073,1.945,iron);
+      for(const s of [-1,1]){
+        B(s*.885,.202,0,.133,.125,1.912,oak);
+        for(const z of [-.84,.84])B(s*.885,.275,z,.164,.091,.174,honey)
+      }
+      stone(-.095,.227,.491,1.012,.662,.859,granite);
+      stone(-.621,.227,.532,.502,.391,.627,slate);
+      stone(.665,.227,.41,.418,.316,.347,granite);
+      stone(.608,.227,.789,.303,.192,.239,slate);
+      B(-.17,.89,.551,.041,.009,.626,blue);
+      B(-.17,.683,.923,.041,.124,.013,blue);
+      B(-.108,.636,.923,.153,.05,.013,blue);
+      B(-.052,.421,.923,.041,.216,.013,blue);
+      for(const [u,y] of [[.092,.696],[-.309,.499],[.142,.401]])B(u,y,.92,.094,.054,.017,slate);
+      for(let i=0;i<3;i++){
+        const z=.318+i*.188;
+        B(-.17,.895,z,.058,.108,.067,ink);
+        B(-.17,.981,z,.089,.047,.089,gold)
+      }
+      for(let i=0;i<3;i++){
+        B(-.091+i%2*.032,.227+i*.184,-.439,.607,.179,.867,i%2?slate:granite);
+        B(-.091+i%2*.032,.367+i*.184,-.439,.607,.039,.87,chalk)
+      }
+      // Iron-shod derrick and a hand winch, with the cable passing over
+      // the mast and jib before descending onto the bucket's bail.
+      const x=-.659,z=-.458;
+      B(x,.227,z,.409,.21,.78,bark);
+      B(x,.437,z,.215,1.878,.218,cedar);
+      for(const side of [-1,1])beam([x,.444,z+side*.352],[x,1.242,z],.104,oak);
+      for(const y of [.445,1.175,1.808,2.215])B(x,y,z,.279,.116,.27,iron);
+      B(x,2.331,z,.264,.054,.268,gold);
+      beam([x,1.728,z],[.694,2.114,z],.152,honey);
+      beam([x,1.205,z],[.389,2.012,z],.095,oak);
+      beam([x,2.291,z],[.608,2.156,z],.045,bark);
+      const winch=(u,y,r)=>{
+        B(u,y-r*.53,z,r*1.18,r*1.06,.445,ink);
+        for(const s of [-1,1]){
+          disk(u,y,z+s*.218,r,ink);
+          disk(u,y,z+s*.232,r*.794,cedar);
+          disk(u,y,z+s*.246,r*.41,gold)
+        }
+      };
+      winch(x,1.039,.25);winch(.583,2.111,.145);
+      beam([x,1.039,z+.267],[x-.109,1.196,z+.267],.054,iron);
+      B(x-.109,1.15,z+.342,.087,.091,.189,coral);
+      B(x-.083,1.043,z+.142,.045,1.205,.043,bark);
+      beam([x-.083,2.248,z+.142],[x,2.291,z],.045,bark);
+      const u=.593;
+      B(u,1.383,z,.052,.74,.058,ink);
+      B(u,1.276,z,.119,.134,.121,gold);
+      for(const s of [-1,1])beam([u,1.319,z],[u+.247*s,.934,z],.044,iron);
+      cone(u,.565,z,.218,.276,.357,teal);
+      for(const y of [.566,.891])drum(u,y,z,y<.7?.234:.29,.064,ink);
+      for(const s of [-1,1]){
+        B(u,.661,z+s*.231,.076,.224,.056,honey);
+        B(u,.785,z+s*.259,.062,.062,.027,butter)
+      }
+      stone(u-.076,.94,z-.05,.258,.159,.21,slate);
+      stone(u+.087,.94,z+.045,.195,.116,.175,granite);
+      for(const [a,b] of [[-.699,.893],[.374,.818],[.764,.097],[-.402,-.014],[.401,.135]])
+        stone(a,.228,b,.139,.088,.122,granite)
     }
     function mill(){
       for(const x of [-.328,.328])for(const z of [-.38,.205])B(x,0,z,.157,.365,.155,oak);
@@ -5481,6 +5881,7 @@
       case 'factory': return factory();
       case 'greenhouse': return greenhouse();
       case 'tower': return tower();
+      case 'sentinel': return sentinel();
       case 'boat': return role==='portrait'?ferryman():boat();
       case 'dock': return dock();
       case 'fence': return fence();
@@ -5493,7 +5894,10 @@
       case 'recipeStand': return recipeStand();
       case 'pot': return pot();
       case 'stove': return stove();
+      case 'waterPurifier': return waterPurifier();
       case 'mill': return mill();
+      case 'quarry': return quarry();
+      case 'lumberyard': return lumberyard();
       case 'lamp': return lamp();
       case 'sign': return sign();
       case 'door': return door();
@@ -5518,5 +5922,5 @@
       case 'container': return storage(role,used);
     }
   }
-  window.Buildings = {make,homeModel,smithyModel,street,hull,cabin,landmark,propModel};
+  window.Buildings = {make,homeModel,smithyModel,sentinelModel,street,hull,cabin,landmark,propModel};
 })();

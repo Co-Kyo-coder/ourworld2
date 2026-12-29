@@ -34,6 +34,32 @@ window.KitchenHands=(()=>{
  const ladle=[
    [0,0,74,20,16,150,'s'],[-6,15,74,8,4,146,'l'],...handle(145,8,190)
  ];
+ const enamel={...metal,w:'#148482',h:'#72ddc4',b:'#174a53'};
+ // Open wire mesh lets the player see the oil through the skimmer.
+ const skimmer=[
+   ...[-1,1].flatMap(s=>[
+     [s*66,-9,0,10,14,70,'l'],[0,-9,s*66,70,14,10,'l'],
+     ...[-1,1].flatMap(t=>[
+       [s*56,-9,t*43,12,14,21,'m'],[s*43,-9,t*56,21,14,12,'m']
+     ])
+   ]),
+   ...[-3,-2,-1,0,1,2,3].flatMap(i=>{
+     const u=i*16,w=2*Math.sqrt(64*64-u*u);
+     return [[u,-9,0,5,5,w,'m'],[0,-12,u,w,5,5,'s']]
+   }),
+   [0,-4,105,17,12,82,'s'],[-4,8,105,7,3,82,'l'],...handle(145,4,252)
+ ];
+ const quilt={fabric:'#f25738',trim:'#af3026',seam:'#ff926e',cuff:'#ffefca',band:'#168886',stud:'#ffba43'};
+ // Mirror only the thumb and the cuff button. The stitched side faces the cook.
+ const mitts=[-1,1].map(side=>[
+   [0,-64,0,121,126,75,'trim'],[0,-62,2,119,134,79,'fabric'],
+   [0,72,1,101,17,67,'fabric'],[0,89,1,73,7,54,'seam'],
+   [-side*63,-37,1,33,66,57,'fabric'],[-side*75,-5,2,23,43,47,'fabric'],
+   [0,-103,0,128,45,86,'cuff'],[0,-98,0,131,9,88,'band'],
+   [-side*38,-81,44,15,15,5,'stud'],
+   ...Array.from({length:5},(_,i)=>[-1,0,1].map(j=>
+     [36*j+(i%2?9:-9),i*26-53,42,11,11,2,'seam'])).flat()
+ ]);
 
  // The wooden drum spins independently of the two darker handles. Stepped
  // rings form a round cross-section in the same block style as the utensils.
@@ -233,7 +259,20 @@ window.KitchenHands=(()=>{
        .218-.15*reach,.68+.36*reach,-.22,.21);
      return
    }
-   if(!tool||tool==='bake'||tool==='fry'||tool==='boil'&&!f.fire||(station==='pot'&&f.lid)){
+   if(tool==='bake'&&f.fire){
+     for(const side of [-1,1])mesh.rig(mitts[side<0?0:1],quilt,side*.338,.083+side*bob,.39,.001,side*.34,-.83,side*.32);
+     return
+   }
+   if(tool==='fry'){
+     // Park just over the rim; rotating the basket also moves the wrist.
+     const x=.222,z=-.141,y=.067+bob,yaw=.369+bob*2,pitch=-.03,roll=.08;
+     const [u,v,w]=rotate(0,.004,.342,yaw,pitch,roll);
+     pose(-1,-.338,.099-bob,.104,-.68,-.15,-.21);
+     mesh.rig(skimmer,enamel,x,y,z,.001,yaw,pitch,roll);
+     pose(1,x+u,y+v,z+w,yaw+.37,-.14,.31);
+     return
+   }
+   if(!tool||tool==='bake'||tool==='boil'&&!f.fire||(station==='pot'&&f.lid)){
      const oven=station==='oven';
      for(const side of [-1,1])pose(side,side*(oven?.35:.32),(oven?.035:.12)+side*bob,
        oven?.34:.32,side*.56,-.22,side*.27);

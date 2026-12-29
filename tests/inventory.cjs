@@ -526,7 +526,7 @@ test('warehouse and ground bag drops preserve identity without taking an invento
   assert.equal(I.totals(h.groundDrops()[1].grid).wood,4);check(h)
 });
 
-test('a chest drop preserves the personal part of the stack, shared loot and weapon condition',()=>{
+test('a chest drop preserves the personal part of the stack, field loot and weapon condition',()=>{
   const g=island();g.start(map);chest(g,{wood:2,gun:1});g.interact();
   const drop=(k,n)=>g.takeLoot({...request(g,k,n,0,0),action:'leave',id:g.container.grid.items.find(i=>i.k===k).id});
   assert(g.takeLoot({...request(g,'wood',4,0,0),action:'put',quick:true}));
@@ -547,6 +547,8 @@ test('a replacement from the market can be worn with only pockets, and the last 
   assert(g.bagOp({action:'wear',slot:'back'}));
   s.objects.push({kind:'market',x:-2,z:1,y:0});
   s.friends.push({id:s.queue.shift(),job:'trade'});
+  s.marketSeed=0; // Price the replacement on the first day it is available.
+  while(s.day<60&&!World.inStock(s,'surveyPack'))s.day++;
   s.coins=World.quote(s,'surveyPack').price;
   g.action('buy','surveyPack');assert.equal(s.coins,0);assert.equal(g.pack().type,'survey');
   assert(g.bagOp({...item(g,'med'),action:'move',pocket:false,x:7,y:5}));
@@ -693,7 +695,7 @@ for(const k of ['repairKit','med'])test(`old ${k} stacks split in place and exce
     check(h);assert(h.save())
   }
 });
-for(const k of ['repairKit','med'])test(`a resumed raid splits personal and shared ${k} stacks without duplicating the departure kit`,()=>{
+for(const k of ['repairKit','med'])test(`a resumed raid splits personal and looted ${k} stacks without duplicating the departure kit`,()=>{
   const g=island({resume:true});
   g.own.pack=I.insert(I.empty(),{[k]:1}).pack;g.own.bag=I.totals(g.own.pack);
   g.start(map);
@@ -718,19 +720,30 @@ for(const k of ['repairKit','med'])test(`a resumed raid splits personal and shar
     assert(!h.pack().items.some(i=>i.shared))
   }finally{global.Maps=previous}
 });
-test('shared armour can move straight to a slot and back to the chest without losing its condition',()=>{
+test('looted armour can move from the host slot to the guest through the chest with its original wear',()=>{
   const g=island();g.peer=g.visitor();g.coop={bag:{},pack:I.empty(),learned:[],weapon:'unarmed'};
   g.start(map);const o=chest(g,{steelArmor:1});
   o.grid=I.insert(I.empty('box'),o.loot,I.gold).pack;o.grid.items[0].durability=11;g.interact();
   assert(useFrom(g,'steelArmor','wear'));assert.equal(I.gearLife(g.pack(),'body'),11);
   assert.equal(I.gearItem(g.pack(),'body').quality,I.gold);assert.equal(I.defense(g.pack()),7);
-  const twin=g.coop.cargo.items.find(i=>i.k==='steelArmor');
-  assert.equal(twin.durability,11);assert.equal(twin.quality,I.gold);assert.equal(twin.shared,g.pack().gearShared.body);
+  const found=g.pack().gearShared.body;
+  assert(found);assert.equal(g.run.loot.steelArmor,1);
+  assert(!g.coop.loot.steelArmor);assert(I.valid(g.coop.cargo,{}));
   assert(g.bagOp({action:'wear',slot:'body'}));
-  const i=item(g,'steelArmor');assert.equal(i.shared,twin.shared);
+  const i=item(g,'steelArmor');assert.equal(i.shared,found);
   assert(g.takeLoot({...request(g,i.k,1),id:i.id,action:'put',quick:true}));
   assert.equal(o.grid.items[0].durability,11);assert.equal(o.grid.items[0].quality,I.gold);
-  assert(!g.coop.cargo.items.some(i=>i.k==='steelArmor'));assert(!g.run.loot.steelArmor);check(g)
+  assert(!g.coop.cargo.items.some(i=>i.k==='steelArmor'));assert(!g.run.loot.steelArmor);check(g);
+  Object.assign(g.peer,{x:g.p.x,z:g.p.z,y:g.p.y});
+  g.interact(null,true);
+  const op={...request(g,i.k,1),id:o.grid.items[0].id,action:'wear'};
+  assert(g.takeLoot(op,true));
+  assert(!g.takeLoot(op));assert(!o.grid.items.length);
+  assert.equal(g.coop.loot.steelArmor,1);
+  assert.equal(I.gearItem(g.coop.cargo,'body').quality,I.gold);
+  assert.equal(I.gearLife(g.coop.cargo,'body'),11);
+  assert(g.coop.cargo.gearShared.body);
+  assert(!I.totals(g.pack()).steelArmor&&!g.run.loot.steelArmor);check(g)
 });
 test('full grid drops armor and a loaded bag cannot be collected',()=>{
   const g=island(),p=I.insert(I.empty(),{pass:42}).pack;
@@ -852,6 +865,31 @@ test('home keys keep their positions and equipment has no global warehouse',()=>
   bar.slot('8');assert.equal(g.tool,'hammer');assert(!g.build);
   g.menu=()=>{};
   g.start(map);bar.slot('4');assert.equal(g.own.weapon,'sword')
+});
+
+test('remapped labels refresh the belt and hints without changing slot IDs or item counts',()=>{
+  const g=island(),{bar,click}=packPanel(g),node={};
+  g.own.raidBelt[0]='seed';
+  bar.updateBelt(node);
+  assert.match(node.innerHTML,/data-go="slot:1"[^>]*>\s*<b>1<\/b>/);
+  for(const [action,key] of [['Digit1','Numpad4'],['Digit8','KeyY'],['KeyR','KeyU'],['KeyF','KeyK']])
+    assert(g.bindings.bind(action,key).saved);
+  bar.updateBelt(node);
+  assert.match(node.innerHTML,/wide-key[^>]*data-go="slot:1"[^>]*>\s*<b>小键盘4<\/b>/);
+  assert.match(bar.view(),/data-belt="8"[^>]*>\s*<b>Y<\/b>/);
+  assert.match(bar.view(),/小键盘4、2、3、4 可绑定物品/);
+  bar.command('bags');
+  assert.match(bar.view(),/按 Y 建造，靠近按 K 存取/);
+  bar.command('info');
+  const select=k=>click({object:String(item(g,k).id),source:'main'});
+  select('seed');assert.match(bar.view(),/家园按 小键盘4 选中/);
+  select('wood');assert.match(bar.view(),/旋转 U/);
+  assert(g.award({collector:1}));
+  select('collector');assert.match(bar.view(),/按 K 采集。每次采完消耗 1 点耐久/);
+  g.container={name:'F 号储物箱',manual:true,key:1,rev:0,grid:I.empty('box')};
+  assert.match(bar.search(),/F 号储物箱[\s\S]*Shift＋左键转移单组 · U 旋转/);
+  g.bindings.reset();bar.updateBelt(node);
+  assert.match(node.innerHTML,/data-go="slot:1"[^>]*>\s*<b>1<\/b>/)
 });
 
 test('the terrain gun adds 9 without disturbing custom home keys or expedition slots',()=>{
@@ -984,7 +1022,7 @@ test('placing a selected stack releases it, including after splitting and mergin
 
 test('prepared ingredients stack and survive a save split across the pack, warehouse and ground',()=>{
   const prepared=Object.keys(Cooking.intermediates);
-  assert.equal(prepared.length,83);
+  assert.equal(prepared.length,101);
   for(const k of ['appleSlices','rawApplePie','appleMash','applePuddingMix'])assert(prepared.includes(k));
   for(const k of prepared){
     const g=island(),def=I.spec[k];
@@ -1203,39 +1241,49 @@ test('quick transfer fits partial stacks, rotates when needed and respects net w
   assert(I.valid(partial.pack));assert.equal(I.load(partial.pack),29925)
 });
 
-test('manual and quick pickup both rotate loot into an empty teammate pocket',()=>{
-  for(const quick of [false,true]){
-    const g=island();g.start(map);
-    g.peer=g.actor(g.p.x,g.p.z);
-    g.coop={cargo:I.empty('none')};
+test('manual and quick pickup work for either player when the other pack is full',()=>{
+  for(const remote of [false,true])for(const quick of [false,true]){
+    const g=island(),full=I.insert(I.empty('none'),{pass:6}).pack;
+    assert(!I.quickInsert(full,'vase',1).pack);
+    if(remote)Object.assign(g.own,{pack:full,bag:I.totals(full),weapon:'unarmed'});
+    g.peer=g.visitor();
+    const pack=remote?I.empty():full;
+    g.coop={pack,bag:I.totals(pack),learned:[],weapon:'unarmed'};
+    g.start(map);
     chest(g,{vase:1});g.interact();
+    Object.assign(g.peer,{x:g.p.x,z:g.p.z,y:g.p.y});g.interact(null,true);
     const {key,rev,grid}=g.container;
     const op={action:'take',key,rev,quick,k:'vase',id:grid.items[0].id,n:1,rot:true,x:0,y:5};
-    assert(I.transfer(grid,g.pack(),op).pack);
-    assert.equal(g.takeLoot(op),1);
+    assert.equal(g.takeLoot(op,remote),1);
+    assert(!g.takeLoot(op,!remote));
     assert(!g.container.goods.vase);
-    assert(I.valid(g.coop.cargo,{vase:1}));
-    assert(g.coop.cargo.items[0].rot&&g.coop.cargo.items[0].pocket);
+    assert.deepEqual(remote?g.pack():g.coop.cargo,full);
+    assert.equal((remote?g.coop:g.run).loot.vase,1);
+    assert(!(remote?g.run:g.coop).loot.vase);
+    assert.equal(I.totals(remote?g.coop.cargo:g.pack()).vase,1);
     check(g)
   }
 });
 
-test('quick loot is capped by the teammate’s available stack space and rejects a stale repeat',()=>{
-  const g=island();g.start(map);
-  g.peer=g.actor(g.p.x,g.p.z);
-  g.coop={cargo:I.insert(I.empty('none'),{iron:13,pass:5}).pack};
+test('quick loot is capped only by the taker’s remaining stack space and rejects a stale repeat',()=>{
+  const g=island();
+  g.peer=g.visitor();
+  g.coop={pack:I.empty(),bag:{},learned:[],weapon:'unarmed'};
+  g.own.pack=I.insert(I.empty('none'),{iron:13,pass:5}).pack;
+  g.own.bag=I.totals(g.own.pack);g.own.weapon='unarmed';g.start(map);
   chest(g,{iron:9});g.interact();
   const op={action:'take',quick:true,key:g.container.key,rev:g.container.rev,
     id:g.container.grid.items[0].id,k:'iron',n:9};
   const before=structuredClone([g.pack(),g.coop.cargo,g.container,g.run.loot]);
   const manual={...op,quick:false,x:0,y:5,rot:false};
-  assert.equal(I.transfer(g.container.grid,g.pack(),manual).n,9);
+  assert.equal(I.transfer(g.container.grid,g.coop.cargo,manual).n,9);
   assert(!g.takeLoot(manual));
   assert.deepEqual([g.pack(),g.coop.cargo,g.container,g.run.loot],before);
   assert.equal(g.takeLoot(op),2);
   assert(!g.takeLoot(op));
   assert.equal(g.container.goods.iron,7);assert.equal(g.run.loot.iron,2);
-  assert.equal(I.totals(g.coop.cargo).iron,15);check(g)
+  assert.equal(I.totals(g.pack()).iron,15);
+  assert(I.valid(g.coop.cargo,{}));assert(!g.coop.loot.iron);check(g)
 });
 
 test('a chest remembers rotated and split stacks, returned supplies and empty cells',()=>{
@@ -1405,16 +1453,16 @@ test('two archers cannot spend the same recovered arrow or draw from island stor
   g.remote={attack:true};
   g.tick(.01,{attack:true});assert.equal(g.run.c.shots.length,0);
   chest(g,{stoneArrow:1});g.interact();placeContents(g);
-  assert.equal(I.totals(g.coop.cargo).stoneArrow,1);
+  assert(!I.totals(g.coop.cargo).stoneArrow);assert.equal(g.run.loot.stoneArrow,1);
   g.tick(.01,{attack:true});
   g.remote.attack=false;g.tick(.01,{});
   assert.equal(g.run.c.shots.length,1);
-  assert.equal(g.run.loot.stoneArrow,0);
+  assert.equal(g.run.c.shots[0].slot,0);assert(!g.run.loot.stoneArrow);
   assert(!I.totals(g.coop.cargo).stoneArrow);assert.equal(wh.count(g.own,'ironArrow'),2);
   check(g)
 });
 
-test('a fanbow can combine carried and shared arrows, with no partial payment by the second shooter',()=>{
+test('a fanbow combines carried and found arrows without using the other archer’s ammunition',()=>{
   const g=island(),gear={fanbow:1,ironArrow:1};
   assert(g.award(gear));g.action('equip','fanbow');
   g.peer=g.visitor();
@@ -1428,7 +1476,7 @@ test('a fanbow can combine carried and shared arrows, with no partial payment by
   assert.equal(g.run.c.shots.length,3);assert.equal(g.peer.attack,0);
   assert.equal(g.own.bag.ironArrow,0);assert.equal(g.coop.bag.ironArrow,1);
   assert.equal(g.run.loot.stoneArrow,1);
-  assert(I.valid(g.coop.cargo,{...gear,stoneArrow:1}));
+  assert(I.valid(g.coop.cargo,gear));assert(!g.coop.loot.stoneArrow);
   assert(I.valid(g.coop.pack,gear));check(g)
 });
 

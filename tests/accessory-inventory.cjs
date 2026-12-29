@@ -189,7 +189,7 @@ test('floor drops round-trip through a save, extraction preserves worn items and
   assert.equal(wiped.own.log[0].loot[item.k],1)
 });
 
-test('shared drops remove only the matching worn twin and extraction keeps both instance rolls',()=>{
+test('a dropped pendant changes hands once, keeping its own affixes and both personal rolls intact',()=>{
   const {tab,link}=require('./coop-fixture.cjs');
   const a=tab(new Map(),{maps:[map],seed:9}),b=tab(new Map(),{maps:[map],seed:17});
   const h=a.g,v=b.g,k='luxPendant';
@@ -212,15 +212,16 @@ test('shared drops remove only the matching worn twin and extraction keeps both 
   assert(h.takeLoot({action:'wear',id:grid.items[0].id,k,n:1,key,rev}));
   advance();
   const shared=g=>g.pack().items.find(i=>i.k===k&&i.shared);
-  assert.equal(h.pack().accessories.acc1.shared,shared(v).shared);
-  assert.deepEqual(structuredClone(shared(v).affixes),rolled);
-  v.bagOp({action:'wear',slot:'acc5',id:shared(v).id});advance();
-  assert.equal(v.pack().accessories.acc5.shared,h.pack().accessories.acc1.shared);
+  assert(h.pack().accessories.acc1.shared);assert(!shared(v)&&!v.run.loot[k]);
+  assert.deepEqual(structuredClone(h.pack().accessories.acc1.affixes),rolled);
+  v.bagOp({action:'wear',slot:'acc5',id:v.pack().items.find(i=>i.k===k).id});advance();
+  assert(!v.pack().accessories.acc5.shared);
   h.closeSearch();
   assert(h.bagOp({action:'wear',slot:'acc1'}));
   assert(h.bagOp({action:'leave',k,n:1,id:shared(h).id}));
   advance();
-  assert(!v.pack().accessories.acc5);
+  assert.deepEqual(structuredClone(v.pack().accessories.acc5.affixes),personal.affixes);
+  v.bagOp({action:'wear',slot:'acc5'});advance();
   for(const g of [v,h]){
     const copies=g.pack().items.filter(i=>i.k===k);
     assert.equal(copies.length,1);
@@ -228,16 +229,19 @@ test('shared drops remove only the matching worn twin and extraction keeps both 
   }
   const pile=h.groundDrops().find(d=>d.loot[k]);
   assert.deepEqual(structuredClone(pile.grid.items[0].affixes),rolled);
-  Object.assign(h.p,{x:pile.x,z:pile.z,y:pile.y});
-  h.useNearby();advance();
-  assert.equal(shared(h).shared,shared(v).shared);
-  for(const g of [v,h])g.bagOp({action:'wear',slot:'acc4',id:shared(g).id});
+  Object.assign(h.peer,{x:pile.x,z:pile.z,y:pile.y});
+  h.interact(null,true);flush();advance();
+  assert(!shared(h)&&!h.run.loot[k]);assert.equal(v.run.loot[k],1);
+  assert.deepEqual(structuredClone(shared(v).affixes),rolled);
+  v.bagOp({action:'wear',slot:'acc4',id:shared(v).id});
   advance();h.finish(true,'test');flush();
-  for(const {ctx} of [a,b]){
-    const saved=ctx.Game.create(),worn=saved.pack().accessories.acc4;
-    assert(!worn.shared);assert.equal(worn.quality,4);
-    assert.deepEqual(structuredClone(worn.affixes),rolled);
-    assert.equal(saved.own.bag[k],2);
-    assert(!ctx.World.knows(saved.own,k))
+  const home=a.ctx.Game.create(),saved=b.ctx.Game.create(),worn=saved.pack().accessories.acc4;
+  assert(!home.pack().accessories.acc4);assert.equal(home.own.bag[k],1);
+  assert(!worn.shared);assert.equal(worn.quality,4);
+  assert.deepEqual(structuredClone(worn.affixes),rolled);
+  assert.equal(saved.own.bag[k],2);
+  for(const g of [home,saved]){
+    assert.deepEqual(structuredClone(g.pack().items.find(i=>i.k===k).affixes),personal.affixes);
+    assert(!a.ctx.World.knows(g.own,k))
   }
 });

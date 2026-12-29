@@ -89,7 +89,9 @@ test('moving a loaded warehouse splits and reconnects its island storage group',
   assert.deepEqual(World.warehouses(Game.create().own)[0].grid,contents)
 });
 
-test('moving natural resources preserves the exact object, attributes and saved state',()=>{
+test('moving natural resources preserves the exact object, attributes and saved state',t=>{
+  // Keep the offline crop timestamp fixed across saves during this move.
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
   const g=island(),tree=g.s.objects.find(o=>o.kind==='apple');
   const initial=JSON.stringify(g.s),count=g.s.objects.length;
   const variant=Math.round(Math.abs(tree.x*5+tree.z*7))%8;

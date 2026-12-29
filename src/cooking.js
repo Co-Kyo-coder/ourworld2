@@ -16,6 +16,7 @@ window.Cooking=(()=>{
    bake:{station:'oven',title:'烘烤',count:1,hint:'选好火力，观察食材表面的颜色，烤好后出炉。'}
  };
  const intermediates={
+   roastedSoybeans:'烤大豆',tofu:'豆腐',tofuCubes:'豆腐块',
    wetFlour:'加水面粉',eggFlour:'加蛋面粉',dough:'面团',eggDough:'鸡蛋面团',cutNoodles:'生面条',
    doughSheet:'面饼',eggSheet:'鸡蛋面饼',doughPortions:'面剂子',smallSheet:'小面饼',butterDough:'黄油夹心面团',
    appleSlices:'苹果片',rawApplePie:'苹果派生坯',appleMash:'蜂蜜苹果泥',applePuddingMix:'苹果布丁生坯',
@@ -25,14 +26,15 @@ window.Cooking=(()=>{
    wideStrips:'生宽面',fineStrips:'生细面',tomatoSlices:'番茄片',breadSlices:'面包片',cheeseDough:'奶酪夹心面团',cheeseSlice:'奶酪面包片',
    puddingMix:'布丁糊',strawberryMash:'草莓果泥',blueberryMash:'蓝莓果泥',tomatoBase:'番茄汤底'
  };
- // Only these vegetables and meats can turn into a filling on the board.
+ // Only these ingredients can turn into a filling on the board.
  const fillings=[
    ['cabbage','cabbage','白菜',{energy:17,hp:8,regen:4}],
    ['porkChop','pork','猪肉',{energy:18,hp:11,damage:2}],
    ['tomato','tomato','番茄',{energy:16,hp:8,regen:3}],
    ['goldenTuna','tuna','金枪鱼',{energy:20,hp:10,damage:4}],
    ['cod','cod','鳕鱼',{energy:18,mana:10,regen:4}],
-   ['squid','squid','鱿鱼',{energy:16,mana:11,damage:2}]
+   ['squid','squid','鱿鱼',{energy:16,mana:11,damage:2}],
+   ['tofu','tofu','豆腐',{energy:17,hp:6,mana:7}]
  ].map(([source,id,name,buff])=>{
    const mince=id+'Mince';
    intermediates[mince]=name+'糜';
@@ -168,6 +170,15 @@ window.Cooking=(()=>{
  use('fry','油炸','friedCod','breadedCod','cookingOil');
  use('fry','油炸','friedSquid','breadedSquid','cookingOil');
  use('layer','夹入炸鳕鱼排','codBurger','breadSlices','friedCod');
+ use('bake','烤大豆','roastedSoybeans','soybean');
+ use('boil','点豆腐','tofu','soyMilk','salt');
+ use('cut','切豆腐块','tofuCubes','tofu');
+ use('boil','炖煮','tomatoTofu','tofuCubes','tomatoSlices');
+ use('boil','煮汤','cabbageTofu','tofuCubes','cabbageSlices');
+ use('boil','烧豆腐','porkTofu','tofuCubes','porkMince');
+ use('boil','煮羹','prawnTofu','tofuCubes','prawn','egg');
+ use('fry','油炸','friedTofu','tofuCubes','cookingOil');
+ use('bake','烤肉饼','tofuPatties','tofuMince','porkMince','egg');
  const recipes={
    bread:{name:'烤面包',buff:{energy:20}},
    miniBread:{name:'小面包',buff:{energy:14,regen:3}},
@@ -213,7 +224,13 @@ window.Cooking=(()=>{
    octopusNoodles:{name:'章鱼面',buff:{energy:20,mana:10,regen:3}},
    codChowder:{name:'奶香鳕鱼汤',buff:{hp:11,mana:7,regen:5}},
    friedCod:{name:'炸鳕鱼排',buff:{energy:16,mana:8,damage:2}},
-   codBurger:{name:'鳕鱼汉堡',buff:{energy:22,hp:9,damage:3}}
+   codBurger:{name:'鳕鱼汉堡',buff:{energy:22,hp:9,damage:3}},
+   tomatoTofu:{name:'番茄炖豆腐',buff:{energy:12,hp:9,regen:3}},
+   cabbageTofu:{name:'白菜豆腐汤',buff:{hp:10,mana:7,regen:4}},
+   porkTofu:{name:'肉末烧豆腐',buff:{energy:16,hp:14,damage:2}},
+   prawnTofu:{name:'鲜虾豆腐羹',buff:{energy:12,mana:14,regen:5}},
+   friedTofu:{name:'炸豆腐',buff:{energy:15,mana:8}},
+   tofuPatties:{name:'豆腐肉饼',buff:{energy:20,hp:8,damage:3}}
  };
  for(const [preset,{variants}] of Object.entries(presets)){
    for(const {dish,name,buff} of variants)recipes[dish]={name,buff,preset}
@@ -248,27 +265,33 @@ window.Cooking=(()=>{
    r.list=list;r.needs=needs;
    r.steps=list.filter(p=>p.inputs[0]!=='flour').map(p=>p.tool)
  }
- const next=id=>[...new Set(ids.filter(k=>recipes[k].needs.includes(id)).map(bookId))];
+ const next=id=>[...new Set(ids.filter(k=>recipes[k].list.some(step=>step.inputs.includes(id))).map(bookId))];
  const label=id=>presets[id]?.name||recipes[id]?.name||World.db[id];
+ // Salt in the tofu process above is a required input, separate from seasoning.
  // Seasonings are optional for finished dishes. They never change a recipe's
  // requirements or its cookbook key. Only these pairings grant a bonus.
  const pairings={
    scallion:{buff:{regen:3},meals:['noodles','wideNoodles','fineNoodles','tomatoNoodles','cheeseBread','cheeseToast','tomatoPorkNoodles',
      'grilledSprat','grilledMackerel','tunaSteak','grouperSoup','poachedPrawn','octopusNoodles','roastCroaker','codChowder','codBurger',
-     'cabbageNoodles','cabbagePorkNoodles']},
+     'cabbageNoodles','cabbagePorkNoodles','cabbageTofu','porkTofu','prawnTofu','tofuPatties']},
    ginger:{buff:{energy:3},meals:['noodles','fineNoodles','tomatoSoup','pudding','strawberryJam','strawberryToast','appleJam','appleToast','applePork',
      'grilledSprat','butterBream','tomatoBass','grouperSoup','poachedPrawn','poachedOctopus','boiledCrab','roastCroaker','seafoodStew','codChowder','friedCod',
-     'cabbagePorkNoodles']},
+     'cabbagePorkNoodles','prawnTofu','porkTofu','tofuPatties']},
    garlic:{buff:{damage:1},meals:['tomatoNoodles','tomatoSoup','tomatoSalad','sandwich','cheeseToast','cheeseBread','butterBread','roastPork','porkSandwich','tomatoPorkNoodles',
      'grilledMackerel','butterBream','tunaSteak','grilledSquid','friedSquid','tomatoBass','poachedOctopus','cheeseLobster','seafoodStew','octopusNoodles','friedCod','codBurger',
-     'miniBread','cabbageNoodles']},
+     'miniBread','cabbageNoodles','tomatoTofu','porkTofu','friedTofu']},
    clove:{buff:{mana:4},meals:['pudding','applePie','applePudding','strawberryJam','blueberryJam','appleJam','strawberryToast','blueberryToast','appleToast','applePork']},
-   starAnise:{buff:{hp:4},meals:['wideNoodles','tomatoNoodles','tomatoSoup','roastPork','porkSandwich']}
+   starAnise:{buff:{hp:4},meals:['wideNoodles','tomatoNoodles','tomatoSoup','roastPork','porkSandwich','porkTofu']},
+   salt:{buff:{mana:1,regen:2},meals:['noodles','wideNoodles','fineNoodles','tomatoNoodles','tomatoSoup','tomatoSalad','sandwich','roastPork',
+     'porkSandwich','tomatoPorkNoodles','cabbageNoodles','cabbagePorkNoodles','grilledSprat','grilledMackerel','butterBream','tunaSteak',
+     'grilledSquid','friedSquid','tomatoBass','grouperSoup','poachedPrawn','poachedOctopus','boiledCrab','roastCroaker','seafoodStew',
+     'octopusNoodles','codChowder','friedCod','codBurger','tomatoTofu','cabbageTofu','porkTofu','prawnTofu','friedTofu','tofuPatties']}
  };
  for(const {dish,minces} of [...dumplings,...buns]){
    pairings.scallion.meals.push(dish);
-   if(minces.some(k=>!['cabbageMince','tomatoMince'].includes(k)))pairings.ginger.meals.push(dish);
-   if(minces.some(k=>['porkMince','cabbageMince','tomatoMince'].includes(k)))pairings.garlic.meals.push(dish)
+   pairings.salt.meals.push(dish);
+   if(minces.some(k=>!['cabbageMince','tomatoMince','tofuMince'].includes(k)))pairings.ginger.meals.push(dish);
+   if(minces.some(k=>['porkMince','cabbageMince','tomatoMince','tofuMince'].includes(k)))pairings.garlic.meals.push(dish)
  }
  const spices=Object.keys(pairings);
  const canSeason=id=>id!=='bread'&&ids.includes(id);
@@ -296,7 +319,8 @@ window.Cooking=(()=>{
  const bonusText=b=>Object.keys(effects).filter(k=>b[k]).map(k=>effects[k]+' +'+b[k]+(['regen','damage'].includes(k)?'%':'')).join(' · ');
  function spiceTip(k){
    const {meals,buff}=pairings[k];
-   const prefix=({ginger:'含猪肉或海鲜的',garlic:'含蔬菜或猪肉的'})[k]||'';
+   if(k==='salt')return '海水净化器产出的盐可直接用，也可在食品售货铺购买。与豆浆一起下锅做豆腐。也能给面条、馅食、豆腐菜等调味，'+bonusText(buff)+'。';
+   const prefix=({ginger:'含猪肉或海鲜的',garlic:'含蔬菜、豆腐或猪肉的'})[k]||'';
    const names=[...new Set(meals.map(bookId))].map(id=>(presets[id]?prefix:'')+label(id));
    return '可选香料。用于'+names.join('、')+'时，'+bonusText(buff)+'。'
  }

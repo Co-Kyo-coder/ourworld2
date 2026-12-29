@@ -25,6 +25,8 @@ body{background:radial-gradient(ellipse at 35% 5%,#477d85,#112b3b 90%)}
  // Let the isolated preview start at wrapping, or at the raw ingredients.
  const fillings=Object.fromEntries(Cooking.fillings.map(f=>[f.mince,2]));
  pantry.grid=Inventory.insert(pantry.grid,fillings,2).pack;
+ // The standalone kitchen has no mill. Stock its output alongside the crop.
+ pantry.grid=Inventory.insert(pantry.grid,{soybean:6,soyMilk:8,tofu:4,tofuCubes:6}).pack;
  pantry.grid=Inventory.insert(pantry.grid,{smallSheet:6},{thickness:1}).pack;
  pantry.grid=Inventory.insert(pantry.grid,{doughSheet:3,eggSheet:3},{thickness:2}).pack;
  for(const k of Object.keys(Fish.species)){

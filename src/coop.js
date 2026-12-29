@@ -1,6 +1,7 @@
 // Only actions travel upstream. The host resolves movement, encounters and extraction.
 window.Coop=(g,net=Net)=>{
- const protocol=20; // Both peers must apply the visitor's gym levels.
+ const protocol=24; // Expedition cargo and secured deliveries belong to the player carrying them.
+ const trace=g.trace=window.CoopTrace?.();
  const {own}=g,notify=(t,cue={people:null},brief)=>g.notice(t,cue,brief);
  let role=g.resumeRole||'',generation=0,party=[],pending=new Set();
  const guestSkin=id=>party[id]||Skins.presets.almond;
@@ -15,11 +16,13 @@ window.Coop=(g,net=Net)=>{
  }
  function appendChat(text,mine){
    const {messages}=chat;
-   messages.push({mine,name:mine?myName:peerName,text});
+   // Lifetime starts on this device, so network delay never shortens a bubble.
+   chat.bubbleUntil=(window.performance?.now()??0)+6000;
+   messages.push({mine,name:mine?myName:peerName,text,until:chat.bubbleUntil});
    if(messages.length>60)messages.shift()
  }
  const chat=g.chat={
-   messages:[],
+   messages:[],bubbleUntil:0,
    get available(){return !!(role&&g.peer&&!g.reconnect&&!g.restoring)},
    send(raw){
      const text=chatText(raw);
@@ -34,9 +37,110 @@ window.Coop=(g,net=Net)=>{
    const preset=Object.keys(Skins.presets).find(k=>Skins.presets[k]===payload.skin);
    return net.send({type,...payload,skin:preset||Skins.modelOnly(payload.skin)})
  }
- const sync=window.CoopSync(g,{send,snapshotSupplies,applySupplies});
+ // A guest can rearrange the displayed grid immediately. Only the host
+ // changes real cargo, even when a move splits or combines a stack.
+ let packAck=0,nextMove=1;
+ const moves=[];
+ const rearranges=op=>op?.action==='move'||op?.action==='quickMove'||op?.action==='organize';
+ function resetPack(){
+   moves.length=0;packAck=0;nextMove=1;g.packPreview=null
+ }
+ function planMove(pack,op){
+   if(op.action==='organize')return Inventory.organize(pack,own.weaponId);
+   const i=pack.items.find(item=>item.id===op.id);
+   if(!i||op.k!=null&&i.k!==op.k)return {error:'物品已变化'};
+   return op.action==='move'?Inventory.move(pack,op):Inventory.quickInsert(pack,i.k,i.n,i.id)
+ }
+ function requestMove(op){
+   const before=g.packPreview||g.pack(),result=planMove(before,op);
+   if(result.error)return notify(result.error,{bag:null});
+   const move={id:nextMove,op:{...op}};
+   if(send('pack',move)===false)return;
+   if(op.action==='organize')move.before=before;
+   nextMove++;moves.push(move);
+   g.packPreview=result.pack;g.dirty();Sound.play('click');return true
+ }
+ function acknowledgeMoves(ack,pack){
+   if(!Number.isSafeInteger(ack)||ack>=nextMove)return;
+   while(moves.length&&moves[0].id<=ack){
+     const {before}=moves.shift();
+     if(before)g.rebindOrganizedPack(before,pack)
+   }
+ }
+ function syncPack(ack){
+   // A frame sent before the move may still be in flight. Reapply just
+   // the remaining requests to the new baseline, dropping rejected ones.
+   acknowledgeMoves(ack,g.pack());
+   g.packPreview=null;
+   for(const {op} of moves){
+     const result=planMove(g.packPreview||g.pack(),op);
+     if(result.pack)g.packPreview=result.pack
+   }
+   g.dirty()
+ }
+ const sync=window.CoopSync(g,{send,snapshotSupplies,snapshotLoot,applySupplies,packAck:()=>packAck,syncPack,
+   isDirect:()=>net.state?.room?.mode==='p2p'});
+ // Grants belong only to this visit. Keep a single outstanding edit so a
+ // delayed reply cannot overwrite a newer local move or be applied twice.
+ let grant=0,visitSeq=0,reply=null,resumingItem=false;
+ function clearVisit(){
+   g.visitorPermissions={drop:false,pickup:false};
+   grant=visitSeq=0;reply=null;resumingItem=g.visitorBusy=false
+ }
+ clearVisit();
+ function permissions(){return {grant,permissions:g.visitorPermissions}}
+ function applyPermissions(m){
+   if(!Number.isSafeInteger(m.grant)||m.grant<grant||!m.permissions)return;
+   grant=m.grant;
+   const {drop,pickup}=m.permissions;
+   g.visitorPermissions={drop:drop===true,pickup:pickup===true};
+   if(!pickup&&!g.run&&g.container)g.closeSearch();
+   g.dirty(true)
+ }
+ g.setVisitorPermission=(key,enabled)=>{
+   if(role!=='host'||!g.peer||g.run||g.reconnect||!Object.hasOwn(g.visitorPermissions,key)||typeof enabled!=='boolean')return false;
+   const next={...g.visitorPermissions,[key]:enabled};
+   if(send('permissions',{grant:grant+1,permissions:next})===false)return false;
+   grant++;g.visitorPermissions=next;
+   if(key==='pickup'&&!enabled&&g.coop)g.coop.searchKey=null;
+   g.dirty(true);return true
+ };
+ g.requestVisitItem=(action,op)=>{
+   if(role!=='guest'||g.run||g.reconnect||!g.peer)return false;
+   if(g.visitorBusy||g.p.itemUse){notify(g.visitorBusy?'正在同步背包':'请先停止当前动作');return false}
+   if(!g.visitorPermissions[action==='drop'?'drop':'pickup'])return false;
+   if(send('visitItem',{id:visitSeq+1,grant,action,op})===false)return false;
+   g.visitorBusy=true;return true
+ };
+ function visitItem(m){
+   if(g.run||!g.coop||m.id!==visitSeq+1||reply)return;
+   const before=g.coop.pack;
+   if(m.grant===grant)g.visitItem(m.action,m.op);
+   else notifyGuest('岛主已调整访客权限，请重试');
+   const result={id:++visitSeq};
+   if(before!==g.coop.pack){
+     result.pack=g.coop.pack;result.weapon=g.coop.weapon;result.weaponId=g.coop.weaponId;
+     sync.sendIsland()
+   }
+   // If the link drops before the result arrives, replay it on rejoining
+   // instead of repeating the drop or pickup against the changed ground.
+   reply=result;g.visitorBusy=true;
+   send('visitResult',result)
+ }
+ function notifyGuest(text){send('notice',{text,brief:text,cue:{bag:null},sound:'click'})}
+ function visitResult(m){
+   if(g.run||m.id!==visitSeq+1||!g.visitorBusy)return;
+   if(m.pack){
+     if(!Inventory.valid(m.pack))return;
+     own.pack=m.pack;own.bag=Inventory.totals(own.pack);
+     Inventory.selectWeapon(own,own.pack,m.weapon,m.weaponId);
+     g.tool=own.weapon;g.changed();Sound.play('loot')
+   }
+   visitSeq=m.id;resumingItem=g.visitorBusy=false;send('visitAck',{id:visitSeq});
+   if(m.rejoin)share()
+ }
  function reset(){
-   sync.reset();models.clear()
+   sync.reset();resetPack();models.clear()
  }
  function parseSkin(s){
    if(typeof s==='string'&&Object.hasOwn(Skins.presets,s))return Skins.presets[s];
@@ -44,14 +148,14 @@ window.Coop=(g,net=Net)=>{
  }
  function shareModel(id,skin){
    if(models.get(id)===skin)return;
-   const sent=id==='owner'?send('owner',{skin,protocol}):send('model',{id,skin});
+   const sent=id==='owner'?send('owner',{skin,protocol,...permissions()}):send('model',{id,skin});
    if(sent!==false)models.set(id,skin)
  }
  function share(){
    if(!role||g.run)return;
    if(role==='guest'){
      const {weapon,weaponId,learned,gymLevels,blueprints,spell,bookSpell,pack}=own;
-     send('ready',{protocol,skin:g.mySkin,hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),breadBuff:World.hasBread(own),dishBuff:own.dishBuff,weapon,weaponId,learned,gymLevels,
+     send('ready',{protocol,visitSeq,skin:g.mySkin,hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),breadBuff:World.hasBread(own),dishBuff:own.dishBuff,weapon,weaponId,learned,gymLevels,
        routes:World.routeItems.filter(id=>World.charted(own,id)),diagrams:blueprints.filter(id=>Object.hasOwn(World.diagramTargets,id)),spell,bookSpell,pack})
    }else if(g.coop){
      shareModel('owner',g.mySkin);
@@ -62,22 +166,26 @@ window.Coop=(g,net=Net)=>{
  // Build protocol payloads here so the simulation only reports the event.
  function sendEvent(type,data={},includeBase=true){
    const {run,coop}=g;
+   if(type==='pack'&&run&&g.guest&&rearranges(data.op))return requestMove(data.op);
+   if(!run&&type==='contents')return send('visitBox',data);
    // Freeze the forecast at boarding, even if a front arrived after the last frame.
    if(type==='start'||type==='end')data={...data,day:g.s.day,minute:g.s.minute};
    if(type==='start'||type==='resume'){
+     resetPack();
      const id=data.rescue?.characterId;
      if(id!=null)shareModel(id,g.skin(id));
      if(data.includeKey)shareModel(World.herbalist,g.skin(World.herbalist))
    }
    if(!['loadout','contents','resume','end'].includes(type))return send(type,data);
-   const payload={...data,pack:coop.cargo,loot:run.loot};
-   if(type!=='end'){
-     if(includeBase)payload.base=coop.pack;
-     payload.knifeLoot=run.knifeLoot
-   }
-   if(type==='end'||type==='resume')Object.assign(payload,snapshotSupplies(),{recovered:run.recovered});
+   const payload={...data,seed:run.seed,pack:coop.cargo,...snapshotLoot()};
+   if(packAck)payload.packAck=packAck;
+   if(includeBase||type==='end'||type==='resume')payload.base=coop.pack;
+   if(type==='resume')payload.protocol=protocol;
+   if(type==='end'||type==='resume')Object.assign(payload,snapshotSupplies());
    else Object.assign(payload,{gear:coop.weapon,weaponId:coop.weaponId});
-   return send(type,payload)
+   const sent=send(type,payload);
+   if(sent!==false&&(type==='loadout'||type==='contents'))sync.loadoutSent(payload);
+   return sent
  }
  function suspend(local,remaining=Game.reconnectMs){
    if(!role||!g.peer)return;
@@ -88,16 +196,19 @@ window.Coop=(g,net=Net)=>{
      return
    }
    g.reconnect={until,local};
+   trace?.status('disconnect');
    g.remote={cancelAttack:true};reset();
    g.closeSearch();g.menu('');g.save()
  }
  function resumeParty(){
+   trace?.status('reconnect');
    g.reconnect=null;g.resumeRole='';
    reset();g.remote={cancelAttack:true};
    if(g.run&&role==='host'&&g.coop){
      g.closeSearch();
      sendEvent('resume',{...g.raidInfo(),diagrams:g.coop.blueprints})
    }else if(!g.run){
+     resumingItem=g.guest&&g.visitorBusy;
      g.coop=null;share()
    }
    g.save();notify('已重新连接，继续行动')
@@ -125,10 +236,12 @@ window.Coop=(g,net=Net)=>{
    const returning=next&&role===next&&(g.reconnect||generation!==(n.room.generation||0));
    if(next){
      g.roomKey=n.room.key;generation=n.room.generation||0;
-     myName=n.name||'我';peerName=n.room.peer.name||'队友'
+     myName=n.name?.trim()||'岛民';peerName=n.room.peer.name||'队友'
    }
    if(role!==next){
-     chat.messages=[];
+     if(role)trace?.stop();
+     chat.messages=[];chat.bubbleUntil=0;
+     clearVisit();
      reset();
      if(!next){
        const local=g.reconnect?.local;
@@ -136,7 +249,9 @@ window.Coop=(g,net=Net)=>{
        g.reconnect=null;g.roomKey=null;g.resumeRole='';
        if(g.run&&(g.guest||local))g.settle(false,expired||local?'断线超时，已放弃行动':'联机中断，行动结束',g.run.loot);
        if(g.guest){
+         g.closeSearch();
          g.practice=null;g.fieldJobs.clear();g.guest=false;g.s=own;g.p=g.actor(0,1,World.health(own),own);
+         g.setCropsAway('visit',false);
          g.skin=g.originalSkin;g.w=World.home(own);g.locals=[];g.tool=own.weapon;
        }
        g.peer=null;g.peerSkin=null;g.coop=null;g.remoteHand=g.remoteGear=g.remoteVisibility=null;g.remote=null;
@@ -144,12 +259,14 @@ window.Coop=(g,net=Net)=>{
        notify(g.run?'同伴已离开，可独自继续':'已结束联机');
      }else{
        if(g.run){net.act('leave');return}
+       trace?.start(next,n.room.mode,protocol);
        g.finishHomeLoot();g.cancelWork();g.practice=null;g.guest=next==='guest';g.peer=g.visitor();g.remote={};g.peerSkin=Skins.builtins[1];g.menu('');
-       if(g.guest){party=[];g.locals=[];g.skin=guestSkin;g.tool=own.weapon}
+       if(g.guest){g.setCropsAway('visit',true);party=[];g.locals=[];g.skin=guestSkin;g.tool=own.weapon}
        notify(g.guest?'正在拜访 '+n.room.peer.name:'欢迎 '+n.room.peer.name+' 来访');Sound.play('friend')
      }
      role=next;if(role)share()
    }
+   if(next&&trace&&!trace.joined)trace.start(next,n.room.mode,protocol);
    if(next&&n.room.away)suspend(false,n.room.remaining);
    else if(returning)resumeParty();
    const current=new Set(),added=[];
@@ -160,10 +277,14 @@ window.Coop=(g,net=Net)=>{
    }
    pending=current;
    if(added.length){
-     notify((added.length===1?added[0]:'有 '+added.length+' 条新申请')+'，按 N 查看');
+     notify((added.length===1?added[0]:'有 '+added.length+' 条新申请')+'，按 '+(g.bindings?.label('KeyN')||'N')+' 查看');
      Sound.play('friend')
    }
    g.dirty(true)
+ }
+ function snapshotLoot(){
+   const {loot={},knifeLoot={},recovered=[]}=g.coop;
+   return {loot,knifeLoot,recovered}
  }
  function snapshotSupplies(){
    const {weapon,weaponId,spell,bookSpell,bag}=g.coop;
@@ -192,12 +313,20 @@ window.Coop=(g,net=Net)=>{
    }
  }
  function applyLoadout(m,base){
-   if(Array.isArray(m.recovered))g.run.recovered=m.recovered;
-   g.run.pack=m.pack;g.run.loot=m.loot;g.run.knifeLoot=m.knifeLoot||{};
+   // The host may have finished a merge just before the link went down.
+   if(m.type==='resume')g.rebindOrganizedPack(g.run.pack,m.pack);
+   g.run.recovered=Array.isArray(m.recovered)?m.recovered:[];
+   g.run.pack=m.pack;g.run.loot=m.loot||{};g.run.knifeLoot=m.knifeLoot||{};
    if(base){
      own.pack=base;own.bag=Inventory.totals(base);
-     applySupplies(m);g.save()
+     applySupplies(m);
+     if(m.type!=='end')g.save()
    }
+   if(m.type==='end'){
+     acknowledgeMoves(m.packAck,m.pack);
+     resetPack();return
+   }
+   syncPack(m.packAck)
  }
  function receive(m){
    if(!m||!role||!g.peer||g.reconnect)return;
@@ -206,7 +335,7 @@ window.Coop=(g,net=Net)=>{
      if(text&&chat.available)appendChat(text,false);
      return
    }
-   if(!g.run&&m.type===(role==='host'?'ready':'owner')&&m.protocol!==protocol){
+   if((!g.run&&m.type===(role==='host'?'ready':'owner')||role==='guest'&&m.type==='resume')&&m.protocol!==protocol){
      notify('联机版本不一致，请双方刷新页面后重新拜访');
      net.act('leave');return
    }
@@ -214,7 +343,13 @@ window.Coop=(g,net=Net)=>{
    receiveUpdate(m)
  }
  function receiveAction(m){
+   if(m.type==='resync')return sync.resync();
+   if(m.type==='visitItem')return visitItem(m);
+   if(m.type==='visitAck'&&reply&&m.id===reply.id){reply=null;g.visitorBusy=false;return}
    if(m.type==='ready'&&!g.run){
+     if(reply&&m.visitSeq===reply.id-1)return send('visitResult',{...reply,rejoin:true});
+     if(m.visitSeq!==visitSeq)return;
+     reply=null;g.visitorBusy=false;
      if(!Inventory.valid(m.pack)){
        g.coop=null;notify('请确认双方使用相同背包版本');return
      }
@@ -223,7 +358,7 @@ window.Coop=(g,net=Net)=>{
      sync.receiveVisibility(m.hidden);
      const blueprints=Array.isArray(m.diagrams)?m.diagrams.filter(id=>Object.hasOwn(World.diagramTargets,id)):[];
      if(Array.isArray(m.routes))blueprints.push(...World.routeItems.filter(id=>m.routes.includes(id)));
-     g.coop={weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned,blueprints)?m.learned:[],blueprints,bag:{}};
+     g.coop={searchKey:g.coop?.searchKey,weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned,blueprints)?m.learned:[],blueprints,bag:{}};
      if(World.validGymLevels(g.coop,m.gymLevels))g.coop.gymLevels=m.gymLevels;
      for(const tool of World.casters){
        const slot=World.spellSlot(tool);
@@ -252,14 +387,32 @@ window.Coop=(g,net=Net)=>{
      const door=g.nearbyTargets(g.peer).find(o=>World.isHomeDoor(o.kind)&&o.x===m.x&&o.z===m.z);
      if(door&&m.open===!door.open)g.interact(door,true)
    }
-   if(m.type==='pack'&&g.run)g.bagOp(m.op,true);
+   if(m.type==='pack'&&g.run){
+     if(rearranges(m.op)){
+       if(m.id!==packAck+1)return;
+       // Even a rejection must acknowledge the request so its preview ends.
+       packAck=m.id
+     }
+     g.bagOp(m.op,true)
+   }
    if(m.type==='takeLoot'&&g.run)g.takeLoot(m.op,true);
    if(m.type==='closeBox'&&g.coop)g.coop.searchKey=null;
    if(m.type==='heal'&&g.run)g.heal(true,m.id);
    if(m.type==='home'&&!g.run)sync.recall()
  }
  function receiveUpdate(m){
-   if(m.type==='owner')g.peerSkin=parseSkin(m.skin);
+   // A delayed reply from the previous trip must never settle or replace
+   // the inventory on a new departure, even on the same map.
+   if((m.type==='end'||m.type==='loadout'||m.type==='contents')&&m.seed!==g.run?.seed)return;
+   if(m.type==='owner'){
+     // Only the reconnect handshake can confirm there was no pending
+     // reply. A skin change also sends "owner" while an edit is in flight.
+     if(resumingItem)resumingItem=g.visitorBusy=false;
+     g.peerSkin=parseSkin(m.skin);applyPermissions(m)
+   }
+   if(m.type==='permissions'&&!g.run)return applyPermissions(m);
+   if(m.type==='visitResult')return visitResult(m);
+   if(m.type==='visitClose'&&!g.run&&m.key===g.container?.key){g.closeSearch();g.dirty();return}
    if(m.type==='model'&&Number.isInteger(m.id)&&m.id>=0&&m.id<1000000)party[m.id]=parseSkin(m.skin);
    if(m.type==='island')sync.receiveIsland(m);
    if((m.type==='start'||m.type==='end')&&g.s!==own&&Number.isSafeInteger(m.day)&&m.day>=1&&
@@ -269,6 +422,7 @@ window.Coop=(g,net=Net)=>{
    if(m.type==='start'||m.type==='resume'){
      const resume=m.type==='resume';
      if(resume&&(!Inventory.valid(m.base)||!Inventory.valid(m.pack)))return;
+     if(!g.run||resume)resetPack();
      if(!g.run){
        const map=Maps.find(t=>t.id===m.map);if(!map)return;
        sync.reset();g.start(map,true,m.rescue,m.includeKey,m.seed,resume);
@@ -291,12 +445,17 @@ window.Coop=(g,net=Net)=>{
      if(g.container&&g.container.key===m.closed)g.container=null;
      g.dirty();return
    }
-   if((m.type==='browse'||m.type==='contents')&&g.run){
+   if((m.type==='browse'||m.type===(g.run?'contents':'visitBox'))&&(g.run||g.visitorPermissions.pickup)){
      const box=m.box;
      if(!Number.isSafeInteger(box?.key)||!Number.isSafeInteger(box.rev)||!box.goods||!Inventory.valid(box.grid,box.goods,true)||
        !Object.entries(box.goods).every(([k,n])=>Object.hasOwn(Inventory.spec,k)&&Number.isSafeInteger(n)&&n>0))return;
+     if(!g.run&&!(box.nearby||box.packKey))return;
      if(m.type==='browse'){
        g.container=box;g.menu('search')
+     }else if(!g.run){
+       if(box.key===g.container?.key&&box.rev>g.container.rev){
+         g.container=box.nearby&&!box.grid.items.length?null:box;g.dirty()
+       }
      }else if(Inventory.valid(m.pack)){
        // The host may acknowledge a deposit after the guest closed the panel.
        // Apply inventory state in message order without reopening the old box.
@@ -306,7 +465,7 @@ window.Coop=(g,net=Net)=>{
      }
      return
    }
-   // Mirror wear on personal gear. Shared items stay in the run until extraction.
+   // Only equipment brought from home needs wear mirrored to the base pack.
    if(m.type==='wear'&&g.run&&Number.isInteger(m.left)&&m.left>=0){
      const item=own.pack.items.find(i=>i.id===m.id&&i.k===m.k);
      if(World.isKnife(item?.k)&&m.left===item.n-1){
@@ -319,20 +478,26 @@ window.Coop=(g,net=Net)=>{
      }
      return
    }
-   if(m.type==='notice'&&typeof m.text==='string'){notify(m.text.slice(0,160),m.cue,typeof m.brief==='string'?m.brief:undefined);Sound.play(m.sound)}
+   if(m.type==='notice'&&typeof m.text==='string'){
+     const text=m.text.slice(0,160);
+     notify(m.hasKeys?g.bindings.hint(text):text,m.cue,typeof m.brief==='string'?m.brief:undefined);
+     Sound.play(m.sound)
+   }
    if(m.type==='frame')sync.receiveFrame(m);
-   if(m.type==='end'&&g.run){
-      sync.reset();
-      const loot={};for(const k of World.expeditionLoot){
-        if(Number.isInteger(m.loot?.[k])&&m.loot[k]>0)loot[k]=Math.min(m.loot[k],48*Inventory.spec[k].max)
-      }
-      if(Array.isArray(m.recovered))g.run.recovered=m.recovered;
-      if(Inventory.valid(m.pack))g.run.pack=m.pack;
-      applySupplies(m);
-      g.settle(!!m.success,String(m.reason).slice(0,24),loot,Array.isArray(m.rescued)?m.rescued:[])
+   if(m.type==='end'&&g.run&&Inventory.valid(m.pack)&&Inventory.valid(m.base)){
+     sync.reset();
+     applyLoadout(m,m.base);
+     // An extraction can overtake the next frame after a drop, swap or shot.
+     // Count only the extra items actually present in the final guest pack.
+     const loot={};
+     for(const [k,n] of Object.entries(Inventory.totals(m.pack))){
+       const found=n-(own.bag[k]||0);
+       if(found>0)loot[k]=found
+     }
+     g.settle(!!m.success,String(m.reason).slice(0,24),loot,Array.isArray(m.rescued)?m.rescued:[])
    }
  }
- function tick(dt,input){
+ function tick(dt,input,defer=false){
    if(!role||!g.peer)return;
    if(g.reconnect){
      if(!g.restoring&&g.reconnect.until<=Date.now()){
@@ -341,10 +506,15 @@ window.Coop=(g,net=Net)=>{
      }
      return
    }
-   sync.tick(dt,input,net.backlogged)
+   const busy=net.backlogged;
+   if(!trace?.active)return sync.tick(dt,input,defer||busy);
+   const t=performance.now();
+   if(busy)trace.count('backloggedTicks');
+   sync.tick(dt,input,defer||busy);
+   trace.cost('sync',t)
  }
  g.originalSkin=g.skin;g.share=share;g.send=sendEvent;
  if(g.guest)g.skin=guestSkin;
- net.start(state,receive,notify);
+ net.start(state,receive,notify,trace);
  return tick
 };

@@ -1292,6 +1292,67 @@ window.Ground=(()=>{
    }
    return dirty
  }
+ // A placed block changes the number of visible tops and wall faces. Keep
+ // the unaffected columns, then number their faces again in world order
+ // (including the two treads of a stair and any floor below an overhang).
+ function islandLayout(w,s){
+   const edits={},plots={};
+   for(const id in s.edits)edits[id]=s.edits[id].join(',');
+   for(const id in s.plots)plots[id]=s.plots[id].y*2+!!s.plots[id].water;
+   return {edits,shapes:{...s.shapes},finishes:{...s.finishes},plots,
+     props:JSON.stringify(w.objects.map(o=>[o.kind,o.x,o.z,o.y,w.turnOf(o),o.portrait]))}
+ }
+ function editColumns(w,cut,s,atlas,old,region,before,after){
+   if(before.props!==after.props)return;
+   const changed=new Set();
+   for(const name of ['edits','shapes','finishes','plots']){
+     const a=before[name],b=after[name];
+     for(const id in a)if(a[id]!==b[id])changed.add(id);
+     for(const id in b)if(!Object.hasOwn(a,id))changed.add(id)
+   }
+   if(!changed.size||changed.size>32)return;
+   const targets=new Set(),sample=new Set();
+   for(const id of changed){
+     const [x,z]=id.split(',').map(Number);
+     if(!Number.isInteger(x)||!Number.isInteger(z)||World.outside(x,z,w.level,1))return;
+     // A path/shore sample comes from the first ring. A softened join
+     // reaches the second. Read a final ring to finish the outer edges.
+     for(let i=x-3;i<=x+3;i++)for(let j=z-3;j<=z+3;j++){
+       const address=key(i,j),tile=w.byCell[address];
+       if(tile)sample.add(tile);
+       if(abs(i-x)>2||abs(j-z)>2)continue;
+       targets.add(address);
+       const col=region.columns.get(old.byCell[address]);
+       if(col)for(let n=col.first;n<col.end;n++)atlas.delete(region.cells[n].layerKey)
+     }
+   }
+   const tiles=w.tiles.filter(t=>sample.has(t));
+   const patch=textures(w,cut,s,tiles,atlas);
+   const cells=[null],walls=[],faces=[],columns=new Map(),details=[patch.details[0]];
+   let highest=-Infinity;
+   for(const tile of w.tiles){
+     const id=key(tile.x,tile.z),replace=targets.has(id),from=replace?patch:region;
+     const col=from.columns.get(replace?tile:old.byCell[id]);
+     if(!col)continue;
+     const first=cells.length,wall=walls.length,group=details.length,offset=first-col.first;
+     for(let n=col.first;n<col.end;n++){
+       const cell=from.cells[n];
+       cell.id+=offset;cells.push(cell);highest=max(highest,cell.y)
+     }
+     for(let n=col.wall;n<col.wallEnd;n++){
+       const face=from.walls[n],cell=from.cells[face.id];
+       cell.id+=offset;walls.push(face);faces.push(cell)
+     }
+     details.push(from.details[col.group]);
+     columns.set(tile,{first,end:cells.length,wall,wallEnd:walls.length,group})
+   }
+   const topCount=cells.length;
+   for(let i=0;i<walls.length;i++){walls[i].id=cells.length;cells.push(faces[i])}
+   const dry=region.dry.filter(d=>!targets.has(d.id)).concat(patch.dry.filter(d=>targets.has(d.id)));
+   // A peer can receive a new plot table with unchanged furrows.
+   for(const d of dry)d.soil=s.plots[d.id];
+   return {...patch,cells,topCount,highest,walls,details,columns,dry}
+ }
  // Material strips run down the sides of blocks. They are shared by all
  // columns and lit per side, independent of the direction of rotation.
  function sideTexture(w,{kind,mx,mz}){
@@ -1412,7 +1473,8 @@ window.Ground=(()=>{
      }else w={...old,objects:old.objects.filter(o=>o.kind!==held.kind||o.x!==held.x||o.z!==held.z)}
    }
    const snow=w.theme==='snow';
-   const sea=w.home?homeShore(w,s):shore(w,snow),{SEA}=sea,atlas=new Map(),gold=w.map?.id==='goldrealm';
+   let sea=w.home?homeShore(w,s):shore(w,snow);
+   const {SEA}=sea,atlas=new Map(),gold=w.map?.id==='goldrealm';
    const patches=w.home?atlas:new Map(),damage=snow||w.map?.id==='tideport'?fractures(w):null;
    let finishes=w.home&&s.finishes;
    let region=w.home?textures(w,cut,s,w.tiles,atlas):null,anchorX,anchorZ,reach;
@@ -1425,7 +1487,7 @@ window.Ground=(()=>{
    if(w.home)for(const o of w.objects)if(o.kind==='stove')stoves.add(key(o.x,o.z));
    const propLift=(kind,x,z)=>kind==='pot'&&stoves.has(key(x,z))?World.stoveTop:0;
    const out={canvas,dynamic,foam:[],shimmer:[],objects:w.objects,at,update,darken,daylight,propLift};
-   const buf={canvas},cache={};
+   const buf={canvas},cache={},sunBuffers=w.home?{}:undefined;
    let effects=sea.effects,pan,albedo,history;
    function rememberLight(dx,dy){
      history??={heights:new Int16Array(W*L),sides:new Int8Array(W*L),
@@ -1461,7 +1523,7 @@ window.Ground=(()=>{
      }
    }
    function daylight(target,left,top,power,minute,diffuse=false){
-     sun??=sunlight(w,region,out.objects,cut,propLift);
+     sun??=sunlight(w,region,out.objects,cut,propLift,sunBuffers);
      if(!sun)return;
      const changed=sun.advance(minute),repainting=!lit;
      if(changed||!lit){
@@ -1510,11 +1572,28 @@ window.Ground=(()=>{
    let floorTiles,floorY,opened,deck=0,foreground=new Set(),mineCell,shipStep=0,previous;
    const parked=(w.vehicles||[]).map(car=>({car,state:''}));
    let conversation;
+   let layout;
+   if(w.home&&!held){
+     layout=islandLayout(w,s);
+     out.rebuild=(next,state,height,jobs)=>{
+       if(!next.home||state!==s||height!==cut||next.level!==w.level)return false;
+       const after=islandLayout(next,s);
+       const edited=editColumns(next,cut,s,atlas,w,region,layout,after);
+       if(!edited)return false;
+       region=edited;w=next;out.objects=w.objects;layout=after;fieldJobs=jobs;finishes=s.finishes;
+       sea=homeShore(w,s);effects=sea.effects;
+       // Reproject depth, shadows and picking together. Keep the large
+       // screen buffers, but do not translate light across a new caster.
+       turn=-1;sun=floorTiles=lighting=lit=pan=relight=null;
+       return true
+     }
+   }
    function update(left,top,width,height,house=null,viewer,sight,lens){
      let dirty;
      if(w.home&&finishes!==s.finishes){
        dirty=paintColumns(w,cut,s,region,atlas,finishes);
-       finishes=s.finishes
+       finishes=s.finishes;
+       if(layout)layout.finishes={...finishes}
      }
      // Keep the growth clock independent of the can. Recolour just the
      // watered furrows and reuse the terrain, sea and shadow caches.

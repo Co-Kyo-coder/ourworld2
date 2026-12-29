@@ -12,7 +12,7 @@ function number(key,fallback,min,max){
   return n
 }
 const delay=number('delay',85,0,400),burst=number('burst',170,0,400);
-const hostHz=number('host',30,20,240),guestHz=number('guest',120,20,240);
+const hostHz=number('host',30,10,240),guestHz=number('guest',120,20,240);
 const mode=option('case','all'),trace=args.includes('--trace');
 const cases=['walk','turn','jump','roll'];
 if(mode!=='all'&&!cases.includes(mode))throw Error('Invalid --case');
@@ -70,13 +70,13 @@ function trial(name){
     up.advance(ms);down.advance(ms);
     if(ht===ms){
       const input={z:ms>=1000&&ms<3400?1:0};
-      team.host(1/hostHz,input);h.tick(1/hostHz,input);hi++
+      host.ctx.CoopSync.advance(h,team.host,1/hostHz,input);hi++
     }
     if(vt!==ms)continue;
     const input=controls(ms,(vi-1)*1000/guestHz);
     const x=v.p.x,other=v.peer.z,ideal=solo.p.x;
     solo.tick(1/guestHz,{...input});
-    team.guest(1/guestHz,input);v.tick(1/guestHz,input);vi++;
+    visitor.ctx.CoopSync.advance(v,team.guest,1/guestHz,input);vi++;
     if(ms<1000)continue;
     const jump=v.p.x-x,error=Math.abs(v.p.x-solo.p.x);
     const correction=Math.abs(jump-(solo.p.x-ideal));

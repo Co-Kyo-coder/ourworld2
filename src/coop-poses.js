@@ -26,8 +26,11 @@ window.CoopPoses=g=>{
  // A burst can be faster than the round trip. Reserve rounds in a private
  // count so the last cartridge cannot produce a second predicted recoil.
  function stock(k){
-   const count=(g.own.bag[k]||0)+(g.run?.loot[k]||0);
-   if(!g.run)return ['ammo','shell','stoneArrow'].includes(k)?Infinity:count;
+   if(!g.run)return ['ammo','shell','stoneArrow'].includes(k)?Infinity:g.own.bag[k]||0;
+   // The confirmed travelling pack already includes pickups and excludes
+   // deposits. A pending grid preview never supplies an extra round.
+   let count=0;
+   for(const item of g.run.pack.items)if(item.k===k)count+=item.n;
    return min(ammo[k]??count,count)
  }
  function reserve(k){
@@ -61,7 +64,11 @@ window.CoopPoses=g=>{
    // Keep an accepted action's continuous local phase until both hands are
    // at rest. Interruptions and rejected presses take effect immediately.
    const accepted=h.swing||h.charge||h.buffered||h.cooldown>0||latest.b.attack;
-   if(local&&changed&&latest.b.hp>0&&!latest.b.dash&&(changed>ack||accepted)){
+   // predictHand cancels a swing using the replayed player's current roll.
+   // The host may still be rolling after we land. Its snapshot cannot yet
+   // confirm a held attack resuming, or reject a tap still in flight.
+   const pending=changed>ack||held&&latest.b.dash;
+   if(local&&changed&&latest.b.hp>0&&(pending||accepted)){
      actor.adrenaline=latest.b.adrenaline;
      actor.goldCurse=latest.b.goldCurse;
      const hand=local.hands[1],s=hand.swing,hit=h.swing;
@@ -136,6 +143,38 @@ window.CoopPoses=g=>{
    if(attack||hand.charge||hand.swing)hand.pose.weapon=name;
    return hand
  }
+ // The final 78–98 ms of a wind-up contain the entire strike. Align the
+ // rig with the buffered feet and projectiles, leaving health, removal and
+ // the host's attack edges intact for targeting and sound notifications.
+ function enemy(pose,a,b,t,clock){
+   const moving=a.moving||b.moving;
+   const turning=a.dx!==b.dx||a.dz!==b.dz;
+   if(!turning&&a.dx===pose.dx&&a.dz===pose.dz&&moving===pose.moving&&
+      !a.charge&&!pose.charge&&!a.rush&&!pose.rush&&!a.attack&&!pose.attack&&
+      !a.hitReact&&!pose.hitReact&&!a.hurt&&!pose.hurt)return pose;
+   const mix=(x,y)=>x+(y-x)*t;
+   const e={...pose,moving,dx:a.dx,dz:a.dz,lastSkill:a.lastSkill,lastReverse:a.lastReverse,
+     charge:a.charge,rush:a.rush,attack:a.attack,hurt:a.hurt};
+   if(turning){
+     const angle=Math.atan2(a.dx*b.dz-a.dz*b.dx,a.dx*b.dx+a.dz*b.dz)*t;
+     const c=Math.cos(angle),s=Math.sin(angle);
+     e.dx=a.dx*c-a.dz*s;e.dz=a.dx*s+a.dz*c
+   }
+   // A fresh strike or a new charge is a discontinuity. Finish the old
+   // motion first instead of pulling the next recovery backwards to 1.
+   if(b.attack<=a.attack)e.attack=mix(a.attack,b.attack);
+   if(a.charge){
+     const q=a.charge,r=b.charge;
+     if(r&&r.skill===q.skill&&r.left<=q.left)e.charge={...q,left:mix(q.left,r.left)};
+     else if(b.attack>a.attack)e.charge={...q,left:q.left*(1-t)}
+   }
+   if(a.rush&&(!b.rush||b.rush.left<=a.rush.left))
+     e.rush={...a.rush,left:mix(a.rush.left,b.rush?.left??0)};
+   if(b.hurt<=a.hurt)e.hurt=mix(a.hurt,b.hurt);
+   const hit=b.hitReact?.at<=clock?b.hitReact:a.hitReact;
+   e.hitReact=hit&&{...hit,age:max(0,clock-hit.at)};
+   return e
+ }
  // Ballistic paths are linear. Age existing objects forward and newly born
  // ones backward, so removal of a pellet cannot shift the rest of a volley.
  function effects(a,b,clock){
@@ -179,6 +218,7 @@ window.CoopPoses=g=>{
    const other=remote(from,to,t,clock);
    const paths=t>=1||b.clock<=a.clock?b:t<=0?a:effects(a,b,clock);
    g.coopView={...(g.run?.c||g.practice||empty),clock,hands:[other,mine],shots:paths.shots,fx:paths.fx}
+   if(sample?.enemies)g.coopView.enemies=sample.enemies
  }
- return {receive,tick,reset}
+ return {receive,tick,reset,enemy}
 };

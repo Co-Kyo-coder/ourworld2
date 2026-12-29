@@ -87,6 +87,29 @@
   function steam(...xs){
     for(const x of xs)line(ice,x,5,x-1,4,x,2)
   }
+  function soybeans(roasted){
+    const [edge,side,top,shine]=roasted?[bark,chestnut,timber,sand]:[chestnut,oak,0xffdb7a,white];
+    if(!roasted){
+      poly(moss,3,12,3,6,7,3,13,3,17,9,13,14);
+      poly(leaf,3,10,4,6,7,4,12,3,10,9);line(lime,4,9,8,5,11,4)
+    }
+    for(const [x,y] of [[14,6],[8,10],[18,12],[5,16],[15,17],[11,14]]){
+      oval(edge,x,y,4,4);oval(side,x,y-1,4,3);oval(top,x-1,y-1,3,3);
+      line(roasted?ink:bark,x+2,y-1,x+2,y,x+1,y+1,x-1,y+1);
+      line(shine,x-2,y-2,x,y-3);put(shine,x,y);
+      if(roasted)dot(chestnut,x-2,y,x,y-1)
+    }
+  }
+  function tofuCube(x,y,fried=false){
+    const [edge,side,top,shine]=fried?[chestnut,amber,honey,cream]:[0xb59368,0xead7b5,white,cream];
+    poly(edge,x-3,y,x,y-2,x+3,y,x+3,y+4,x,y+6,x-3,y+4);
+    poly(side,x-3,y,x+2,y,x+2,y+4,x,y+5,x-3,y+3);
+    poly(top,x-3,y,x,y-2,x+3,y,x,y+2);
+    line(shine,x-2,y,x,y-1);put(edge,x+1,y+3);put(top,x-2,y+2)
+  }
+  function tofuBatch(fried){
+    for(const [x,y] of [[12,4],[5,8],[18,8],[11,10],[5,14],[16,15]])tofuCube(x,y,fried)
+  }
   function seafoodPlate(){
     oval(slate,11,15,10,6);oval(mist,11,14,10,6);oval(white,11,13,10,6);
     oval(steel,11,13,9,5);oval(ice,11,13,8,4);line(white,5,17,9,19,12,19)
@@ -675,6 +698,12 @@
       line(cream,10,6,13,3,15,5); rivet(13,6);
     },
     seed(){ packet(false); },
+    soybeanSeed(){
+      packet(false);oval(pine,11,14,5);line(leaf,6,17,10,12,16,9);
+      for(const [x,y] of [[8,16],[11,14],[14,12]]){
+        oval(leaf,x,y,2);oval(gold,x,y,1);put(white,x-1,y-1)
+      }
+    },
     cabbageSeed(){
       packet(false);oval(pine,11,14,5);oval(leaf,11,13,4);
       poly(lime,8,13,9,10,12,9,14,11,13,15,10,17);line(mint,9,12,11,10,12,11);
@@ -1374,6 +1403,77 @@
     applePorkPrep(){porkChop(false,true)},
     roastPork(){porkChop(true)},
     applePork(){porkChop(true,true)},
+    soybean(){soybeans(false)},
+    roastedSoybeans(){soybeans(true)},
+    soyMeal(){
+      oval(chestnut,11,12,10,4);poly(chestnut,2,12,21,12,19,18,15,21,8,21,4,18);
+      poly(oak,3,13,5,17,9,20,14,20,19,16,20,13,11,15);
+      line(timber,6,16,9,18,14,18,18,16);line(sand,3,13,7,15,15,15,20,13);
+      poly(timber,3,12,7,8,10,5,14,5,20,12,15,14,7,14);
+      for(const [x,y] of [[11,5],[14,6],[8,7],[5,10],[10,10],[15,9],[18,11],[13,12],[7,12]]){
+        rect(oak,x-1,y-1,3,3);rect(sand,x-1,y-1,2,2);put(cream,x-1,y-1)
+      }
+      dot(chestnut,6,12,10,9,12,12,16,11,13,7);dot(sand,3,18,5,20,19,19,20,17)
+    },
+    soyMilk(){
+      bowl(0xe4bc7c);oval(cream,11,11,8,3);oval(white,10,11,7,2);
+      dot(cream,6,11,7,12,9,11,15,10,14,11);dot(white,5,10,16,12,17,11);
+      oval(gold,11,17,3,2);line(chestnut,13,17,12,18,11,18);dot(white,9,17,10,16);steam(8,15)
+    },
+    salt(){
+      rect(slate,5,8,13,12);rect(steel,6,6,11,15);rect(mist,6,8,11,12);rect(ice,6,11,10,8);
+      line(white,6,12,9,10,14,12,16,10);line(white,7,9,7,17);
+      rect(sea,8,12,8,7);rect(sky,9,15,6,1);rect(white,11,13,2,5);
+      rect(deep,5,4,13,4);rect(sea,5,3,13,4);oval(blue,11,4,6,2);
+      line(sky,6,4,9,2,14,2);dot(navy,8,4,11,3,14,4,11,5);spark(ice,19,10);
+      dot(white,19,18,21,20,18,21,3,18,4,21)
+    },
+    tofu(){
+      poly(0xae8962,2,8,13,3,21,7,21,15,10,21,2,17);
+      poly(0xe3c79d,2,8,20,7,20,15,10,20,2,16);
+      poly(0xf2e5cd,2,8,10,12,10,20,2,16);
+      poly(white,2,8,13,3,21,7,10,12);line(cream,4,8,13,4,16,5);
+      dot(0xc89d6a,5,12,6,12,8,16,14,14,16,11,18,15);dot(white,5,13,8,17,15,15,17,12);
+      dot(0xead7b5,8,8,13,6,14,6,11,10,17,7)
+    },
+    tofuCubes(){tofuBatch(false)},
+    friedTofu(){tofuBatch(true)},
+    tomatoTofu(){
+      bowl(rose);oval(scarlet,11,12,8,3);
+      tofuCube(11,6);tofuCube(6,8);tofuCube(16,8);
+      for(const [x,y] of [[17,8],[10,12]]){
+        oval(rose,x,y,3,2);oval(red,x,y-1,3,2);line(blush,x-2,y-1,x,y-2);dot(gold,x,y,x+1,y-2)
+      }
+      dot(leaf,12,12,13,11,5,13);steam(6,19)
+    },
+    cabbageTofu(){
+      bowl(moss);oval(leaf,11,12,8,3);
+      for(const [x,y] of [[11,8],[6,10],[16,10]]){
+        oval(moss,x,y,4,3);oval(lime,x,y-1,3);line(mint,x-2,y-2,x,y-1,x+1,y+2)
+      }
+      tofuCube(8,8);tofuCube(15,9);
+      line(leaf,9,14,12,12,14,12);line(mint,9,13,12,11);steam(5,17)
+    },
+    porkTofu(){
+      bowl(chestnut);oval(0xb65329,11,12,8,3);
+      tofuCube(11,6);tofuCube(6,8);tofuCube(16,8);
+      for(const [x,y] of [[9,7],[14,7],[12,9],[9,11],[5,11],[17,11],[13,13]]){
+        rect(bark,x-1,y,3,2);rect(timber,x-1,y-1,2,2);put(blush,x-1,y-1)
+      }
+      dot(leaf,9,9,11,6,13,8,16,12);dot(lime,10,8,12,6,14,7);steam(6,18)
+    },
+    prawnTofu(){
+      bowl(oak);oval(cream,11,12,8,3);tofuCube(7,7);tofuCube(16,8);
+      cookedPrawn(11,9);dot(leaf,5,12,6,11,15,13,17,11);steam(7,16)
+    },
+    tofuPatties(){
+      for(const [x,y] of [[11,6],[7,12],[16,14]]){
+        oval(bark,x,y+3,6,4);oval(chestnut,x,y+2,6,4);oval(timber,x,y+1,6,4);oval(oak,x,y,6,4);
+        line(chestnut,x-4,y+1,x-1,y-2);line(chestnut,x-1,y+2,x+3,y-2);
+        line(sand,x-5,y-1,x-2,y-3,x+1,y-3);
+        dot(leaf,x,y-2,x+3,y+1,x-2,y+1);dot(white,x-3,y-1,x-2,y-1,x+2,y+2,x+3,y-1)
+      }
+    },
     cookingOil(){
       poly(steel,9,3,14,3,14,7,18,10,18,20,16,22,7,22,5,20,5,10,9,7);
       poly(ice,9,4,13,4,13,7,17,10,17,20,15,21,7,21,6,19,6,10,9,7);
@@ -2135,6 +2235,61 @@
       rect(navy,5,12,6,9);rect(teal,6,15,3,5);rect(slate,2,6,14,9);
       rect(amber,3,6,10,8);rect(gold,4,6,8,2);rect(ink,5,9,5,3);
       rect(aqua,6,9,3,2);rect(steel,16,7,3,7);rect(ice,19,8,2,5);rect(white,21,9,2,3)
+    },
+    waterPurifier(){
+      rect(ink,2,15,20,7);rect(ice,2,20,20,1);
+      rect(jade,2,15,20,5);rect(teal,3,15,16,4);
+      for(const y of [16,18])rect(deep,17,y,3,1);
+      rect(ink,5,15,9,5);rect(steel,6,19,7,1);
+      rect(oak,8,16,3,3);rect(honey,8,17,2,2);
+      rect(scarlet,7,15,5,2);line(red,7,15,10,15);
+      rect(timber,9,2,12,6);rect(0,11,4,8,4);
+      line(honey,9,2,20,2,20,6);put(cream,20,2);
+      rect(deep,17,6,5,9);rect(mist,17,7,5,7);rect(ice,18,7,2,7);
+      for(const y of [7,12])rect(oak,17,y,5,1);
+      rect(deep,2,5,14,10);rect(ice,3,4,12,10);rect(white,5,3,8,1);
+      rect(jade,2,5,14,1);rect(sea,3,7,12,6);rect(blue,4,8,9,5);
+      line(sky,3,8,6,8,7,9,10,9,11,8,14,8);
+      line(white,5,7,5,10);dot(ice,6,7,11,11,12,10);
+      rect(mist,2,13,14,2);rect(white,3,13,10,1)
+    },
+    lumberyard(){
+      rect(bark,4,6,16,12);
+      for(const x of [3,18]){rect(chestnut,x,7,3,12);rect(oak,x,8,1,10);rect(steel,x,14,3,1)}
+      for(const [x,y] of [[8,10],[15,10],[11,15]]){
+        oval(chestnut,x,y,3);oval(sand,x,y,2);oval(timber,x,y,1);dot(cream,x-1,y-1,x,y)
+      }
+      poly(pine,2,6,4,2,19,2,21,6,21,7,2,7);
+      poly(jade,2,6,4,2,19,2,21,6);
+      for(const x of [5,9,13,17])line(teal,x,2,x+(x<10?-1:1),5);
+      rect(aqua,4,2,16,1);line(moss,4,6,20,6);
+      rect(chestnut,2,17,20,5);rect(oak,2,17,20,2);
+      for(const x of [5,18])rect(ink,x,17,2,5);
+      rect(bark,11,15,6,6);oval(honey,14,15,3,1);line(cream,13,15,15,15);
+      line(ink,2,10,11,14);line(timber,2,9,11,13);line(sand,2,8,11,12);
+      poly(navy,9,10,16,9,17,13,13,15,10,15);
+      poly(steel,10,10,15,9,16,13,11,14);
+      line(ice,10,14,13,14,16,13);line(mist,10,10,14,9);put(gold,9,11)
+    },
+    quarry(){
+      rect(chestnut,4,2,3,17);rect(oak,4,2,1,16);
+      line(bark,6,13,14,6);line(timber,6,12,14,5);
+      poly(chestnut,3,7,18,3,19,6,3,10);
+      line(honey,3,7,18,3);line(oak,3,8,18,4);
+      line(ink,5,2,17,3);rect(honey,3,2,5,2);
+      rect(navy,3,6,5,3);rivet(5,7);
+      line(ink,17,4,17,9);oval(slate,17,4,2);oval(honey,17,4,1);put(cream,17,4);
+      line(steel,13,12,17,8,21,12);
+      poly(mist,14,12,15,10,17,11,19,10,20,12);
+      poly(deep,13,12,21,12,20,16,14,16);
+      rect(teal,14,13,6,2);rect(jade,18,13,2,2);line(ice,14,12,18,12);
+      rect(bark,2,18,20,4);rect(timber,2,19,20,1);
+      for(const [x,y] of [[3,13],[8,15],[14,17]]){
+        poly(slate,x,y+1,x+2,y,x+6,y,x+7,y+3,x+5,y+5,x,y+5);
+        rect(steel,x,y+2,5,3);rect(mist,x+1,y,5,2);
+        line(ice,x,y+2,x+1,y+1,x+4,y+1)
+      }
+      dot(white,11,19,9,18,17,20)
     },
     mill(){
       for(const x of [4,17]){rect(chestnut,x,16,3,6);rect(oak,x,18,1,3)}
@@ -3000,7 +3155,8 @@
     tomato:[0xb52d23,0xf34629,0xff8360,gold],
     tuna:[0x792139,0xb42850,0xf36778,0xffb3b2],
     cod:[slate,0x9dbdcd,ice,white],
-    squid:[0x765278,0xba94be,0xffd0dd,white]
+    squid:[0x765278,0xba94be,0xffd0dd,white],
+    tofu:[0xa17b59,0xdcb875,0xf6e6cd,white]
   };
   function mince([shadow,base,light,fleck]){
     poly(shadow,2,16,5,10,10,6,15,7,21,14,19,18,12,20,5,19);

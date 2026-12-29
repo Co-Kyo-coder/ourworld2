@@ -192,7 +192,7 @@ window.PeerLink = ({role, iceServers = [], signal, onOpen, onData, onFail}) => {
   function receive(message) {
     if (!closed && !opened) jobs = jobs.then(() => apply(message)).catch(rejected);
   }
-  return {receive, send, close, get backlogged() {
+  return {receive, send, close, get bufferedBytes(){return channel?.bufferedAmount||0}, get backlogged() {
     return closed || !opened || channel.bufferedAmount >= limit / 2;
   }};
 };

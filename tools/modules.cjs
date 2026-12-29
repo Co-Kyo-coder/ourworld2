@@ -15,8 +15,8 @@ const scripts = [
   ['core', 'combat coop-poses'],
   ['client', 'minimap'],
   ['audio', 'audio'],
-  ['client', 'peer-link network cloud'],
-  ['core', 'characters quests tutorial phone island-save kitchen game'],
+  ['client', 'peer-link network cloud coop-trace'],
+  ['core', 'characters quests tutorial phone island-save kitchen keybinds game'],
   ['client', 'coop-sync coop chat-ui pack-ui story-ui quest-ui phone-ui ../skin-kit/actions roster kitchen-food kitchen-hands kitchen-view kitchen-ui ui ferry main']
 ];
 function profile(...groups) {

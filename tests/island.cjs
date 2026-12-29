@@ -475,6 +475,7 @@ test('only learned plans can be produced at their station, and the item works on
       assert(g.has(station))
     }
     const before={...s.bag};World.add(before,cost,-1);World.add(before,{[item]:World.count[item]||1});
+    if(item==='soyMeal')World.add(before,{cookingOil:1});
     g.action('craft',item);assert.deepEqual(s.bag,before);
     if(World.weapons.includes(item))assert.equal(Game.create().own.weapon,item);
     removeStation(g,kind);
@@ -760,10 +761,12 @@ test('the two roots are independent, both are required for iron arrows and the f
   assert.deepEqual(Game.create().own.learned,s.learned)
 });
 
-test('everyday cotton seeds grow into renewable padding and survive a reload',()=>{
+test('a cotton seed shipment grows into renewable padding and survives a reload',()=>{
   const g=island(),s=g.own;
   s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);s.coins=100;
+  s.marketSeed=0; // Follow a reproducible series of shipments.
+  while(s.day<60&&!World.inStock(s,'cottonSeed'))s.day++;
   g.action('buy','cottonSeed');
   assert.equal(s.bag.cottonSeed,4);
   work(g,'hoe',1,2);
@@ -794,6 +797,9 @@ test('snake grass yields one renewable seed and enough leaves to brew a poison p
   }
   assert.equal(s.bag.snakeGrass,4);
   g.action('learn','poisonPotion');g.action('craft','poisonPotion');
+  assert(!s.bag.poisonPotion);assert.equal(s.bag.snakeGrass,3);
+  assert(g.award({waterJug:1}));g.action('craft','poisonPotion');
+  assert(!s.bag.waterJug);
   assert.equal(s.bag.snakeGrass,1);assert.equal(s.bag.poisonPotion,1);
   const hp=g.p.hp;
   assert(g.bagOp({action:'drink',id:g.pack().items.find(i=>i.k==='poisonPotion').id}));
@@ -904,7 +910,8 @@ test('the daily resident offer follows the assigned clerk without rerolling or r
   post(a);assert(g.renameResident(World.herbalist,'青芽'));
   const first=seeds(a);
   assert(first&&!seeds(b));
-  assert.deepEqual(World.shelf(s,a).filter(l=>l.k!=='sulfurSeed'),World.shelf(s,b));
+  assert.equal(World.shelf(s,a).length,8);
+  assert.deepEqual(World.shelf(s,a).filter(l=>l.k!=='sulfurSeed'),World.shelf(s,b).slice(0,7));
   g.action('buy','sulfurSeed',null,b);
   assert.equal(s.coins,1000);
   g.action('buy','sulfurSeed',null,a);
@@ -1203,8 +1210,11 @@ test('old passive nodes migrate to the matching plans and spells without chargin
   assert.deepEqual(Game.decode(s).learned,['vitality','book','magicBook','castingUnit','staff','fireball','lightning','saber','maul','elixir','stoneSkin','blastFurnace','sword','furnace']);
 });
 
+// A reproducible opening shelf with iron and wood available, and no core.
+const ironMarketSeed=2845;
 test('trade needs a resident on duty for buying, selling and bulk sales, even after a reassignment',()=>{
   const g=island(),s=g.own;
+  s.marketSeed=ironMarketSeed;
   buildKnown(g,'market',-2,1);s.coins=500;
   const before=structuredClone([s.trade,s.coins,s.bag]);
   const blocked=()=>{
@@ -1223,6 +1233,7 @@ test('trade needs a resident on duty for buying, selling and bulk sales, even af
 
 test('trade is home-only, pays once, and cannot charge for items that do not fit',()=>{
   const g=island(),s=g.own;
+  s.marketSeed=ironMarketSeed;
   s.friends.push({id:s.queue.pop(),job:'trade'});
   assert(g.award({scrap:3,watch:1}));
   g.action('sell','scrap');
@@ -1252,6 +1263,7 @@ test('trade is home-only, pays once, and cannot charge for items that do not fit
 
 test('all tradable inventory items have stable daily bids and the limited shelf changes at midnight',()=>{
   const g=island(),s=g.own;
+  s.marketSeed=ironMarketSeed;
   s.friends.push({id:s.queue.pop(),job:'trade'});
   buildKnown(g,'market',-2,1);s.coins=2000;wh.unload(g);
   const stock=World.shelf(s),lot=stock.find(o=>o.k==='iron');
@@ -1271,22 +1283,34 @@ test('all tradable inventory items have stable daily bids and the limited shelf 
   r.minute=1439.99;h.tick(.02,{});
   assert.equal(r.day,2);assert.notDeepEqual(World.shelf(r).map(o=>o.k),stock.map(o=>o.k));
   assert.deepEqual(r.trade.bought,{});
-  const seen=new Set();
-  for(let day=2;day<=26;day++){
-    r.day=day;
-    const offers=World.shelf(r);
-    assert(offers.some(o=>o.k==='cottonSeed'));
-    assert(offers.some(o=>o.k==='wheatSeed'));
-    assert(offers.some(o=>o.k==='cabbageSeed'));
-    const ordinary=offers.filter(o=>!['snakeSeed','cottonSeed','wheatSeed','cabbageSeed'].includes(o.k));
-    assert(ordinary.length>=4&&ordinary.length<=6);
-    assert.equal(offers.some(o=>o.k==='snakeSeed'),offers.some(o=>o.k==='seed'));
-    assert.equal(new Set(offers.map(o=>o.k)).size,offers.length);
+});
+
+test('ordinary goods and seeds rotate in one daily draw of eight distinct items',()=>{
+  const s=island().own;
+  const station={kind:'market',x:-2,z:1,y:0,built:true};
+  s.objects.push(station);s.friends.push({id:s.queue.pop(),job:'trade'});
+  s.marketSeed=0; // Compare the same calendar day on two reproducible islands.
+  const other=structuredClone(s);other.marketSeed=ironMarketSeed;
+  assert.notDeepEqual(World.shelf(s).map(o=>o.k),World.shelf(other).map(o=>o.k));
+  const seen=new Set(),pairs=new Set(),guaranteed=new Set(Object.keys(World.shop));
+  let noneOfFormerStaples=false;
+  for(s.day=1;s.day<=100;s.day++){
+    const offers=World.shelf(s,station),ids=new Set(offers.map(o=>o.k));
+    assert.equal(offers.length,8);assert.equal(ids.size,8);
+    assert.deepEqual(offers,World.marketOffers(s,station));
+    assert(!ids.has('sulfurSeed'));
+    pairs.add(+ids.has('snakeSeed')*2+ids.has('seed'));
+    if(!['cottonSeed','wheatSeed','cabbageSeed'].some(k=>ids.has(k)))noneOfFormerStaples=true;
+    for(const k of guaranteed)if(!ids.has(k))guaranteed.delete(k);
     for(const o of offers){
-      seen.add(o.k);assert(o.left===o.limit&&o.limit>0);
+      assert(o.left===o.limit&&o.limit>0);
+      if(World.diagrams.includes(o.k))continue;
+      seen.add(o.k);
       assert(World.cents(o.price)>World.cents(o.unit)*o.n)
     }
   }
+  assert.equal(guaranteed.size,0);assert(noneOfFormerStaples);
+  assert.equal(pairs.size,4,'snake grass and turnip seeds can appear separately, together, or neither');
   assert.deepEqual([...seen].sort(),Object.keys(World.shop).filter(k=>k!=='sulfurSeed').sort())
 });
 
@@ -1361,7 +1385,7 @@ test('craft workers change remaining work at every station without resetting pro
   const g=island(),s=g.own;
   buildKnown(g,'smithy',-2,1);s.learned.push('furnace','sword','elixir');
   s.objects.push({kind:'alchemy',x:5,z:4,y:0,built:true});
-  wh.seed(s,{wood:45,iron:45,turnip:10,herb:8});
+  wh.seed(s,{wood:45,iron:45,turnip:10,herb:8,waterJug:4});
   s.friends.push({id:s.queue.pop(),job:'idle'},{id:s.queue.pop(),job:'farm'});
   assert(g.planCraft('sword',1));assert(g.planCraft('sword',2));assert(g.planCraft('elixir',4));
   t.mock.timers.tick(5625);
@@ -2517,7 +2541,9 @@ test('freeing outfits or removing an unused person never renumbers another chara
   assert.equal(s.queue[0],next.id)
 });
 
-test('guest actions leave the island unchanged and malformed saves fall back to a fresh island',()=>{
+test('guest actions leave the island unchanged and malformed saves fall back to a fresh island',t=>{
+  // Compare two fresh islands at the same real-world crop timestamp.
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
   const g=island(),before=JSON.stringify(g.s);
   g.guest=true;
   g.action('removeCandidate',1);

@@ -125,7 +125,8 @@ test('the preview switches stages, runs real waves and keeps each creature’s t
     step(0,1);assert.equal(ctx.Phone.ringing(g.own).topic,'tide');
     buttons[1].onclick();step(1,68);
     const enemies=g.run.c.enemies.filter(e=>e.fromTide);
-    const kinds=route==='snowpost'?['tideRay','tideBell','tideMaw']:['tideHound','tideBloom','tideGiant','tideRay'];
+    assert.equal(enemies.length,5);
+    const kinds=route==='snowpost'?['tideRay','tideBell','tideMaw']:['tideHound','tideBloom','tideGiant','tideRay','tideBell'];
     assert.deepEqual(new Set(enemies.map(e=>e.kind)),new Set(kinds));
     for(const e of enemies)Object.assign(e,{hp:1,poisonTicks:1,poisonNext:.01});
     step(1,3);buttons[2].onclick();step(2,1);

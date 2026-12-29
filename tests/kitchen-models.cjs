@@ -3,9 +3,9 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 require('./canvas-fixture.cjs')();
 
-test('kitchen furniture and mill fit their rotated footprints and share the hammer previews',()=>{
+test('kitchen furniture, mill and purifier fit their rotated footprints and share the hammer previews',()=>{
   const previews=new Set();
-  for(const kind of ['oven','cuttingBoard','pot','stove','recipeStand','mill']){
+  for(const kind of ['oven','cuttingBoard','pot','stove','recipeStand','mill','waterPurifier']){
     const preview=Iso.model(kind+':preview').pixels;
     assert.deepEqual(preview,Iso.model(kind).pixels);
     previews.add(preview.join(','));
@@ -22,7 +22,7 @@ test('kitchen furniture and mill fit their rotated footprints and share the hamm
       assert(Iso.model(key).pixels.some(Boolean),key)
     }
   }
-  assert.equal(previews.size,6)
+  assert.equal(previews.size,7)
 });
 
 test('working furniture clears the real board, pot interior and oven shelf for food',()=>{
@@ -51,6 +51,17 @@ test('working furniture clears the real board, pot interior and oven shelf for f
   assert(boxes.some(b=>b.z>.6&&b.w>.9&&b.y+b.h<.3)); // Folded door
   assert(boxes.some(b=>b.x===0&&b.z===.1&&b.y+b.h===.325));
   assert(!boxes.some(b=>b.z+b.d/2>-.15&&Math.abs(b.x)<.385+b.w/2&&b.y<.65&&b.y+b.h>.325))
+});
+
+test('the local purifier stock indicator follows the actual tank, without a queued recipe',()=>{
+  const g=Game.create(document.createElement('canvas'));
+  const o={kind:'waterPurifier',x:2,z:1,y:0,built:true,waterSince:Date.now()-181000,saltOffset:-1};
+  Object.assign(g.own,{level:1,objects:[o],plots:{},learned:[o.kind]});
+  g.changed(true);g.view.draw(g,.05);
+  const [sign]=g.view.craftSigns;
+  assert.equal(sign.kind,o.kind);assert.equal(World.purifierState(sign).count,1);
+  assert.equal(World.purifierState(sign).salt,0);
+  g.guest=true;g.view.draw(g,.05);assert.equal(g.view.craftSigns.length,0)
 });
 
 test('the mill displays the current grinding order over its model',()=>{

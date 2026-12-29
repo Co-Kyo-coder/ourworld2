@@ -517,6 +517,11 @@ const props={
     [0,-4.55,3*s,4.67,4.34,.32,'moss'],[0,-3.92,3.2*s,2.64,3.93,.34,'lime'],
     [0,-4.23,3.45*s,1.72,2.63,.35,'W'],...[-1,1].map(d=>[1.44*d,-3.43,3.29*s,1.26,2.36,.37,'grass'])
   ])],
+  soybeanSeed:[...sack(false),...[-1,1].flatMap(s=>[
+    [0,-4.55,3*s,4.67,4.34,.32,'m'],...[-1,0,1].flatMap(i=>[
+      [i*1.4,i-3.5,3.2*s,2.1,2.15,.32,'grass'],[i*1.4,i-3,3.45*s,1.27,1.28,.35,'G']
+    ])
+  ])],
   wheatSeed:[...sack(false),...[-1,1].flatMap(s=>[
     [0,-4.55,3*s,4.7,4.3,.3,'m'],[0,-4.3,3.25*s,.66,4.3,.36,'G'],
     ...[-1,1].flatMap(d=>[-3.6,-2].flatMap(y=>[
@@ -1279,7 +1284,7 @@ function draw(ctx,skin,x,y,opt={}){
   if(offsets)opt={...opt,weapon:null,tool:null,wave:false};
   const {time=0,moving=false,air=0,attack=0,hurt=0,scale=1,dx=0,dy=1,pitch=.588,wave=false,tool=null,work=0}=opt;
   const swingTool=tool==='pick'||tool==='hoe'||tool==='hammer'||tool==='axe';
-  const sow=['seed','spore','snakeSeed','cottonSeed','wheatSeed','cabbageSeed','wireSeed','sulfurSeed','pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
+  const sow=['seed','spore','snakeSeed','cottonSeed','wheatSeed','cabbageSeed','soybeanSeed','wireSeed','sulfurSeed','pineSeed','appleSeed','bushSeed'].includes(tool),water=tool==='water',toss=tool==='block'||tool==='carry';
   const drilling=tool==='collector',terraform=tool==='terraform',rod=tool==='fishingRod';
   const equip=rod||terraform||drilling||swingTool||sow||water||toss,unarmed=!equip&&opt.weapon==='unarmed';
   const weapon=equip||unarmed?null:opt.weapon;

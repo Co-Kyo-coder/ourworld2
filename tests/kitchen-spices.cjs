@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {island}=require('./game-fixture.cjs').install({persist:true});
 const {simmer,spoon}=require('./kitchen-fixture.cjs');
 const wh=require('./warehouse-fixture.cjs');
-const spices=['scallion','ginger','garlic','clove','starAnise'];
+const spices=['scallion','ginger','garlic','clove','starAnise','salt'];
 const board='cuttingBoard';
 function kitchen(goods){
   const g=island(),s=g.own;
@@ -41,7 +41,7 @@ function eat(g){
   return World.foodBonus(g.own)
 }
 
-test('a batch accepts all five spices in any order and spends each once, even if it gives no bonus',()=>{
+test('a batch accepts all six spices in any order and spends each once, even if it gives no bonus',()=>{
   let g=kitchen({cutNoodles:1});
   wh.seed(g.own,Object.fromEntries(spices.map(k=>[k,2])));
   const picks=[...spices].reverse();
@@ -193,7 +193,7 @@ test('slow and fast circles both work, but rocking, holding and stirring under a
   assert(!cook(i=>spoon(Math.min(i,10))).quality)
 });
 
-test('hot stirring survives a save and restarts with a cold pot after overheating',()=>{
+test('hot stirring survives a save and overheating keeps the finished bowl',()=>{
   let g=kitchen({fineStrips:1});
   assert.equal(act(g,'start',{inputs:['fineStrips']}),'');
   assert.equal(act(g,'fire',{level:2}),'');
@@ -208,11 +208,12 @@ test('hot stirring survives a save and restarts with a cold pot after overheatin
   }
   for(let i=0;i<40&&g.own.kitchen.fire;i++)g.kitchen.tick(station(g,'pot'),.25);
   const h=g.own.kitchen;
-  assert.deepEqual([h.heat,h.fire,h.stirred,h.turns],[0,0,0,0]);
+  assert.deepEqual([h.heat,h.fire,h.done],[100,0,true]);
+  assert(h.stirred>0&&h.turns>0);
   assert.equal(g.own.bag.fineStrips,1);
-  assert.equal(act(g,'fire',{level:1}),'');
-  assert.match(act(g,'finish'),/火候还不够/);
-  assert(!h.done)
+  const dish=take(g);
+  assert.equal(dish.recipe,'fineNoodles');assert(dish.score<=10);
+  assert(!g.own.bag.fineStrips)
 });
 
 test('changing the seasonings replaces the active buff and an identical bowl cannot stack',()=>{

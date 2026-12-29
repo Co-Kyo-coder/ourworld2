@@ -3,14 +3,16 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {tab,link}=require('./coop-fixture.cjs');
 
-function pair(weapon,supplies={},raid=true){
+function pair(weapon,supplies={},mode='relay'){
   const a=tab(undefined,{seed:1}),b=tab(undefined,{seed:2});
-  for(const {g,ctx} of [a,b]){
+  for(const t of [a,b]){
+    const {g,ctx,net}=t;
     assert(g.award({[weapon]:1,...supplies}));
-    ctx.Inventory.selectWeapon(g.own,g.pack(),weapon);g.tool=weapon
+    ctx.Inventory.selectWeapon(g.own,g.pack(),weapon);g.tool=weapon;
+    t.tick=ctx.Coop(g,{state:{room:{mode}},start:(...args)=>net.start(...args),send:m=>net.send(m)})
   }
   const team=link(a,b),h=a.g,v=b.g;
-  if(raid){h.start(a.ctx.Maps[0]);team.flush();h.run.c.enemies=[]}
+  h.start(a.ctx.Maps[0]);team.flush();h.run.c.enemies=[];
   team.host(.06,{});team.flush();
   const sounds=[];
   b.ctx.Sound.play=k=>sounds.push(k);
@@ -47,6 +49,56 @@ test('both saber combos advance every render tick despite jitter and delayed inp
   assert(v.coopView.hands.every(h=>!h.swing&&!h.pose.attack))
 });
 
+for(const mode of ['p2p','relay'])test(mode+' delayed roll frames cannot restart the next saber stroke',()=>{
+  const {a,b,h,v,host,guest,sounds}=pair('saber',{},mode);
+  // 100 ms round trip. Cancel the first stroke with a roll, then tap just
+  // after landing on a direct link or hold through the roll on the relay.
+  const queue=[],phases=[];
+  for(let i=0;i<210;i++){
+    while(queue[0]?.at===i){
+      const {to,body}=queue.shift();
+      to.net.receive(JSON.parse(body))
+    }
+    if(i%2===0)a.ctx.CoopSync.advance(h,host,1/60,{});
+    const input={x:1,dash:i===60,tap:i===30||mode==='p2p'&&i===102,attack:mode==='relay'&&i>=30&&i<120};
+    b.ctx.CoopSync.advance(v,guest,1/120,input);
+    const hand=v.coopView.hands[1];
+    if(i===59)assert(hand.swing);
+    if(i===60)assert(v.p.dash&&!hand.swing&&!hand.pose.attack);
+    if(i===102)assert(!v.p.dash&&hand.swing&&!h.run.c.hands[1].swing);
+    if(i>=60&&hand.swing){
+      assert(!v.p.dash);
+      const phase=hand.pose.attack,prev=phases.at(-1);
+      if(prev!=null)assert(phase<prev&&prev-phase<.05,'stroke restarted or skipped at tick '+i);
+      phases.push(phase)
+    }
+    for(const [from,to] of [[a,b],[b,a]])for(const body of from.wire.splice(0))
+      queue.push({at:i+6,to,body})
+  }
+  assert.equal(phases[0],1);
+  assert(phases.at(-1)<.05);
+  assert.equal(sounds.filter(s=>s==='slash').length,2);
+  assert(!v.coopView.hands[1].swing)
+});
+
+test('an acknowledged rejection or a weapon change clears a predicted wind-up',()=>{
+  const {g,ctx}=tab(),poses=ctx.CoopPoses(g);
+  g.own.weapon='saber';
+  const practice=g.practice=ctx.Combat.create({});
+  const frame={a:g.visitor(),b:{...g.p},practice,actionId:0};
+  poses.receive(frame);
+  poses.tick(.01,{tap:true},1);
+  assert(g.coopView.hands[1].swing);
+  poses.receive({...frame,actionId:1});
+  poses.tick(.01,{},2);
+  assert(!g.coopView.hands[1].swing&&!g.coopView.hands[1].pose.attack);
+  poses.tick(.01,{tap:true},2);
+  assert(g.coopView.hands[1].swing);
+  g.own.weapon='unarmed';
+  poses.tick(.01,{},3);
+  assert(!g.coopView.hands[1].swing&&!g.coopView.hands[1].pose.attack)
+});
+
 test('the guest draws and releases immediately while only the host spends an arrow and produces a shot',()=>{
   const {v,h,host,guest,flush,sounds}=pair('bow',{stoneArrow:2}),dt=1/60;
   const advance=()=>{flush();h.tick(dt,{});host(dt,{});flush()};
@@ -77,10 +129,11 @@ test('the guest draws and releases immediately while only the host spends an arr
 });
 
 test('dry firing, cancelling a draw and losing the connection cannot fire a predicted arrow',()=>{
-  const {v,guest,sounds}=pair('bow');
+  const {v,b,guest,sounds}=pair('bow');
   guest(.01,{attack:true,tap:true});
   assert(!v.coopView.hands[1].charge);
-  v.own.bag.stoneArrow=1;
+  v.run.pack=b.ctx.Inventory.quickInsert(v.run.pack,'stoneArrow',1).pack;
+  v.run.loot.stoneArrow=1;
   guest(.01,{attack:true,tap:true});
   assert(v.coopView.hands[1].charge);
   guest(.01,{cancelAttack:true});
@@ -89,13 +142,15 @@ test('dry firing, cancelling a draw and losing the connection cannot fire a pred
   assert(v.coopView.hands[1].charge);
   for(let i=0;i<40;i++)guest(1/60,{attack:true});
   assert(!v.coopView.hands[1].charge&&!v.coopView.hands[1].pose.attack);
-  assert.equal(v.own.bag.stoneArrow,1);
+  assert.equal(v.run.loot.stoneArrow,1);
   assert.deepEqual(sounds,[])
 });
 
 test('the last round has one recoil and a death clears all pending attacks',()=>{
   const {v,h,host,guest,flush,sounds}=pair('carbine');
-  v.own.bag.ammo=1;
+  const ammo=v.pack().items.find(i=>i.k==='ammo');
+  v.bagOp({action:'leave',k:'ammo',id:ammo.id,n:ammo.n-1});flush();
+  sounds.length=0;
   const before=JSON.stringify(v.run.c);
   let kick=Infinity;
   for(let i=0;i<16;i++){

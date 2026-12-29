@@ -13,12 +13,20 @@ window.Kitchen=(()=>{
    return compatible(station,items).find(p=>p.inputs.length===items.length&&(!tool||p.tool===tool))
  }
  const operation=h=>h&&match(h.station,h.inputs,h.cuts?'cut':undefined);
- const result=h=>h?.done?(h.cuts?cutInfo(h).output:operation(h)?.output):undefined;
+ // A plain loaf can dry out during its first bake. Keep the original
+ // operation for ingredient accounting, including chained and saved batches.
+ const minHeat=65,maxHeat=90;
+ const bakedOutput=(output,heat)=>output==='bread'&&heat>maxHeat?'dryBread':output;
+ const result=h=>h?.done?(h.cuts?cutInfo(h).output:bakedOutput(operation(h)?.output,h.heat)):undefined;
  // Until the next gesture, the last finished portion can still be put away.
  const untouched=h=>h&&!h.done&&!h.progress&&!h.heat&&!h.fire&&!h.prep?.amount;
  const resting=h=>h?.done?h:untouched(h)?h.previous:undefined;
  const step=h=>!h?.done?operation(h)?.tool:undefined;
  const heating=tool=>tool==='boil'||tool==='bake'||tool==='fry';
+ function heatIssue(h){
+   if(!h?.done||!h.heat||!heating(operation(h)?.tool)||result(h)==='dryBread')return '';
+   return h.heat<minHeat?'火候不足':h.heat>maxHeat?'加热过久':''
+ }
  const rolling=tool=>tool==='roll'||tool==='crush';
  const manual=tool=>rolling(tool)||['knead','stir','layer','spread'].includes(tool);
  const pourSeconds=2;
@@ -179,8 +187,8 @@ window.Kitchen=(()=>{
    const fish=p.inputs.find(Inventory.isFish);
    if(fish?h.catch?.k!==fish||!Fish.valid(fish,h.catch):h.catch!==undefined)return false;
    if(h.legacy&&(fish||p.tool==='fry'||p.output==='doughPortions'||p.inputs.some(k=>Cooking.isMince(k)||Cooking.isRawPastry(k)||
-     ['doughPortions','smallSheet','codFillets','squidRings','tunaSteaks','dryBread','breadCrumbs','friedCod'].includes(k))))return false;
-   if(p.output==='dryBread'&&h.done&&h.heat<=90)return false;
+     ['doughPortions','smallSheet','codFillets','squidRings','tunaSteaks','dryBread','breadCrumbs','friedCod','tofu','tofuCubes'].includes(k))))return false;
+   if(p.output==='dryBread'&&h.done&&h.heat<=maxHeat)return false;
    if(h.spices!==undefined&&(!Cooking.canSeason(p.output)||!Cooking.validSpices(h.spices)))return false;
    if(h.beforeRoll!==undefined&&(h.beforeRoll!==true||h.legacy||!p.inputs.some(k=>Object.hasOwn(oldDough,k))))return false;
    if(rolling(p.tool)?!Number.isFinite(h.roll)||h.roll<0||h.roll>100:h.roll!==undefined)return false;
@@ -225,7 +233,7 @@ window.Kitchen=(()=>{
  function matches(item,id){
    return item.k==='dish'?item.dish?.recipe===id:item.k===id
  }
- function stock(s){
+ function stock(s,tank=World.purifierSupply(s)){
    const counts={};
    for(const grid of [s.pack,...World.warehouses(s).map(o=>o.grid)]){
      for(const item of grid.items){
@@ -233,6 +241,8 @@ window.Kitchen=(()=>{
        counts[id]=(counts[id]||0)+item.n
      }
    }
+   if(tank.count)counts.waterJug=(counts.waterJug||0)+tank.count;
+   if(tank.salt)counts.salt=(counts.salt||0)+tank.salt;
    return counts
  }
  function missing(p,counts){
@@ -255,7 +265,9 @@ window.Kitchen=(()=>{
    }
    return [...samples.values()].sort((a,b)=>Fish.growth(a)-Fish.growth(b))
  }
- function materials(s,h){
+ // One portion can pass through several stations before payment. Reserve
+ // individual units as we go, even when salt is both a coagulant and a garnish.
+ function materials(s,h,reserved=new Map()){
    const needs=h.legacy?Cooking.plan(operation(h).output,h.liquid).needs.slice():
      h.beforeRoll?h.inputs.map(k=>oldDough[k]||k):h.inputs;
    if(h.legacy&&h.inputs.includes('butter')&&!needs.includes('butter'))needs.push('butter');
@@ -263,12 +275,12 @@ window.Kitchen=(()=>{
    return needs.concat(h.spices||[]).map(key=>{
      let best={key,quality:-1};
      if(h.previous&&key===result(h.previous)){
-       const parts=materials(s,h.previous);
+       const parts=materials(s,h.previous,reserved);
        const grade=quality(s,h.previous,parts)||0;
        return {key,quality:grade,item:{k:key,...prepared(h.previous,parts,grade)},parts}
      }
      for(const grid of grids)for(const i of grid.items){
-       if(!matches(i,key))continue;
+       if(!matches(i,key)||(reserved.get(i)||0)>=i.n)continue;
        if(Inventory.isFish(key)){
          if(h.catch&&!sameCatch(i,h.catch))continue;
          if(!best.item||Fish.growth(i)<Fish.growth(best.item))best={key,quality:0,grid,item:i};
@@ -279,6 +291,14 @@ window.Kitchen=(()=>{
        const quality=isSheet(key)?0:i.dish?.quality||i.quality||0;
        if(quality>best.quality||quality===best.quality&&(i.crumbQuality||0)>(best.item?.crumbQuality||0))best={key,quality,grid,item:i}
      }
+     if(!best.item&&(key==='waterJug'||key==='salt')){
+       const n=reserved.get(key)||0,tank=World.purifierSupply(s);
+       if(n<(key==='waterJug'?tank.count:tank.salt)){
+         reserved.set(key,n+1);
+         return {key,quality:0,purified:true}
+       }
+     }
+     if(best.item)reserved.set(best.item,(reserved.get(best.item)||0)+1);
      return best
    })
  }
@@ -294,7 +314,13 @@ window.Kitchen=(()=>{
  const scale={knead:3.3,stir:1.25,spread:1.6,layer:1.2,crush:1.5};
  const effort=(tool,amount)=>1-Math.exp(-amount/scale[tool]);
  function score(s,h,used=materials(s,h)){
-   const points=technique(h,used);
+   let points=technique(h,used);
+   // Heat outside the serving window lowers the score, even for perfect
+   // seasoning or stirring. It never upgrades a badly prepared dish.
+   if(heatIssue(h)){
+     const limit=h.heat<minHeat?35*h.heat/minHeat:35-25*(h.heat-maxHeat)/(100-maxHeat);
+     points=Math.min(points,Math.round(limit))
+   }
    // Keep the pour separate from cutting, rolling and filling grades. Only
    // the finished dish pays for a dry or soggy dough, never each handoff.
    if(!h.waterLevel||!ids.includes(operation(h)?.output))return points;
@@ -306,10 +332,10 @@ window.Kitchen=(()=>{
    if(tool==='roll')return;
    if(h.cuts)return cutInfo(h).score;
    if(tool==='crush')return Math.round(100*effort(tool,h.progress));
-   if(output==='dryBread')return 0;
+   if(bakedOutput(output,h.heat)==='dryBread')return 0;
    const graded=used.filter(u=>!isSheet(u.key)&&u.key!=='breadCrumbs'&&(Object.hasOwn(intermediates,u.key)||u.item?.dish));
    const base=graded.length?Math.round(graded.reduce((sum,u)=>sum+(u.item?.dish?.score??(40+30*Math.max(0,u.quality))),0)/graded.length):0;
-   if(tool==='fry'||tool==='bake'&&h.inputs.some(k=>Cooking.isRawBun(k)||Inventory.isFish(k)||['doughPortions','porkChop','applePorkPrep','squidRings','tunaSteaks'].includes(k))){
+   if(tool==='fry'||output==='tofuPatties'||tool==='bake'&&h.inputs.some(k=>Cooking.isRawBun(k)||Inventory.isFish(k)||['doughPortions','porkChop','applePorkPrep','squidRings','tunaSteaks'].includes(k))){
      // Knife work and the quality of the crumb coating travel separately.
      const timing=Math.max(0,100-6*Math.max(0,Math.abs(h.heat-77.5)-4));
      if(Cooking.isBun(output)){
@@ -354,10 +380,17 @@ window.Kitchen=(()=>{
    return item
  }
  const ingredients=used=>used.flatMap(u=>u.parts?ingredients(u.parts):[u]);
+ function remainingStock(s,portion,tank){
+   const counts=stock(s,tank);
+   if(portion)for(const {key} of ingredients(materials(s,portion)))counts[key]=(counts[key]||0)-1;
+   return counts
+ }
  function collect(s,h){
    const id=result(h),used=materials(s,h),points=score(s,h,used),grade=points==null?0:Cooking.grade(points);
    const pack=Inventory.copy(s.pack),stores=new Map(),cost={};
-   for(const {key,grid,item} of ingredients(used)){
+   const fromTank={};
+   for(const {key,grid,item,purified} of ingredients(used)){
+     if(purified){fromTank[key]=(fromTank[key]||0)+1;continue}
      if(!item)return Inventory.isFish(key)?'所选的'+Cooking.label(key)+'已不在背包或仓库中，请取消后重新选料。':'还缺少'+Cooking.label(key);
      if(grid===s.pack){
        if(!Inventory.take(pack,item.k,1,item.id))return '还缺少'+Cooking.label(key);
@@ -375,6 +408,11 @@ window.Kitchen=(()=>{
    const item=dish?{dish:serving}:Inventory.hasPreparation(prep)?prep:grade;
    const output=Inventory.insert(pack,goods,item);
    if(!output.pack)return output.error+'，请先整理背包';
+   if(fromTank.waterJug||fromTank.salt){
+     const draw=World.planPurifierDraw(s,fromTank);
+     if(!draw)return '净化器存量不足';
+     draw()
+   }
    s.pack=output.pack;World.add(s.bag,cost,-1);World.add(s.bag,goods);
    for(const o of World.warehouses(s))if(stores.has(o.grid))o.grid=stores.get(o.grid);
    const entry=Cooking.bookId(id);
@@ -541,6 +579,9 @@ window.Kitchen=(()=>{
        unconfirmed=pendingTurns=0
      }
    }
+   function finishHeating(h){
+     h.fire=0;h.lid=false;h.done=true;resetArc()
+   }
    function command(facility,action,data={}){
      if(!near(facility))return '请靠近厨房家具';
      const o=station(facility),h=s.kitchen,tool=step(h);
@@ -559,10 +600,10 @@ window.Kitchen=(()=>{
        if(!Array.isArray(chosen)||chosen.length>Cooking.spices.length)return '香料无效';
        const spices=Cooking.ordered(chosen);
        if(spices.length!==chosen.length||spices.length&&!Cooking.canSeason(p.output))return '这一步不能添加这些香料';
-       const counts=stock(s);
-       if(held)counts[held]=(counts[held]||0)+1;
+       const counts=remainingStock(s,previous);
+       if(held)counts[held]=1;
        const lack=missing(p,counts);
-       for(const k of spices)if(!counts[k])lack.push(Cooking.label(k));
+       for(const k of spices)if(!(counts[k]>0))lack.push(Cooking.label(k));
        if(lack.length)return '还缺少'+lack.join('、');
        const batch=begin(p);
        if(previous)batch.previous=previous;
@@ -602,10 +643,11 @@ window.Kitchen=(()=>{
      }else{
        if(!tool||o.kind!==steps[tool].station)return '请使用对应厨具';
        if(action==='season'){
+         if(!Cooking.canSeason(operation(h)?.output))return '这一步不能额外调味';
          const k=data.item;
          if(tool!=='boil'||h.lid||!supported(o)||!Cooking.spices.includes(k))return '揭开锅盖再调味';
          if(flavor(s,h).includes(k))return '已经放过这种香料了';
-         if(!stock(s)[k])return '还缺少'+Cooking.label(k);
+         if(!(remainingStock(s,h)[k]>0))return '还缺少'+Cooking.label(k);
          h.spices=Cooking.ordered([...(h.spices||[]),k])
        }else if(h.prep?.item==='waterJug'&&action==='finish'){
          if(!h.prep.amount)return '先往面粉里倒些水。';
@@ -644,10 +686,9 @@ window.Kitchen=(()=>{
          if(action==='lid'&&tool==='boil'){h.lid=!h.lid;resetArc()}
          else if(action==='fire'&&[1,2,3].includes(data.level))h.fire=data.level;
          else if(action==='finish'){
-           if(operation(h).output==='dryBread'){
-             if(h.heat<=90)return '面包还没干透，烤到深褐色再出炉。'
-           }else if(h.heat<65||h.heat>90)return h.heat<65?'火候还不够。':'火候过了，等停火后再试一次。';
-           h.fire=0;h.lid=false;h.done=true
+           if(!h.heat)return '请先加热食材。';
+           if(operation(h).output==='dryBread'&&h.heat<=maxHeat)return '面包还没干透，烤到深褐色再出炉。';
+           finishHeating(h)
          }else return '请选择火力'
        }else if(action==='finish'&&manual(tool)){
          if(!h.progress)return steps[tool].hint;
@@ -670,22 +711,17 @@ window.Kitchen=(()=>{
      if(h.done||p?.station!==o.kind)return;
      const boil=p.tool==='boil',seconds=Math.min(.25,dt);
      const rise=seconds*(boil?[0,6,9,13]:[0,9,16,26])[h.fire]*(h.lid?1.3:1);
-     h.heat+=rise;
+     h.heat=Math.min(100,h.heat+rise);
      if(boil&&!h.lid)stir(h,path,seconds,rise);
-     if(h.heat>=100&&p.output==='dryBread'){
-       h.heat=100;h.fire=0;h.done=true;g.changed();g.share();
-       return '面包已烤干，放上砧板台可以碾成面包糠。'
-     }
-     if(h.heat>100){
-       h.heat=0;h.fire=0;h.lid=false;
-       if(boil){h.stirred=h.turns=0;resetArc()}
-       g.changed();
-       return '火候过了。再试一次，食材不会扣除。'
+     if(h.heat===100){
+       finishHeating(h);
+       g.changed();g.share();
+       return true
      }
    }
    return {station,supported,near,nearby,command,tick}
  }
- return {valid,migrate,attach,compatible,match,operation,result,resting,untouched,step,motion,heating,rolling,stock,catches,sameCatch,missing,target,hit,pourSeconds,
+ return {valid,migrate,attach,compatible,match,operation,result,resting,untouched,step,motion,heating,heatIssue,rolling,stock,remainingStock,catches,sameCatch,missing,target,hit,pourSeconds,
    grip,travel,filling,fillHint,cutEdges,cutInfo,quality,flavor,isSheet,sheets,rollThickness,rollDistance,manual,
    turn,mixedTurns,spreads,stirRatio,score,effort,materials,ingredients}
 })();

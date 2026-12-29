@@ -68,7 +68,7 @@ window.PhoneUI=(g,tools)=>{
     const next=Phone.ringing(s),n=Phone.unread(s);
     if(page()==='phone'&&(shown!==next||latest!==s.phone.calls[0]))render();
     key.classList.toggle('missed',n>0);
-    key.setAttribute('aria-label','海岛电话 P'+(n?'，未接来电 '+n+' 条':''));
+    key.setAttribute('aria-label','海岛电话 '+(g.bindings?.label('KeyP')??'P')+(n?'，未接来电 '+n+' 条':''));
     banner.hidden=!next||!!page();
     if(!next){ring=null;return}
     const urgent=next.topic==='tide',title=banner.querySelector('strong'),text=caller(next);

@@ -55,6 +55,11 @@
 .belt img{width:64%;max-height:72%;object-fit:contain;pointer-events:none;filter:var(--shadow)}
 .belt .bar-part button img{align-self:start}
 .belt .bar-part b{top:auto;left:50%;bottom:4px;right:auto;translate:-50%;color:var(--cream);text-shadow:var(--stroke);z-index:1}
+.bar-part button.wide-key{container-type:inline-size}
+.belt .bar-part .wide-key b,#hotbar .bar-part .wide-key b{
+ max-width:100%;font-size:clamp(9px,24cqi,12px);line-height:1.25;
+ white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:0
+}
 .belt .bar-part em{bottom:31%}
 .bar-part .salve-level{position:absolute;left:14%;right:14%;bottom:30%;height:3px;box-shadow:0 0 0 1px #0c1926;pointer-events:none;background:linear-gradient(to right,#72ecc9 var(--left),#263c4d var(--left))}
 @media(pointer:coarse){#hotbar .salve-level{bottom:5%}}
@@ -530,6 +535,23 @@
 .shelf .pack-item{touch-action:none}
 .shelf .pack-item b{font-size:12px}
 .storing .loot-controls{min-height:34px;margin-top:6px;background:none}
+.personal-grid,.store-hall{container-type:inline-size}
+.packing .organize-head{display:flex;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:2px 9px}
+.organize-head>div{margin-left:auto;display:flex}
+.organize-head .btn{
+ min-height:29px;padding:4px 10px 6px;white-space:nowrap;font-size:13px;color:#b9f6e7;
+ border-radius:3px;background:#234e59;box-shadow:inset 0 0 0 1px #88d6c77a,inset 0 -3px #103342
+}
+@container (width < 300px){
+ .packing .organize-head{gap:1px 4px}
+ .organize-head :is(b,small){order:1;flex-basis:100%}
+ .organize-head .btn{font-size:12px;padding-inline:7px}
+}
+@container (width < 185px){
+ .packing .organize-head{font-size:12px}
+ .organize-head strong img{display:none}
+ .organize-head .btn{font-size:11px;padding-inline:4px;min-height:26px}
+}
 .bulk-bar{
  --route:#94efd7;display:grid;grid-template-columns:minmax(max-content,1fr) repeat(2,minmax(0,1.2fr));
  gap:6px;align-items:center;margin:0 0 8px;padding:5px 6px;background:#0b2237a6;border-radius:4px

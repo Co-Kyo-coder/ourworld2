@@ -61,8 +61,8 @@ module.exports=function goldrealm(plan,coast){
 
   place(35,92,'采砂河口');place(191,92,'御船港');place(112,142,'朝圣大道');
   place(112,92,'黄金城堡');place(112,28,'送葬堤');
-  house(98,155,'摆渡人小屋','nets','creel',{med:2,stoneArrow:12},'salt','nets');
-  house(127,155,'拾金药房','clinic','meds',{med:4,herb:4},'ivy','fallenCart');
+  house(98,155,'摆渡人小屋','nets','creel',{med:1,stoneArrow:12},'salt','nets');
+  house(127,155,'拾金药房','clinic','meds',{med:1,herb:4},'ivy','fallenCart');
   house(33,114,'淘金客栈','lodge','closet',{wire:4,med:1},'boards','bags');
   house(33,86,'采砂泵房','engine','work',{ironOre:8,scrap:6},'storm','engine');
   house(34,54,'砂金称量所','books','files',{watch:1,wire:2},'ruin','desk');
@@ -71,7 +71,7 @@ module.exports=function goldrealm(plan,coast){
   house(191,53,'帆匠的小院','nets','work',{lacquer:3,iron:4},'ivy','nets');
   house(75,101,'熔炼坊','engine','work',{iron:6,ironOre:9},'boards','engine');
   house(149,101,'祈祷所','books','files',{castingCore:1,magicCrystal:2},'ivy','books');
-  house(78,73,'近卫医馆','clinic','meds',{med:3,herb:4},'storm','cot');
+  house(78,73,'近卫医馆','clinic','meds',{med:1,herb:4},'storm','cot');
   house(146,73,'圣油作坊','shop','samples',{lacquer:4,watch:1},'ruin','displayCase');
   house(94,130,'石像匠之家','timber','work',{wood:10,iron:3},'ruin','fallenBench');
   house(130,130,'授勋所','barracks','gear',{ammo:18,shell:5},'boards','bags');
@@ -106,14 +106,14 @@ module.exports=function goldrealm(plan,coast){
     prop('seats',112+s*10,104);
     prop('displayCase',112+s*15,104)
   }
-  box(97,80,'封蜡御药匣','meds',{med:5,herb:7});
+  box(97,80,'封蜡御药匣','meds',{med:1,herb:7});
   box(127,80,'镶金法器柜','safe',{castingCore:2,magicCrystal:3,watch:1});
   box(98,96,'西殿军需柜','gear',{shell:7,ammo:12});
-  box(126,96,'东殿的奉献篮','case',{med:3,stoneArrow:16});
+  box(126,96,'东殿的奉献篮','case',{med:1,stoneArrow:16});
   radio(117,79,'御医的遗言','我替陛下按了七年脉，只摸到两下。下一位接手的，记得把上回的日子抄过去。');
 
   villager(108,159,'sailor','拾金人 · 阿砾','来淘金的？借你个麻袋？我有的是。\n我们一船八个人。他们七个背着金子进了城，叫我在这儿看行李。\n起先我还替他们占着船上的位子。船家不肯干了。',
-    '这儿的金粉沾多了，腿脚就不听使唤。进城走侧门，别跟大道上骑马的硬碰。',{med:2,ammo:12});
+    '这儿的金粉沾多了，腿脚就不听使唤。进城走侧门，别跟大道上骑马的硬碰。',{med:1,ammo:12});
   put('sign',109,169,{name:'拾金码头',text:'北行　朝圣大道、黄金城堡\n回程可搭西港采砂船或北岸驳船。\n两处均不候钟。'});
   put('sign',115,145,{name:'朝圣大道南口',text:'西过吊桥　采砂河口\n东过吊桥　御船港\n进城可走两岸石桥，直通东西侧门。'});
   put('sign',115,121,{name:'王城南阶',text:'正北　黄金城堡南门\n西　熔炼坊日钟　　东　祈祷所月钟\n两钟都响过，北麓开库，东港放船。'});
@@ -127,11 +127,11 @@ module.exports=function goldrealm(plan,coast){
   box(114,174,'搁浅的行囊','pack',{ammo:9,med:1});
   box(39,67,'趁手的淘砂盘','case',{ironOre:4,scrap:4});
   box(186,130,'御船辎重','trolley',{shell:5,stoneArrow:10});
-  box(93,53,'司库急救包','aid',{med:3});
+  box(93,53,'司库急救包','aid',{med:1});
   box(131,53,'押运人的背包','pack',{ammo:10,wire:3});
-  box(106,34,'送葬船的余粮','pantry',{turnip:4,med:2});
-  event(38,138,false,'淘金客栈外','pack',{wood:5},{med:2,stoneArrow:16});
-  event(180,107,false,'东港驿道','aid',{herb:3},{med:3,wire:3});
+  box(106,34,'送葬船的余粮','pantry',{turnip:4,med:1});
+  event(38,138,false,'淘金客栈外','pack',{wood:5},{med:1,stoneArrow:16});
+  event(180,107,false,'东港驿道','aid',{herb:3},{med:1,wire:3});
   event(99,38,false,'北桥渡口','case',{iron:3},{ammo:12,core:1});
   event(78,117,true,'日钟下','gear',{ammo:8},{shell:8,castingCore:2});
   event(146,117,true,'月钟下','safe',{wire:3},{magicCrystal:4,watch:1});

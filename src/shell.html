@@ -10,8 +10,12 @@
 <canvas id="scene" aria-label="潮汐小岛"></canvas>
 <div id="hud">
  <div id="craftFlags"></div>
+ <div id="chatBubbles" aria-hidden="true">
+  <div id="myBubble" hidden><span dir="auto"></span></div>
+  <div id="peerBubble" hidden><span dir="auto"></span></div>
+ </div>
  <div class="vitals">
-  <button id="portrait" data-go="bag" aria-label="个人装备 B"><canvas width="36" height="36"></canvas><img data-icon="hibiscus" alt=""></button>
+  <button id="portrait" data-go="bag" aria-label="个人装备 B" data-hotkey="KeyB"><canvas width="36" height="36"></canvas><img data-icon="hibiscus" alt=""></button>
   <div id="status">
    <div class="hearts" data-texture="heart" aria-label="生命"><div id="hp"></div><span></span></div>
    <div class="gauge" aria-label="体力"><img data-icon="bolt" alt=""><div id="en"></div><span></span></div>
@@ -25,9 +29,9 @@
  </div>
  <div id="target"></div>
  <div id="storyTools">
-  <button id="tracker" data-go="quests" aria-label="任务册 L"><img data-icon="book" alt=""><span>任务</span><kbd>L</kbd></button>
-  <button id="gestureToggle" data-go="gestures" aria-label="角色动作 G" aria-expanded="false" aria-controls="gestureMenu">动作<kbd>G</kbd></button>
-  <button id="telephone" data-go="phone" aria-label="海岛电话 P" hidden><img data-icon="phone" alt=""><kbd>P</kbd></button>
+  <button id="tracker" data-go="quests" aria-label="任务册 L" data-hotkey="KeyL"><img data-icon="book" alt=""><span>任务</span><kbd>L</kbd></button>
+  <button id="gestureToggle" data-go="gestures" aria-label="角色动作 G" data-hotkey="KeyG" aria-expanded="false" aria-controls="gestureMenu">动作<kbd>G</kbd></button>
+  <button id="telephone" data-go="phone" aria-label="海岛电话 P" data-hotkey="KeyP" hidden><img data-icon="phone" alt=""><kbd>P</kbd></button>
  </div>
  <div id="gestureMenu" role="group" aria-label="角色动作" hidden></div>
  <div id="incoming" class="frame" role="status" hidden>
@@ -35,15 +39,18 @@
   <button data-go="answer">接听</button><button data-go="miss">稍后</button>
  </div>
  <div id="clock"><img data-icon="sun" alt=""><div><time></time><b></b></div></div>
- <button id="mini" data-go="map" aria-label="区域地图 Tab"><canvas width="112" height="112"></canvas><span></span></button>
+ <button id="mini" data-go="map" aria-label="区域地图 Tab" data-hotkey="Tab">
+  <canvas width="112" height="112"></canvas><span></span>
+  <small id="hudLatency" hidden></small>
+ </button>
  <div id="tools">
-  <button aria-label="个人装备 B" data-go="bag"><img data-icon="bag" alt=""><kbd>B</kbd></button>
-  <button aria-label="联机好友 N" data-go="net"><img data-icon="people" alt=""><kbd>N</kbd><i></i></button>
+  <button aria-label="个人装备 B" data-hotkey="KeyB" data-go="bag"><img data-icon="bag" alt=""><kbd>B</kbd></button>
+  <button aria-label="联机好友 N" data-hotkey="KeyN" data-go="net"><img data-icon="people" alt=""><kbd>N</kbd><i></i></button>
   <button aria-label="设置与帮助 Esc" data-go="help"><img data-icon="gear" alt=""></button>
  </div>
  <div id="prompt"></div>
  <div id="hotbar" role="group" aria-label="快捷栏" data-texture="piling"></div>
- <button id="sail" data-go="sail" aria-label="出航 M"><img data-icon="ship" alt=""><span>出航 <kbd>M</kbd></span></button>
+ <button id="sail" data-go="sail" aria-label="出航 M" data-hotkey="KeyM"><img data-icon="ship" alt=""><span>出航 <kbd>M</kbd></span></button>
  <button id="tips" data-go="journal" aria-label="行动记录"><img data-icon="book" alt="">日志</button>
  <section id="teamChat" aria-label="队伍聊天" hidden>
   <div id="chatPreview" aria-live="polite"></div>
@@ -60,10 +67,10 @@
  </section>
  <div id="joystick"><div></div></div>
  <div id="touch">
-  <button class="frame" id="dodge" aria-label="翻滚 Shift"><img data-icon="roll"></button>
-  <button class="frame" id="jump" aria-label="跳跃 空格"><img data-icon="jump"></button>
-  <button class="frame" id="attack" aria-label="攻击 J"><img data-icon="sword"></button>
-  <button class="frame" id="use" aria-label="互动 F">F</button>
+  <button class="frame" id="dodge" aria-label="翻滚 Shift" data-hotkey="ShiftLeft"><img data-icon="roll"></button>
+  <button class="frame" id="jump" aria-label="跳跃 空格" data-hotkey="Space"><img data-icon="jump"></button>
+  <button class="frame" id="attack" aria-label="攻击 J" data-hotkey="KeyJ"><img data-icon="sword"></button>
+  <button class="frame" id="use" aria-label="互动 F" data-hotkey="KeyF">F</button>
  </div>
 </div>
 <div id="veil" hidden><section id="panel" data-texture="piling" role="dialog" aria-modal="true" tabindex="-1" aria-label="岛屿手册"></section></div>

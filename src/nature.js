@@ -502,6 +502,38 @@
         }
         break
       }
+      case "soybean0": case "soybean1": case "soybean2": {
+        const stage=Number(kind.slice(-1)),ripe=stage===2,lean=round(wiggle(1)),h=5+stage*6;
+        const greens=ripe?orchard:leaf;
+        contour=greens[0];
+        line(0,0,lean,h,ripe?bark[3]:greens[2]);line(-1,0,lean-1,h,greens[5]);
+        for(let i=0;i<=stage;i++){
+          const top=h-i*5;
+          for(const s of [-1,1]){
+            const x=lean+s*(4+i*2),y=top+round(wiggle(1));
+            line(0,top-4,x,y,greens[2]);
+            disk(x,y,3,2,greens[2]);disk(x-s,y+1,3,2,greens[4]);
+            line(x-2*s,y,x+2*s,y+2,greens[6]);put(x+3*s,y+2,greens[5])
+          }
+        }
+        if(stage){
+          disk(lean,h+2,2,3,greens[4]);line(lean-1,h,lean,h+4,greens[6]);
+          for(const s of [-1,1]){
+            const x=lean+3*s,y=h-3+round(wiggle(1));
+            if(!ripe){
+              disk(x,y,1,1,flowers[3][2]);put(x,y+1,birch[7]);continue
+            }
+            for(const [u,v] of [[x,y],[x+s*5,y-4]]){
+              line(u,v,u+s*2,v-7,bark[2]);
+              for(let j=0;j<3;j++){
+                const px=u+j*s,py=v-j*2;
+                disk(px,py,2,2,bark[2]);disk(px,py,1,1,gold[3]);put(px-1,py+1,gold[6])
+              }
+            }
+          }
+        }
+        break
+      }
       case "cabbage0": case "cabbage1": case "cabbage2": {
         const stage=Number(kind.slice(-1)),lean=round(wiggle(1));
         contour=leaf[0];

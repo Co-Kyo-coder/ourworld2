@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const {island}=require('./game-fixture.cjs').install({persist:true});
 const wh=require('./warehouse-fixture.cjs');
 const ingredients=['flour','waterJug','milk','egg','butter','strawberry','blueberry','appleFruit','honey','cheese','tomato','cabbage','porkChop',
-  'cookingOil','scallion','ginger','garlic','clove','starAnise'];
+  'cookingOil','scallion','ginger','garlic','clove','starAnise','salt'];
 
 test('research, build and staff a food stall, then buy its full ingredients list',()=>{
   const g=island(),s=g.own;

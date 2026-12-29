@@ -103,12 +103,13 @@ for(const raid of [false,true]){
   assert.equal(h.own.bag.sword,1)
 }
 
-// Shared equipment is usable immediately. If its partner drops a matching
-// item the mirrored copy also leaves the hand or armor slot.
+// Looted equipment is usable immediately. Dropping a different player's
+// matching gear must leave the finder's weapon and armour equipped.
 {
   const {g,ctx}=tab(),I=ctx.Inventory;
   g.peer=g.visitor();
-  g.coop={weapon:'unarmed',pack:I.empty(),bag:{},learned:[]};
+  const pack=I.insert(I.empty(),{gun:1,helmet:1}).pack;
+  g.coop={weapon:'unarmed',pack,bag:I.totals(pack),learned:[]};
   g.start(ctx.Maps[0]);
   const chest=object(g,'container');
   chest.loot={gun:1,helmet:1};
@@ -119,13 +120,14 @@ for(const raid of [false,true]){
   g.tick(1/60,{attack:true});
   assert.equal(g.weapon,'gun');assert(g.run.c.shots.length);
   for(const k of ['gun','helmet']){
+    assert.equal(I.totals(g.coop.cargo)[k],1);assert(!g.coop.loot[k]);
     const id=g.coop.cargo.items.find(i=>i.k===k).id;
     assert(g.bagOp({action:'leave',id,k,n:1},true));
-    assert(!g.run.loot[k]);assert(!I.totals(g.pack())[k]);
+    assert.equal(g.run.loot[k],1);assert.equal(I.totals(g.pack())[k],1);
     assert(!I.totals(g.coop.cargo)[k])
   }
-  assert.equal(g.own.weapon,'unarmed');assert(!g.playerGear().head);
-  assert(I.valid(g.pack(),g.own.bag))
+  assert.equal(g.own.weapon,'gun');assert.equal(g.playerGear().head,'helmet');
+  assert(I.valid(g.pack(),{...g.own.bag,...g.run.loot}))
 }
 
 // The aisle must reach the correct face of every unique instrument. Check
@@ -176,7 +178,7 @@ for(const route of [0,1]){
 }
 
 // Cross the door at normal walking speed, operate the equipment and leave
-// without changing the world, party, combat clock or shared loot.
+// without changing the world, party, combat clock or collected loot.
 {
   const {g,ctx,notices}=tab();
   g.start(ctx.Maps[0]);
@@ -467,6 +469,7 @@ for(const route of [0,1]){
   assert.equal(r.drops.length,1);
   const wreck=r.drops[0];
   assert.equal(wreck.corpse.kind,'frostEye');
+  assert.equal(wreck.loot.med,1);
   assert(wreck.loot.magicCrystal && wreck.loot.castingCore && wreck.loot.core);
   at(g,wreck.x,wreck.z);g.interact();
   assert.equal(g.container.name,'霜眼残骸');
@@ -599,7 +602,7 @@ for(const route of [0,1]){
   }
 }
 
-// Collection is personal equipment, while the resource and its yield are shared.
+// Both see the same harvested node and drops. Only the collector picks them up.
 {
   const a=tab(),b=tab(),h=a.g,v=b.g;
   assert(v.award({collector:1}));
@@ -609,7 +612,7 @@ for(const route of [0,1]){
   h.start(a.ctx.Maps[1]);flush();
   assert(h.coop.learned.includes('haste')&&!h.coop.learned.includes('magicBook'));
   h.s.minute=601; // Port fog gives way to rain.
-  const wood=h.own.bag.wood;
+  const beforeHost={...h.own.bag},wood=v.own.bag.wood;
   for(const [kind,key,count] of [['apple','wood',4],['pine','wood',5],['rock','stone',4],['ore','ironOre',4],['bush','bushSeed',1]]){
     const node=h.w.objects.find(o=>{
       if(o.kind!==kind||h.w.floor(o.x,o.z+1)!==o.y)return false;
@@ -651,14 +654,15 @@ for(const route of [0,1]){
     assert.equal(h.run.drops.length,0);
     assert(!h.w.map.objects[index].gone)
   }
+  assert.deepEqual({...h.run.loot},{});
+  assert.deepEqual({...h.coop.loot},{...v.run.loot});
   h.finish(true,'test');flush();
-  for(const player of [h,v]){
-    assert.equal(player.own.bag.wood,wood+9);
-    assert.equal(player.own.bag.turnip,1);
-    assert.equal(player.own.bag.appleFruit,2);
-    assert.equal(player.own.bag.ironOre,5);
-    for(const seed of ['pineSeed','appleSeed','bushSeed'])assert.equal(player.own.bag[seed],1);
-  }
+  assert.deepEqual({...h.own.bag},beforeHost);
+  assert.equal(v.own.bag.wood,wood+9);
+  assert.equal(v.own.bag.turnip,1);
+  assert.equal(v.own.bag.appleFruit,2);
+  assert.equal(v.own.bag.ironOre,5);
+  for(const seed of ['pineSeed','appleSeed','bushSeed'])assert.equal(v.own.bag[seed],1);
   assert.equal(v.own.bag.collector,1);
   assert.equal(v.own.pack.items.find(i=>i.k==='collector').durability,25);
   assert(!h.own.bag.collector)
@@ -668,11 +672,11 @@ for(const route of [0,1]){
 // actual Coop code. The transport itself has separate HTTP tests.
 {
   const a=tab(), b=tab(), h=a.g, v=b.g;
-  // Keep both shared cargo checks independent of random oversized bonus weapons.
-  function sharedCrate(item){
+  // Keep cargo checks independent of random oversized bonus weapons.
+  function baseCrate(item){
     const chest=object(h,'container',item);
     chest.loot={...h.w.map.objects.find(o=>o.kind==='container'&&o.x===chest.x&&o.z===chest.z).loot};
-    return use(h,'container',item)
+    return chest
   }
   v.own.learned=['vitality','elixir','book','magicBook','fireball','frost'];
   assert(v.award({gun:1}));
@@ -763,29 +767,29 @@ for(const route of [0,1]){
   v.bagOp({...guestWood,action:'move',x:6,y:4,rot:true,n:999});
   flush();both(5);
   assert(a.ctx.Inventory.valid(h.coop.cargo,h.coop.bag));
-  // A shared reward must fit both bags. Fill the guest's remaining cells
-  // with non-stackable passes, then use the normal interaction to retry.
+  // The guest's full pack must not prevent the host taking a find.
   const original=h.coop.cargo;
   const full=a.ctx.Inventory.insert(original,{pass:42-a.ctx.Inventory.cells(original)});
   assert(full.pack);
-  h.coop.cargo=full.pack;
   const crate=object(h,'container','ammo'),where={...h.p};
   const originalLoot=crate.loot;crate.loot={core:1};
   at(h,crate.x,crate.z+1);h.interact();
   const take={key:h.container.key,rev:0,k:'core',n:1,x:2,y:3,rot:false};
-  assert(!h.takeLoot(take));
-  assert(!crate.used&&!h.run.loot.core);
-  h.coop.cargo=original;
   const peerStart={...h.peer};at(h,crate.x,crate.z+1,h.peer);
   v.interact();flush();assert.equal(v.container.goods.core,1);
+  h.coop.cargo=full.pack;
   assert.equal(h.takeLoot(take),1);
+  assert(crate.used&&h.run.loot.core===1);
+  assert.equal(h.coop.cargo,full.pack);
+  h.coop.cargo=original;
   v.takeLoot(take);flush();
   assert.equal(v.container.goods.core,undefined);
-  assert.equal(v.run.loot.core,1,'a concurrent drag cannot duplicate the last item');
-  // Shared loot is removed from both packs. A guest's personal deposit must
-  // stay a single copy, even if the panel closes before the reply arrives.
+  assert(!v.run.loot.core&&!h.coop.loot.core,'a concurrent drag cannot duplicate the last item');
+  // A find can change hands through the crate. A guest's personal deposit
+  // stays a single copy even if the panel closes before the reply arrives.
   const transfer=(action,i,n,x,y)=>v.takeLoot({action,id:i.id,k:i.k,n,x,y,rot:false,key:v.container.key,rev:v.container.rev});
-  transfer('put',v.pack().items.find(i=>i.k==='core'),1,0,0);flush();
+  const core=h.pack().items.find(i=>i.k==='core');
+  assert(h.takeLoot({action:'put',id:core.id,k:'core',n:1,x:0,y:0,rot:false,key:h.container.key,rev:h.container.rev}));flush();
   for(const player of [h,v]){
     assert(!player.run.loot.core);assert(!player.pack().items.some(i=>i.k==='core'))
   }
@@ -804,7 +808,8 @@ for(const route of [0,1]){
   assert(a.ctx.Inventory.valid(h.coop.pack,h.coop.bag));
   assert(b.ctx.Inventory.valid(v.own.pack,v.own.bag));
   Object.assign(h.peer,peerStart);
-  assert(crate.used&&h.run.loot.core===1);
+  assert(crate.used&&!h.run.loot.core);
+  assert.equal(h.coop.loot.core,1);
   assert.equal(a.ctx.Inventory.totals(h.coop.cargo).core,1);
   crate.loot=originalLoot;Object.assign(h.p,where);
   // An isolated press between network frames must survive the release.
@@ -851,7 +856,8 @@ for(const route of [0,1]){
   assert(supply.used&&v.w.objects[h.w.objects.indexOf(supply)].used);
   assert.equal(v.run.loot.med,wreckMeds+supply.loot.med);
   v.interact();flush();both(7);
-  assert.equal(h.run.loot.med,wreckMeds+supply.loot.med);
+  assert(!h.run.loot.med);
+  assert.equal(h.coop.loot.med,wreckMeds+supply.loot.med);
   const tradeKey=Object.keys(supply.loot).find(k=>a.ctx.World.tradeLoot.includes(k));
   assert(tradeKey);
   const npc=object(h,'npc');
@@ -868,15 +874,22 @@ for(const route of [0,1]){
     if(v.container?.nearby)v.placeContents(flush)
   }
   assert.equal(v.run.loot.brassKey,1);
-  assert.equal(h.run.loot.brassKey,1);
-  use(h,'door');sharedCrate('blueprint');
+  assert(!h.run.loot.brassKey);assert.equal(h.coop.loot.brassKey,1);
+  assert(use(h,'door').open,'the guest can provide a key found during this trip');
+  const plans=baseCrate('blueprint');
+  for(const p of [h.p,h.peer])at(h,plans.x,plans.z+1,p);
+  h.interact();v.interact();flush();
+  const pass=v.container.grid.items.find(i=>i.k==='pass');
+  v.takeLoot({...pass,quick:true,key:v.container.key,rev:v.container.rev});flush();
+  h.placeContents();flush();
+  assert.equal(v.run.loot.pass,1);assert(!h.run.loot.pass);
   use(h,'hatch');
   assert(!h.run.below,'cannot abandon a teammate on the surface');
   const hatch=h.w.hatch;
   at(h,hatch.x,hatch.z+1,h.peer);both(6);
   v.interact();flush();both(6);
   assert(v.run.below && v.w.map.id===h.w.map.id && h.run.below);
-  assert.equal(v.run.loot.blueprint,1);
+  assert(!v.run.loot.blueprint);assert.equal(h.run.loot.blueprint,1);
   use(h,'console');both(6);
   assert.equal(v.run.signals,1);
   assert(object(v,'console').used);
@@ -928,26 +941,28 @@ for(const route of [0,1]){
   at(h,...h.w.map.exit,h.peer);
   v.interact();flush();
   assert(h.run.exiting);
+  const finds=[{...h.run.loot},{...v.run.loot}];
   both(155);
   for(const side of [a,b]){
     const s=side.g.own;
     assert(!side.g.run && side.g.w.home);
     assert.equal(s.returned,1);
     assert.equal(s.friends.length,1);
-    assert.equal(s.bag.blueprint,1);
-    assert(s.bag[tradeKey]>=supply.loot[tradeKey]);
+    assert.deepEqual({...s.log[0].loot},finds[Number(side===b)]);
+    assert.equal(s.bag.blueprint||0,Number(side===a));
+    if(side===b)assert(s.bag[tradeKey]>=supply.loot[tradeKey]);
     assert(!s.blueprints.includes('blueprint'));
     for(const k of ['rapier','shell','rifle']){
-      assert(s.bag[k+'Plan']>=1&&!s.blueprints.includes(k+'Plan'));
+      assert.equal(s.bag[k+'Plan']||0,Number(side===b));assert(!s.blueprints.includes(k+'Plan'));
       assert(!side.ctx.World.visibleSkill(s,k),'diagram waits for use')
     }
     assert(!side.ctx.World.knows(s,'rifle'));
     assert(!side.ctx.World.visibleSkill(s,'shotgun'));
   }
-  wh.move(h,{id:h.own.pack.items.find(i=>i.k==='pass').id}); // Only the guest carries a pass on the next visit.
+  assert(!h.own.bag.pass&&v.own.bag.pass===1);
   h.start(a.ctx.Maps[1]);flush();
   assert(use(h,'door').open,'the party can use a guest key');
-  sharedCrate('ammo');
+  baseCrate('ammo');use(h,'container','ammo');
   const previous=h.own.bag.ammo;
   h.p.hp=h.peer.hp=0;
   both(2);
@@ -1024,7 +1039,7 @@ for(const route of [0,1]){
   assert.equal(h.peer.mana,82);assert.equal(h.coop.bag.manaPotion,0);
   rest(185);assert.equal(h.peer.mana,100);assert.equal(v.p.mana,100);
   h.finish(true,'test');flush();
-  assert.equal(v.own.weapon,'staff');assert.equal(v.own.bag.elixir,0);assert.equal(v.own.bag.manaPotion,0);
+  assert.equal(v.own.weapon,'staff');assert.equal(v.own.bag.elixir??0,0);assert.equal(v.own.bag.manaPotion??0,0);
   assert(b.ctx.Inventory.valid(v.own.pack,v.own.bag));
   h.start(a.ctx.Maps[0]);flush();
   v.bagOp({action:'equip',k:'magicBook'});flush();
@@ -1037,10 +1052,10 @@ for(const route of [0,1]){
   assert(!b.ctx.World.visibleSkill(v.own,'slime'));
   h.finish(true,'test');flush();
   for(const side of [a,b]){
-    assert.equal(side.g.own.bag.castingCore,1);
+    assert.equal(side.g.own.bag.castingCore||0,Number(side===a));
     assert(!side.g.own.blueprints.includes('slimeScroll')&&!side.g.own.blueprints.includes('longbowPlan'));
-    assert(side.g.own.bag.slimeScroll>=1);
-    assert(side.g.own.bag.longbowPlan>=1);
+    assert.equal(side.g.own.bag.slimeScroll||0,Number(side===a));
+    assert.equal(side.g.own.bag.longbowPlan||0,Number(side===a));
     assert(!side.ctx.World.visibleSkill(side.g.own,'slime'));
     assert(!side.ctx.World.visibleSkill(side.g.own,'longbow'));
     assert(!side.ctx.World.visibleSkill(side.g.own,'haste'))
