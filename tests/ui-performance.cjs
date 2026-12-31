@@ -28,14 +28,14 @@ test('HUD ignores unrelated bag changes and reads warehouse stock only for visib
   const g=Game.create(document.createElement('canvas')),s=g.own;
   warehouse.seed(s,{seed:7,block:13});
   const {draw,writes}=hotbar(t,g),stock=t.mock.method(World,'materials');
-  s.raidBelt=['med',null,null,null];
+  s.raidBelt[2]='med';
   Object.defineProperty(s.bag,'toJSON',{value(){assert.fail('serializing the whole bag')}});
   for(let i=0;i<12;i++){
     s.bag.wood=i;g.dirty();draw()
   }
   assert.equal(writes.length,1);
   assert.equal(stock.mock.callCount(),0);
-  s.raidBelt[1]='seed';s.raidBelt[2]='block';
+  s.raidBelt[2]='seed';s.raidBelt[3]='block';
   draw();
   assert.equal(stock.mock.callCount(),1);
   assert.match(writes.at(-1),new RegExp('src="seed"><em>'+((s.bag.seed||0)+7)+'</em>'));
@@ -51,17 +51,17 @@ test('HUD ignores unrelated bag changes and reads warehouse stock only for visib
 test('HUD detects changed weapon copies and ammunition without touching unrelated loot',t=>{
   const g=Game.create(document.createElement('canvas')),s=g.own;
   const {draw,writes}=hotbar(t,g);
-  s.raidBelt=['gun',null,null,null];
+  s.raidBelt[2]='gun';
   const items=[{k:'gun',id:1,quality:0},{k:'gun',id:2,quality:4}];
   g.run={pack:{items,gear:{}},loot:{ammo:3}};
   s.bag={gun:2,ammo:1};
   s.weapon=g.tool='gun';s.weaponId=1;
   draw();
-  assert.match(writes.at(-1),/data-quality="0".*slot:1/);
+  assert.match(writes.at(-1),/data-quality="0".*slot:3/);
   g.run.loot.wood=23;
   draw();assert.equal(writes.length,1);
   s.weaponId=2;
-  draw();assert.match(writes.at(-1),/data-quality="4".*slot:1/);
+  draw();assert.match(writes.at(-1),/data-quality="4".*slot:3/);
   g.run.loot.armorRound=2;
   draw();assert.match(writes.at(-1),/src="gun"><em>6<\/em>/);
   assert.equal(writes.length,3)

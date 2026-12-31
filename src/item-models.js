@@ -67,6 +67,39 @@ window.ItemModels=(()=>{
   };
   parts.ironOre=[...parts.stone,...[[-1,7,1],[4,3,3],[-5,4,-1],[-2,3,4],[-1,4,-4]].flatMap(([x,y,z])=>[
     [x,y,z,3,2.8,3,'chestnut'],[x,y+1,z,2.5,2.4,2.6,'oak'],[x-.4,y+3.3,z,1.6,.4,1.7,'sand']])];
+  parts.goldOre=[...band(0,12,3,'navy'),...band(3,10,3.8,'slate',-.65),...band(6.8,7,1.7,'steel',-1.25),
+    ...[[-2,7.6,1.3],[2.6,4.9,3.6],[-4.3,2.4,3.5],[4.85,1,-1],[-.4,3,-4.31]].flatMap(([x,y,z])=>[
+      [x,y,z,3.56,2.43,3.46,'amber'],[x,y+1.28,z,3.23,1.88,3.22,'honey'],
+      [x-.31,y+3.14,z,2.41,.63,2.33,'gold'],[x-.85,y+3.77,z+.36,1.04,.34,1.29,'cream']
+    ]),[-1.68,3.93,4.4,3.8,.94,.86,'honey'],[.44,4.74,4.63,1.48,1.06,.82,'gold']];
+  parts.auricSteel=[[0,0,0,15,1.27,8,'navy'],[0,1.27,0,14.71,.73,7.76,'amber'],
+    [0,2,0,14.5,1.04,7.51,'deep'],[0,3.04,0,14,.89,7.29,'gold'],
+    [0,3.93,0,13.56,1.66,6.92,'steel'],[0,5.59,0,12.91,.84,6.31,'ice'],
+    [2.1,6.43,0,1.86,.28,6.48,'gold'],[2.1,3.87,0,1.86,1.86,7,'honey'],
+    [2.1,5.73,0,1.86,.7,6.44,'honey'],[-3.41,6.43,0,1.31,.24,5.55,'white']];
+  parts.heartwood=[[0,0,0,14,9,5,'bark'],[0,1.2,0,14,6.6,7.8,'chestnut'],
+    [0,2,0,14,5,9,'bark'],[-1,7.7,.9,11,.62,4.9,'timber'],[-3,8.9,-1,6,.56,1.6,'chestnut'],
+    [4.35,8.25,-.7,2.66,2.4,2.88,'bark'],[5.97,9.66,-.7,3,1.23,2.57,'moss'],
+    [7.44,10.83,-.7,2.3,1.35,1.78,'leaf'],[8.38,12.03,-.7,1.58,.8,1.2,'lime'],
+    ...pair(s=>[[s*7,1.46,0,.34,6.13,6.17,'sand'],[s*7,2.43,0,.37,4.19,7.81,'oak'],
+      [s*7.23,1.74,0,.34,5.55,4.58,'rose'],[s*7.25,2.28,0,.35,4.47,5.52,'rose'],
+      [s*7.5,2.87,0,.35,3.28,3.26,'red'],[s*7.73,3.69,0,.21,1.61,1.62,'bark'],
+      [1,3.99,s*4.52,11,.78,.41,'chestnut'],[-2,5.84,s*4.54,8,.47,.44,'timber']])];
+  parts.flaxCord=[...[-1,0,1].flatMap(i=>[
+    [0,0,i*1.83,6.14,1.91,1.79,'oak'],[0,14.41,i*1.83,6.14,1.91,1.79,'cream'],
+    ...pair(s=>[[s*4.15,1.79,i*1.83,2.37,12.81,1.78,'wheatGold'],
+      [s*4.84,2.41,i*1.83,1.19,11.42,1.4,'straw'],[s*3.11,13.22,i*1.83,2.94,2.31,1.79,'sand'],
+      [s*3.11,.81,i*1.83,2.94,2.23,1.79,'sand']])
+  ]),[0,6.26,0,11.31,3.45,5.85,'jade'],[0,8.41,0,11.42,.81,6,'teal'],
+    [-.51,6.08,2.96,2,3.79,1.11,'aqua'],[5.88,2.31,.92,1.5,5.52,1.54,'straw'],
+    [6.94,1.01,.92,2.73,1.59,1.66,'cream'],[8.32,.23,.92,1.52,1.38,2.12,'sand']];
+  parts.reefPearl=[...band(0,8,1.52,'deep'),...band(1.52,11,1.56,'jade'),...band(3.08,13,.75,'aqua'),
+    ...band(3.83,8,1.74,'lilac'),...band(5.57,10,2.41,'sky'),...band(7.98,10,1.95,'ice'),
+    ...band(9.93,8,1.83,'brine'),...band(11.76,5,1.12,'nacre'),
+    [-1.54,12.85,.62,2.51,.43,2.71,'white'],
+    ...pair(s=>[[-3,7.69,s*4.24,1.35,1.98,1.57,'blue'],[-1.37,7.1,s*5,2.35,1.15,.59,'blue'],
+      [.5,6.84,s*5,2,1.07,.56,'teal'],[2.56,7.71,s*4.75,2.22,1.09,1.06,'teal'],
+      [2.46,8.8,s*4.69,1.21,1.62,1.01,'aqua'],[-2,10.11,s*3.62,1.86,1.17,1.2,'white']])];
   parts.goldIngot=[[0,0,0,15,2,8,'amber'],[0,2,0,14,2,7,'honey'],[0,4,0,13,1,6,'gold'],
     [0,5,0,5,.25,3,'amber'],[0,5.25,0,3,.2,1.5,'honey'],[-4,5,0,1,.2,5,'cream']];
   parts.cursedGold=[...band(0,10,3,'chestnut'),...band(1,12,4,'amber'),...band(4,10,3,'gold'),
@@ -249,6 +282,10 @@ window.ItemModels=(()=>{
   parts.milk=[...band(0,8,1,'mist'),...band(1,9,8,'white'),...band(9,7,1.6,'ice'),
     ...band(10.6,5,3,'white'),...band(13.6,5.8,1.2,'blue'),...band(14.8,5.8,.4,'sky'),
     ...band(3,9.25,4.3,'blue'),...pair(s=>[...disc(5,4.65*s,2.7,.5,'white')])];
+  parts.petEgg=[...band(0,6,1,'deep'),...band(1,9,1.6,'jade'),...band(2.6,11,4.9,'teal'),
+    ...band(7.5,10,2.7,'aqua'),...band(10.2,8,2.2,'aqua'),...band(12.4,5.5,1.2,'ice'),
+    ...pair(s=>[[-2,4,s*5.5,2,2,.5,'jade'],[1.4,6,s*5.5,1,1,.5,'gold'],[2,8,s*5,1.5,1.5,.5,'teal'],
+      [s*5.5,5,0,.5,2,2,'ice']])];
   parts.egg=[...band(0,6,1,'oak'),...band(1,9,1.6,'sand'),...band(2.6,11,4.9,'cream'),
     ...band(7.5,10,2.7,'cream'),...band(10.2,8,2.2,'cream'),...band(12.4,5.5,1.2,'white'),
     ...pair(s=>[[-2,4,s*5.5,.9,.8,.35,'oak'],[1.4,6,s*5.5,1,1,.33,'sand'],[2,8,s*5,.8,.8,.35,'sand']])];
@@ -1085,6 +1122,14 @@ window.ItemModels=(()=>{
   parts.shell=pair(s=>[...band(0,5,1,'gold',s*2.5),...band(1,4.7,2.7,'honey',s*2.5),
     ...band(3.7,4.4,7+s,'scarlet',s*2.5),...band(10.7+s,4.4,.8,'ink',s*2.5),
     [s*2.5-.6,4,2.2,.65,6+s,.3,'blush']]);
+  parts.giltRound=[[-3.4,0,6.5],[0,-1,9],[3.4,0,6.5]].flatMap(([x,z,h])=>[
+    [x,0,z,3.2,1,3.2,'gold'],[x,1,z,2.8,h-1,2.8,'slate'],[x-.6,1,z+1.4,.6,h-1,.2,'mist'],
+    [x,h-1.8,z,3,1.6,3,'ruby'],[x,h-.2,z,3,1.1,3,'honey'],[x,h+.9,z,2.45,2,2.45,'gold'],
+    [x,h+2.9,z,1.3,1.2,1.3,'cream']]);
+  parts.giltShell=pair(s=>[...band(0,5.3,1.2,'gold',s*2.8),...band(1.2,4.9,2.6,'amber',s*2.8),
+    ...band(3.8,4.7,6.6+s,'jade',s*2.8),...band(7.3+s,4.9,1.1,'aqua',s*2.8),
+    ...band(10.4+s,4.9,1.1,'gold',s*2.8),...band(11.5+s,3.2,.4,'navy',s*2.8),
+    [s*2.8-.57,1.2,2.4,.82,2.6,.24,'gold']]);
   for(const k of ['stoneArrow','ironArrow']){
     const hard=k==='ironArrow';
     parts[k]=pair(s=>[[s*2.4,0,0,1.2,14,1.25,'oak'],[s*2.4,1,0,3.4,3,1,hard?'jade':'moss'],
@@ -1162,6 +1207,12 @@ window.ItemModels=(()=>{
   parts.sentinelScroll=[...scroll('slate'),[0,2,1,6,1,.6,'steel'],[0,3,1,3,3,.6,'amber'],
     ...disc(6.7,1.3,4,.6,'gold'),[0,6.1,1.7,1.3,1.3,.4,'cream']];
   parts.mendScroll=[...scroll('rose'),...disc(5,1,7,.6,'scarlet'),[0,2,1.5,2,6,.6,'white'],[0,4,1.5,6,2,.6,'white']];
+  parts.gustScroll=[...scroll('deep'),[0,5.8,.87,6.8,1.1,.8,'aqua'],[2.75,6.9,.87,1.3,1.2,.8,'ice'],
+    [1.8,8,.87,2.4,1,.8,'ice'],[.65,7.48,.87,1,1,.8,'aqua'],[-.5,4,.87,5,1,.8,'sky'],
+    [1.7,3.1,.87,1.3,1,.8,'ice'],[.7,2.37,.87,2,.8,.8,'aqua']];
+  parts.refreshScroll=[...scroll('pine'),...disc(6,1,6.8,.6,'moss'),
+    ...[4.3,7.2].flatMap(y=>[[0,y,1.5,2.2,1.65,.57,'mint'],
+      ...pair(s=>[[s*1.65,y-1,1.5,1.43,1.68,.57,'lime']])])];
   parts.barrierScroll=[...scroll('jade'),[0,4,1,6,4,.6,'deep'],[0,3,1,4,1,.6,'deep'],[0,2,1,2,1,.6,'deep'],
     [0,4,1.5,1,4,.5,'aqua'],[0,5.5,1.5,4,1,.5,'aqua']];
   const plans={
@@ -1241,6 +1292,21 @@ window.ItemModels=(()=>{
     [0,5.7,2.3,.78,3.6,.4,'cream'],[1.2,5,2.3,2.3,1,.4,'white'],[0,5.5,2.5,1,1,.5,'honey'],
     ...pair(s=>[[s*3.6,5.6,2.4,.9,.9,.4,'honey'],[0,5.6+s*3.6,2.4,.9,.9,.4,'honey'],
       [s*1.65,13,0,1,2.6,1,'amber']]),[0,12,0,4,1.2,2.2,'honey'],[0,15,0,3.5,1,1,'gold']];
+  // A strapped case marks a packed display. Its contents keep their original item key.
+  parts.packedArt=[
+    [0,0,0,14,6,10,'bark'],[0,1,0,14.1,4,10.1,'chestnut'],
+    [0,6,0,14.6,1,10.6,'ink'],[0,7,0,14.5,2.5,10.5,'chestnut'],
+    [0,9.5,0,14,1,9,'timber'],[0,10.5,0,14,.7,6,'chestnut'],
+    ...pair(s=>[
+      [s*4,0,0,1.8,9.7,11,'pine'],[s*4,9.7,0,1.8,1.1,9.5,'jade'],
+      [s*4,10.8,0,1.8,.8,6.4,'teal'],[s*4,5.4,0,2.1,2,11.4,'honey'],
+      ...pair(t=>[[s*6.1,0,t*4,2.5,2,2.6,'amber'],[s*6.2,7,t*4.2,2.5,2.8,2.6,'honey'],
+        [s*7.2,3,t*1.8,.8,2,1,'amber']]),
+      [s*7.4,2.8,0,.8,1,4.5,'honey']
+    ]),
+    ...disc(6,5.5,5.6,1.1,'honey'),...disc(6,6.2,3.9,.8,'jade'),
+    [0,5.1,6.7,2.4,2.4,.5,'teal'],[-.5,6.2,7,1.2,1.2,.4,'aqua']
+  ];
   // Market curios. Keep the base at y=0 for display on the island.
   {
     // The four strands tighten around the glass at both ends.
@@ -1439,6 +1505,9 @@ window.ItemModels=(()=>{
       ...band(5.7,6.5,1.4,'lime'),...band(10,6.5,2,'navy'),...band(11.4,7,.8,'gold'),
       ...band(12,5,2,'oak'),[-1.3,3,3.2,.9,5,.6,'white'],[1,3,3.2,1,1,.4,'mint'],
       [3.75,7,0,.8,4,.85,'rose'],[4.1,5,0,2.5,2.8,1.4,'scarlet'],[4.1,6,.8,1,.8,.35,'cream']],
+    sevenTag:[...loop(0,14,3.6,1,'gold'),[0,1,0,12,10,2,'amber'],[0,2,.2,10,9,2,'honey'],
+      [0,10,0,6,3,2,'gold'],[-3,4,1.3,3,5,.4,'bark'],[-3,5,1.6,1,3,.2,'honey'],
+      [2,8,1.3,4,1,.4,'bark'],[3,4,1.3,1,4,.4,'bark']],
     brokenCuffs:[...loop(1,9,5,2.25,'navy',3.8,0,[7,8,9]),...loop(1,9,5,2,'steel',.7,1.85,[7,8,9]),
       [-1.5,3,0,6,3.6,4.4,'slate'],[-1.7,4.2,2.3,1.4,1.4,.3,'gold'],
       ...loop(-4.5,2,1.8,1.1,'steel'),[-6.3,1,0,1,1.4,3.6,'mist']],
@@ -1491,6 +1560,42 @@ window.ItemModels=(()=>{
   accessories.lethalBelt=[...knifeBelt('iris','violet'),
     ...pair(s=>strappedKnife(5.4*s,6,true)),
     ...accessories.sampleVial.map(([x,y,z,w,h,d,c])=>[x,y,z+2.1,w,h,d,c])];
+  const glass=(x,y,z,tint)=>[
+    ...disc(y,z,9,2.4,'amber',x),...disc(y,z+1.1,8,1,'gold',x),
+    ...disc(y,z+1.7,6.3,.8,'deep',x),...disc(y,z+2.1,5.4,.7,tint,x),
+    [x-1.35,y,z+2.5,1.1,1.8,.5,'white'],[x,y+1.6,z+2.5,1,.7,.5,'ice']
+  ];
+  accessories.patrolSling=[...loop(0,7,5.7,2.4,'bark',3),
+    ...loop(0,7,5.7,1.8,'oak',1,1.25),
+    ...[0,1,2].flatMap(i=>[[i*2.6-3,9-i*.9,2.3,1.8,5.2,1.7,'honey'],
+      [i*2.6-3,14-i*.9,2.3,1,1.1,1,'cream'],[i*2.6-3,10-i*.9,3,2.6,2.1,1.2,'chestnut']])];
+  accessories.lookoutSling=[...accessories.patrolSling,...glass(3,6,2.7,'sky'),
+    [3,3.6,5.4,.6,4.8,.4,'ice'],[3,5.7,5.4,4.8,.6,.4,'ice']];
+  accessories.loggersBracer=[...band(1,10,10,'chestnut'),
+    ...[-3,0,3].map(x=>[x,1,4.2,1.3,10,1.3,'timber']),
+    ...[0,9].flatMap(y=>[...band(y,12,2.8,'slate'),...band(y+1.8,12.2,.7,'mist'),
+      ...pair(s=>[[s*3,y+.55,5.4,1.2,1.2,1,'honey']])])];
+  accessories.trailBracer=[...accessories.loggersBracer,...band(11.5,12.2,1,'gold'),
+    ...disc(6,4.7,7.6,2,'honey'),...jewel(0,6,6,'jade','mint')];
+  accessories.windSpool=[...band(1,9,10,'deep'),
+    ...Array.from({length:6},(_,i)=>band(2+i*1.4,9.6,1,i%2?'teal':'jade')).flat(),
+    ...[0,10].flatMap(y=>[...band(y,13,2,'chestnut'),...band(y+1.4,13,1,'oak')]),
+    ...band(12,5,1,'bark'),...band(13,3,1,'sand')];
+  accessories.goldReel=[...accessories.windSpool,...band(1.5,13.3,.9,'honey'),
+    ...band(11.5,13.3,.9,'gold'),...glass(1,6,4.9,'teal')];
+  accessories.coastGuardTab=[...[-4,0,4].flatMap(x=>[
+    [x,2,0,3.4,9-x*.45,3,'sea'],[x-.6,2,1.5,1.2,9-x*.45,1,'sky'],
+    [x,9-x*.45,0,3.7,1.6,3.5,'ice']]),
+    [0,0,0,12,4,4,'navy'],[0,3,0,12,1,5,'honey'],...jewel(0,3,2.6,'aqua','white')];
+  accessories.rangerRing=[...loop(0,6,5.2,2.1,'honey',4),...loop(0,6,5.2,1.6,'gold',1,2),
+    ...disc(10,2,8.5,2.8,'sea'),...jewel(0,10,4,'teal','aqua'),
+    ...pair(s=>[[s*4,10,3,3,1.5,1,'ice'],[s*6,11,3,2.5,1.5,1,'sky']])];
+  accessories.tideEarring=[...loop(0,11,3.8,1.4,'honey'),...band(7,4,1.5,'gold'),
+    ...disc(3.9,0,8,4,'jade'),...disc(4.3,1,6.5,3,'aqua'),...jewel(0,4.8,2.1,'ice','white')];
+  accessories.tideSeal=[...accessories.mageSeal,...disc(9,3.2,9,1,'deep'),...disc(9,4,8,.8,'teal'),
+    ...pair(s=>[[s*2,8+s,4.6,4,1,1,'aqua']]),...jewel(0,5,4.9,'honey','ice')];
+  accessories.prospectorLens=[...Array.from({length:7},(_,i)=>[-6+i,i,0,2,2,2,i%2?'oak':'chestnut']),
+    ...glass(2,9,0,'sky'),...jewel(2,7,2.7,'honey','gold')];
   // Inlay a shallow relief of the corresponding piece on each blueprint.
   for(const [k,model] of Object.entries(accessories)){
     parts[k]=model;
@@ -1628,11 +1733,11 @@ window.ItemModels=(()=>{
     if(k==='climbClip'||k==='sampleVial')return [0,.18,-.38];
     if(k==='boatTicket'||k==='rescueWhistle')return [0,.32,.19];
     if(accessories[k])return [0,.21,0];
-    if(k==='wood'||k==='iron'||k==='steel')return [.58,0,0];
-    if(['bow','fanbow','longbow'].includes(k))return [PI/2,-.24,.07];
+    if(['wood','heartwood','iron','steel','auricSteel'].includes(k))return [.58,0,0];
+    if(World.weaponTags[k]?.[3]==='弓')return [PI/2,-.24,.07];
     if(['crossbow','wildCrossbow'].includes(k))return [0,1.46,0];
-    if(['gun','shotgun','carbine','rifle'].includes(k))return [PI/2,.09,0];
-    if(World.weapons.includes(k))return [PI/2,1.02,PI/2];
+    if(World.weaponTags[k]?.[1]==='热兵器')return [PI/2,.09,0];
+    if(World.weaponDesigns.includes(k))return [PI/2,1.02,PI/2];
     return [0,0,0]
   }
   function fit(k){
@@ -1660,9 +1765,9 @@ window.ItemModels=(()=>{
     return model
   }
   function draw(ctx,k,x,y,{yaw=0,scale=1,occlude,grounded=false}={}){
-    if(!Object.hasOwn(Inventory.spec,k)&&!Object.hasOwn(dishes,k))return;
+    if(k!=='packedArt'&&!Object.hasOwn(Inventory.spec,k)&&!Object.hasOwn(dishes,k))return;
     const {rig,turn,lean,roll,tx,ty,tz,size}=cache.get(k)||fit(k);
-    return Skins.drawRig(ctx,rig,x,y,{scale,pitch,occlude},yaw,38,.77,
+    return Skins.drawRig(ctx,rig,x,y,{scale,pitch,occlude,measure:grounded},yaw,38,.77,
       // Placed collectibles rest on their model base. Floating pickups and
       // inventory previews use the full rotation envelope for clearance.
       joint=>joint(k,tx,grounded?0:ty,tz,yaw+turn,lean,roll,size))

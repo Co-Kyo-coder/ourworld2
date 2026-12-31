@@ -93,7 +93,7 @@ const a=tab(),b=tab(),team=link(a,b);
 a.g.start(a.ctx.Maps[1]);team.flush();
 assert.equal(a.g.w.map.report,b.g.w.map.report);
 assert.equal(JSON.stringify(a.g.w.map.enemies),JSON.stringify(b.g.w.map.enemies));
-const fresh=()=>{const {g,ctx}=tab();g.start({...ctx.Maps[1],enemies:[]});return g};
+const fresh=({g,ctx}=tab())=>{g.start({...ctx.Maps[1],enemies:[]});return g};
 // Every rear bumper must work from the adjacent lane, in each cardinal
 // orientation. Opening it must not disable the solid body or roll extra loot.
 {
@@ -177,7 +177,7 @@ function use(g,predicate){
   }
   use(g,o=>o.name==='旧气象台');assert(g.run.found)
 }
-const g=fresh();
+const prison=tab(undefined,{seed:20891}),g=fresh(prison);
 use(g,o=>o.kind==='hatch');assert(!g.run.below);
 // All three companionways share the world coordinates of the saloon.
 {
@@ -235,13 +235,16 @@ use(g,o=>o.kind==='console');use(g,o=>o.kind==='console'&&!o.used);
 assert.equal(g.run.signals,2);assert(use(g,o=>o.kind==='door').open);
 use(g,o=>o.loot?.portLog);assert(!g.container);
 Object.assign(g.p,{x:34,z:14,hp:10000,maxHp:10000});
+// Reinforcement positions can prevent the close-range steam attack. Keep
+// this combat scenario independent of the number of rolls on both floors.
+prison.ctx.seed=20891;
 const skills=new Set();
 for(let i=0;i<1200;i++){
   if(i===580)warden.hp=400;
   g.tick(1/60,{});
   if(warden.charge)skills.add(warden.charge.skill);
 }
-for(const k of ['hook','slam','deploy','overheat','steam','dash'])assert(skills.has(k),k);
+for(const k of ['hook','slam','reinforce','overheat','steam','dash'])assert(skills.has(k),k);
 g.run.c.enemies=[];use(g,o=>o.loot?.portLog);assert(g.container);g.closeSearch();
 const lift=use(g,o=>o.requires==='clear');assert(g.run.exiting&&!g.run.below);
 assert.equal(g.w.map.id,'tideport');
@@ -302,7 +305,28 @@ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
     assert.deepEqual([p.skateX,p.skateZ,p.leanX,p.leanZ],[0,0,0,0]);
     const rest=p.x;
     for(let i=0;i<fps;i++)g.tick(1/fps,{});
-    assert.equal(p.x,rest)
+    assert.equal(p.x,rest);
+    // A tap from rest should slide along the roll even if the player
+    // releases movement and turns to look behind them mid-roll.
+    Object.assign(p,{x:118,z:155,energy:60});
+    g.tick(1/fps,{x:1,dash:true});
+    assert(p.dash>0);
+    while(p.dash>0)g.tick(1/fps,{look:{x:-1,z:0}});
+    const landing=p.x;
+    assert(p.skateX>1&&p.skateZ===0);
+    for(let i=0;i<fps;i++){
+      const last=p.x;
+      g.tick(1/fps,{});
+      assert(!p.moving&&p.x>=last)
+    }
+    assert(p.x>landing+.34&&p.x<landing+.55);
+    assert.equal(p.skateX,0);
+    Object.assign(p,{x:101,z:141,y:w.heightAt(101,141),energy:60});
+    g.tick(1/fps,{x:-1,dash:true});
+    while(p.dash>0)g.tick(1/fps,{});
+    const snow=p.x;
+    g.tick(1/fps,{});
+    assert.equal(p.x,snow)
   }
   Object.assign(p,{x:109,z:152});
   for(let i=0;i<50;i++)g.tick(1/60,{x:1});

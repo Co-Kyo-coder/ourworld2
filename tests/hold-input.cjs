@@ -65,6 +65,40 @@ async function start(resource=false,panels=false){
   return {g,send,ui,net,element,document:ctx.document,panel:element('panel'),get updates(){return updates},advance(n,ms=20){for(let i=0;i<n;i++)frame(now+=ms)}}
 }
 
+test('only drawn dual weapons use the second mouse button, K and the offhand touch pad',async()=>{
+  const {g,send,element,advance}=await start();
+  const inputs=[],tick=g.tick;
+  let used=0;
+  g.tick=(dt,input)=>{inputs.push({...input});tick(dt,input)};
+  g.useNearby=()=>{used++};
+  for(const [k,mount] of [['saber','sling'],['gun','main'],['gun','off']]){
+    assert(g.award({[k]:1}));
+    const {id}=g.pack().items.find(i=>i.k===k&&!i.mount);
+    assert(g.bagOp({action:'mount',k,id,mount}))
+  }
+  const next=()=>{advance(1);return inputs.at(-1)};
+  send('scene','pointerdown',{button:2,buttons:2});
+  let i=next();
+  assert(i.altAttack&&i.altTap&&!i.attack&&!i.tap);
+  assert(!element('altAttack').hidden);
+  send('scene','mousedown',{button:0,buttons:3});
+  i=next();assert(i.altAttack&&!i.altTap&&i.attack&&i.tap);
+  send('window','mouseup',{button:2,buttons:1});
+  i=next();assert(!i.altAttack&&i.attack);
+  send('scene','pointerup');assert(!next().attack);
+  send('document','keydown',{code:'KeyK'});
+  i=next();assert(i.altTap&&i.altAttack&&!i.attack);
+  send('document','keyup',{code:'KeyK'});assert(!next().altAttack);
+  send('altAttack','pointerdown',{pointerType:'touch'});
+  i=next();assert(i.altAttack&&i.altTap);
+  send('altAttack','lostpointercapture');assert(!next().altAttack);
+  assert.equal(used,0);
+  g.bagOp({action:'group',group:'sling'});next();
+  assert(element('altAttack').hidden);
+  send('scene','pointerdown',{button:2,buttons:2});
+  assert.equal(used,1);assert(!next().altTap)
+});
+
 test('native text selection and image dragging leave game gestures alone while inputs stay editable',async()=>{
   const {send}=await start();
   function blocked(type,target){
@@ -224,6 +258,19 @@ test('capturing a key takes priority over bag, chat, Escape and gameplay and ref
   send('window','keyup',{code:'KeyB'});assert(!g.task)
 });
 
+test('T and repeated weapon shortcuts leave the equipped spell unchanged',async()=>{
+  const {g,send}=await start(false,true);
+  assert(g.award({staff:1}));
+  g.own.learned.push('book','magicBook','castingUnit','staff','fireball');
+  g.own.raidBelt[2]='staff';
+  const item=g.pack().items.find(i=>i.k==='staff');
+  assert(g.bagOp({action:'spell',tool:'staff',id:item.id,k:'fireball'}));
+  for(const code of ['Digit3','KeyT','Digit3']){
+    send('document','keydown',{code});send('window','keyup',{code});
+    assert.equal(g.own.weapon,'staff');
+    assert.equal(g.pack().items.find(i=>i.id===item.id).spell,'fireball')
+  }
+});
 test('remapped controls release held input and keep shortcut actions separate from physical key names',async()=>{
   const {g,send,ui,advance}=await start(false,true);
   const key=code=>send('document','keydown',{code}),up=code=>send('window','keyup',{code});

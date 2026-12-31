@@ -11,9 +11,10 @@ for(const name of ['buildings','pack-ui','roster','ui'])require('../src/'+name+'
 // weapon or another copy with the same name, reaches the inspection panel.
 function screen(g){
   let activate,select;
+  const dialog={showModal(){this.open=true},querySelector:q=>q==='.spell-options'?{}:null};
   const panel={
     classList:{contains:()=>true,toggle(){},remove(){}},
-    querySelector:q=>q==='.pack-grid'?{}:null,querySelectorAll:()=>[],
+    querySelector:q=>q==='.pack-grid'?{}:q==='.spell-dialog'?dialog:null,querySelectorAll:()=>[],
     addEventListener(type,fn){if(type==='click')select=fn}
   };
   const elements={panel,veil:{},inSkin:{},inResident:{},inSave:{},toasts:{replaceChildren(){}}};
@@ -28,6 +29,23 @@ function screen(g){
   function inspect(item,zone=item.pocket?'pocket':'main'){
     const dataset={object:String(item.id),source:zone,zone};
     select({preventDefault(){},stopPropagation(){},target:{closest:()=>({dataset,closest:()=>({dataset})})}})
+  }
+  function checkSpellDetails(spell){
+    assert.equal(ui.page,'bag');
+    assert.doesNotMatch(panel.innerHTML,/class="spell-dialog"|data-go="spell:/);
+    assert.match(panel.innerHTML,/data-go="pack:spells"[^>]*>更换法术/);
+    assert(panel.innerHTML.includes(World.db[spell]))
+  }
+  function openSpells(item){
+    dialog.open=false;
+    click('pack:spells');
+    assert(dialog.open);
+    assert.match(panel.innerHTML,/<dialog class="spell-dialog" role="dialog" aria-modal="true"/);
+    assert.match(panel.innerHTML,/data-go="pack:cancelSpell"/);
+    const options=[...panel.innerHTML.matchAll(/data-go="spell:([^"]+)" aria-pressed="(true|false)"/g)];
+    const selected=World.itemSpell(g.own,item),known=World.spells.filter(id=>World.canCast(g.own,id));
+    assert.deepEqual(options.map(m=>m.slice(1)),known.map(id=>[id+':'+item.k+':'+item.id,String(id===selected)]));
+    return dialog
   }
   function check(k,copy){
     const html=panel.innerHTML.match(/<div class="weapon-damage"[^>]*>([\s\S]*?)<\/div>/)?.[1];
@@ -44,7 +62,7 @@ function screen(g){
     assert.doesNotMatch(html,/undefined|NaN/);
     return text
   }
-  return {ui,click,inspect,check}
+  return {ui,click,inspect,check,openSpells,checkSpellDetails}
 }
 
 test('bag, loot and warehouse display each selected copy with current bonuses and conditions',()=>{
@@ -70,25 +88,77 @@ test('bag, loot and warehouse display each selected copy with current bonuses an
   }
 });
 
+test('the spell dialog cancels by button or Escape without closing the bag or changing the staff',()=>{
+  const g=island();
+  assert(g.award({staff:1}));
+  const staff=g.pack().items.find(i=>i.k==='staff');
+  g.own.learned.push('book','magicBook','castingUnit','staff','fireball');
+  const {ui,inspect,click,openSpells,checkSpellDetails}=screen(g);
+  ui.open('bag');inspect(staff);
+  checkSpellDetails('pulse');
+  openSpells(staff);
+  click('pack:cancelSpell');
+  checkSpellDetails('pulse');
+  openSpells(staff);
+  assert(ui.cancelBatch());
+  checkSpellDetails('pulse');
+  const dialog=openSpells(staff);
+  dialog.oncancel({preventDefault(){}});
+  checkSpellDetails('pulse');
+  assert.equal(World.itemSpell(g.own,g.pack().items.find(i=>i.id===staff.id)),'pulse')
+});
+
 test('switching to healing replaces damage and hides the weapon damage bonus',()=>{
   const g=island();
   assert(g.award({staff:1},{},false,4));
   const staff=g.pack().items.find(i=>i.k==='staff');
   g.own.learned.push('magicBook','staff','mend');
-  const {ui,inspect,check,click}=screen(g);
+  const {ui,inspect,check,click,openSpells,checkSpellDetails}=screen(g);
   ui.open('bag');inspect(staff);
   assert.match(check('staff',staff),/法术伤害/);
-  click('spell:mend:staff');
-  assert.equal(g.own.spell,'mend');
-  const text=check('staff',staff);
+  openSpells(staff);
+  click('spell:mend:staff:'+staff.id);
+  checkSpellDetails('mend');
+  const updated=g.pack().items.find(i=>i.id===staff.id);
+  assert.equal(World.itemSpell(g.own,updated),'mend');
+  const text=check('staff',updated);
   assert.match(text,/恢复生命/);
   assert.doesNotMatch(text,/法术伤害|物理伤害|基础伤害/)
+});
+
+for(const k of ['staff','magicBook'])test(k+' copies keep their own single spell in the bag and after switching mounts',()=>{
+  const g=island(),s=g.own;
+  assert(g.award({[k]:2}));
+  s.learned.push('book','magicBook','castingUnit','staff','fireball','mend');
+  const {ui,inspect,check,click,openSpells,checkSpellDetails}=screen(g);
+  const [a,b]=g.pack().items.filter(i=>i.k===k);
+  function choose(item,spell){
+    inspect(item);
+    checkSpellDetails('pulse');
+    openSpells(item);
+    click('spell:'+spell+':'+k+':'+item.id);
+    checkSpellDetails(spell)
+  }
+  ui.open('bag');
+  choose(a,'fireball');choose(b,'mend');
+  ui.open('');
+  const other=k==='staff'?'off':'sling';
+  for(const [id,mount] of [[a.id,'main'],[b.id,other],[b.id,'main']])
+    assert(g.bagOp({action:'mount',k,id,mount}));
+  ui.open('bag');
+  for(const [slot,id,spell] of [['main',b.id,'mend'],[other,a.id,'fireball']]){
+    const item=Inventory.mounted(g.pack(),slot);
+    assert.equal(item.id,id);
+    assert.equal(World.itemSpell(s,item),spell);
+    inspect(item,'mount');
+    assert(check(k,item).includes(World.db[spell]))
+  }
 });
 
 test('the recipe and research panes preview ordinary quality even with a legendary sword in hand',()=>{
   const g=island(),forge={kind:'smithy',x:-2,z:1,y:0,built:true};
   g.own.objects.push(forge);
-  g.own.learned.push('smithy','furnace','sword','strength');
+  g.own.learned.push('smithy','furnace','sword');
   const sword=g.pack().items.find(i=>i.k==='sword');
   sword.quality=4;
   assert(g.bagOp({action:'equip',k:'sword',id:sword.id}));
@@ -99,7 +169,7 @@ test('the recipe and research panes preview ordinary quality even with a legenda
   assert.match(check('sword'),/普通品质/)
 });
 
-test('the weapon counter follows purchase quality and the selected resale grade',()=>{
+test('the armoury shows the purchase quality and the general market shows the selected resale grade',()=>{
   const g=island(),s=g.own,shop={kind:'armsMarket',x:-2,z:1,y:0,built:true};
   s.marketSeed=532;s.coins=1000;
   s.objects.push(shop);s.friends.push({id:World.herbalist,job:'idle'});
@@ -109,6 +179,11 @@ test('the weapon counter follows purchase quality and the selected resale grade'
   ui.open('market',shop);click('offer:'+lot.k);check(lot.k,lot);
   click('buy:'+lot.k);
   assert(g.award({[lot.k]:1},{},false,0));
+  ui.open('');
+  const general={kind:'market',x:2,z:1,y:0,built:true};
+  s.objects.push(general);World.markets(s);
+  g.action('worker',0,'idle');g.action('worker',0,'trade',general.stall);
+  ui.open('market',general);
   click('trade:sell');click('offer:'+lot.k);
   for(const quality of [lot.quality,0]){
     click('saleRank:'+lot.k+':'+quality);

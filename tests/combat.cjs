@@ -5,6 +5,7 @@ global.window = global;
 require('../src/raster.js');
 require('../src/attacks.js');
 require('../src/world.js');
+require('../src/inventory.js');
 require('../src/damage.js');
 require('../src/combat.js');
 
@@ -125,7 +126,7 @@ for(const defense of ['none','move','dash','cover']){
   env.player.z=7;
   for(let i=0;e.charge&&i<90;i++)run(c,env);
   assert.equal(c.shots.length,5);
-  assert(Math.abs(c.shots[2].dz)<1e-6,'aim does not track a sidestep');
+  assert(Math.abs(c.shots[1].dz)<1e-6,'aim does not track a sidestep');
   assert(c.shots.every(s=>s.owner===e.id));
   e.hp=1;
   Object.assign(env.player,{x:e.x-1,z:e.z,inv:1});
@@ -161,7 +162,7 @@ for(const defense of ['none','move','dash','cover']){
   assert.equal(env.player.hp,100,'the locked position stays behind');
   assert.equal(env.partner.player.hp,59,'the other player is hit once');
   for(let i=0;!c.shots.length&&i<110;i++)run(c,env);
-  assert.equal(c.shots.length,7,'overload widens the volley');
+  assert.equal(c.shots.length,6,'overload widens the volley');
   assert.equal(env.sounds.filter(s=>s==='overload').length,1);
 }
 
@@ -184,6 +185,39 @@ for(const [spell,cost,damage] of [['fireball',14,[42,26,0,0]],['frost',18,[28,0,
     run(c,env,60);assert(targets[0].charge.left<left);
   }
 }
+for(const bonus of [0,50]){
+  const c=arena(),env=user(1,3),target=Combat.spawn(c,2,3,'guard');
+  target.charge={left:3,total:3,distance:3};
+  env.weapon='staff';env.spell='gust';env.attack=true;env.player.mana=16;env.damageBonus=()=>bonus;
+  run(c,env);
+  assert.deepEqual(c.shots.map(s=>Math.sign(s.dz)),[-1,0,1]);
+  assert(c.shots.every(s=>s.range===6&&s.damage===World.scaledDamage(13,bonus)));
+  assert.equal(c.hands[0].cooldown,.78);assert.equal(env.player.mana,0);
+  env.attack=false;run(c,env,10);
+  assert.equal(target.maxHp-target.hp,3*World.scaledDamage(13,bonus));
+  assert.deepEqual(env.wear,[['staff',7]]);
+}
+for(const guest of [false,true]){
+  const c=arena(),env=user(1,1),mate=env.partner=user(2,1),caster=guest?mate:env;
+  env.player.energy=10;mate.player.energy=105;
+  mate.profile={gymLevels:{endurance:2}};
+  caster.weapon='magicBook';caster.spell='refresh';caster.attack=true;caster.player.mana=40;
+  run(c,env);
+  assert.equal(env.player.energy,40);assert.equal(mate.player.energy,120);
+  assert.equal(caster.player.mana,22);assert.equal(c.hands[Number(guest)].cooldown,1.2);
+  caster.attack=false;run(c,env,75);env.player.energy=100;
+  caster.attack=true;run(c,env);
+  assert.equal(caster.player.mana,22);assert.match(caster.notes[0],/体力已满/);
+  assert.deepEqual(caster.wear,[['magicBook',7]]);
+}
+for(const blocked of [false,true]){
+  const c=arena(),env=user(1,1),mate=env.partner=user(blocked?4:6,1);
+  if(blocked)env.solid=x=>x>2&&x<3;
+  env.weapon='staff';env.spell='refresh';env.attack=true;env.player.mana=18;
+  env.player.energy=100;mate.player.energy=0;
+  run(c,env);
+  assert.equal(mate.player.energy,0);assert.equal(env.player.mana,18);assert.deepEqual(env.wear,[]);
+}
 for(const spell of ['wisp','sentinel','slime']){
   const c=arena(),env=user(2,3);
   env.weapon='magicBook';env.spell=spell;env.attack=true;env.player.mana=100;
@@ -196,6 +230,30 @@ for(const spell of ['wisp','sentinel','slime']){
   assert.equal(c.summons[0].x===2,spell==='sentinel');
   env.attack=false;run(c,env,1100);assert.equal(c.summons.length,0);
   assert.deepEqual(env.wear,[['magicBook',7]],'summoned attacks do not consume the book');
+}
+for(const spell of ['slime','wisp']){
+  const c=arena(),env=user(2,3),heightAt=x=>2-x*.25;
+  Object.assign(env,{weapon:'magicBook',spell,attack:true,aim:{x:2,z:6},building:{heightAt}});
+  env.player.mana=100;env.player.y=heightAt(env.player.x);
+  run(c,env);
+  const a=c.summons[0];
+  assert.deepEqual([a.dx,a.dz],[0,1],'face the cast before acquiring a target');
+  env.attack=false;
+  const target=Combat.spawn(c,5,3,'guard');
+  target.charge={left:30,total:30,distance:3};
+  for(let i=0;i<15&&!c.shots.length;i++)run(c,env);
+  const shot=c.shots[0],{y,slope,span}=shot.launch;
+  assert.equal(a.lastShot,c.clock);
+  assert.deepEqual([a.dx,a.dz],[shot.dx,shot.dz]);
+  assert(Math.abs(a.dx*span+a.x-target.x)<1e-6&&Math.abs(a.dz*span+a.z-target.z)<1e-6);
+  assert.equal(y,spell==='wisp'?env.player.y+1.2:heightAt(a.x)+.33);
+  assert(Math.abs(y+slope*span-heightAt(target.x)-.64)<1e-6);
+  assert(!shot.flight&&!c.fx.some(f=>f.type==='flash'));
+  if(spell==='slime'){
+    env.player.z=7;
+    run(c,env);assert(a.moving&&a.dx===shot.dx);
+    run(c,env,14);assert(a.moving&&a.dz>.95,'resume facing the path after recoil');
+  }
 }
 {
   const c=arena(),env=user(1,1),mate=env.partner=user(2,1);
@@ -585,11 +643,11 @@ for(const spare of [false,true]){
   assert(!c.hands[0].swing);
   assert.equal(c.weapon,env.weapon)
 }
-// Strength training doesn't change the saber's three linked hits.
+// The saber links three hits with increasing power.
 {
   const c=arena(),env=user(2,4),e=Combat.spawn(c,4,4,'guard');
   e.frozen=10;e.hp=500;
-  env.weapon='saber';env.meleeBonus=5;env.attack=true;
+  env.weapon='saber';env.attack=true;
   const moves=[];
   for(let i=0;i<66;i++){
     run(c,env);
@@ -632,7 +690,8 @@ for(const [weapon,a] of Object.entries(World.armory)){
     const e=Combat.spawn(c,4.14,4,'guard');
     e.charge={left:10,total:10,distance:3};
     run(c,env);env.attack=false;run(c,env,80);
-    assert.equal(e.maxHp-e.hp,a.damage,weapon);
+    // The first second of a torch burn has also elapsed by frame 81.
+    assert.equal(e.maxHp-e.hp,a.damage+(a.burnDamage||0),weapon);
   }else{
     run(c,env);
     if(a.branch==='弓弩'){env.attack=false;run(c,env)}
@@ -790,18 +849,18 @@ for(const [ironArrow,stoneArrow] of [[0,1],[1,0],[1,1],[2,0],[0,2]]){
   env.weapon='shotgun';env.attack=true;
   run(c,env);assert.equal(c.shots.length,0);assert.equal(env.bag.ammo,2);
 }
-// Strength affects only the starter sword of the player who trained it.
+// Retired training on a legacy visitor cannot change short sword damage.
 {
   const c=arena(),host=user(2,2),guest=host.partner=user(7,7);
-  host.attack=guest.attack=true;guest.meleeBonus=5;
+  host.attack=guest.attack=true;guest.profile={learned:['strength']};
   run(c,host);
   assert.equal(c.hands[0].swing.damage,24);
-  assert.equal(c.hands[1].swing.damage,29)
+  assert.equal(c.hands[1].swing.damage,24)
 }
-// A jab hits only the nearby target in front, even with strength training.
+// A jab hits only the nearby target in front.
 for(const weapon of ['unarmed','gun']){
   const c=arena(),env=user(4,4);
-  Object.assign(env,{weapon,meleeBonus:5,bag:{ammo:0},attack:true,aim:{x:5,z:4}});
+  Object.assign(env,{weapon,bag:{ammo:0},attack:true,aim:{x:5,z:4}});
   const near=Combat.spawn(c,5,4),far=Combat.spawn(c,5.65,4),behind=Combat.spawn(c,3,4);
   run(c,env,12);
   assert.equal(c.weapon,'unarmed');

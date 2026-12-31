@@ -24,7 +24,7 @@ test('rarity, length and weight change the fight and appraisal from the same bit
   for(const [k,f] of catalog){
     assert.equal(counts[k],f.chance);
     assert.equal(World.db[k],f.name);
-    assert(!World.expeditionLoot.has(k));
+    assert(World.expeditionLoot.has(k)&&I.spec[k].tags.includes('渔获'));
     assert.equal(I.rank(k),f.quality);
     const small=catchOf(k,0),large=catchOf(k,1),thin=catchOf(k,.5,0),heavy=catchOf(k,.5,1);
     assert.equal(thin.mm,heavy.mm);assert(thin.g<heavy.g);

@@ -44,10 +44,14 @@ window.Tutorial=(()=>{
       return tip('sail','.depart:enabled','准备好了就出发吧！没能撤离的话，随身物资会丢失。')
     }
     if(page==='bag'&&first){
-      if(visited.equip)return tip('prepare','[data-go="pack:equip"]','点「手持」，关掉背包后按 J 或左键就能试招。');
+      if(visited.equip)return tip('prepare','[data-go="pack:mount-main"]','装到腰挂就能腾出格子。关掉背包后按 J 或左键试招。');
       if(visited.equipped)return tip('prepare','.dismiss-item','武器拿稳啦！点这里收起详情，看看出征格。');
       if(visited.detail)return;
-      if(s.weapon==='unarmed'&&s.bag.sword)return tip('prepare','.pack-item.piece-sword','这把短剑还在包里呢。点它看看，咱们先把它拿在手上。');
+      if(s.weapon==='unarmed'&&s.bag.sword){
+        const sword=s.pack?.items.find(i=>i.k==='sword'&&i.mount);
+        if(sword)return tip('prepare',sword.mount==='sling'?'[data-go="pack:draw-sling"]':'[data-go="pack:draw-waist"]','点挂位名称，取出已经装备好的武器。');
+        return tip('prepare','.pack-item.piece-sword','这把短剑还在包里呢。点它看看，咱们先把它拿在手上。')
+      }
       if(!visited.belt)return tip('prepare','[data-go="pack:toggleRaid"]','点这里看看出征格，把常用的武器和药膏放在手边。');
       return tip('prepare','.belt .bar-raid','把物品拖到格子里就能快捷使用。整理好后关闭背包。')
     }

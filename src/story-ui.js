@@ -138,7 +138,7 @@ window.StoryUI=(g,tools)=>{
     if(readingSign||g.reconnect||g.view.counterLayout&&p!=='meet'||!$('incoming').hidden||!$('boss').hidden)return hide();
     const panel=$('panel');
     const detail=p==='bag'&&panel.querySelector('.dismiss-item');
-    const equip=detail&&panel.querySelector('[data-go="pack:equip"]');
+    const equip=detail&&panel.querySelector('[data-go="pack:mount-main"]');
     const equipped=detail&&panel.querySelector('[data-go="pack:unarmed"]');
     const tip=Tutorial.current(g,p,near,{...visited,visit,detail,equip,equipped});
     if(!tip||s.tutorial.seen.includes(tip.id))return hide();

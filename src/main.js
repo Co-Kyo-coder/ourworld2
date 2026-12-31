@@ -101,13 +101,15 @@
      direct?'正在重新建立直连…':r.local?'正在重新连接':'正在等待同伴重连';
    $('linkTime').textContent=g.restoring?'':time;
    $('linkHint').textContent=g.restoring?'请在新页面继续游戏。':!g.run?(failed?'请重试直连，或退出后重新申请拜访。':'连接恢复后自动返回房间。'):
-     !r.local&&!g.guest?'远征已暂停。同伴超时后，你可以独自继续。':'远征已暂停。倒计时结束前未能恢复，将遗失所有携带物品和装备。'
+     '倒计时结束前未能恢复，将遗失所有携带物品和装备。'
  }
  let last=performance.now(),saving=0,held=new Set(),aim=null,dash=false,jump=false,click=false,offset=null,joystick=[0,0],auto=false;
  // Accumulate key time between frames too. A tap gives fine control, and
  // releasing a key stops the camera without snapping to a compass heading.
  let turnAt=0,turnStart=0,pendingTurn=0;
  let tap=false,tapAim=null,cancelAttack=false;
+ let altTap=false,altClick=false,altAuto=false;
+ const dual=()=>!!g.own.offhand&&(!!g.run||g.heldWeapon()===g.own.weapon);
  function orbit(now){
    const dir=Number(held.has('KeyE'))-Number(held.has('KeyQ'));
    if(dir){
@@ -138,7 +140,7 @@
      e.currentTarget.setPointerCapture(e.pointerId)
    }
  }
- function clear(){releaseWork();cancelAttack=true;held.clear();dash=jump=tap=false;pendingTurn=0;click=false;auto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
+ function clear(){releaseWork();cancelAttack=true;held.clear();dash=jump=tap=altTap=false;pendingTurn=0;click=altClick=auto=altAuto=false;tapAim=aim=null;offset=g.pointerEvent=null;joystick=[0,0];$('joystick').firstChild.style.transform=''}
  const crossing=window.Ferry?.create(g,clear);
  if(crossing)g.crossing=crossing;
  function act(e){if(!g.inputLocked&&!g.counter&&!g.view.counterLayout)beginPress(e,()=>g.useNearby())}
@@ -178,6 +180,7 @@
    if((ui.page==='search'||ui.page==='paper')&&code==='KeyF'){clear();ui.open('');return}
    if((ui.page==='bag'||ui.page==='search')&&code==='KeyR'){e.preventDefault();ui.rotate();return}
    if(code==='Escape'){
+     if((ui.page==='bag'||ui.page==='search')&&ui.cancelBatch()){e.preventDefault();return}
      if(g.p.itemUse){e.preventDefault();g.cancelItemUse();return}
      if(!g.inputLocked&&g.fishing)return g.cancelWork();
      if(!ui.page&&(g.tool==='hammer'||g.tool==='terraform'))return g.select(g.own.weapon);
@@ -191,15 +194,14 @@
    if(code==='ShiftLeft'||code==='ShiftRight')dash=true;
    if(code==='Space')jump=true;
    if(code==='KeyJ')tap=true;
+   if(code==='KeyK'&&dual())altTap=true;
    if(code==='KeyF'){act();if(g.inputLocked)clear()}
    if(code==='KeyR'&&!g.run){
      if(g.canTurnPlacement())return g.rotatePlacement();
      g.guest?g.send('home'):g.action('home')
    }
    if(code==='KeyH')g.heal();
-   if(code==='KeyX')ui.slot('X');
-   if(code==='KeyT'||code==='KeyZ'&&g.run)ui.slot(code.slice(-1));
-   if(/^Digit[0-9]$/.test(code))ui.slot(code.slice(-1))
+   if(/^Digit[0-9]$/.test(code)||code==='KeyX'||code==='KeyZ'&&g.run)ui.slot(code.slice(-1))
  });
  addEventListener('keyup',e=>{
    const code=g.bindings.code(e.code);
@@ -250,7 +252,7 @@
  }
  canvas.addEventListener('pointermove',e=>{
    if(press?.paint&&press.id!==e.pointerId)return;
-   offset=e;if(click)aim=g.view.pointer(e,g.p.y).aim
+   offset=e;if(click||altClick)aim=g.view.pointer(e,g.p.y).aim
  });
  canvas.addEventListener('pointerleave',e=>{
    if(press?.paint&&press.id!==e.pointerId)return;
@@ -271,8 +273,11 @@
    const plane=e.button===2&&g.tool==='pick'&&g.p.y<=-3;
    const tile=g.view.pointer(e,g.p.y,plane);
    if(g.run||g.heldWeapon()&&!g.task&&!g.carry&&!g.display){
-     if(e.button===2)return act(e);
-     offset=e;tapAim=aim=tile.aim;tap=click=true;return
+     if(e.button===2&&!dual())return act(e);
+     offset=e;tapAim=aim=tile.aim;
+     if(e.button===2)altTap=altClick=true;
+     else tap=click=true;
+     return
    }
    if(g.guest)return;
    if(e.button===2&&World.isCombatTool(g.tool))return act(e);
@@ -287,11 +292,26 @@
    }
    beginPress(e,()=>g.beginWork(tile,e.button===2));offset=e
  });
+ // Mouse chords only send pointerdown for the first button and pointerup for
+ // the last. Mouse events supply the intermediate press and release edges.
+ canvas.addEventListener('mousedown',e=>{
+   if(!dual()||g.inputLocked||g.counter||g.display||!(click||altClick))return;
+   if(e.button===2&&!altClick)altTap=altClick=true;
+   else if(e.button===0&&!click)tap=click=true;
+   else return;
+   offset=e;tapAim=aim=g.view.pointer(e,g.p.y).aim
+ });
+ function releaseAttack(e){
+   if(e.button===0&&click)click=false;
+   else if(e.button===2&&altClick)altClick=false;
+   else return;
+   if(!g.inputLocked)tapAim=g.view.pointer(e,g.p.y).aim;
+   if(!click&&!altClick)aim=null
+ }
+ addEventListener('mouseup',releaseAttack);
  addEventListener('pointerup',e=>{
    if(press?.id===e.pointerId&&press.button===e.button)releaseWork();
-   if(!click||e.button!==0)return;
-   if(!g.inputLocked)tapAim=g.view.pointer(e,g.p.y).aim;
-   click=false;aim=null
+   releaseAttack(e)
  });
  addEventListener('lostpointercapture',e=>{if(press?.id===e.pointerId)releaseWork()});
  addEventListener('pointercancel',e=>{if(!press||press.id===e.pointerId)clear()});
@@ -309,6 +329,9 @@
  $('jump').onpointerdown=()=>jump=true;
  $('attack').onpointerdown=e=>{tap=auto=true;e.currentTarget.setPointerCapture(e.pointerId)};
  $('attack').onlostpointercapture=()=>auto=false;
+ const altButton=$('altAttack');
+ altButton.onpointerdown=e=>{if(dual()){altTap=altAuto=true;e.currentTarget.setPointerCapture(e.pointerId)}};
+ altButton.onlostpointercapture=()=>altAuto=false;
  for(const id of ['use','prompt']){
    const button=$(id),active=()=>id==='use'||button.classList.contains('guided');
    button.onpointerdown=e=>{if(e.button===0&&active())act(e)};
@@ -341,16 +364,26 @@
    let x=+held.has('KeyD')-held.has('KeyA')+Number(held.has('ArrowRight'))-held.has('ArrowLeft')+joystick[0];
    let y=+held.has('KeyS')-held.has('KeyW')+Number(held.has('ArrowDown'))-held.has('ArrowUp')+joystick[1];
    const [vx,vz]=g.view.movement(x,y);
-   if(!controlsLocked&&click&&offset)aim=g.view.pointer(offset,g.p.y).aim;
+   const secondary=dual();
+   if(altButton.hidden===secondary)altButton.hidden=!secondary;
+   if(!secondary){
+     if(altClick&&!click)aim=null;
+     altClick=altAuto=altTap=false
+   }
+   if(!controlsLocked&&(click||altClick)&&offset)aim=g.view.pointer(offset,g.p.y).aim;
    const look=controlsLocked?null:g.view.look(offset,g.p);
    let input=inputLocked?{cancelAttack:true}:controlsLocked?{x:vx,z:vz,cancelAttack:true}:{x:vx,z:vz,attack:auto||click||held.has('KeyJ'),tap,aim:aim||tapAim,look,dash,jump,cancelAttack};
+   if(!controlsLocked&&secondary){input.altAttack=altAuto||altClick||held.has('KeyK');input.altTap=altTap}
+   // Keyboard and touch attacks use aim assist until the mouse moves again.
+   if(!input.aim&&((input.tap||input.attack)&&g.own.weapon==='poisonPotion'||
+      (input.altTap||input.altAttack)&&g.own.offhand==='poisonPotion'))offset=null;
    if(press?.task)input.holdWork=true;
    cancelAttack=false;
-   dash=jump=tap=false;tapAim=null;
+   dash=jump=tap=altTap=false;tapAim=null;
    trace?.playing(g,input);
    trace?.phase('input');
    if(!g.paused||g.peer||g.counter){
-     if(g.counter){click=auto=false;aim=null;held.delete('KeyJ');held.delete('KeyQ');held.delete('KeyE');pendingTurn=0}
+     if(g.counter){click=auto=altClick=altAuto=false;aim=null;held.delete('KeyJ');held.delete('KeyK');held.delete('KeyQ');held.delete('KeyE');pendingTurn=0}
      g.pointerEvent=controlsLocked?null:offset;
      if(g.peer&&!g.reconnect)CoopSync.advance(g,network,elapsed,input);
      else{network(dt,input);if(!g.reconnect)g.tick(dt,input)}

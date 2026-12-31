@@ -271,10 +271,11 @@
     const c=current,room=state.room;
     if (!state.online || !room || !c?.room || c.controller.signal.aborted) return false;
     if (room.mode==='relay') return enqueue('send',data);
-    // No direct channel means no game traffic. Never retry through HTTP.
+    // A host can extract while the guest is offline. Keep that settlement
+    // for the next direct channel just like an unacknowledged send.
     const link=c.direct;
-    if (!link || link.status!=='open') return false;
     const host=room.role==='host',end=host && data?.type==='end';
+    if (!end && link?.status!=='open') return false;
     const id=end?Date.now():null;
     let body;
     try { body=JSON.stringify(end?{...data,receipt:id}:data); }
@@ -284,6 +285,7 @@
     // receipt from the last voyage settle a later start or resume.
     if (pendingEnd && host && (data?.type==='start'||data?.type==='resume')) rememberEnd(null);
     if (end) rememberEnd({room:c.room,id,body});
+    if (link?.status!=='open') return false;
     if (!link.channel.send(body)) return false;
     measure(true,data,body);
     if (host && (end || data?.type==='start' || data?.type==='resume')) {

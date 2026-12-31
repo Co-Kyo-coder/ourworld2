@@ -26,7 +26,7 @@ test('eating from a shortcut spends one loaf, grants a bonus only on completion 
   const g=island(),s=g.own;
   assert(g.award({bread:3}));
   const id=item(g).id,base=World.maxEnergy(g.pack(),s);
-  s.raidBelt[0]='bread';
+  s.raidBelt[2]='bread';
   const events={},panel={addEventListener:(k,fn)=>events[k]=fn,classList:{contains:()=>true},querySelector:q=>q==='.pack-grid'?{}:null};
   global.addEventListener=()=>{};
   const ui=PackUI(g,panel,{notice(){},render(){},btn:(text,cmd)=>text+' '+cmd,esc:x=>x,ico:x=>x});
@@ -34,9 +34,9 @@ test('eating from a shortcut spends one loaf, grants a bonus only on completion 
   ui.reset();
   assert(!g.bagOp({action:'drink',id}));
   assert(!g.bagOp({action:'eat',id:g.salveItem().id}));
-  assert(ui.slot('1'));
+  assert(ui.slot('3'));
   assert.equal(g.p.itemUse.k,'bread');
-  assert(!ui.slot('1'));
+  assert(!ui.slot('3'));
   tick(g,119);
   assert(!World.hasBread(s));
   assert.equal(s.bag.bread,2);
@@ -49,7 +49,7 @@ test('eating from a shortcut spends one loaf, grants a bonus only on completion 
   tick(g,120);
   assert(!g.p.itemUse&&World.hasBread(s));
   assert.equal(World.maxEnergy(g.pack(),s),base+20);
-  assert(!ui.slot('1'));
+  assert(!ui.slot('3'));
   assert.equal(s.bag.bread,1);
   assert.equal(item(g).n,1);
   assert(Inventory.valid(g.pack(),s.bag))

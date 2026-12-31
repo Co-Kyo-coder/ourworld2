@@ -10,7 +10,7 @@ for(const map of maps)for(const below of map.basement?[false,true]:[false]){
   g.run.c.enemies=[];
   const {w,p}=g,m=w.map;
   for(const o of w.objects)if(o.kind==='door')o.open=true;
-  assert.deepEqual(new Set(m.inclines.map(f=>f.kind)),new Set(['stairs','ramp']));
+  assert.deepEqual(new Set(m.inclines.map(f=>f.kind)),new Set(['nursery','millvale'].includes(m.id)?[]:['stairs','ramp']));
   for(const h of w.houses){
     const base=w.heightAt(h.x,h.z);
     if(h.loft||h.decks)assert.equal(base,0);

@@ -6,9 +6,9 @@ window.CoopPoses=g=>{
  const {max,min}=Math,empty=Combat.create({});
  const combat=m=>m.run?m:m.practice||empty;
  const weapon=m=>m.run?m.combat.weapon:m.practice?.weapon;
- let latest,local,actor,ammo,age,fresh,changed=0,held=false;
+ let latest,local,actor,ammo,age,fresh,changed=0,held=false,altHeld=false;
  function reset(){
-   latest=local=actor=ammo=g.coopView=null;changed=0;held=false
+   latest=local=actor=ammo=g.coopView=null;changed=0;held=altHeld=false
  }
  function receive(m){
    if(age>.45)reset();
@@ -19,13 +19,19 @@ window.CoopPoses=g=>{
    local=Combat.create({});
    local.clock=c.clock;
    local.weapon2=(latest.run?latest.combat.weapon2:c.weapon2)||'unarmed';
-   Object.assign(local.hands[1],h,{swing:h.swing&&{...h.swing},buffered:h.buffered?.slice()});
+   Object.assign(local.hands[1],h,{offhand:h.offhand??null,offhandId:h.offhandId??null,
+     swing:h.swing&&{...h.swing},buffered:h.buffered?.slice()});
    actor={...latest.b,heater:null};
    ammo={}
  }
  // A burst can be faster than the round trip. Reserve rounds in a private
  // count so the last cartridge cannot produce a second predicted recoil.
- function stock(k){
+ function stock(k,id){
+   if(id!=null){
+     // Two stacks of throwing knives can have different qualities and counts.
+     const item=g.pack().items.find(i=>i.id===id&&i.k===k);
+     return min(ammo[id]??Infinity,item?.n||0)
+   }
    if(!g.run)return ['ammo','shell','stoneArrow'].includes(k)?Infinity:g.own.bag[k]||0;
    // The confirmed travelling pack already includes pickups and excludes
    // deposits. A pending grid preview never supplies an extra round.
@@ -33,25 +39,29 @@ window.CoopPoses=g=>{
    for(const item of g.run.pack.items)if(item.k===k)count+=item.n;
    return min(ammo[k]??count,count)
  }
- function reserve(k){
-   if(!stock(k))return false;
-   if(g.run)ammo[k]=stock(k)-1;
+ function reserve(k,id){
+   const available=stock(k,id);
+   if(!available)return false;
+   if(g.run)ammo[id??k]=available-1;
    return true
  }
  function step(input,dt){
    const hand=local.hands[1];
-   if(!input.tap&&!input.attack&&!hand.down&&!hand.charge&&!hand.buffered&&!hand.swing&&
+   if(!input.tap&&!input.attack&&!input.altTap&&!input.altAttack&&!hand.down&&!hand.altDown&&!hand.charge&&!hand.buffered&&!hand.swing&&
       !actor.attack&&hand.cooldown<=0&&hand.kick<.0001){
      local.clock+=dt;
      return
    }
-   const {weapon,weaponId}=g.own,pack=g.pack();
-   const cast=World.casters.includes(weapon)&&World.knows(g.own,weapon);
-   const spell=cast&&World.spellFor(g.own);
+   const {weapon,weaponId,offhand,offhandId}=g.own,pack=g.pack();
+   const cast=(k,secondary=false)=>{
+     const spell=World.casters.includes(k)&&World.knows(g.own,k)&&World.spellFor(g.own,k,secondary,pack);
+     return spell&&World.canCast(g.own,spell)?spell:null
+   };
    const cancelAttack=!!input.cancelAttack;
    let sight;
    Combat.predictHand(local,actor,dt,{
-     weapon,weaponId,pack,stock,spendAmmo:reserve,spell:spell&&World.canCast(g.own,spell)?spell:null,
+     weapon,weaponId,offhand,offhandId,pack,profile:g.own,teammate:latest.a,stock,spendAmmo:reserve,
+     spell:cast(weapon),altSpell:cast(offhand,true),altAttack:!cancelAttack&&!!input.altAttack,altTap:!cancelAttack&&!!input.altTap,
      building:g.run&&g.w,solid:g.run?g.w.solid:()=>false,
      aimTargets:g.run?.c.enemies,visible:e=>(sight??=g.sight()).visible(e),
      attack:!cancelAttack&&!!input.attack,tap:!cancelAttack&&!!input.tap,cancelAttack,aim:input.aim
@@ -67,12 +77,15 @@ window.CoopPoses=g=>{
    // predictHand cancels a swing using the replayed player's current roll.
    // The host may still be rolling after we land. Its snapshot cannot yet
    // confirm a held attack resuming, or reject a tap still in flight.
-   const pending=changed>ack||held&&latest.b.dash;
-   if(local&&changed&&latest.b.hp>0&&(pending||accepted)){
+   const pending=changed>ack||(held||altHeld)&&latest.b.dash;
+   // Only the host knows its energy cap. Adopt a confirmed cast if the
+   // guest thought both players were full and never started a cooldown.
+   const missedHeal=latest.b.attack>0&&h.attackSound?.sound==='heal'&&local?.hands[1].cooldown<=0;
+   if(local&&changed&&latest.b.hp>0&&(pending||accepted&&!missedHeal)){
      actor.adrenaline=latest.b.adrenaline;
      actor.goldCurse=latest.b.goldCurse;
      const hand=local.hands[1],s=hand.swing,hit=h.swing;
-     if(s&&hit&&hand.combo===h.combo&&s.weapon===hit.weapon){
+     if(s&&hit&&hand.combo===h.combo&&s.weapon===hit.weapon&&s.side===hit.side&&s.weaponId===hit.weaponId){
        if(hit.broken){s.broken=true;s.hit=hit.hit.slice()}
        // A late hit may only hold the remaining frames of this stroke.
        // Never pull a recovering blade back to its earlier contact point.
@@ -88,7 +101,7 @@ window.CoopPoses=g=>{
    let active=false;
    if(replay)for(const slice of replay){
      if(slice.id<=ack)continue;
-     active||=slice.input.attack||slice.input.tap||slice.input.cancelAttack;
+     active||=slice.input.attack||slice.input.tap||slice.input.altAttack||slice.input.altTap||slice.input.cancelAttack;
      if(active)step(slice.input,slice.dt)
    }
  }
@@ -98,9 +111,9 @@ window.CoopPoses=g=>{
      fresh=false
    }
    const p=g.p;
-   if(input.tap||input.cancelAttack||!!input.attack!==held)changed=nextId;
-   held=!!input.attack;
-   actor.x=p.x;actor.z=p.z;actor.y=p.y;actor.dash=p.dash;actor.hp=p.hp;
+   if(input.tap||input.altTap||input.cancelAttack||!!input.attack!==held||!!input.altAttack!==altHeld)changed=nextId;
+   held=!!input.attack;altHeld=!!input.altAttack;
+   actor.x=p.x;actor.z=p.z;actor.y=p.y;actor.dash=p.dash;actor.hp=p.hp;actor.trailTime=p.trailTime;
    if(input.look||!actor.attack&&!local.hands[1].charge){actor.dx=p.dx;actor.dz=p.dz}
    // Finish the current stroke on a stall and cancel any held bow draw.
    age+=dt;
@@ -122,7 +135,8 @@ window.CoopPoses=g=>{
    // An attack beginning between two packets is a discontinuity. Use its
    // actual start time, never blend the previous recovery backwards to 1.
    const started=!spin&&start>a.clock;
-   const same=spin||!started&&h.swing?.at===k.swing?.at&&!!h.charge===!!k.charge&&weapon(from)===weapon(to);
+   const same=spin||!started&&h.swing?.at===k.swing?.at&&!!h.charge===!!k.charge&&
+     h.side===k.side&&h.offhand===k.offhand&&weapon(from)===weapon(to);
    const next=t>=1||started&&clock>=start;
    const hand={...(next?k:h)},name=weapon(next?to:from);
    const delta=clock-(next?b:a).clock;
@@ -132,7 +146,7 @@ window.CoopPoses=g=>{
    if(!attack)hand.swing=null;
    else if(spin)hand.swing={...hand.swing,cut:mix(h.swing.cut,k.swing.cut)};
    if(hand.charge){
-     const q=hand.charge,seconds=World.attacks[name]?.charge?.seconds||1;
+     const q=hand.charge,seconds=q.seconds||World.attacks[name]?.charge?.seconds||1;
      const level=same?mix(h.charge.level,k.charge.level):q.level+delta/seconds;
      hand.charge={...q,level:max(0,min(1,level)),fullAge:max(0,q.fullAge+delta)}
    }
@@ -149,12 +163,22 @@ window.CoopPoses=g=>{
  function enemy(pose,a,b,t,clock){
    const moving=a.moving||b.moving;
    const turning=a.dx!==b.dx||a.dz!==b.dz;
-   if(!turning&&a.dx===pose.dx&&a.dz===pose.dz&&moving===pose.moving&&
+   if(a.kind!=='seven'&&a.kind!=='quixote'&&!turning&&a.dx===pose.dx&&a.dz===pose.dz&&moving===pose.moving&&
       !a.charge&&!pose.charge&&!a.rush&&!pose.rush&&!a.attack&&!pose.attack&&
       !a.hitReact&&!pose.hitReact&&!a.hurt&&!pose.hurt)return pose;
    const mix=(x,y)=>x+(y-x)*t;
    const e={...pose,moving,dx:a.dx,dz:a.dz,lastSkill:a.lastSkill,lastReverse:a.lastReverse,
      charge:a.charge,rush:a.rush,attack:a.attack,hurt:a.hurt};
+   if(a.kind==='quixote'&&a.mill&&a.mill.skill===b.mill?.skill)
+     e.mill={...a.mill,t:mix(a.mill.t,b.mill.t)};
+   if(a.kind==='seven'){
+     e.air=mix(a.air||0,b.air||0);
+     if(a.seven&&a.seven.skill===b.seven?.skill&&a.seven.leg===b.seven.leg)
+       e.seven={...a.seven,t:mix(a.seven.t,b.seven.t)}
+   }
+   if(a.kind==='goldLord'){
+     e.boxing=a.boxing;e.returnSpan=a.returnSpan;e.followUp=a.followUp
+   }
    if(turning){
      const angle=Math.atan2(a.dx*b.dz-a.dz*b.dx,a.dx*b.dx+a.dz*b.dz)*t;
      const c=Math.cos(angle),s=Math.sin(angle);
@@ -168,12 +192,48 @@ window.CoopPoses=g=>{
      if(r&&r.skill===q.skill&&r.left<=q.left)e.charge={...q,left:mix(q.left,r.left)};
      else if(b.attack>a.attack)e.charge={...q,left:q.left*(1-t)}
    }
-   if(a.rush&&(!b.rush||b.rush.left<=a.rush.left))
+   if(a.rush&&b.charge?.skill!=='coronation'&&(!b.rush||b.rush.left<=a.rush.left))
      e.rush={...a.rush,left:mix(a.rush.left,b.rush?.left??0)};
+   // The current echo and the later landing seal steer independently.
+   // A newly launched echo stays hidden until its own clock starts.
+   const from=a.rush||a.charge,to=b.rush||b.charge,poseCast=e.rush||e.charge;
+   if(from?.echoes&&to?.echoes&&poseCast!==from){
+     poseCast.echoes=to.echoes.map((mark,i)=>{
+       const prev=from.echoes[i];
+       return prev?{x:mix(prev.x,mark.x),z:mix(prev.z,mark.z),
+         tx:mix(prev.tx,mark.tx),tz:mix(prev.tz,mark.tz)}:mark
+     });
+     if(to.echoEnds)poseCast.echoEnds=to.echoEnds
+     if(from.landing&&to.landing)poseCast.landing={
+       x:mix(from.landing.x,to.landing.x),z:mix(from.landing.z,to.landing.z)
+     }
+   }
    if(b.hurt<=a.hurt)e.hurt=mix(a.hurt,b.hurt);
    const hit=b.hitReact?.at<=clock?b.hitReact:a.hitReact;
    e.hitReact=hit&&{...hit,age:max(0,clock-hit.at)};
    return e
+ }
+ // Keep the two aircraft on the same timeline as their ice bolts. A slot
+ // may disappear on unequip. Array order is not an ownership identifier.
+ function pupils(from,to,t,clock){
+   const a=from.combat?.pupils,b=to.combat?.pupils;
+   if(t>=1||a===b)return b;
+   return a?.map(p=>{
+     const q=b?.find(item=>item.slot===p.slot);
+     if(!q||p.dx==null||q.dx==null||Math.hypot(q.x-p.x,q.z-p.z)>2)return p;
+     const firing=q.lastShot>from.clock&&q.lastShot<=to.clock;
+     const shot=firing&&q.lastShot<=clock;
+     const eye={...(shot?q:p)};
+     for(const k of ['x','y','z','h','bank'])eye[k]=p[k]+(q[k]-p[k])*t;
+     // The bolt can already be in flight by the second packet.
+     const aim=firing?min(1,(clock-from.clock)/(q.lastShot-from.clock)):t;
+     eye.pitch=p.pitch+(q.pitch-p.pitch)*aim;
+     const arc=Math.atan2(q.dx*p.dz-q.dz*p.dx,p.dx*q.dx+p.dz*q.dz);
+     const yaw=Math.atan2(p.dx,p.dz)+arc*aim;
+     eye.dx=Math.sin(yaw);eye.dz=Math.cos(yaw);
+     if(!shot&&q.lastShot===p.lastShot)eye.charge=(p.charge||0)*(1-t)+(q.charge||0)*t;
+     return eye
+   })
  }
  // Ballistic paths are linear. Age existing objects forward and newly born
  // ones backward, so removal of a pellet cannot shift the rest of a volley.
@@ -218,6 +278,7 @@ window.CoopPoses=g=>{
    const other=remote(from,to,t,clock);
    const paths=t>=1||b.clock<=a.clock?b:t<=0?a:effects(a,b,clock);
    g.coopView={...(g.run?.c||g.practice||empty),clock,hands:[other,mine],shots:paths.shots,fx:paths.fx}
+   if(from.run&&to.run)g.coopView.pupils=pupils(from,to,t,clock);
    if(sample?.enemies)g.coopView.enemies=sample.enemies
  }
  return {receive,tick,reset,enemy}

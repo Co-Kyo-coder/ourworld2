@@ -29,6 +29,21 @@ function captain(seed){
   require('./route-research.cjs')(a.g,island);
   return a
 }
+test('existing memoir ids still lead to the gold seekers, the sacrifice and the coronation',()=>{
+  const {g,ctx}=captain(77);
+  g.own.readPapers=['fare','weigh','coat','bell','oar','audience'].map(key=>'goldrealm-'+key);
+  g.start(island);
+  const pages=Object.fromEntries(g.w.papers.filter(p=>ctx.World.hasReadPaper(g.own,p))
+    .map(p=>[p.id,p.name+p.text+(p.note||'')]));
+  assert.match(pages['goldrealm-fare'],/淘金/);
+  assert.match(pages['goldrealm-weigh'],/阿顺/);
+  assert.match(pages['goldrealm-coat'],/阿顺/);
+  assert.match(g.w.objects.find(o=>o.kind==='npc').text,/阿顺.*尸鬼/s);
+  assert.match(pages['goldrealm-bell'],/贤者之石.*活人/s);
+  assert.match(pages['goldrealm-oar'],/吸食岛民的性命/);
+  assert.equal(ctx.Combat.types.goldLord.name,'黄金卿 埃尔德里奇');
+  assert.ok(pages['goldrealm-audience'].includes(ctx.Combat.types.goldLord.name))
+});
 test('the throne remains in the hall and all three gates lead into the same arena',()=>{
   const {g}=captain(77);
   g.start(island);

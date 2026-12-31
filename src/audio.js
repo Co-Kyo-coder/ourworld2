@@ -1,17 +1,55 @@
 // 潮汐小岛 · Original miniature scores and synthesized foley, all local.
 window.Sound = (() => {
   'use strict';
-  let ctx, output, lowpass, noise, keys, lead, mallet, drum, music, effects;
+  let ctx, output, lowpass, noise, keys, lead, mallet, drum, brass, music, effects;
   let timer, next, tick, sleepTimer, musicLevel = 1, effectsLevel = 1;
   let enabled = true, unlocked = false, theme = 'home';
   const played = new Map();
   const intervals = new Map(Object.entries({
     click:.07, loot:.1, terraform:.09, alarm:.24, wreckLight:.11, wreckHeavy:.15,
-    ring:.8, liner:5.9, surf:.6, tideRumble:1.4, tideBreak:1.4, royalCrown:1.2
+    ring:.8, liner:5.9, surf:.6, tideRumble:1.4, tideBreak:1.4, royalCrown:1.2,
+    casinoWin:.65, casinoJackpot:1.2
   }));
   const impacts = new Set(['meleeHit','heavyHit','punchHit','rangedHit','magicHit','killHit']);
   let lastImpact = -Infinity;
   const pitch = note => 440 * 2 ** ((note - 69) / 12);
+  let opponent,secondPhase=false;
+  const battles={
+    quixote:{bpm:88,bars:[[33,40,48,55],[33,40,50,53],[29,36,48,52],[28,35,47,51]]},
+    seven:{bpm:102,bars:[[38,45,65,69],[34,41,62,72],[36,43,64,67],[33,40,61,69]]},
+    frostEye:{bpm:96,bars:[[35,54,71,78],[31,50,69,76],[33,52,67,74],[30,49,66,73]]},
+    warden:{bpm:84,bars:[[33,40,45,48],[33,40,46,52],[29,36,41,48],[28,35,40,47]]},
+    goldLord:{bpm:104,bars:[[38,45,53,62],[34,41,50,58],[36,43,52,60],[33,40,49,57]]}
+  };
+  function battleScore(t,i,song){
+    const b=60/song.bpm,s=i%8,[root,fifth,third,top]=song.bars[(i>>3)%4];
+    if(!s)note(music,t,pitch(root),b*4,.089,keys,pitch(root),.04);
+    if(opponent==='quixote'){
+      if(s%2===0||secondPhase&&s===7)note(music,t,94,.27,.096,drum,39);
+      note(music,t,pitch([root,fifth,third,fifth,top,third,fifth,third][s]),b*.91,.053,mallet);
+      if(!s||s===4)brush(t,170,740,.73,.052,music,.38)
+    }else if(opponent==='seven'){
+      if(!s||s===3||s===5||secondPhase&&s===7)note(music,t,102,.21,.086,drum,46);
+      note(music,t,pitch([root+12,fifth,third,top,third,fifth,top,third][s]),b*.83,.046,keys);
+      if(!s||s===4)brush(t,750,2150,.62,.043,music,.26)
+    }else if(opponent==='frostEye'){
+      if(!s)brush(t,530,1640,1.1,.057,music,.38);
+      const n=[third,0,top,0,fifth,third,0,top][s];
+      if(n)note(music,t,pitch(n),b*2,.035,mallet);
+      if(secondPhase&&s%2)note(music,t,pitch(root+12),b*.64,.046,keys)
+    }else if(opponent==='warden'){
+      if(!s||s===3||s===6||secondPhase&&s===5){
+        note(music,t,116,.29,.087,drum,48);
+        note(music,t,pitch(s===6?fifth:third),.23,.049,keys)
+      }
+      if(s===4||secondPhase&&s%2)brush(t,1560,410,.14,.078,music)
+    }else{
+      if(!s||s===4)for(const n of [fifth,third,top])
+        note(music,t,pitch(n),b*2,.032,lead,pitch(n),.052);
+      if(s===2||s===7)note(music,t,pitch(top+12),b*2,.034,mallet);
+      if(secondPhase)note(music,t,pitch(s%2?fifth:root),b*.72,.062,keys)
+    }
+  }
 
   // Each row is one bar: bass, three-note broken chord, then four melody
   // slots. Zero means rest. The second pass leaves more space between phrases.
@@ -110,8 +148,9 @@ window.Sound = (() => {
     const now = ctx.currentTime;
     if (next < now) next = now + .025;
     while (next < now + .18) {
-      score(next, tick++);
-      next += 30 / scores[theme].bpm;
+      if(opponent)battleScore(next,tick++,battles[opponent]);
+      else score(next,tick++);
+      next += 30 / (battles[opponent]||scores[theme]).bpm;
     }
   }
   function fadeOut(bus, decay) {
@@ -160,6 +199,7 @@ window.Sound = (() => {
     lead = wave([0,1,.075,.102,0,.035,0,.012]);
     mallet = wave([0,1,.13,.035,.057]);
     drum = wave([0,1,.34,.115,.04]);
+    brass = wave([0,1,.78,.55,.39,.24,.16,.08,.036]);
   }
   function stopEffects() {
     // New taps after unmuting must not bring back an old phone call or jingle.
@@ -216,10 +256,17 @@ window.Sound = (() => {
     sync();
   }
   function scene(id) {
-    if (id === theme || !Object.hasOwn(scores,id)) return;
+    if ((id === theme&&!opponent) || !Object.hasOwn(scores,id)) return;
+    opponent=undefined;
     theme = id;
     stopScore();
     startScore();
+  }
+  function encounter(kind,phase){
+    secondPhase=!!phase;
+    if(kind===opponent||kind&&!Object.hasOwn(battles,kind))return;
+    opponent=kind;
+    stopScore();startScore()
   }
   window.document?.addEventListener?.('visibilitychange', sync);
 
@@ -330,6 +377,41 @@ window.Sound = (() => {
         air(460,1120,.28,.145,0,.06); air(935,340,.28,.132,.108,.045); break;
       case 'rollLand':
         body(82,.165,.091); air(710,295,.158,.118); knock(183,.08,.036,.029); break;
+      case 'hoofKnock':
+        knock(228,.146,.081);knock(203,.182,.078,.36);
+        body(90,.15,.045,.02);body(84,.16,.045,.39);break;
+      case 'millBeat':
+        for(const delay of [0,.18,.71]){body(60,.26,.16,delay);knock(146,.13,.082,delay);air(434,83,.32,.07,delay)}
+        break;
+      case 'millRupture':
+        body(51,.28,.195);knock(126,.12,.143);air(188,1460,.15,.162);
+        air(1680,185,.32,.148,.046);body(83,.19,.082,.061);
+        for(const t of [.08,.139,.19])knock(166+790*t,.083,.067,t);
+        air(650,94,.23,.082,.57,.06);break;
+      case 'millCrush':
+        body(48,.46,.23);knock(109,.21,.16);air(1490,124,.22,.205);
+        for(const t of [.036,.072,.14,.19])knock(245-t*670,.128,.059,t);
+        body(65,.33,.12,.09);air(470,65,.52,.104,.085);break;
+      case 'millWhip':
+        air(112,1860,.152,.19,0,.08);air(1730,88,.29,.225,.129,.06);
+        knock(201,.092,.093,.14);body(67,.21,.14,.147);break;
+      case 'millSail':
+        air(115,1280,.38,.16,0,.12);air(640,77,.57,.18,.28,.09);body(58,.58,.14,.24);break;
+      case 'woodStrain':
+        for(const delay of [0,.08,.21,.32]){
+          knock(136+delay*170,.12,.045,delay);air(730,240,.11,.04,delay)
+        }
+        body(68,.51,.077);break;
+      case 'logCast':
+        air(148,980,.49,.18,0,.12);air(830,166,.53,.115,.29,.14);
+        body(89,.36,.135);knock(158,.21,.091);break;
+      case 'antlerSnap':
+        for(const delay of [0,.09,.15,.31]){
+          knock(205+delay*270,.19,.091,delay);air(1620,430,.16,.17,delay)
+        }
+        body(58,.34,.13,.36);air(580,1340,.88,.13,.41,.19);break;
+      case 'leafRush':
+        air(1170,280,.47,.133);air(680,1620,.46,.104,.08);body(72,.14,.062);break;
       case 'door':
         knock(151,.245,.086); air(665,273,.41,.134,0,.032);
         knock(292,.128,.053,.146); body(84,.185,.067,.159); break;
@@ -346,6 +428,11 @@ window.Sound = (() => {
       case 'tideBreak':
         body(61,.82,.145); air(280,1070,1.21,.238,0,.229);
         air(1280,310,1.43,.17,.316,.145); tone(191,2.36,.045,.17,drum,.34,98); break;
+      case 'tideThunder':
+        air(1840,310,.19,.14); air(620,103,.94,.28,.034,.026);
+        body(72,.49,.093,.06); air(275,77,1.48,.21,.22,.11);
+        tone(83,1.52,.061,.25,drum,.091,38);
+        air(210,62,1.38,.16,.74,.18); break;
       case 'pawSplash':
         air(1040,470,.16,.115); body(113,.106,.045);
         drop(348,.032,.026); break;
@@ -354,6 +441,34 @@ window.Sound = (() => {
       case 'success':
         tune([50,57,62,66,69,76,74],.114,.72,.06);
         tone(pitch(50),.92,.052,.689,drum,.024); tone(pitch(66),.89,.035,.695); break;
+      case 'casinoWin':
+      case 'casinoJackpot':{
+        // A confetti cannon, then a short D-major call. On a jackpot the
+        // horns answer one another before the final salute and coin shower.
+        const grand=id==='casinoJackpot',step=.115,finish=grand?1.38:.575;
+        for(const at of grand?[0,finish]:[0]){
+          body(78,.34,.098,at);
+          air(1810,460,.19,.134,at,.003);
+          air(640,160,.52,.103,at+.014,.02)
+        }
+        const call=grand?[69,69,74,78,0,81,0,78,76,81,0,73,74]:[69,74,78,0,76,74];
+        call.forEach((n,i)=>{
+          if(!n)return;
+          const at=.032+i*step,hz=pitch(n),last=i===call.length-1;
+          tone(hz*.973,last?.82:.38,.082,at,brass,.016,hz,.025);
+          if(last||grand&&i%2===0)tone(hz*.5,last?.8:.43,.042,at+.009,brass,.021)
+        });
+        for(const n of [57,66])tone(pitch(n),.74,.033,finish+.05,keys,.018);
+        // Each coin rings at two inharmonic frequencies, then bounces.
+        const coins=grand?[86,90,93,86,93,90,86,81,90,86]:[86,90,93,86];
+        coins.forEach((n,i)=>{
+          const at=finish+.072+i*.053+i*i*.003,hz=pitch(n)*drift;
+          tone(hz,.23,.029,at,mallet,.003);
+          tone(hz*1.43,.108,.016,at,'sine',.002);
+          tone(hz*.988,.11,.012,at+.079,mallet,.003)
+        });
+        break
+      }
       case 'fail':
         tune([64,59,55,52],.212,.78,.062); tone(pitch(40),.93,.044,.635,drum,.045); break;
       case 'craft':
@@ -445,12 +560,47 @@ window.Sound = (() => {
         // A two-stroke muted horn, distinct from upward reward intervals.
         tone(349,.255,.055,0,drum,.026,330);
         tone(294,.296,.066,.137,drum,.026,278); break;
+      case 'reinforce':
+        body(75,.36,.12);air(430,1660,.35,.115,0,.05);
+        for(let i=0;i<3;i++)knock(192+i*66,.19,.066,.085*i);
+        tone(147,.51,.055,0,drum,.038,98);break;
+      case 'ratchet':
+        for(let i=0;i<5;i++)knock(365+44*i,.097,.045,i*.097);
+        air(580,1770,.49,.092,0,.16);break;
+      case 'winch':
+        knock(231,.17,.085);body(85,.21,.098);
+        for(let i=0;i<7;i++)knock(680-49*i,.05,.043,.024+i*.033);
+        air(1850,360,.32,.116);break;
+      case 'hydraulic':
+        body(69,.25,.088);air(285,1280,.52,.154,0,.22);
+        knock(197,.19,.066,.38);knock(304,.125,.047,.415);break;
+      case 'pressHit':
+        body(48,.52,.178);air(1470,168,.38,.17);
+        knock(127,.37,.095);knock(215,.29,.06,.064);
+        air(1160,435,.43,.081,.18,.04);break;
+      case 'pressureDump':
+        for(let i=0;i<2;i++){
+          knock(143,.19,.073,.22*i);
+          air(440,1980,.8,.139,.22*i,.07)
+        }
+        tone(192,.96,.076,.19,drum,.04,62);break;
+      case 'frostDraw':
+        air(490,2500,.56,.11,0,.32);
+        tune([74,81,86],.107,.45,.035);break;
       case 'royalDrive':
         body(67,.32,.128); air(380,1150,.316,.159,0,.068);
         tone(219,.353,.063,.034,drum,.022,119); break;
+      case 'royalImpact':
+        body(64,.31,.127);tone(172,.19,.069,0,drum,.006,61);
+        air(1900,340,.14,.133,0,.009);
+        air(680,137,.35,.132,.033,.046);break;
       case 'royalSweep':
-        air(1240,338,.311,.178,0,.027); body(107,.187,.089,.037);
-        tone(587,.303,.037,.013,mallet,.015,438); break;
+      case 'royalHook':{
+        const heavy=id==='royalHook';
+        body(heavy?69:91,heavy?.32:.21,.125);air(1490,179,.18,.133,0,.019);
+        tone(heavy?163:219,.21,.055,0,drum,.009,89);
+        tone(538,.22,.023,.035,mallet,.01,314);break
+      }
       case 'royalFan':
         air(530,1350,.23,.136,0,.043); air(1230,540,.33,.128,.093,.039);
         for (const [i,n] of [74,69,65].entries()) {
@@ -467,7 +617,13 @@ window.Sound = (() => {
         tone(294,.63,.056,.042,mallet,.048,286); tone(440,.69,.034,.093); break;
       case 'royalCrown':
         air(267,970,1.25,.137,0,.31); tone(74,1.41,.077,0,drum,.16,148);
-        tune([50,57,62,65,69,74],.168,.74,.046,.104); break;
+        // The floor splits just before each advancing row of gold erupts.
+        for(let i=0;i<6;i++){
+          const at=.33+i*.3;
+          air(1410,240,.14,.042+.008*i,at-.041,.003);
+          body(103-i*8,.15+.015*i,.038+.009*i,at)
+        }
+        tune([50,57,62,65,69,74],.3,.67,.046,.33); break;
       case 'royalAscend':
         body(61,.55,.123); air(1090,312,.68,.134,0,.048);
         for (const [hz,vol] of [[147,.077],[294,.052],[440,.036],[587,.02]])
@@ -488,5 +644,5 @@ window.Sound = (() => {
     }
     played.set(id,t);
   }
-  return {unlock, play, set, scene, levels};
+  return {unlock, play, set, scene, encounter, levels};
 })();

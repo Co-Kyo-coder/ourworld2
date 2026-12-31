@@ -22,9 +22,10 @@ nav{padding:6px;gap:4px;position:relative}
 nav button{background:transparent;box-shadow:none;border-color:transparent}
 #progress{position:absolute;left:0;bottom:0;height:2px;background:#ffcd70;pointer-events:none}
 .keys button{padding-inline:11px}
-@media(max-width:930px){body{font-size:13px}header,footer{padding:10px}button,.keys button{padding:6px}h1{font-size:16px}h1 small{font-size:10px}nav{gap:0}footer{flex-wrap:wrap}}
-@media(max-width:720px){nav{display:grid;grid-template-columns:repeat(5,1fr);padding:3px}nav button{padding:3px 5px;min-height:32px}.keys button{font-size:12px;min-height:34px}header{gap:2px}.keys{gap:4px}}
-@media(max-width:435px){header,footer{padding:8px}footer{flex-wrap:nowrap}nav{width:calc(100% - 48px);padding:2px}nav button{font-size:clamp(10px,3.15vw,13px);padding:2px}.keys button{padding:5px}#cycle{min-width:36px;padding:4px}h1 small{letter-spacing:0}}
+#cycle{border-color:#ad8047}
+@media(max-width:1000px){body{font-size:13px}header,footer{padding:10px}button,.keys button{padding:6px}h1{font-size:16px}h1 small{font-size:10px}nav{gap:0}}
+@media(max-width:720px){nav{display:grid;grid-template-columns:repeat(6,1fr);width:100%;padding:3px}nav button{padding:3px 5px;min-height:32px}.keys button{font-size:12px;min-height:34px}header{gap:2px}.keys{gap:4px}}
+@media(max-width:500px){header,footer{padding:8px}nav{grid-template-columns:repeat(4,1fr);padding:2px}nav button{font-size:clamp(10px,3.15vw,13px);padding:2px}.keys button{padding:5px}h1 small{letter-spacing:0}}
 </style>
 <canvas aria-label="黄金卿技能实时演示"></canvas>
 <header>
@@ -38,20 +39,21 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
  </div>
 </header>
 <footer>
- <nav aria-label="选择招式">
+ <nav aria-label="选择招式和播放方式">
   <button data-skill="duel">实战</button>
   <button data-skill="hall">全景</button>
   <button data-skill="goldDrive">王拳突进</button>
-  <button data-skill="goldSweep">黄金横扫</button>
+  <button data-skill="goldSweep">左右四连拳</button>
   <button data-skill="goldFan">金箭齐射</button>
   <button data-skill="goldRing">王座震击</button>
   <button data-skill="goldSpire">黄金地刺</button>
+  <button data-skill="reinforce">召唤援军</button>
   <button data-skill="coronation">加冕</button>
   <button data-skill="portrait">面甲</button>
   <button data-skill="cape">披风</button>
+  <button id="cycle" aria-pressed="false">连播</button>
   <i id="progress"></i>
  </nav>
- <button id="cycle" aria-pressed="false">连播</button>
 </footer>
 <script>window.MAP_DATA=/*MAP*/;</script>
 <script>
@@ -68,19 +70,24 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const player={...g.p},arena={...Maps[0],enemies:Maps[0].enemies.filter(e=>e.kind==='goldLord')};
   const kit=Inventory.copy(g.pack()),sword=kit.items.find(item=>item.k==='sword');
-  const distance={goldDrive:4.85,goldSweep:2.35,goldRing:2.65,goldFan:6.5,goldSpire:6.1};
+  const distance={goldDrive:4.85,goldSweep:2.35,goldRing:2.65,goldFan:6.5,goldSpire:6.1,reinforce:3.8};
   let c,lord,env,index,age,span,still,portraitY,duel,paused=reduced,slow=false,cycle=false,angle=0,zoom=1,last=0;
-  let carry=0,dodged;
+  let carry=0,dodged,sideView=false,summon=false;
   Iso.rotate(-.27);
   function choose(i){
     index=i;
     const skill=buttons[i].dataset.skill,spire=skill==='goldSpire';
+    // Keep both flanks in view as the echoes bank towards the player.
+    if(sideView!==(skill==='goldDrive')){
+      Iso.rotate(sideView?-.30:.30);
+      sideView=!sideView
+    }
     buttons.forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
     const portrait=skill==='portrait',cape=skill==='cape';
     portraitY=portrait?73:cape?40:0;
     canvas.classList.toggle('portrait',portrait);
-    duel=skill==='duel';still=skill==='hall'||!!portraitY;
-    age=carry=0;dodged=null;span=duel?32:still?3.8:3;
+    duel=skill==='duel';still=skill==='hall'||!!portraitY;summon=skill==='reinforce';
+    age=carry=0;dodged=null;span=duel?32:still?3.8:summon?4.8:skill==='goldDrive'?9:skill==='goldFan'?6.9:skill==='goldSweep'?5.3:3.9;
     // A fresh combat instance clears the previous rush, follow-up, curses,
     // projectiles and hand timers without reloading the whole palace.
     g.s.minute=740;g.run.seconds=0;
@@ -91,16 +98,17 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
     lord=Combat.frostEye(c);
     Object.assign(lord,{alert:still?0:4,cooldown:duel?.35:0,
       lastSkill:spire?'goldFan':skill==='goldSweep'?'goldRing':'',
-      enraged:spire,hp:lord.maxHp*(skill==='coronation'?.5:spire?.42:1)});
+      enraged:spire,hp:lord.maxHp*(summon?.7:skill==='coronation'?.5:spire?.42:1)});
     // Give the demonstration partner enough health to finish a round.
     g.p={...player,x:still&&!portraitY?109:lord.x,z:portraitY?lord.z:still?85:lord.z+(distance[skill]??4.85),
       dx:0,dz:-1,y:4,hp:900,maxHp:900};
     env={player:g.p,pack:g.pack(),weapon:'unarmed',bag:g.own.bag,solid:g.w.solid,
       building:g.w,sound:Sound.play,notify(){}};
     if(portraitY)[lord.dx,lord.dz]=Iso.movement(0,cape?-1:1);
-    const next=portrait?1.74:cape?1.75:still?.7:duel?(innerWidth<600?.76:.86):.96;
+    const next=portrait?1.74:cape?1.75:still?.7:summon||skill==='coronation'?(innerWidth<600?.52:.67):
+      sideView?(innerWidth<600?.55:.71):duel?(innerWidth<600?.76:.86):.96;
     g.view.zoom(next/zoom);zoom=next;
-    by('state').textContent=duel?'实战 · 交锋':'黄金乡 · 王座大厅';
+    by('state').textContent=duel?'实战 · 交锋':summon?'黄金乡 · 召唤援军':'黄金乡 · 王座大厅';
     by('progress').style.width='0%';
     g.view.draw(g,1,portraitY)
   }
@@ -125,9 +133,20 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
     g.tick(dt,{x:vx*toward-vz*across,z:vz*toward+vx*across,dash,
       look:{x:vx,z:vz},attack:d<2.1&&lord.recovery>0})
   }
+  // Move between contacts so the three independent aims are visible.
+  // Cross once more to show the landing seal steer and then lock.
+  function crossStep(dt){
+    const q=lord.rush,p=g.p;
+    const offset=Combat.royalLocked(q)?-2.5:q.hit[2].length?3.6:q.hit[1].length?-1:q.hit[0].length?1:0;
+    const gap=q.x+offset-p.x;
+    g.predictStep(p,{x:Math.abs(gap)>.05?Math.sign(gap):0,look:{x:0,z:-1}},dt)
+  }
   function status(){
     const q=lord.charge;
-    const motion=lord.rush?names.goldDrive:q?.reverse?'反手重扫':q?names[q.skill]:
+    const arrived=summon&&c.enemies.filter(e=>e.calledBy===lord.id).length;
+    const leap=Combat.royalLeap(lord.rush);
+    const motion=arrived?arrived+' 只援军到场':lord.rush?(leap>=.65?'国王跃砸':Combat.royalLocked(lord.rush)?'落点锁定':leap>0?'空中追踪':'三影王拳 · 第'+lord.rush.echoes.length+'拳'):
+      q?.skill==='goldSweep'&&lord.boxing?['踏步正拳','反手重拳','抢身快拳','蓄力终拳'][lord.boxing.index]:q?names[q.skill]:
       lord.followUp?'追击':lord.recovery>0?'收招':lord.retreat?'后撤':lord.strafe?'绕步':'对峙';
     const text=(lord.enraged?'狂暴':'实战')+' · '+motion;
     if(by('state').textContent!==text)by('state').textContent=text
@@ -145,10 +164,11 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
         if(still){c.clock+=step;continue}
         // Let a single technique finish its entire chain before looping.
         if(!lord.charge&&!lord.rush&&!lord.followUp&&lord.cooldown>0)lord.cooldown=10;
-        g.p.inv=Math.max(0,g.p.inv-step);
+        if(sideView&&lord.rush)crossStep(step);
+        else g.p.inv=Math.max(0,g.p.inv-step);
         Combat.step(c,step,env)
       }
-      if(duel)status();
+      if(duel||sideView||summon||lord.boxing)status();
       by('progress').style.width=Math.min(100,100*age/span)+'%'
     }
     if(angle){const a=Math.sign(angle)*Math.min(Math.abs(angle),real*2);Iso.rotate(a);angle-=a}
@@ -174,7 +194,7 @@ nav button{background:transparent;box-shadow:none;border-color:transparent}
     if(e.code==='KeyQ')angle-=.5;
     if(e.code==='KeyE')angle+=.5
   });
-  choose(0);play(!paused);requestAnimationFrame(frame)
+  choose(Math.max(0,buttons.findIndex(b=>'#'+b.dataset.skill===location.hash)));play(!paused);requestAnimationFrame(frame)
 })();
 </script>
 </html>

@@ -72,16 +72,20 @@ section button.current,#combos button.current{color:var(--ink);background:var(--
 'use strict';
 const groups={
   日常交互:{click:'点击',open:'打开',loot:'拾取',craft:'制作',friend:'招呼',ring:'来电',dial:'拨号'},
+  木屋游乐:{casinoWin:'中奖礼炮',casinoJackpot:'头奖庆典'},
   搜索物资:{reveal0:'普通',reveal1:'优良',reveal2:'稀有',reveal3:'史诗',reveal4:'传说',reveal5:'专属'},
   家园劳作:{chop:'伐木',dig:'挖掘',build:'建造',break:'拆除',terraform:'喷涂',plant:'播种',water:'浇水',harvest:'收获'},
   钓鱼:{fishCast:'抛竿',fishBite:'上钩',fishReel:'收线',fishSlip:'脱钩'},
   角色动作:{jump:'跳跃',land:'落地',roll:'翻滚',rollLand:'翻滚落地',lift:'搬起',door:'开关门',heal:'治疗',rescue:'救援'},
-  海上旅程:{depart:'出航',surf:'海浪',pawSplash:'猫爪踏浪',tideRumble:'涨潮预警',tideBreak:'大涨潮',liner:'邮轮小曲',success:'撤离成功',fail:'撤离失败'},
+  海上旅程:{depart:'出航',surf:'海浪',pawSplash:'猫爪踏浪',tideRumble:'涨潮预警',tideBreak:'大涨潮',tideThunder:'涨潮雷声',liner:'邮轮小曲',success:'撤离成功',fail:'撤离失败'},
   武器招式:{punch:'出拳',slash:'挥砍',cleave:'重劈',spin:'旋斩',bow:'拉弓',shot:'开枪',cast:'施法',zap:'电击'},
   命中反馈:{punchHit:'拳击',meleeHit:'近战',heavyHit:'重击',rangedHit:'远程',magicHit:'法术',hit:'碰撞',killHit:'击杀',hurt:'受伤'},
   怪物攻击:{pounce:'扑咬',ram:'冲撞',pincer:'夹击',piston:'活塞冲击',sawSweep:'锯刃横扫'},
-  机械守卫:{alarm:'警报',overload:'过载',iceCrack:'冰裂',wreckLight:'轻型残骸',wreckHeavy:'重型残骸'},
-  黄金卿:{royalDrive:'王拳突进',royalSweep:'黄金横扫',royalFan:'金箭齐射',royalSpire:'黄金地刺',royalRing:'王座震击',royalCrown:'加冕',royalAscend:'狂暴'}
+  西岭磨坊:{millRupture:'破土撕裂',millCrush:'四帆落地',millWhip:'横甩破风',millBeat:'轮毂心跳',millSail:'帆骨破风'},
+  林间育幼场:{hoofKnock:'两声蹄响',woodStrain:'树干受力',logCast:'甩出倒木',antlerSnap:'断角裂木',leafRush:'穿过落叶'},
+  机械守卫:{alarm:'警报',reinforce:'召唤援军',overload:'过载',frostDraw:'霜眼凝霜',iceCrack:'冰裂',wreckLight:'轻型残骸',wreckHeavy:'重型残骸'},
+  典狱长:{ratchet:'绞盘蓄力',winch:'钢索回收',hydraulic:'液压增压',pressHit:'液压重砸',pressureDump:'过热泄压'},
+  黄金卿:{royalDrive:'王拳突进',royalImpact:'虚影拳风',royalSweep:'正手快拳',royalHook:'反手重拳',royalFan:'金箭齐射',royalSpire:'黄金地刺',royalRing:'王座震击',royalCrown:'加冕',royalAscend:'狂暴'}
 };
 const combos={
   近战连击:[[0,'slash'],[100,'meleeHit'],[400,'slash'],[500,'meleeHit'],[860,'cleave'],[1010,'heavyHit','killHit'],[1380,'wreckHeavy']],

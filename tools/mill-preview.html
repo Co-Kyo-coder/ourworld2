@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>堂吉诃德 · 西岭磨坊</title>
+<style>
+*{box-sizing:border-box}body{background:#211c19;color:#fff4d6;margin:0;overflow:hidden;font:600 14px/1.45 "Microsoft YaHei",sans-serif}
+canvas,.shade{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.shade{pointer-events:none;background:linear-gradient(#1e1916e0,transparent 18%,transparent 76%,#211810dd),radial-gradient(ellipse,transparent 54%,#2b150c44)}
+header,footer,nav,.keys,.brand{display:flex;align-items:center;gap:7px}
+header,footer{position:fixed;left:0;right:0;padding:18px 24px;justify-content:space-between}
+header{top:0}footer{bottom:0;flex-direction:column}h1{font-size:20px;margin:0;letter-spacing:.15em}small{color:#ffd67f;font-size:12px;letter-spacing:.08em}
+.tag{width:46px;height:46px;filter:drop-shadow(2px 2px #321423)}
+button,nav{background:#241d16ec;color:#ffe8b8;border:1px solid #a47b44;box-shadow:0 2px 0 #1e1410}
+button{cursor:pointer;font:inherit;padding:8px 12px;white-space:nowrap;touch-action:manipulation}
+button:hover{background:#634324;color:#fff}button[aria-pressed=true]{background:#b8462e;color:#fff6d8;border-color:#ffe3a2;box-shadow:inset 0 -3px #ce873a}
+nav{padding:5px;gap:3px;position:relative}nav button{box-shadow:none;border-color:transparent}
+#hint{max-width:660px;white-space:pre-line;font-size:16px;color:#fff8dd;text-shadow:0 2px 2px #24130c,0 0 5px #24130c;background:#271a12a8;padding:4px 14px}
+#bar{position:absolute;left:0;bottom:0;height:2px;background:#f5b338}
+#stats{position:fixed;top:80px;left:24px;padding:7px 12px;background:#241811c9;border-left:3px solid #fac05b}
+@media(max-width:900px){header,footer{padding:9px}body{font-size:12px}button{padding:7px 6px}nav{width:min(450px,100%);display:grid;grid-template-columns:repeat(5,1fr)}.keys{gap:3px}#hint{font-size:12px}h1{font-size:16px}small{font-size:10px}.tag{display:none}#stats{left:9px;top:60px}}
+</style>
+<canvas aria-label="西岭磨坊实机演示"></canvas><div class="shade"></div>
+<header>
+<div class="brand"><svg class="tag" viewBox="0 0 48 48" fill="#ffce7c"><path id="sail" d="M23 24L5 9 12 2 20 11Z"/><use href="#sail" transform="rotate(90 24 24)"/><use href="#sail" transform="rotate(180 24 24)"/><use href="#sail" transform="rotate(270 24 24)"/><circle cx="24" cy="24" r="6" fill="#b74930" stroke="#ffda86" stroke-width="2"/></svg><div><h1>堂吉诃德</h1><small>风车谷 · 西岭磨坊</small></div></div>
+<div class="keys">
+<button id="left" title="向左旋转 Q">◀</button><button id="right" title="向右旋转 E">▶</button>
+<button id="slow">慢放</button><button id="pause">暂停</button><button id="audio">声音</button><button id="reset">重播</button>
+</div>
+</header>
+<div id="stats" hidden></div>
+<footer><div id="hint"></div>
+<nav><button data-skill="wake">苏醒</button><button data-skill="wing">折翼</button><button data-skill="root">破土</button><button data-skill="winch">绞索</button><button data-skill="reap">伏镰</button><button data-skill="split">裂轴</button><button data-skill="roll">脱轮</button><button data-skill="room">传动间</button><button id="loop">连播</button><button data-skill="play">亲自挑战</button><i id="bar"></i></nav>
+</footer>
+<script>window.MAP_DATA=/*MAP*/;</script>
+<script>
+/*GAME*/
+</script>
+<script>
+(()=>{
+  const by=id=>document.getElementById(id),canvas=document.querySelector('canvas');
+  const buttons=[...document.querySelectorAll('[data-skill]')],keys=new Set();
+  const pressed=(k,v)=>by(k).setAttribute('aria-pressed',v);
+  const tips={wake:'制动链断了。没有风，帆却开始倒转。',wing:'折翼　/　四帆齐落后，翻滚穿过横甩',root:'破土　/　三条触手接连破土，持续走位',winch:'绞索　/　两对肉索向内合拢，跳出夹击',reap:'伏镰　/　顺扫后立即反手，留意第二刀',split:'裂轴　/　半血时，血肉将轮毂推出轴套',roll:'脱轮　/　两次往返，第二次重新瞄准'};
+  let index=0,cycle=true,paused=false,slow=false,audio=false,play=false,zoom=1,last=0,age=0,budget=0,angle=0,c,e,env,skill,done;
+  let dash=false,jump=false,g,kit,viewTurn=0,note='',noteUntil=0;
+  Iso.rotate(-.02);Sound.set(false);
+  function pause(v){paused=v;by('pause').textContent=v?'播放':'暂停'}
+  function setZoom(){
+    const next=(g.run.below?.77:skill==='wing'?.55:(skill==='roll'||skill==='winch')?.58:.69)*(innerWidth<600?.75:1);
+    g.view.zoom(next/zoom);zoom=next
+  }
+  function choose(i){
+    index=i;skill=buttons[i].dataset.skill;play=skill==='play'||skill==='room';
+    age=budget=0;done=false;keys.clear();dash=jump=false;
+    if(play)cycle=false;
+    noteUntil=0;
+    pressed('loop',cycle);by('reset').textContent=play?'重试':'重播';
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===index));
+    if(!g||play||g.run.below||g.run.millUnlatched){
+      g=Game.create(canvas,{profile:{save(){return true}}});zoom=1;
+      g.own.blueprints.push(...World.routeItems);g.start(Maps[0]);kit=Inventory.copy(g.pack())
+    }
+    g.s.minute=755;g.run.seconds=0;g.run.drops=[];g.run.pack=Inventory.copy(kit);
+    g.own.pack=Inventory.copy(kit);
+    const sword=g.pack().items.find(i=>i.k==='sword');
+    g.weapon=g.own.weapon=sword?'sword':'unarmed';g.own.weaponId=sword?.id;
+    c=g.run.c=Combat.create({...g.w.map,enemies:[]});g.run.found=true;
+    const west=['wing','roll','winch','reap','root'].includes(skill);
+    const orient=west?-.61:skill==='room'?-.25:0;
+    Iso.rotate(orient-viewTurn);viewTurn=orient;
+    const p=g.p,x=west?38:46,z=west?116:skill==='room'?120:122;
+    Object.assign(p,{x,z,y:g.w.heightAt(x,z),dx:west?1:0,dz:west?0:-1,hp:play?360:900,maxHp:play?360:900,inv:play?.6:100});
+    if(skill==='room'){
+      g.changeFloor(true);c=g.run.c;e=null;g.p.x=25;g.p.z=25
+    }else{
+      e=Mill.release(c);
+      if(skill==='roll'||skill==='split'){e.hp=e.maxHp*.5;e.enraged=skill==='roll'}
+      if(west){e.dx=-1;e.dz=0}
+      if(!play&&skill!=='wake')Mill.start(e,p,skill);
+      env={player:p,pack:g.pack(),weapon:'unarmed',solid:g.w.solid,building:g.w,sound:Sound.play,notify(){}}
+    }
+    by('stats').hidden=!play;
+    by('hint').textContent=tips[skill]||'WASD 移动　F 互动　J / 鼠标挥剑　Shift 翻滚　空格跳跃';
+    setZoom();g.view.draw(g,1);pause(false)
+  }
+  function tick(dt){
+    if(done){c.clock+=dt;g.t+=dt;return}
+    age+=dt;
+    if(play){
+      const [x,z]=Iso.movement(keys.has('KeyD')-keys.has('KeyA'),keys.has('KeyS')-keys.has('KeyW'));
+      const dx=(e?.x??g.p.x)-g.p.x,dz=(e?.z??g.p.z-1)-g.p.z,l=Math.hypot(dx,dz)||1;
+      const hp=g.p.hp;
+      g.p.hp+=500;g.p.maxHp+=500;
+      g.tick(dt,{x,z,dash,jump,look:{x:dx/l,z:dz/l},attack:!!e&&(keys.has('KeyJ')||keys.has('mouse'))});
+      g.p.hp=Math.max(0,Math.min(hp,g.p.hp-500));g.p.maxHp-=500;dash=jump=false;
+      done=e?.hp<=0||g.p.hp<=0;
+      if(done)by('hint').textContent=(e?.hp<=0?'磨坊终于停了。':'挑战结束。')+'　R 重试'
+    }else{
+      g.t+=dt;
+      if(e.mill)Combat.step(c,dt,env);else c.clock+=dt
+    }
+  }
+  function duration(){return Mill.span[skill]+.65}
+  function draw(dt){
+    by('bar').style.width=(play?(e?e.hp/e.maxHp:0):Math.min(1,age/duration()))*100+'%';
+    if(!play&&skill==='wing')by('hint').textContent=Mill.hint(e?.mill)||tips.wing;
+    if(play){
+      by('stats').textContent='生命 '+Math.ceil(g.p.hp)+'　体力 '+Math.round(g.p.energy)+'　｜　'+(e?'堂吉诃德 '+Math.ceil(e.hp)+'　'+(Mill.hint(e.mill)||''):g.run.below?'西岭传动间':'西岭磨坊');
+      const o=!e&&g.find();
+      if(!done)by('hint').textContent=age<noteUntil?note:
+        o?.millBrake&&!o.used?'F　松开制动闸':o?.kind==='lift'?'F　登梯返回西岭磨坊':
+        o?.kind==='sign'||o?.kind==='paper'?'F　阅读'+o.name:e?'WASD 移动　J / 鼠标挥剑　Shift 翻滚　空格跳跃　R 重试':
+        g.run.below?g.run.millUnlatched?'制动链绷断了　/　到南侧梯口按 F 返回地表':'WASD 过桥到北侧齿轮旁　/　靠近红柄按 F 松闸':'靠近木板检修口，按 F 下到传动间'
+    }
+    g.view.draw(g,dt)
+  }
+  function frame(now){
+    const real=Math.min(.1,(now-last)/1000),dt=slow?real*.35:real;last=now;
+    if(!paused&&!play&&age>=duration())choose(cycle?(index+1)%(buttons.length-2):index);
+    if(!paused){
+      budget+=dt;
+      while(budget>=1/60){budget-=1/60;tick(1/60)}
+    }
+    if(angle){const a=Math.sign(angle)*Math.min(Math.abs(angle),real*2.7);Iso.rotate(a);angle-=a}
+    draw(paused?0:dt);requestAnimationFrame(frame)
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>{cycle=false;choose(i)});
+  by('loop').onclick=()=>{cycle=!cycle;if(play)choose(0);pressed('loop',cycle);pause(false)};
+  by('slow').onclick=()=>pressed('slow',slow=!slow);
+  by('reset').onclick=()=>choose(index);by('pause').onclick=()=>pause(!paused);
+  by('left').onclick=()=>angle-=.5;by('right').onclick=()=>angle+=.5;
+  by('audio').onclick=()=>{pressed('audio',audio=!audio);Sound.set(audio);if(audio)Sound.unlock()};
+  canvas.onpointerdown=()=>keys.add('mouse');addEventListener('pointerup',()=>keys.delete('mouse'));
+  addEventListener('blur',()=>keys.clear());
+  addEventListener('keydown',event=>{
+    const k=event.code;keys.add(k);if(k==='Space')event.preventDefault();
+    if(event.repeat)return;
+    if(k==='KeyQ')angle-=.5;if(k==='KeyE')angle+=.5;
+    if(k==='KeyR')choose(index);
+    if(k==='KeyF'&&play&&!done&&!paused){
+      const o=g.find();
+      if(o?.millBrake||o?.millGate||o?.kind==='lift'){
+        g.interact();c=g.run.c;e=Combat.frostEye(c);noteUntil=0;
+        if(g.run.below)c.enemies=[];
+        setZoom()
+      }else if(o?.kind==='sign'||o?.kind==='paper'){
+        note=o.text;noteUntil=age+5
+      }
+    }
+    if(k.startsWith('Shift'))dash=true;
+    if(k==='Space'&&play)jump=true;else if(k==='Space'||k==='KeyP')pause(!paused)
+  });
+  addEventListener('keyup',e=>keys.delete(e.code));
+  const selected=buttons.findIndex(b=>'#'+b.dataset.skill===location.hash);
+  if(selected>=0)cycle=false;
+  choose(Math.max(0,selected));pause(matchMedia('(prefers-reduced-motion: reduce)').matches);requestAnimationFrame(frame)
+})();
+</script>
+</html>
+

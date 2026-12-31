@@ -62,7 +62,7 @@ function kitchen(){
   return g
 }
 function purifier(g){
-  const tank={kind:'waterPurifier',x:3,z:3,y:0,built:true,waterSince:Date.now()};
+  const tank={kind:'waterPurifier',x:3,z:3,y:0,built:true,waterSince:Date.now(),saltPhase:0};
   g.own.learned.push(tank.kind);g.own.objects.push(tank);
   g.changed(true);
   return tank
@@ -176,11 +176,11 @@ test('soy milk needs one raw soybean and one jug per batch and refunds both inpu
   assert.equal(next.own.bag.soyMilk,1)
 });
 
-test('one offline purification cycle supplies the mill and then the tofu pot without manual pickup',t=>{
+test('using the first purified jug at the mill preserves the half-finished salt cycle across reload',t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const initial=kitchen();
   assert(initial.award({soybean:1}));
-  purifier(initial);
+  const {waterSince}=purifier(initial);
   t.mock.timers.tick(World.purifierInterval);
   const g=Game.create(),s=g.own;
   assert(g.planCraft('soyMilk',1));
@@ -188,8 +188,12 @@ test('one offline purification cycle supplies the mill and then the tofu pot wit
   assert(g.resolveOrder(s.orders[0]));
   assert(!s.bag.waterJug&&!s.bag.salt);
   assert.equal(World.purifierSupply(s).count,0);
-  assert.equal(Kitchen.stock(s).salt,1);
-  processFood(g,'pot',['soyMilk','salt'],'tofu');
+  assert(!Kitchen.stock(s).salt);
+  t.mock.timers.tick(waterSince+World.saltInterval-Date.now());
+  const next=Game.create();
+  assert.equal(World.purifierSupply(next.own).count,1);
+  assert.equal(Kitchen.stock(next.own).salt,1);
+  processFood(next,'pot',['soyMilk','salt'],'tofu');
   const loaded=Game.create().own;
   assert.equal(loaded.bag.tofu,1);
   assert(!loaded.bag.soyMilk&&!loaded.bag.salt);
@@ -202,7 +206,7 @@ test('kitchen salt comes from the pack, then the warehouse, then the purifier wi
   const g=kitchen(),s=g.own,tank=purifier(g);
   assert(g.award({soyMilk:2,cutNoodles:1,salt:1}));
   wh.seed(s,{salt:1});
-  t.mock.timers.tick(World.purifierInterval);
+  t.mock.timers.tick(World.saltInterval);
   const supply=()=>[s.bag.salt||0,wh.count(s,'salt'),World.purifierState(tank).salt];
   assert.equal(Kitchen.stock(s).salt,3);
   processFood(g,'pot',['soyMilk','salt'],'tofu');
@@ -211,7 +215,7 @@ test('kitchen salt comes from the pack, then the warehouse, then the purifier wi
   assert.deepEqual(supply(),[0,0,1]);
   processFood(g,'pot',['cutNoodles'],'noodles',['salt']);
   assert.deepEqual(supply(),[0,0,0]);
-  assert.equal(World.purifierState(tank).count,1);
+  assert.equal(World.purifierState(tank).count,2);
   assert.deepEqual(g.pack().items.find(i=>i.dish).dish.spices,['salt'])
 });
 
@@ -221,7 +225,7 @@ test('a cancelled or uncollectable tofu batch leaves the purifier salt and store
   s.pack=Inventory.insert(Inventory.empty('none'),{pass:6}).pack;
   s.bag=Inventory.totals(s.pack);
   wh.seed(s,{soyMilk:1});
-  t.mock.timers.tick(World.purifierInterval);
+  t.mock.timers.tick(World.saltInterval);
   const act=(action,data)=>g.kitchen.command(pot,action,data);
   assert.equal(act('start',{inputs:['soyMilk','salt']}),'');
   assert.equal(act('fire',{level:2}),'');

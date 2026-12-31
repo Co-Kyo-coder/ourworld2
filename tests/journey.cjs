@@ -1,5 +1,6 @@
 'use strict';
 const wh=require('./warehouse-fixture.cjs');
+const {expand}=require('./game-fixture.cjs');
 // node tests/journey.cjs
 // Use the real maps, simulation and co-op message handlers. Only the renderer,
 // sound, storage and wire are substituted. Each browser has its own globals.
@@ -66,7 +67,7 @@ for(const raid of [false,true]){
     assert(!g.bagOp({action:'leave',id,k,n:n+1}));
     assert(g.bagOp({action:'leave',id,k,n:1}),k);
     assert.equal(g.own.bag[k],n-1);
-    assert.equal(g.own.weapon,ctx.World.isKnife(k)&&n>1?k:'unarmed');
+    assert.equal(g.own.weapon,ctx.World.throwable(k)&&n>1?k:'unarmed');
     assert.equal(g.groundDrops().length,1);
     const d=g.groundDrops()[0];
     assert(d.manual&&d.loot[k]===1&&d.y===g.p.y);
@@ -310,7 +311,9 @@ for(const route of [0,1]){
   assert(!s.blueprints.includes('blueprint'));
   assert(!g.bagOp({action:'useDiagram',id:s.pack.items.find(i=>i.k==='blueprint').id}));
   assert(ctx.World.buildLock(s,'factory'));
-  assert(g.award(g.expandCost()));g.action('expand');
+  while(s.level<ctx.World.skills.factory.level){
+    assert(g.award(g.expandCost()));expand(g)
+  }
   g.action('learn','factory');assert.equal(s.bag.blueprint,0);
   assert(!ctx.World.buildLock(s,'factory'));
   assert.equal(s.bag.pass,1);
@@ -396,14 +399,12 @@ for(const route of [0,1]){
   use(h,'exit');
   frames(h,151,{attack:true});
   assert(h.w.home && h.own.bag.lens);
-  assert(ctx.World.buildLock(h.own,'greenhouse'));
-  assert(h.award(h.expandCost()));h.action('expand');
-  h.action('learn','greenhouse');assert.equal(h.own.bag.lens,0);
+  assert.equal(h.own.bag.lens,1);
+  assert(!ctx.World.buildingPlans.lens);
   assert.equal(h.own.cleared.length,2);
   at(h,0,-1);
   collect(h,.1,-3.2); collect(h,1,-3);
   at(h,1,1);
-  assert(h.award(ctx.World.recipes.greenhouse));build(h,'greenhouse',1,-2);
   assert(wh.unload(h),'clear contiguous space for the bow after random finds');
   h.action('craft','bow');assert(!h.own.bag.bow);
   assert(h.award(ctx.World.skills.stoneArrow.cost));h.action('learn','stoneArrow');
@@ -447,6 +448,9 @@ for(const route of [0,1]){
   assert(!box.searched && !box.used && !r.loot.weatherLog);
   assert.match(notices.at(-1),/霜眼/);
   at(g,eye.x,eye.z+1.4);
+  // Replay the original boss encounter independently of how many rolls
+  // surface containers consume when the available diagrams change.
+  ctx.seed=4220967194;
   // Force one successful boss roll through the actual death, loot and extraction path.
   const monsterDrop=ctx.World.monsterDrop;
   ctx.World.monsterDrop=kind=>{
@@ -454,20 +458,29 @@ for(const route of [0,1]){
     return kind==='frostEye'?monsterDrop(kind,()=>rolls.shift()):monsterDrop(kind)
   };
   const seen=new Set();
+  const range=a=>Math.hypot(a.x-g.p.x,a.z-g.p.z);
   for(let i=0;eye.hp>0 && i<4500;i++){
     if(eye.charge)seen.add(eye.charge.skill);
-    if(g.p.hp<=55)g.heal();
-    // Roll through the locked attack and punish the unprotected back.
-    const x=eye.x-g.p.x,z=eye.z-g.p.z;
-    const dash=eye.charge?.left<.15&&eye.charge.skill!=='overload'&&!g.p.dash;
+    // Clear the first wave, heal in the opening, then focus the
+    // overloaded eye. Save sword durability while closing the distance.
+    const adds=r.c.enemies.filter(a=>a.calledBy===eye.id).sort((a,b)=>range(a)-range(b));
+    if(!adds.length&&g.p.hp<85)g.heal();
+    const target=eye.enraged?eye:adds[0]||eye;
+    const x=target.x-g.p.x,z=target.z-g.p.z,q=eye.charge;
+    const danger=q&&q.left<.15&&!['overload','reinforce'].includes(q.skill)&&
+      (!q.marks||q.marks.some(p=>range(p)<q.radius+.3&&range(p)>=(q.inner||0)));
+    const dash=!g.p.dash&&(danger||adds.some(a=>a.charge?.left<.15&&a.charge.skill!=='mine'));
     const move=dash||Math.hypot(x,z)>1.38;
-    frames(g,1,{attack:true,dash,x:move?x:0,z:move?z:0,look:{x,z},aim:{x:eye.x,z:eye.z}});
+    // Step around the archive cabinet on the way back from a ranged guard.
+    const across=target===eye&&g.p.z<4.7?-2:move?x:0;
+    frames(g,1,{attack:range(target)<1.8,dash,x:across,z:move?z:0,look:{x,z},aim:{x:target.x,z:target.z}});
     assert(g.run,'timed dodges must still allow a clear with the starter loadout');
   }
   assert.equal(eye.hp,0);
-  assert.deepEqual(seen,new Set(['nova','barrage','hail','overload']));
-  assert.equal(r.drops.length,1);
-  const wreck=r.drops[0];
+  for(const skill of ['nova','barrage','hail','overload','reinforce'])assert(seen.has(skill),skill);
+  const wrecks=r.drops.filter(d=>d.corpse?.kind==='frostEye');
+  assert.equal(wrecks.length,1);
+  const wreck=wrecks[0];
   assert.equal(wreck.corpse.kind,'frostEye');
   assert.equal(wreck.loot.med,1);
   assert(wreck.loot.magicCrystal && wreck.loot.castingCore && wreck.loot.core);
@@ -486,7 +499,7 @@ for(const route of [0,1]){
   assert.equal(r.drops[0],drop);
   use(g,'hatch');
   assert(g.w===lab && box.used && lock.open && west.used && east.used);
-  assert(!ctx.Combat.frostEye(r.c) && r.drops[0]===wreck,'returning does not respawn the guardian');
+  assert(!ctx.Combat.frostEye(r.c) && r.drops.includes(wreck),'returning does not respawn the guardian');
   use(g,'lift');
   use(g,'exit');frames(g,151);
   assert.equal(g.own.bag.weatherLog,1);
@@ -858,8 +871,8 @@ for(const route of [0,1]){
   v.interact();flush();both(7);
   assert(!h.run.loot.med);
   assert.equal(h.coop.loot.med,wreckMeds+supply.loot.med);
-  const tradeKey=Object.keys(supply.loot).find(k=>a.ctx.World.tradeLoot.includes(k));
-  assert(tradeKey);
+  const material=Object.keys(supply.loot).find(k=>a.ctx.Inventory.spec[k].tags.includes('医疗材料'));
+  assert(material);
   const npc=object(h,'npc');
   at(h,npc.x,npc.z,h.peer);
   v.interact();flush();assert(v.talk&&!npc.used);
@@ -950,7 +963,7 @@ for(const route of [0,1]){
     assert.equal(s.friends.length,1);
     assert.deepEqual({...s.log[0].loot},finds[Number(side===b)]);
     assert.equal(s.bag.blueprint||0,Number(side===a));
-    if(side===b)assert(s.bag[tradeKey]>=supply.loot[tradeKey]);
+    if(side===b)assert(s.bag[material]>=supply.loot[material]);
     assert(!s.blueprints.includes('blueprint'));
     for(const k of ['rapier','shell','rifle']){
       assert.equal(s.bag[k+'Plan']||0,Number(side===b));assert(!s.blueprints.includes(k+'Plan'));

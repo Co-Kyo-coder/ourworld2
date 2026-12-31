@@ -51,7 +51,7 @@ assert.deepEqual(Skins.carryPoint(base,carrying),Skins.carryPoint(custom,carryin
 require('../src/raster.js');
 require('../src/attacks.js');
 require('../src/world.js');
-for(const metal of ['iron','steel']){
+for(const metal of ['iron','steel','reef','gilt']){
   const head=metal+'Helmet',body=metal+'Armor',gear={head,body};
   for(const pose of [{},{dy:-1},{roll:.55,dx:1},{gesture:'歪头',gestureTime:.5}]){
     const both=frame(base,{gear,...pose});
@@ -130,7 +130,7 @@ assert.deepEqual(swing('sweep',.38,{...contact,age:.18}),miss,'impact expires');
 require('../src/damage.js');
 require('../src/combat.js');
 // Verify the actual nocked arrow, weapon flash and tremor in the preview raster.
-for(const weapon of ['bow','fanbow','longbow','crossbow','wildCrossbow']){
+for(const weapon of ['bow','fanbow','longbow','windBow','crossbow','wildCrossbow']){
   const full=World.attacks[weapon].charge.seconds;
   const pose=(t,options={})=>frame(base,{weapon,dx:1,dy:.25,scale:2,...Combat.preview(t,weapon),...options});
   assert(!pose(.05).equals(pose(full*.84)),weapon+' draws back');
@@ -168,11 +168,14 @@ const stopped={...contact,weapon:'saber',kind:'sweep'};
 const held=frame(base,{weapon:'saber',attack:.6,impact:stopped,stroke:{kind:'sweep',wind:1,cut:.28,recover:0}});
 const linked=frame(base,{weapon:'saber',attack:1,impact:stopped,stroke:{kind:'cleave',chain:true,link:0,wind:0,cut:0,recover:0,fromCut:.28,fromRecover:0}});
 assert(held.equals(linked),'even a late contact hold transfers to the next swing');
-for(const [weapon,settle] of [['gun',.44],['shotgun',.27],['rifle',.27],['carbine',.62]]){
+for(const weapon of World.weapons.filter(k=>World.weaponTags[k]?.[1]==='热兵器')){
+  const profile=World.attacks[weapon],settle=profile.settle*1.1;
+  assert.equal(profile.mode,World.weaponTags[weapon][2]==='双手'?'rifle':'pistol',weapon+' grip');
   const rest=sideView({weapon}),kick=sideView({weapon,attack:.95,kick:World.armory[weapon].kick});
   const rebound=sideView({weapon,attack:1-settle,kick:0});
   assert(kick.head.x<rest.head.x-3,weapon+' shoulders recoil');
   assert(kick.rightHand.x<rest.rightHand.x-2,weapon+' grip recoils');
+  if(profile.mode==='rifle')assert(kick.leftHand.y>kick.rightHand.y+2,weapon+' support hand follows muzzle rise');
   assert(rebound.head.x>rest.head.x,weapon+' springs back before settling');
 }
 console.log('Wearable gear, imported skin fit, '+World.weapons.length+' weapons, melee and recoil poses passed.');

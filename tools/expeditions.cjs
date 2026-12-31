@@ -94,19 +94,19 @@ const entranceSigns={
   },
   goldrealm:{
     摆渡人小屋:'去西港搭采砂船，去北岸搭驳船。\n东港御船须等两处钟响。',
-    拾金药房:'收铜钱，不收砂金。',
-    淘金客栈:'楼下投宿，楼上称金。\n入店先称行李，再称人。',
+    拾金药房:'脉搏渐弱、四肢发冷者，请即刻离岛。\n本店的药只能让手脚暖和一阵。',
+    淘金客栈:'凭招工帖在楼下领铺盖。\n每日收工，上二楼称金分账。',
     采砂泵房:'清泵先断水。泵底余金一并交秤。',
     砂金称量所:'砂金晾干再称。每袋各开一张磅单。',
     远航商会:'一楼　船货结算\n二楼　遗物寄存处',
     御船卫所:'日钟、月钟都响过，方可解缆。\n御船泊在东堤。',
-    帆匠的小院:'只补布帆。镀金的帆请送熔炼坊。',
-    熔炼坊:'日钟在坊外东南角。\n敲钟人当值时须戴厚手套。',
-    祈祷所:'月钟在西南角。\n日钟在王城另一头的熔炼坊。',
-    近卫医馆:'近卫在此换药。卸甲后入内。',
-    圣油作坊:'圣油按盏领。旧盏交回才换新的。',
-    石像匠之家:'刻像须本人到场。来前请想好姿势。',
-    授勋所:'领勋者请除去旧章。\n取不下的，先去西边熔炼坊。'
+    帆匠的小院:'暂歇补帆。余布已送往北岸送葬堤。',
+    熔炼坊:'贤者之石炼制期间，祭品须先登记入册。\n日钟在坊外东南角。',
+    祈祷所:'停祭令贴在堂内。\n月钟在西南角，日钟在城西熔炼坊。',
+    近卫医馆:'近卫入内先卸甲验脉。\n无脉仍能走动者，切勿松绑。',
+    圣油作坊:'请各户自备油盏，到此领取守灵用的圣油。',
+    石像匠之家:'暂停刻像，先赶制墓碑。\n请把逝者姓名写清楚。',
+    授勋所:'奉黄金卿之命，阵亡骑士照旧领勋。\n须本人到场。'
   }
 };
 
@@ -1317,12 +1317,31 @@ function port(){
   Object.assign(map.objects.find(o=>o.name==='水手行囊'),{z:207,lit:true});
   return {...map,footpaths,spans,vehicles,events,returnAt:[67,98],basement:quarantine()}
 }
+// A single empty hall, without the settlement, patrol and loot passes in finish().
+function trial(){
+  const info={id:'trial',name:'试炼大厅',trial:true,theme:'forest',stage:1,layout:1,
+    w:51,h:49,spawn:[25,38],exit:[28,38],exitName:'南侧栈桥',
+    subtitle:'离线试玩 · 自选怪物和首领，练习走位与出招。',
+    hint:'从南门进厅，左手边是怪物召唤器。靠近后可反复召唤、清场或返回家园。'};
+  const {rect,grid,objects,put}=plan(info,1);
+  rect(9,8,41,35,':');
+  rect(22,36,29,38,'=');
+  rect(10,9,40,33,'#');
+  rect(11,10,39,32,'i');
+  rect(24,33,26,33,':');
+  put('radio',23,31,{name:'怪物召唤器',summoner:true,lit:true,loot:{},text:'选择要召唤的怪物。'});
+  put('exit',9,21,{name:'西侧码头'});
+  put('exit',41,21,{name:'东侧码头'});
+  const hall={x:25,z:21,w:15,d:12,name:info.name,style:'seats',gates:[0,0,3,0]};
+  return {...info,grid:grid.map(row=>row.join('')),houses:[hall],objects,enemies:[]}
+}
 const terraces=require('./terraces.cjs');
 const routes=[snow(),port(),...require('./stage-two.cjs')(plan)];
 const papers=require('./field-papers.cjs');
-for(const [i,map] of routes.entries()){
-  const file=String(i+1).padStart(2,'0')+'-'+map.id;
-  if(!map.inclines)terraces(map);
+fs.mkdirSync(path.join(__dirname,'..','maps','offline'),{recursive:true});
+for(const [i,map] of [...routes,trial()].entries()){
+  const file=map.trial?'offline/trial':String(i+1).padStart(2,'0')+'-'+map.id;
+  if(!map.trial&&!map.inclines)terraces(map);
   if(map.basement){map.basement.stage=map.stage;terraces(map.basement)}
   // Paper locations never participate in seeded object rolls or saved indices.
   for(const floor of [map,map.basement])if(papers[floor?.id])floor.papers=papers[floor.id];

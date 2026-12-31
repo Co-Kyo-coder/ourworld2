@@ -100,7 +100,7 @@ function knives(){
   const first=item(v.pack(),'knife');
   const held=v.bagOp({...first,action:'move',x:4,y:5,n:3});
   assert(v.bagOp({action:'equip',k:'knife',id:held}));
-  v.own.raidBelt[0]='knife';v.own.raidCopies={knife:first.id};
+  v.own.raidBelt[2]='knife';v.own.raidCopies={knife:first.id};
   return {b,held,shortcut:first.id}
 }
 

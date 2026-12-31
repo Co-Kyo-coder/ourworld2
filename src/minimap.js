@@ -269,7 +269,7 @@ window.Mini = (()=>{
       if(color)box(x+start,y+j,r+1-start,1,color)
     }
   }
-  const buildings=new Set(['warehouse','cabin','largeCabin','workshop','tower','greenhouse','factory','gym',...World.buildGroups.生产,'market','armsMarket','supplyMarket','foodMarket','boat']);
+  const buildings=new Set(['cabin','largeCabin','workshop',...World.buildGroups.生产,...World.buildGroups.设施,'boat']);
   function draw(canvas,g,large=false,zoomIn=false){
     const {w,p:actor,run}=g,W=canvas.width,H=canvas.height;
     const opened=w.openHouse?.(actor.x,actor.z,run?.c.enemies);
@@ -334,7 +334,7 @@ window.Mini = (()=>{
         if(tree)sprite(ctx,id==='apple'?'fruit':w.theme==='snow'?'snow':'pine',x,y,large&&k>8?2:1);
         else{
           box(x-2,y-1,4,3,id==='bush'?'#24684c':'#5e7385');
-          box(x-1,y-2,3,2,id==='bush'?'#4f9864':id==='ore'?colors.q:'#a9bfd0')
+          box(x-1,y-2,3,2,id==='bush'?'#4f9864':o.gold?'#ffd452':id==='ore'?colors.q:'#a9bfd0')
         }
         if(!o.room&&!o.site)continue
       }
@@ -405,7 +405,7 @@ window.Mini = (()=>{
       else if(id==='door'){label(x,y,o.name,1);if(used)id='open'}
       else if(id==='console'){id=used?'empty':'radio';label(x,y,used?'已启动':'仪器',1)}
       else if(id==='stairs'){label(x,y,o.name,1);id='hatch'}
-      else if(id==='hatch'){label(x,y,w.map.id==='tideport'?'隔离中心':'检修井',0)}
+      else if(id==='hatch'){label(x,y,o.millGate?'西岭传动间':o.deerGate?'林间木门':w.map.id==='tideport'?'隔离中心':'检修井',0)}
       else if(id==='exit'||id==='lift'){
         if(id==='lift')id='hatch';
         const locked=o.needs&&(!w.missing||w.missing(o).length);
@@ -429,19 +429,6 @@ window.Mini = (()=>{
       }
       sprite(ctx,id,x,y,zoom);
     }
-    // The whistle reports only a direction and position, even behind closed doors.
-    if(run&&!overview&&World.hasAccessory(run.pack,'rescueWhistle')){
-      for(const o of visible)if(o.rareCache&&!o.used&&!o.searched&&Math.hypot(o.x-p.x,o.z-p.z)<=15){
-        const [x,y]=pos(o);
-        for(let dy=-5;dy<=5;dy++){
-          const n=5-Math.abs(dy);
-          box(x-n,y+dy,2*n+1,1,ink);
-          if(n)box(x-n+1,y+dy,2*n-1,1,'#53eaff')
-        }
-        box(x-1,y-1,3,3,white);
-        label(x,y,'稀有物资',1)
-      }
-    }
     // Keep navigation and the party visible, but don't reveal distant
     // hostiles through the blue rain on either the inset or the atlas.
     const tide=run&&sight?.outdoors&&!w.sheltered?.(p.x,p.z)?World.weather(g.s,w.map).tide:0;
@@ -449,7 +436,9 @@ window.Mini = (()=>{
     for(const e of run?.c.enemies||[])if(e.hp>0&&Math.abs(e.x-p.x)<36&&Math.abs(e.z-p.z)<36&&
         (!tide||Math.hypot(e.x-p.x,e.z-p.z)<=detection)&&seen(e)){
       const [x,y]=pos(e);
-      if(e.kind==='goldLord'){
+      if(e.kind==='quixote'){sprite(ctx,'frostEye',x,y,zoom);label(x,y,'堂吉诃德',1)}
+      else if(e.kind==='seven'){sprite(ctx,'frostEye',x,y,zoom);label(x,y,'七号',1)}
+      else if(e.kind==='goldLord'){
         sprite(ctx,'goldLord',x,y,zoom);label(x,y,'黄金卿',1);
         reserve.push([x-5*zoom,y-5*zoom,10*zoom,10*zoom])
       }else if(e.kind==='frostEye'||e.kind==='warden'){

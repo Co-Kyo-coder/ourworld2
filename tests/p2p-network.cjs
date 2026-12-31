@@ -215,7 +215,8 @@ test('P2P transfers expedition, pack, movement and settlement data directly acro
   a.tick(.06,{});
   await until(()=>item('wood').x===stone.x&&item('stone').x===wood.x,'confirmed item swap');
   b.events.pagehide();
-  await until(()=>a.g.reconnect&&a.net.state.room.away,'host paused');
+  await until(()=>a.g.awayGuest&&a.net.state.room.away,'guest away');
+  assert(!a.g.reconnect);
   b.events.pageshow();
   const resumed=await handshake();
   await open(resumed);
@@ -241,6 +242,33 @@ test('P2P transfers expedition, pack, movement and settlement data directly acro
     assert(direct.some(m=>m.type===type),type);
   assert(posted.every(p=>['rtc','voyage','linkFailed'].includes(p.type)));
   for(const p of posted.filter(p=>p.type==='voyage'))assert(!p.pack&&!p.loot&&!p.seed)
+});
+
+for(const mode of ['p2p','relay'])test(mode+' host can extract alone and deliver the result when the guest returns',async t=>{
+  const {a,b,join,open,handshake,both}=await pair(t);
+  await join(mode);
+  if(mode==='p2p')await open(await handshake());
+  else await until(()=>a.g.coop&&b.g.guest,'relay visit');
+  const h=a.g,v=b.g;
+  h.start(a.ctx.Maps[0]);
+  await until(()=>v.run&&both(room=>room?.expedition==='snowpost'),'expedition');
+  b.events.pagehide();
+  await until(()=>h.awayGuest&&a.net.state.room.away,'guest disconnected');
+  assert(!h.reconnect&&!h.peer);
+  h.run.c.enemies=[];
+  const {x,z}=h.w.exit;
+  Object.assign(h.p,{x,z,y:h.w.heightAt(x,z)});
+  h.interact(h.w.exit);
+  assert(h.run.exiting);
+  for(let i=0;i<155&&h.run;i++)h.tick(1/60,{});
+  assert(!h.run&&v.run);
+  assert.equal(h.own.returned,1);
+  b.events.pageshow();
+  if(mode==='p2p')await open(await handshake());
+  await until(()=>!v.run&&h.coop&&both(room=>!room.expedition),'guest settlement');
+  assert.equal(v.own.returned,1);
+  assert.equal(v.own.log.length,1);
+  assert.equal(h.own.log.length,1)
 });
 
 test('a lost end receipt cannot settle the next expedition when direct play reconnects',async t=>{

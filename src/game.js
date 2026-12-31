@@ -80,14 +80,13 @@ window.Game=(()=>{
    hatch:['lift','进入研究院'],lift:['lift','返回地面'],door:['lock','开门'],exit:['exit','撤离'],
    npc:['people','交谈'],radio:['monitor','收听电台'],friend:['heart','救援'],revive:['med','扶起队友'],
    tower:['map','航线科技树'],
-   greenhouse:['seed','查看温室'],
    lamp:['carry','查看路灯'],fence:['carry','查看木栅栏'],pine:['axe','伐木'],apple:['axe','采集苹果树'],
    bush:['herb','采集灌木'],rock:['pick','采石'],ore:['pick','采矿']
  };
  const gravity=31.5,jumpSpeed=9;
  // Keep the dash field on the wire. Integrate distance from the roll clock,
  // so short and long frames cover the same ground before collision checks.
- const rollTime=.34,rollDistance=t=>2.1*t*(1.7-t*(.5+.2*t));
+ const rollTime=.34,rollLength=2.1,rollDistance=t=>rollLength*t*(1.7-t*(.5+.2*t));
  const reconnectMs=180000;
  // Identical motion on either screen. Only stepWork can commit an action.
  function workPose(a,progress){
@@ -109,11 +108,10 @@ window.Game=(()=>{
      if(own.cropSavedAt==null||now<own.cropSavedAt||elapsed)own.cropSavedAt=now;
      if(!elapsed)return;
      const farmers=World.jobCount(own,'farm');
-     const growth=elapsed*(own.objects.some(o=>o.kind==='greenhouse')?World.greenhouseRate:1);
      for(const plot of Object.values(own.plots)){
        if(!plot.plant)continue;
        if(farmers)plot.water=true;
-       if(plot.water)plot.age=min(World.cropTime,plot.age+growth)
+       if(plot.water)plot.age=min(World.cropTime,plot.age+elapsed)
      }
    }
    resumeCrops();
@@ -146,13 +144,20 @@ window.Game=(()=>{
    const msg=(t,cue,brief)=>g.notice(t,cue,brief),snd=id=>Sound.play(id);
    // The tile beside the protected spawn may have been built on or dug out.
    const visitor=()=>actor(g.w.floor(1.2,1)===0&&!g.w.obstacle(1.2,1,.14)?1.2:0,1);
+   // Trial combat can spend ammo, wear equipment and change the selected weapon.
+   // Keep the original island for saves and exports, including portrait identities.
+   let trialHome;
+   function trialSnapshot(){
+     for(const k of ['audio','musicVolume','effectsVolume','shake','dynamicLighting','reduceFlash'])trialHome[k]=own[k];
+     return trialHome
+   }
    function save(closing=false){
      // pagehide/visibilitychange may run after the replacement save is committed.
      if(g.restoring)return false;
      const start=g.trace?.active?performance.now():null;
      try{
        if(!cropsAway.size)own.cropSavedAt=Date.now();
-       const data=resume&&g.run?{...own,expedition:snapshotRaid()}:g.homeSnapshot();
+       const data=resume&&g.run&&!trialHome?{...own,expedition:snapshotRaid()}:g.homeSnapshot();
        if(profile){if(profile.save(data,closing)===false)return false}
        else persist(data);
        g.failed=false;return true
@@ -216,6 +221,7 @@ window.Game=(()=>{
    };
    g.canTravelAll=()=>g.godMode&&g.canGodMode();
    g.routeAccess=(map,guest=false)=>{
+     if(map.trial&&(guest||!window.TIDEHAVEN_OFFLINE||!g.canGodMode()))return {lock:'仅限离线单人试玩',temporary:false};
      const required=World.routeLock(map,own,!guest&&g.peer?g.coop:null);
      const temporary=!!required&&!guest&&g.canTravelAll();
      return {lock:temporary?'':required,temporary}
@@ -240,6 +246,13 @@ window.Game=(()=>{
      const visible={...p?.gear,back:prefs?.hideBackpack?'none':p?.type||'none'};
      if(prefs?.hideHelmet)delete visible.head;
      if(prefs?.hideEquipment)delete visible.body;
+     if(World.hasAccessory(p,'frostPupil'))visible.frostPupil=true;
+     const owner=peer?g.coop:own;
+     const main=Inventory.mounted(p,'main')?.k,off=Inventory.mounted(p,'off')?.k,sling=Inventory.mounted(p,'sling')?.k;
+     if(main||off||sling){
+       const active=owner?.weaponGroup;
+       visible.mounts={main,off,sling,active,offhand:active==='waist'?owner.offhand:undefined}
+     }
      return visible
    }
    function heldWeapon(peer=false){
@@ -248,6 +261,19 @@ window.Game=(()=>{
      const k=peer&&!g.guest?state?.weapon:state?.tool;
      return !state?.held&&!state?.job&&weapons.includes(k)?k:null
    }
+   // A stowed torch stays dark. Both visibility and wear follow the same
+   // hands, including when the other player is using a tool on the island.
+   g.torchLit=(peer=false)=>{
+     const p=peer?g.peer:g.p;
+     if(!p||p.hp<=0||p.gather||p.itemUse)return false;
+     if(peer&&g.guest){
+       const main=g.run?g.peerWeapon:heldWeapon(true);
+       return main==='torch'||!!main&&g.remoteGear?.mounts?.offhand==='torch'
+     }
+     const owner=peer?g.coop:own;
+     if(owner?.weapon!=='torch'&&owner?.offhand!=='torch')return false;
+     return !!g.run||(peer?!g.remote?.repairing:heldWeapon()===owner.weapon)
+   };
    // Bag IDs survive moves. Two weapons of the same kind can have different
    // condition, so only fall back to another copy when this one is gone.
    function activePack(owner){return owner===own?pack():partnerPack()||owner?.pack}
@@ -255,6 +281,7 @@ window.Game=(()=>{
      if(!p||!profile)return;
      const carried=activePack(profile);
      p.maxHp=World.health(profile,carried);
+     World.tickWard(p,0);
      if(g.godMode&&p===g.p)return restoreVitals();
      const energy=World.maxEnergy(carried,profile),mana=World.maxMana(carried,profile);
      // Only a fresh arrival refills vitals. Gear changes must not heal the player.
@@ -266,21 +293,44 @@ window.Game=(()=>{
    function selectWeapon(owner,k,id){
      Inventory.selectWeapon(owner,activePack(owner),k,id)
    }
+   // A copy moved onto a mount now has its own fixed key. Release only
+   // that copy's former shortcut, including after a host confirmation.
+   g.bindNewMounts=(before,after)=>{
+     if(!own.raidCopies)return;
+     for(const i of after.items)if(i.mount&&own.raidCopies?.[i.k]===i.id&&
+       before.items.some(a=>a.id===i.id&&a.k===i.k&&!a.mount)){
+       const belt=[own.raidBelt,own.raidExtra].find(b=>b.includes(i.k));
+       if(belt)belt[belt.indexOf(i.k)]=null;
+       delete own.raidCopies[i.k]
+     }
+   };
    function checkWeapon(owner){
      if(!owner||owner.weapon==='unarmed')return;
      const previous=owner.weapon;
-     selectWeapon(owner,previous,owner.weaponId);
+     if(owner.weaponGroup)Inventory.selectGroup(owner,activePack(owner),owner.weaponGroup);
+     else selectWeapon(owner,previous,owner.weaponId);
      if(owner===own&&g.tool===previous)g.tool=owner.weapon
    }
-   function spentWeapon(owner,k,id){
-     if(!owner||owner.weapon!==k)return;
+   function spentWeapon(owner,k,id,mount){
+     if(!owner||owner.weaponId!==id&&owner.offhandId!==id&&owner.weapon!==k)return;
      const previous=owner.weaponId;
+     let replaced=false;
+     if(mount){
+       const p=activePack(owner),spare=p.items.find(i=>i.k===k&&!i.mount);
+       if(spare&&!Inventory.mounted(p,mount)){
+         const plan=Inventory.mountWeapon(p,spare.id,mount);
+         if(plan.pack){
+           if(owner===own)g.bindNewMounts(p,plan.pack);
+           p.items=plan.pack.items;replaced=true
+         }
+       }
+     }
      checkWeapon(owner);
-     if(previous!==id&&owner.weapon===k)return;
+     if(!mount&&previous!==id&&owner.weapon===k)return;
      if(owner.weapon==='unarmed')selectWeapon(owner,'sword');
      if(owner===own)g.tool=owner.weapon;
-     const text=(World.isKnife(k)?db[k]+'已用尽':db[k]+'已损坏')+'，'+
-       (owner.weapon===k?'换上备用'+db[k]:'切换为'+db[owner.weapon]);
+     const text=(World.throwable(k)?db[k]+'已用尽':db[k]+'已损坏')+'，'+
+       (replaced||!mount&&owner.weapon===k?'换上备用'+db[k]:'切换为'+db[owner.weapon]);
      if(owner===own)msg(text,{[k]:0},text);
      else g.send('notice',{text,brief:text,cue:{[k]:0},sound:'click'})
    }
@@ -300,7 +350,7 @@ window.Game=(()=>{
        }
        for(const d of own.drops){
          if(!left)break;
-         if(!d.delivery||!d.loot[k]||d.quality!==quality||!Inventory.samePreparation(d,instance))continue;
+         if(!d.delivery||!d.loot[k]||d.quality!==quality||d.coating!==instance?.coating||!Inventory.samePreparation(d,instance))continue;
          const n=min(left,Inventory.spec[k].max-d.loot[k]);d.loot[k]+=n;left-=n;
          if(n)delete d.grid
        }
@@ -308,7 +358,7 @@ window.Game=(()=>{
          const n=min(left,Inventory.spec[k].max);
          const floor=g.run?World.home(own):g.w;
          own.drops.push({x:0,z:1,y:floor.floor(0,1),manual:true,delivery:true,loot:{[k]:n},durability:condition,quality,
-           affixes:instance?.affixes,dish:instance?.dish,...Inventory.preparation(instance),mm:instance?.mm,g:instance?.g});
+           affixes:instance?.affixes,coating:instance?.coating,spell:instance?.spell,dish:instance?.dish,...Inventory.preparation(instance),mm:instance?.mm,g:instance?.g});
          left-=n;g.rev++
        }
      }
@@ -349,6 +399,7 @@ window.Game=(()=>{
      return false
    }
    g.homeSnapshot=(exported=false)=>{
+     if(trialHome)return trialSnapshot();
      if(exported&&!cropsAway.size)own.cropSavedAt=Date.now();
      if(!g.homeLoot.length)return own;
      const state={...own,bag:{...own.bag},drops:own.drops.slice()};
@@ -411,6 +462,7 @@ window.Game=(()=>{
      const pack=chosen.length?Inventory.copy(own.pack):own.pack;
      for(const {item,store} of chosen)if(!store)Inventory.take(pack,item.k,1,item.id);
      if(!award(items,carried,false,q,pack))return false;
+     if(carried.poisonPotion)checkWeapon(own);
      draw?.();
      for(const {item,store} of chosen){
        if(store)Inventory.take(store.grid,item.k,1,item.id);
@@ -442,25 +494,43 @@ window.Game=(()=>{
        if(who!==own)g.send('loadout');
        g.dirty();return true
      }
-     const knife=World.isKnife(k)?Inventory.equipped(carried||who.pack,k,who.weaponId):null;
-     if(knife)id=knife.id;
-     const q=knife?Inventory.rank(k,knife):undefined;
-     if(id!=null&&!(carried||own.pack).items.some(i=>i.id===id&&i.k===k))return false;
-     const eligible=i=>i.k===k&&(!knife||Inventory.sameStack(i,knife));
+     const items=(carried||who.pack).items;
+     const thrown=World.throwable(k)?Inventory.equipped(carried||who.pack,k,id??who.weaponId):null;
+     if(thrown&&id!=null&&thrown.id!==id)return false;
+     // The bow chooses a type first. Within that type, fire coated stacks first.
+     const ammo=World.isKnife(k)?thrown:Object.hasOwn(World.arrows,k)&&(items.findLast(i=>i.k===k&&i.coating)||items.findLast(i=>i.k===k));
+     if(thrown||ammo)id=(thrown||ammo).id;
+     if(id!=null&&!items.some(i=>i.id===id&&i.k===k))return false;
+     const eligible=i=>i.k===k&&(!ammo||Inventory.sameStack(i,ammo));
      const base=who.bag[k]&&(who.pack.items.find(i=>i.id===id&&eligible(i))||who.pack.items.findLast(eligible));
      if(base){
        who.bag[k]--;
        Inventory.take(who.pack,k,1,base?.id);
-       if(who!==own&&World.isKnife(k)&&base)g.send('wear',{k,id:base.id,left:base.n});
+       if(who!==own&&(thrown||ammo))g.send('wear',{k,id:base.id,left:base.n});
        if(carried)Inventory.take(carried,k,1,id)
-     }else if(raid?.loot[k]&&(!knife||raid.knifeLoot[Inventory.stackKey(knife)])){
-       if(!Inventory.take(carried,k,1,id,q))return false;
+     }else if(raid?.loot[k]&&(!ammo||raid.knifeLoot[Inventory.stackKey(ammo)])){
+       if(!Inventory.take(carried,k,1,id))return false;
        raid.loot[k]--;
-       if(knife)raid.knifeLoot[Inventory.stackKey(knife)]--
+       if(ammo)raid.knifeLoot[Inventory.stackKey(ammo)]--
      }else return false;
-     if(World.isKnife(k)&&who.weapon===k){
-       if(stock(who,k))checkWeapon(who);
-       else spentWeapon(who,k,who.weaponId)
+     if(thrown&&(who.weapon===k||who.offhand===k)){
+       if(thrown.mount&&!activePack(who).items.some(i=>i.id===id))spentWeapon(who,k,id,thrown.mount);
+       else if(stock(who,k))checkWeapon(who);
+       else spentWeapon(who,k,id)
+     }
+     g.dirty();
+     return ammo?{k,quality:ammo.quality,coating:ammo.coating,personal:!!base}:true
+   }
+   function useCoating(who,k,id){
+     const item=Inventory.equipped(activePack(who),k,id);
+     if(!item?.coating||id!=null&&item.id!==id||World.recoverable(k))return false;
+     const left=item.coating-1;
+     const apply=i=>{if(left)i.coating=left;else delete i.coating};
+     apply(item);
+     if(!item.shared){
+       const base=who.pack.items.find(i=>i.id===item.id&&i.k===k);
+       if(base)apply(base);
+       if(who!==own)g.send('wear',{k,id:item.id,coating:left})
      }
      g.dirty();return true
    }
@@ -486,35 +556,59 @@ window.Game=(()=>{
      }else{
        const base=who.pack.items.find(i=>i.id===item.id&&i.k===k);
        if(!base)return;
-       apply(who.pack,base);apply(carried,item);
+       apply(who.pack,base);
+       if(carried!==who.pack)apply(carried,item);
        if(!left)who.bag[k]--;
-       if(who!==own)g.send('wear',{k,id:item.id,left})
+       if(who!==own||g.guest&&left)g.send('wear',{k,id:item.id,left})
      }
-     if(!left)spentWeapon(who,k,item.id);
+     if(!left)spentWeapon(who,k,item.id,item.mount);
      g.dirty();return !left
    }
-   function openFloor(x,z,y){
-     const w=g.w;
+   // Keep fractions per copy across quick switches and pack rearrangements.
+   // Only whole points enter the inventory and network snapshots.
+   const torchTimers=new WeakMap();
+   function stepTorches(owner,dt){
+     if(!g.torchLit(owner!==own))return;
+     let timers=torchTimers.get(owner);
+     if(!timers)torchTimers.set(owner,timers=new Map());
+     const main=owner.weapon==='torch'&&owner.weaponId,off=owner.offhand==='torch'&&owner.offhandId;
+     function burn(id){
+       let elapsed=(timers.get(id)||0)+dt;
+       while(elapsed>=1-1e-8){
+         elapsed-=1;
+         if(wearItem(owner,'torch',id)){
+           timers.delete(id);
+           // An automatic replacement can change the visitor's entire loadout.
+           if(g.guest)g.share();
+           return
+         }
+       }
+       timers.set(id,elapsed)
+     }
+     if(main)burn(main);
+     if(off)burn(off);
+   }
+   function openFloor(x,z,y,w=g.w){
      if(!w.home)return !w.deckSolid(x,z,y);
      const o=w.obstacle(x,z,.14);
      return (!o||o.y>y+2)&&w.floor(x,z,y)===y
    }
-   function dropPoint(p,avoid,existing=groundDrops()){
+   function dropPoint(p,avoid,existing=groundDrops(),w=g.w){
      // Start in front of the player. Fan successive drops around their feet,
      // keeping each pile within reach and on the same side of walls and doors.
-     const facing=Math.atan2(p.dz,p.dx),room=g.w.roomAt?.(p.x,p.z);
+     const facing=Math.atan2(p.dz,p.dx),room=w.roomAt?.(p.x,p.z);
      const piles=existing.filter(d=>dist(d,p)<1.65);
      // Match pickup's path samples across holes. When a fixture overlaps the
      // player, still let them put items on clear ground outside its footprint.
-     const samples=g.w.home&&openFloor(p.x,p.z,p.y)?[.25,.5,.75,1]:[.5,1];
+     const samples=w.home&&openFloor(p.x,p.z,p.y,w)?[.25,.5,.75,1]:[.5,1];
      let best={x:p.x,z:p.z,y:p.y},clearance=0;
      for(const offset of [0,1,-1,2,-2,3,-3,4,-4,5,-5,6]){
        const angle=facing+offset*Math.PI/6,dx=cos(angle)*.94,dz=sin(angle)*.94;
        const d={x:p.x+dx,z:p.z+dz,y:p.y};
        if(avoid&&dist(avoid,d)<.72)continue;
-       if(g.w.home&&own.displays.some(o=>R(d.x)===o.x&&R(d.z)===o.z&&d.y===o.y))continue;
-       if(room!==g.w.roomAt?.(d.x,d.z)||!samples.every(t=>openFloor(p.x+dx*t,p.z+dz*t,p.y)))continue;
-       if(g.run&&!g.w.houseAt(p.x,p.z))d.y=g.w.heightAt(d.x,d.z);
+       if(w.home&&own.displays.some(o=>d.y===o.y&&World.overlaps(R(d.x),R(d.z),'block',o)))continue;
+       if(room!==w.roomAt?.(d.x,d.z)||!samples.every(t=>openFloor(p.x+dx*t,p.z+dz*t,p.y,w)))continue;
+       if(!w.home&&!w.houseAt(p.x,p.z))d.y=w.heightAt(d.x,d.z);
        const space=piles.reduce((n,o)=>min(n,dist(o,d)),1);
        if(space>.62)return d;
        if(space>clearance){clearance=space;best=d}
@@ -550,8 +644,8 @@ window.Game=(()=>{
      return o
    }
    const opened=[null,null];
-   function groundPile(actor,k,n,bag,item){
-     const pile={...dropPoint(actor),manual:true,loot:{[k]:n},personal:{},sourceId:++sourceId};
+   function groundPile(actor,k,n,bag,item,existing){
+     const pile={...dropPoint(actor,null,existing),manual:true,loot:{[k]:n},personal:{},sourceId:++sourceId};
      if(bag)Object.assign(pile,{packKey:k,name:db[k],grid:bag});
      else if(g.run)pile.grid=Inventory.insert(Inventory.empty('box'),pile.loot,k==='dish'||Inventory.isFish(k)?item:0).pack;
      else if(k==='dish')pile.dish=item.dish;
@@ -561,7 +655,7 @@ window.Game=(()=>{
    function throwAnchor(owner,id){
      const item=activePack(owner).items.find(i=>i.id===id&&i.k==='anchor');
      if(!item)return;
-     const pile={manual:true,thrown:true,sourceId:++sourceId,grid:Inventory.empty('box'),personal:{}};
+     const pile={manual:true,thrown:true,returnMount:item.mount,sourceId:++sourceId,grid:Inventory.empty('box'),personal:{}};
      const remote=owner!==own;
      if(!moveLootItem(pile,{action:'put',k:'anchor',id,n:1,quick:true},remote,item,bagError(remote)))return;
      if(remote)g.send('loadout');
@@ -573,12 +667,20 @@ window.Game=(()=>{
      groundDrops().push(cargo);
      refreshNearby();view.fx(cargo,'#ffcf78');snd('heavyHit');g.dirty()
    }
-   // Dropping from a container does not credit either player's inventory.
-   function dropFrom(actor,grid,op,personal){
-     const {id,k,n}=op,i=grid.items.find(a=>a.id===id&&a.k===k);
-     if(!i||!Number.isInteger(n)||n<1||n>i.n)return false;
+   function recoverAmmo(ammo,point){
+     const k=World.uncoated(ammo.k),loot={[k]:1};
+     // Recreate just the original material and quality. A fired dose is spent.
+     const {pack:grid}=Inventory.insert(Inventory.empty('box'),loot,ammo.quality);
+     const personal=ammo.personal?{[Inventory.stackKey(grid.items[0])]:1}:{};
+     groundDrops().push({...point,manual:true,sourceId:++sourceId,loot,grid,personal});
+     refreshNearby();g.dirty()
+   }
+   function itemPile(actor,i,n,existing){
+     const {k}=i;
      const def=Inventory.spec[k],bag=def.packType&&Inventory.bagGrid(def.packType);
-     const pile=groundPile(actor,k,n,bag,i);
+     const pile=groundPile(actor,k,n,bag,i,existing);
+     if(i.coating)(g.run?pile.grid.items[0]:pile).coating=i.coating;
+     if(i.spell)(g.run?pile.grid.items[0]:pile).spell=i.spell;
      if(Inventory.hasPreparation(i))Object.assign(g.run?pile.grid.items[0]:pile,Inventory.preparation(i));
      if(Inventory.graded(k)||Object.hasOwn(Cooking.intermediates,k)&&i.quality)(g.run?pile.grid.items[0]:pile).quality=Inventory.rank(k,i);
      if(World.isAccessory(k))(g.run?pile.grid.items[0]:pile).affixes=i.affixes;
@@ -586,7 +688,14 @@ window.Game=(()=>{
        if(g.run)pile.grid.items[0].durability=Inventory.durability(i);
        else pile.durability=Inventory.durability(i)
      }
-     if(g.run&&!bag){
+     return pile
+   }
+   // Dropping from a container does not credit either player's inventory.
+   function dropFrom(actor,grid,op,personal){
+     const {id,k,n}=op,i=grid.items.find(a=>a.id===id&&a.k===k);
+     if(!i||!Number.isInteger(n)||n<1||n>i.n)return false;
+     const pile=itemPile(actor,i,n);
+     if(g.run&&!pile.packKey){
        const carried=personalUnits(i,n,personal);
        if(carried){
          personal[Inventory.stackKey(i)]-=carried;pile.personal[Inventory.stackKey(i)]=carried;
@@ -602,21 +711,31 @@ window.Game=(()=>{
    function snapshot(o){
      return {key:o.sourceId,rev:o.revision||0,packKey:o.packKey,manual:!!o.manual,name:o.name||(o.manual?'放下的物资':'地面物资'),
        ...(o.text?{text:o.text}:{}),
+       ...(o.parcel?{parcel:true}:{}),
        ...(o.nearby?{nearby:true}:{}),grid:Inventory.copy(o.grid),goods:Inventory.totals(o.grid)}
    }
-   // Decide grades before the first search so the whistle, both players and
-   // a resumed expedition all see the same rarity. Only the host rolls.
-   function surveyCaches(w){
+   // Store the actual rolls before the first search. A save made before a
+   // container is opened must also keep its fish measurements and affixes.
+   function rollCopy(k,stage,legacyGrade){
+     if(Inventory.isFish(k))return Fish.roll(Math.random,k);
+     const q=legacyGrade??Inventory.lootQuality(k,stage);
+     return World.isAccessory(k)?Inventory.rollAccessory(k,q):q
+   }
+   function rollSource(o,stage){
+     if(o.grid||o.rolls)return o;
+     let index=0;
+     for(const [k,n] of Object.entries(o.loot)){
+       if(!Inventory.graded(k)&&!Inventory.isFish(k))continue;
+       // Stackable knives share one grade per batch, even across stacks.
+       const length=Inventory.spec[k].max>1?1:n;
+       (o.rolls??={})[k]=Array.from({length},()=>rollCopy(k,stage,o.grades?.[index++]))
+     }
+     return o
+   }
+   function rollCaches(w){
      for(const o of w.objects){
-       if(!o.loot||o.searched||o.used||!['container','firstaid','locker','vehicle'].includes(o.kind))continue;
-       let rare=false,count=0;
-       for(const [k,n] of Object.entries(o.loot)){
-         const spec=Inventory.spec[k];
-         if(Inventory.graded(k))count+=Math.ceil(n/spec.max);
-         else if(n&&Inventory.rank(k)>=2)rare=true
-       }
-       if(count)o.grades??=Array.from({length:count},()=>Inventory.rollQuality());
-       if(rare||o.grades?.some(q=>q>=2))o.rareCache=true
+       if(!o.loot||o.searched||o.used||o.kind==='npc')continue;
+       rollSource(o,w.map.stage);
      }
    }
    function prepareLoot(o){
@@ -624,12 +743,17 @@ window.Game=(()=>{
      if(!o.grid){
        // Only the host creates a fresh loot grid. Manual drops carry their original rank.
        const k=Object.keys(o.loot)[0];
-       const item=k==='dish'||Inventory.isFish(k)||Inventory.hasPreparation(o)?o:o.affixes?{k,n:1,quality:o.quality,affixes:o.affixes}:Inventory.gearSlot(k)?Inventory.rank(k,o):o.quality;
+       const item=k==='dish'||Inventory.isFish(k)||Inventory.hasPreparation(o)||o.coating||o.spell?o:o.affixes?{k,n:1,quality:o.quality,affixes:o.affixes}:Inventory.gearSlot(k)?Inventory.rank(k,o):o.quality;
+       const next={};
        let gradeIndex=0;
-       const contents=Inventory.insert(Inventory.empty('box'),o.loot,o.manual?item:
-         ()=>o.grades?.[gradeIndex++]??Inventory.rollQuality());
+       const contents=Inventory.insert(Inventory.empty('box'),o.loot,o.manual&&!o.rolls?item:key=>{
+         const index=next[key]??0;
+         next[key]=index+1;
+         return o.rolls?.[key]?.[index]??rollCopy(key,g.w.map?.stage,o.grades?.[gradeIndex++])
+       });
        if(!contents.pack)return msg('容器空间不足');
        o.grid=contents.pack;o.personal={};
+       delete o.rolls;
        if(o.durability!==undefined)o.grid.items[0].durability=o.durability
      }
      return true
@@ -638,6 +762,7 @@ window.Game=(()=>{
      if(!g.run&&(g.guest||p!==g.p)&&(!g.visitorPermissions?.pickup||g.guest&&g.s===own))return [];
      const room=g.w.roomAt?.(p.x,p.z);
      return groundDrops().filter(d=>{
+       if(d.parcel&&(g.guest||p!==g.p))return false;
        if(dist(d,p)>=1.12||!visible(d))return false;
        if(g.w.home?d.y!==p.y:room!==g.w.roomAt(d.x,d.z)||Math.abs((d.y||0)-p.y)>.65)return false;
        return [.25,.5,.75].every(t=>{
@@ -647,10 +772,10 @@ window.Game=(()=>{
        })
      }).sort((a,b)=>dist(a,p)-dist(b,p))
    }
-   const loose=d=>!d.packKey&&!d.corpse;
+   const loose=d=>!d.packKey&&!d.corpse&&!d.parcel;
    function dropTarget(d,near){
      const nearby=!d.thrown&&loose(d)&&near.filter(loose).reduce((n,a)=>n+(a.grid?.items.length??Object.keys(a.loot).length),0)>1;
-     const name=d.airdrop?'搜索信号空投':nearby?'附近物资':d.packKey?'打开'+db[d.packKey]:d.corpse?d.name:'拾取 '+World.names(d.loot);
+     const name=d.airdrop?'搜索信号空投':nearby?'附近物资':d.packKey?'打开'+db[d.packKey]:d.corpse||d.parcel?d.name:'拾取 '+World.names(d.loot);
      return {kind:'dropped',drop:d,nearby,name}
    }
    // The panel owns only display IDs. Each action resolves the original
@@ -692,7 +817,14 @@ window.Game=(()=>{
      if(!prepareLoot(d))return;
      const i=d.grid.items[0];if(!i)return;
      const {k,n,id}=i;
-     const taken=transferLoot(d,{action:d.thrown?'equip':'take',k,n,id,quick:true,rev:d.revision||0},p===g.peer,true);
+     const mine=p===g.peer?activePack(g.coop):pack();
+     const mount=d.thrown&&d.returnMount&&!Inventory.mounted(mine,d.returnMount)&&
+       (d.returnMount!=='main'||!Inventory.mounted(mine,'off'))?d.returnMount:null;
+     const taken=transferLoot(d,{action:mount?'mount':d.thrown?'equip':'take',mount,k,n,id,quick:true,rev:d.revision||0},p===g.peer,true);
+     if(!taken&&weapons.includes(k)){
+       const panel={nearby:true,manual:true,name:'附近物资',revision:0,ids:new Map()};
+       if(fillNearby(panel,p))return browse(p,panel)
+     }
      if(taken&&p===g.p)msg('已拾取 '+(i.dish?Cooking.name(i.dish):db[k])+' ×'+taken,{[i.dish?.recipe||k]:taken});
      return taken
    }
@@ -712,6 +844,17 @@ window.Game=(()=>{
      opened.fill(null);g.container=g.talk=null;
      if(g.coop)g.coop.searchKey=g.coop.talk=null
    }
+   // Keep the visitor's seat and cargo, but exclude the absent actor from
+   // collisions, combat, party checks and the host's own search session.
+   function parkGuest(until){
+     opened[1]=null;
+     if(g.coop)g.coop.searchKey=g.coop.talk=null;
+     g.peer.gather=null;delete g.peer.itemUse;
+     stopMotion(g.peer);
+     g.awayGuest={until,peer:g.peer,coop:g.coop};
+     g.peer=g.coop=g.remote=null
+   }
+   g.parkGuest=parkGuest;
    // A hit interrupts just the affected player. Invalidate the guest's
    // session on the host before accepting any in-flight loot or gift actions.
    g.interruptMenu=()=>{
@@ -750,7 +893,22 @@ window.Game=(()=>{
      box.rev++
    }
    function canHeal(p,carried){
-     return p.hp<p.maxHp||World.hasAccessory(carried,'nursePin')&&(p.pinWard||0)<35
+     return p.hp<p.maxHp||World.hasAccessory(carried,'nursePin')&&(p.pinWard||0)<World.wardCap(p,'pinWard')
+   }
+   function healWithMedicine(actor,carried,u,amount){
+     const gained=min(actor.maxHp-actor.hp,amount);
+     actor.hp+=gained;
+     if(amount>gained&&World.hasAccessory(carried,'nursePin'))World.addWard(actor,'pinWard',amount-gained);
+     if(!gained||!World.hasAccessory(carried,'rescueWhistle'))return;
+     // Medicine arrives a point at a time. Carry half-points within the dose
+     // so healing is independent of the frame rate and never includes overheal.
+     const points=gained+(u.whistleRemainder||0);
+     u.whistleRemainder=points%2;
+     const share=floor(points/2);
+     if(!share)return;
+     for(const a of [actor===g.p?g.peer:g.p,...(g.run?.allies||[])]){
+       if(a?.hp>0&&a.hp<a.maxHp&&dist(a,actor)<=5)a.hp=min(a.maxHp,a.hp+share)
+     }
    }
    // Food stays with the player when a pack is changed or a voyage ends.
    function clearFoodOnDeath(p,owner){
@@ -832,7 +990,7 @@ window.Game=(()=>{
    }
    g.salveItem=salveItem;
    function salveNeed(actor,p,left,power){
-     const ward=World.hasAccessory(p,'nursePin')?max(0,35-(actor.pinWard||0)):0;
+     const ward=World.hasAccessory(p,'nursePin')?max(0,World.wardCap(actor,'pinWard')-(actor.pinWard||0)):0;
      const missing=Math.ceil(max(0,actor.maxHp-actor.hp)+ward);
      if(!missing)return 0;
      // Round total healing since the jar was full. Repeated stops cannot
@@ -876,26 +1034,24 @@ window.Game=(()=>{
      if(!source)setLife(owner,jar,u.left);
      else if(u.left){
        jar.durability=u.left;
-       if(!g.run&&!source.kind&&!source.packKey)source.durability=u.left
+       if(!g.run&&!source.kind&&loose(source))source.durability=u.left
      }else{
        Inventory.take(source.grid,'med',1,jar.id);
        if(jar.personal&&source.personal?.med)source.personal.med--
      }
-     const total=actor.hp+gain;
-     actor.hp=min(actor.maxHp,total);
-     if(total>actor.hp&&World.hasAccessory(p,'nursePin'))World.addWard(actor,'pinWard',total-actor.hp);
+     healWithMedicine(actor,p,u,gain);
      if(finished||cost===need)stopUse(actor,true)
    }
-   function repairTarget(owner,slot){
+   function repairTarget(owner,slot,id){
      const p=activePack(owner);
      if(slot==='weapon'){
-       const item=Inventory.equipped(p,owner.weapon,owner.weaponId);
+       const item=id!=null&&id===owner.offhandId?Inventory.mounted(p,'off'):Inventory.equipped(p,owner.weapon,owner.weaponId);
        if(item&&Inventory.maxLife(item))return item
      }else return Inventory.gearItem(p,slot)
    }
-   function startRepair(actor,owner,item,slot,error){
+   function startRepair(actor,owner,item,slot,error,targetId){
      if(actor.itemUse)return error('请先停止当前动作');
-     const target=repairTarget(owner,slot);
+     const target=repairTarget(owner,slot,targetId);
      if(!target)return error(slot==='weapon'?'请先手持可维修的武器':slot==='head'?'请先戴上头盔':'请先穿上盔甲');
      const plan=Inventory.repairPlan(item,target);
      if(!plan.amount)return error(db[target.k]+'耐久已满');
@@ -939,7 +1095,7 @@ window.Game=(()=>{
      else interruptGuest()
    }
    function limitUseInput(control){
-     control.jump=control.dash=control.attack=control.tap=false;
+     control.jump=control.dash=control.attack=control.tap=control.altAttack=control.altTap=false;
      control.cancelAttack=true
    }
    g.limitUseInput=limitUseInput;
@@ -956,7 +1112,7 @@ window.Game=(()=>{
      if(u.k==='med')return stepSalve(actor,owner,p,u,add,finished);
      if(u.slot){
        const kit=p.items.find(i=>i.k===u.k&&i.id===u.id);
-       const target=repairTarget(owner,u.slot);
+       const target=repairTarget(owner,u.slot,u.targetId);
        if(!kit||target?.k!==u.target||target.id!==u.targetId||Inventory.rank(target.k,target)!==u.targetGrade)return stopUse(actor);
        const left=Inventory.durability(kit),life=Inventory.durability(target);
        const missing=Inventory.maxLife(target)-life;
@@ -972,11 +1128,7 @@ window.Game=(()=>{
      if(add>0){
        if(u.k==='manaPotion')actor.mana=min(World.maxMana(p,owner),actor.mana+add);
        else if(u.k==='vigor')actor.energy=min(World.maxEnergy(p,owner),actor.energy+add);
-       else{
-         const total=actor.hp+add;
-         actor.hp=min(actor.maxHp,total);
-         if(World.hasAccessory(p,'nursePin'))World.addWard(actor,'pinWard',total-actor.hp)
-       }
+       else healWithMedicine(actor,p,u,add);
        u.done+=add
      }
      if(!finished)return;
@@ -998,15 +1150,16 @@ window.Game=(()=>{
      selectWeapon(owner,k,id);
      if(owner===own)g.tool=owner.weapon
    }
-   const takeActions=['take','wear','equip','consume','wearStore'];
+   const takeActions=['take','wear','equip','mount','consume','wearStore'];
    const directActions=['leave','consume','wearStore'];
    const bagError=remote=>text=>{
      if(remote)g.send('notice',{text,brief:text,cue:{bag:null},sound:'click'});
      else msg(text,{bag:null},text)
    };
    function transferOp(op,item){
-     if(op.action==='equip'){
+     if(op.action==='equip'||op.action==='mount'){
        if(!weapons.includes(item.k))return;
+       if(op.action==='mount'&&!['main','off','sling'].includes(op.mount))return;
        return {...op,id:item.id,quick:true,n:item.n}
      }
      return {...op,id:item.id}
@@ -1032,15 +1185,20 @@ window.Game=(()=>{
      if(personal?.[k])personal[k]--;
      return 1
    }
-   function storeMove(op){
+   function storeGroup(op,fail){
      const anchor=opened[0],box=g.container;
-     const fail=t=>{msg(t,{warehouse:null},t)};
      if(!anchor||g.run||g.guest||!box?.warehouse||g.p.hp<=0||
         op.key!==box.key||op.rev!==box.rev||dist(anchor,g.p)>3.4||!sight().visible(anchor))return fail('仓库已不可用');
      const group=World.connected(own,anchor);
      if(!group.length||group.length!==box.shelves.length||group.some((o,j)=>o.x!==box.shelves[j].x||o.z!==box.shelves[j].z)){
        g.container=null;return fail('仓库连接已改变，请重新打开')
      }
+     return group
+   }
+   function storeMove(op){
+     const fail=t=>{msg(t,{warehouse:null},t)};
+     const group=storeGroup(op,fail);
+     if(!group)return;
      if(op.action==='bulk')return bulkTransfer(op,false,group);
      if(op.action==='organize'){
        const use=g.p.itemUse,source=salveSources.get(use);
@@ -1075,7 +1233,8 @@ window.Game=(()=>{
        return n
      }
      let plan,target=to;
-     if(from===to)plan=Inventory.move(src,op);
+     if(action==='mount')plan=Inventory.mountFrom(own.pack,src,id,op.mount);
+     else if(from===to)plan=Inventory.move(src,op);
      else{
        // Quick deposits continue into the next connected unit when full.
        const count=op.quick&&from<0?group.length:1;
@@ -1086,10 +1245,17 @@ window.Game=(()=>{
        }
      }
      if(!plan.pack)return fail(plan.error);
+     if(action==='mount')g.bindNewMounts(own.pack,plan.pack);
      if(from!==target)commit(from,plan.rest);
      commit(target,plan.pack);
-     if(from<0||target<0)own.bag[k]=(own.bag[k]||0)+(target<0?plan.n:-plan.n);
-     if(op.action==='equip')wield(own,k,plan.id);
+     if(from<0||target<0){
+       const sign=target<0?1:-1;
+       own.bag[k]=(own.bag[k]||0)+sign*plan.n;
+       for(const {item:other} of plan.swaps||[]){
+         own.bag[other.k]=(own.bag[other.k]||0)-sign*other.n
+       }
+     }
+     if(action==='equip'||action==='mount')wield(own,k,plan.id);
      else checkWeapon(own);
      if(op.action==='wear')clampVitals(g.p,own);
      refreshStores(group);
@@ -1102,6 +1268,7 @@ window.Game=(()=>{
      const error=bagError(true);
      if(action==='drop'){
        if(!g.visitorPermissions?.drop)return error('岛主未允许丢下物品');
+       if(op.rows!==undefined)return applyBatch('leave',op.rows,op.token,true);
        const next=Inventory.copy(g.coop.pack);
        if(!dropFrom(g.peer,next,op))return error('物品或数量已变化');
        g.coop.pack=next;g.coop.bag=Inventory.totals(next);checkWeapon(g.coop);
@@ -1125,12 +1292,15 @@ window.Game=(()=>{
      const panel=opened[+remote];
      if(!g.run){
        const box=remote?panel:g.container;
-       if(!box?.packKey&&!box?.nearby)return;
+       if(box?.parcel){
+         if(remote||g.guest||!panel?.parcel||!reachableDrops(g.p).includes(panel))return;
+         if(!takeActions.includes(op.action??'take')&&!(op.action==='bulk'&&op.put===false))return;
+       }else if(!box?.packKey&&!box?.nearby)return;
        if(g.guest)return g.requestVisitItem?.('take',op);
        if(remote){
          if(!g.visitorPermissions?.pickup||op.key!==g.coop.searchKey||op.key!==box.sourceId)return;
          if(box.packKey&&!reachableDrops(g.peer).includes(box))return bagError(true)('请靠近地上的背包');
-         if(!['take','bulk','pickupPack'].includes(op.action??'take')||op.action==='bulk'&&op.put!==false)return;
+         if(!['take','mount','bulk','pickupPack'].includes(op.action??'take')||op.action==='bulk'&&op.put!==false)return;
          if(op.action==='pickupPack'&&box.grid.items.length)return bagError(true)('请先取出包内物品');
        }
      }
@@ -1148,8 +1318,9 @@ window.Game=(()=>{
    }
    // Stackable finds use counts. Gear carries a find ID across slot changes.
    const personalUnits=(i,n,personal)=>uniqueItem(i.k)?Number(!!i.personal):min(n,personal[Inventory.stackKey(i)]||0);
+   // The historical knifeLoot key now accounts for arrows as well, by coating and grade.
    const foundUnits=(i,n,cargo)=>uniqueItem(i.k)?Number(!!i.shared):
-     min(n,(World.isKnife(i.k)?cargo.knifeLoot[Inventory.stackKey(i)]:cargo.loot[i.k])||0);
+     min(n,(World.recoverable(i.k)?cargo.knifeLoot[Inventory.stackKey(i)]:cargo.loot[i.k])||0);
    // Inventory.transfer already checked the recipient's layout and weight.
    // Commit its grid and ledger together, leaving the other player untouched.
    function cargoPlan(remote){
@@ -1159,7 +1330,7 @@ window.Game=(()=>{
      function receive(src,n,dest){
        const {k}=src;
        loot[k]=(loot[k]||0)+n;
-       if(World.isKnife(k)){
+       if(World.recoverable(k)){
          const key=Inventory.stackKey(src);
          knifeLoot[key]=(knifeLoot[key]||0)+n
        }
@@ -1167,7 +1338,7 @@ window.Game=(()=>{
      }
      function release(i,n){
        if(!(loot[i.k]>=n)||foundUnits(i,n,{loot,knifeLoot})<n)return false;
-       if(World.isKnife(i.k))knifeLoot[Inventory.stackKey(i)]-=n;
+       if(World.recoverable(i.k))knifeLoot[Inventory.stackKey(i)]-=n;
        loot[i.k]-=n;
        if(!loot[i.k])delete loot[i.k];
        return true
@@ -1176,11 +1347,18 @@ window.Game=(()=>{
        if(updateBase){
          const base=raid?Inventory.copy(next):next;
          for(const [k,n] of Object.entries(loot)){
-           if(World.isKnife(k)){
-             for(const [key,count] of Object.entries(knifeLoot)){
-               const [kind,q]=key.split(':');
-               if(kind===k&&!Inventory.take(base,k,count,undefined,+q))return false
+           if(World.recoverable(k)){
+             const remaining={...knifeLoot};
+             let left=n;
+             for(const i of base.items.slice().reverse()){
+               if(!left)break;
+               if(i.k!==k)continue;
+               const key=Inventory.stackKey(i),count=min(i.n,remaining[key]||0);
+               if(!count)continue;
+               Inventory.take(base,k,count,i.id);
+               remaining[key]-=count;left-=count
              }
+             if(left)return false
            }else if(!removeFinds(base,k,n))return false
          }
          if(Inventory.load(base)>Inventory.capacity(base))return false;
@@ -1298,8 +1476,10 @@ window.Game=(()=>{
    function moveLootItem(o,op,remote,src,error,batch=false){
      const {k,action}=op,put=action==='put',sort=action==='sort';
      const mine=remote?activePack(g.coop):pack(),from=put?mine:o.grid;
-     const plan=sort?Inventory.move(from,op):Inventory.transfer(from,put?o.grid:mine,op);
+     const plan=action==='mount'?Inventory.mountFrom(mine,from,src.id,op.mount):
+       sort?Inventory.move(from,op):Inventory.transfer(from,put?o.grid:mine,op);
      if(!plan.pack)return error(plan.error);
+     if(!sort&&plan.swapped&&(o.nearby||o.parcel||opened[+remote]?.nearby||remote&&!g.run))return error('此处只能拾取物品');
      if(sort)o.grid=plan.pack;
      else if(!g.run){
        const owner=remote?g.coop:own;
@@ -1308,25 +1488,47 @@ window.Game=(()=>{
        owner.bag=Inventory.totals(owner.pack);
        checkWeapon(owner)
      }else{
-       const cargo=cargoPlan(remote);
-       const personal=put?plan.n-foundUnits(src,plan.n,cargo):personalUnits(src,plan.n,o.personal);
-       const found=plan.n-personal;
+       const cargo=cargoPlan(remote),before=remote?g.coop:g.run,counts={...o.personal};
+       // Split stacks in the return footprint draw from the same pre-swap
+       // ownership counts. Consume each unit only once across those stacks.
+       const remaining={};
+       let updateBase=false;
+       function record(item,n,deposit,dest){
+         const key=Inventory.stackKey(item);
+         let units=deposit?foundUnits(item,n,before):personalUnits(item,n,o.personal);
+         if(deposit!==put&&plan.swaps.length>1&&!uniqueItem(item.k)){
+           const bucket=deposit&&!World.recoverable(item.k)?item.k:key;
+           remaining[bucket]??=deposit?foundUnits(item,Infinity,before):personalUnits(item,Infinity,o.personal);
+           units=Math.min(n,remaining[bucket]);
+           remaining[bucket]-=units
+         }
+         const personal=deposit?n-units:units;
+         const found=n-personal;
+         if(deposit){
+           if(found&&!cargo.release(item,found))return false;
+           if(dest&&personal)dest.personal=true
+         }else if(found)cargo.receive(item,found,dest);
+         if(personal){
+           counts[key]=(counts[key]||0)+(deposit?personal:-personal);
+           updateBase=true
+         }
+         return true
+       }
        const equipped=plan.slot&&Inventory.gearSlot(k);
        const dest=uniqueItem(k)&&(equipped?Inventory.gearItem(plan.pack,equipped):
          plan.slot?plan.pack.accessories[plan.slot]:plan.pack.items.find(i=>i.id===plan.id));
-       if(put){
-         if(found&&!cargo.release(src,found))return error('物资已变化');
-         if(dest&&personal)dest.personal=true
-       }else if(found){
-         cargo.receive(src,found,dest);
-         if(equipped)(plan.pack.gearShared??={})[equipped]=dest.shared
+       if(!record(src,plan.n,put,dest))return error('物资已变化');
+       if(equipped&&dest.shared)(plan.pack.gearShared??={})[equipped]=dest.shared;
+       for(const {original,item} of plan.swaps||[]){
+         if(!record(original,item.n,!put,uniqueItem(item.k)&&item))return error('物资已变化')
        }
-       if(!cargo.commit(put?plan.rest:plan.pack,personal))return error('物资已变化');
-       if(personal){const key=Inventory.stackKey(src);o.personal[key]=(o.personal[key]||0)+(put?personal:-personal)}
+       if(!cargo.commit(put?plan.rest:plan.pack,updateBase))return error('物资已变化');
+       if(updateBase)o.personal=counts;
        o.grid=put?plan.pack:plan.rest;
-       if(personal&&!remote&&!batch)save()
+       if(updateBase&&!remote&&!batch)save()
      }
-     if(action==='equip')wield(remote?g.coop:own,k,plan.id);
+     if(action==='mount'&&!remote)g.bindNewMounts(mine,plan.pack);
+     if(action==='equip'||action==='mount')wield(remote?g.coop:own,k,plan.id);
      if(action==='wear')clampVitals(remote?g.peer:g.p,remote?g.coop:own);
      return plan.n
    }
@@ -1340,6 +1542,7 @@ window.Game=(()=>{
        const piles=groundDrops(),index=piles.indexOf(o);
        if(o.used&&index>=0){
          piles.splice(index,1);
+         if(o.parcel&&opened[0]===o)opened[0]=g.container=null;
          if(o.corpse)r.c.fx.push({type:'dismantle',target:o.target,key:box.key,x:o.x,z:o.z,corpse:o.corpse,age:0,life:.82})
        }
        if(!o.used&&index<0){
@@ -1360,6 +1563,22 @@ window.Game=(()=>{
      if(g.coop?.searchKey===box.key||g.run&&direct&&remote)g.send('contents',{box},remote&&!sort);
      snd(sort?'click':'loot');if(!o.corpse||!o.used)view.fx(o);g.dirty();
      return n
+   }
+   // Fill partial stacks across all destination shelves before using a free cell.
+   function depositAcross(items,units,stack,move){
+     for(const item of items){
+       let n=item.n;
+       if(units.length>1&&!stack){
+         for(const o of units){
+           n-=move(o,{...item,n},true);
+           if(!n)break
+         }
+       }
+       for(const o of units){
+         if(!n)break;
+         n-=move(o,{...item,n},stack)
+       }
+     }
    }
    // One request, one revision and one result for both players. The client
    // supplies revealed IDs, never item quantities or destination layouts.
@@ -1392,20 +1611,7 @@ window.Game=(()=>{
        return moved
      }
      if(put){
-       for(const item of Inventory.depositItems(mine(),owner,stores?g.container:panel)){
-         // Fill partial stacks across *all* linked shelves before using a free cell.
-         let n=item.n;
-         if(stores&&units.length>1&&!stack){
-           for(const o of units){
-             n-=move(o,{...item,n},true);
-             if(!n)break
-           }
-         }
-         for(const o of units){
-           if(!n)break;
-           n-=move(o,{...item,n},stack)
-         }
-       }
+       depositAcross(Inventory.depositItems(mine(),owner,stores?g.container:panel),units,stack,move)
      }else{
        for(const unit of units)for(const item of unit.grid.items){
          if(revealed&&!revealed.has(item.id))continue;
@@ -1478,7 +1684,7 @@ window.Game=(()=>{
      const r=g.run,actor=remote?g.peer:g.p,owner=remote?g.coop:own;
      if(!item||item.k!==op.k||!actor||actor.hp<=0)return;
      const k=item.k,carried=activePack(owner),slot=World.fieldGoods[k]?.repairSlot;
-     if(slot)return startRepair(actor,owner,item,slot,error);
+     if(slot)return startRepair(actor,owner,item,slot,error,op.target);
      const spend=()=>useSupply(owner,k,item.id);
      if(['traumaKit','stimulant','adrenaline'].includes(k)){
        if(!consumeItem(actor,k,spend,error))return;
@@ -1507,7 +1713,7 @@ window.Game=(()=>{
          const next=Inventory.copy(carried);
          if(!stock(owner,k)||!Inventory.take(next,src.k,n,src.id)||!cargo.release(src,n)||!cargo.commit(next,false))return error('物资已变化');
          if(!spend())return;
-         (raidCargo(owner).recovered??=[]).push({k:src.k,n,quality:src.quality,durability:Inventory.durability(src),affixes:src.affixes,dish:src.dish,...Inventory.preparation(src),mm:src.mm,g:src.g});
+         (raidCargo(owner).recovered??=[]).push({k:src.k,n,quality:src.quality,coating:src.coating,spell:src.spell,durability:Inventory.durability(src),affixes:src.affixes,dish:src.dish,...Inventory.preparation(src),mm:src.mm,g:src.g});
          const text='已送回家园 · '+db[src.k]+' ×'+n,cue={[src.k]:n};
          if(remote)g.send('notice',{text,sound:'loot',cue});
          else msg(text,cue);
@@ -1526,9 +1732,10 @@ window.Game=(()=>{
      }
      if(!r.airdrop||(r.airdrop.left-=dt)>0)return;
      const {x,z}=r.airdrop;
-     const loot={med:1,ammo:18,core:1,[Math.random()<.5?'watch':'whale']:1};
-     const drop={x,z,y:(r.below?levels[0].w:g.w).heightAt(x,z),name:'信号空投',airdrop:true,loot};
-     (r.below?levels[0].drops:r.drops).push(drop);
+     const surface=r.below?levels[0].w:g.w;
+     const loot=World.containerLoot({kind:'airdrop',loot:{med:1,ammo:18,core:1}},surface.map.stage);
+     const drop={x,z,y:surface.heightAt(x,z),name:'信号空投',airdrop:true,loot};
+     if(Object.keys(loot).length)(r.below?levels[0].drops:r.drops).push(rollSource(drop,surface.map.stage));
      r.airdrop=null;
      tell('空投已落地','loot',{flare:null})
    }
@@ -1536,24 +1743,42 @@ window.Game=(()=>{
    // previews on a matching copy in the bag, never one from the pocket.
    g.rebindOrganizedPack=(before,after)=>{
      function replacement(k,id){
-       const old=before.items.find(i=>i.id===id&&i.k===k&&!i.pocket);
+       const old=before.items.find(i=>i.id===id&&i.k===k&&!i.pocket&&!i.mount);
        if(!old||after.items.some(i=>i.id===id&&i.k===k))return id;
-       return after.items.find(i=>!i.pocket&&Inventory.sameStack(i,old))?.id??id
+       return after.items.find(i=>!i.pocket&&!i.mount&&Inventory.sameStack(i,old))?.id??id
      }
      for(const [k,id] of Object.entries(own.raidCopies||{}))
-       if(World.isKnife(k))own.raidCopies[k]=replacement(k,id);
+       if(World.throwable(k))own.raidCopies[k]=replacement(k,id);
      const d=g.display;
      if(d&&!d.store)d.id=replacement(d.k,d.id)
    };
+   function coatWeapon(remote,p,item,targetId,error){
+     const result=Inventory.coat(p,item.id,targetId);
+     if(!result.pack)return error(result.error);
+     const cargo=cargoPlan(remote),target=p.items.find(i=>i.id===targetId);
+     // Reassign finds on this stack to its coated key. Preserve the combined
+     // total so neither a split stack nor a personal arrow becomes new loot.
+     if(cargo.loot[item.k]&&!cargo.release(item,1))return error('药水数量已变化');
+     if(World.recoverable(target.k)){
+       const n=foundUnits(target,target.n,cargo);
+       if(n){
+         if(!cargo.release(target,n))return error('物资已变化');
+         cargo.receive(result.pack.items.find(i=>i.id===targetId),n)
+       }
+     }
+     if(!cargo.commit(result.pack,true))return error('物资已变化，请整理背包');
+     return true
+   }
    function bagOp(op,remote=false){
      if(!op||remote&&(!g.run||!partnerPack()))return;
      if(g.guest&&!g.run&&g.visitorBusy)return msg('正在同步背包');
+     if(op.action==='leave'&&op.rows!==undefined)return applyBatch('leave',op.rows,op.token,remote);
      const p=remote?partnerPack():pack(),owner=remote?g.coop:own;
      const item=p.items.find(i=>i.id===op.id),k=item?.k;
      const error=bagError(remote);
      if(g.run&&g.guest){
        if(op.action==='organize')return g.send('pack',{op});
-       if(['move','quickMove','equip','leave','wear','spell','drink','eat','field','useDiagram'].includes(op.action))g.send('pack',{op});
+       if(['move','quickMove','equip','mount','group','leave','wear','spell','drink','eat','field','useDiagram','coat'].includes(op.action))g.send('pack',{op});
        return
      }
      let result;
@@ -1564,7 +1789,19 @@ window.Game=(()=>{
        if(!item||op.k!=null&&op.k!==k)return;
        return useDiagram(remote,k,()=>useSupply(owner,k,item.id))
      }
-     if(op.action==='organize')result=Inventory.organize(p,owner.weaponId);
+     if(op.action==='coat'){
+       if(k!=='poisonPotion'||op.k!=null&&op.k!==k||!actor||actor.hp<=0||actor.itemUse)return error('当前无法使用剧毒药水');
+       if(!coatWeapon(remote,p,item,op.target,error))return;
+       if(remote)g.send('loadout')
+     }else if(op.action==='group'){
+       if(!['waist','sling'].includes(op.group)||!actor||actor.hp<=0)return;
+       const active=op.group==='sling'?Inventory.mounted(p,'sling'):Inventory.mounted(p,'main')||Inventory.mounted(p,'off');
+       if(!active)return error(op.group==='sling'?'背挂没有武器':'腰挂没有武器');
+       wield(owner,active.k,active.id)
+     }else if(op.action==='mount'){
+       if(!item||item.k!==op.k||!actor||actor.hp<=0||!weapons.includes(k))return error('武器已变化');
+       result=Inventory.mountWeapon(p,item.id,op.mount,op.position)
+     }else if(op.action==='organize')result=Inventory.organize(p,owner.weaponId);
      else if(op.action==='move'){
        if(op.k!=null&&op.k!==k)return error('物品已变化');
        result=Inventory.move(p,op)
@@ -1584,9 +1821,16 @@ window.Game=(()=>{
      else if(op.action==='spell'){
        const tool=op.tool||owner.weapon;
        if(!World.casters.includes(tool)||!stock(owner,tool)||!World.knows(owner,tool))return error('请先携带已解锁的法器');
+       const target=op.id==null?Inventory.equipped(p,tool,owner.weaponId):item;
+       if(target?.k!==tool)return error('法器已变化');
        if(!World.canCast(owner,op.k))return error('尚未学会这个法术');
+       target.spell=op.k;
+       if(g.run&&!target.shared){
+         const base=owner.pack.items.find(i=>i.id===target.id&&i.k===tool);
+         if(base)base.spell=op.k
+       }
        owner[World.spellSlot(tool)]=op.k;
-       if(!remote)msg(db[tool]+'已装配'+db[op.k],{[op.k]:null})
+       if(!remote)msg((Inventory.usesOffhand(p,target)?'副手':target.mount==='main'?'主手':'')+db[tool]+'已装配'+db[op.k],{[op.k]:null})
      }else if(op.action==='drink'||op.action==='eat'){
        if(op.k!=null&&op.k!==k)return error('物品已变化');
        if(op.action==='eat'?Inventory.spec[k]?.group!=='food':!potions.includes(k))return;
@@ -1628,9 +1872,12 @@ window.Game=(()=>{
        else own.pack=result.pack;
        if(op.action==='organize'&&!remote)g.rebindOrganizedPack(p,result.pack);
        if(op.action==='wear')clampVitals(remote?g.peer:g.p,owner);
-       if((op.action==='move'||op.action==='quickMove')&&World.isKnife(k)&&
+       if((op.action==='move'||op.action==='quickMove')&&World.throwable(k)&&
           owner.weaponId===item.id&&result.n===item.n)owner.weaponId=result.id;
-       checkWeapon(owner)
+       if(op.action==='mount'&&op.mount){
+         if(!remote)g.bindNewMounts(p,result.pack);
+         wield(owner,k,item.id)
+       }else checkWeapon(owner)
      }
      if(!remote){
        snd('click');changed();
@@ -1646,7 +1893,7 @@ window.Game=(()=>{
      if(!has(kind)||orders.length>=World.queueSize||!spendMaterials(paid,{},0,parts))return false;
      const start=max(Date.now(),orders.at(-1)?.end||0);
      const order={k,n,withParts:true,base:World.batchTime[k],end:start+World.craftTime(own,k)*n};
-     if(k==='collector'||cost.waterJug)order.legacyCost=false;
+     if(k==='collector'||cost.waterJug||World.accessories[k]?.legacy)order.legacyCost=false;
      if(Object.keys(parts).length)order.parts=parts;
      if(cost.goldIngot)order.cursedPaid=cost.goldIngot-(paid.goldIngot||0);
      if(k==='steel'&&paid.iron)order.ironPaid=paid.iron;
@@ -1683,17 +1930,18 @@ window.Game=(()=>{
      }else{
        if(end>now)return false;
        // Claim only whole batches. The remainder stays on the workbench.
-       const batch=World.craftOutput(k);
+       const output=World.uncoated(k),batch=World.craftOutput(output);
        // Lock each batch before claiming, including orders from older saves.
        if(rolledEquipment(k))order.qualities??=Array.from({length:n},()=>Inventory.rollQuality(Math.random,0));
        let taken=0;
        while(taken<n){
-         const result=Inventory.insert(own.pack,batch,order.accessories?.[taken]??order.qualities?.[taken]);
+         const grade=order.qualities?.[taken];
+         const result=Inventory.insert(own.pack,batch,output!==k?{coating:1,quality:grade}:order.accessories?.[taken]??grade);
          if(!result.pack)break;
          own.pack=result.pack;taken++
        }
        if(!taken){msg('背包空间或负重不足');return false}
-       const goods=World.craftOutput(k,taken);
+       const goods=World.craftOutput(output,taken);
        add(own.bag,goods);
        const grades=order.qualities?.splice(0,taken)??order.accessories?.splice(0,taken).map(i=>i.quality);
        for(const [id,items] of Object.entries(order.parts||{}))items.splice(0,taken*plans[k][id]);
@@ -1701,17 +1949,250 @@ window.Game=(()=>{
        // Ore was consumed first, so plates belong to the last batches.
        if(order.ironPaid)order.ironPaid=min(order.ironPaid,(n-taken)*plans.steel.ironOre);
        order.n-=taken;if(!order.n)own.orders.splice(index,1);
-       if(weapons.includes(k)){selectWeapon(own,k,own.weapon===k?own.weaponId:undefined);g.tool=k}
-       const summary=grades?.length?[...new Set(grades)].sort().map(q=>Inventory.qualities[q].name+' ×'+grades.filter(a=>a===q).length*batch[k]).join('、'):'';
+       if(weapons.includes(output)){selectWeapon(own,output,own.weapon===output?own.weaponId:undefined);g.tool=output}
+       const summary=grades?.length?[...new Set(grades)].sort().map(q=>Inventory.qualities[q].name+' ×'+grades.filter(a=>a===q).length*batch[output]).join('、'):'';
        msg('已收取 '+World.names(goods)+(summary?' · '+summary:''),goods);snd('craft')
      }
      changed();g.share();return true
    }
    function saleItems(k,q){
-     const items=own.pack.items.filter(i=>i.k===k&&i.id!==own.weaponId&&(q==null||Inventory.rank(k,i)===q));
+     const items=own.pack.items.filter(i=>i.k===k&&!i.mount&&i.id!==own.weaponId&&(q==null||Inventory.rank(k,i)===q));
      if(k==='med')items.sort((a,b)=>Inventory.durability(a)-Inventory.durability(b));
      if(Inventory.isFish(k))items.sort((a,b)=>Fish.growth(a)-Fish.growth(b));
      return items
+   }
+   const onOwnIsland=()=>!g.run&&!g.guest&&g.s===own&&g.w.home&&g.p.hp>0;
+   g.nearNest=o=>onOwnIsland()&&!g.restoring&&o?.kind==='grassNest'&&own.objects.includes(o)&&
+     g.carry?.o!==o&&dist(o,g.p)<=3.4&&Math.abs(o.y-g.p.y)<1.6&&sight().visible(o);
+   g.renamePet=(o,id,value)=>{
+     if(!g.nearNest(o)||o.petId!==id)return false;
+     const pet=Pets.get(own,id);
+     if(Pets.status(pet)!=='home')return false;
+     let name;
+     try{name=Skins.readName(value)}
+     catch(e){msg(e.message,{grassNest:null});return false}
+     const previous=pet.name;
+     pet.name=name;
+     if(!save()){
+       if(previous===undefined)delete pet.name;
+       else pet.name=previous;
+       return false
+     }
+     g.rev++;g.dirty();return true
+   };
+   g.petAction=(o,action,id)=>{
+     if(!g.nearNest(o))return false;
+     const result=Pets.act(own,o,action,id,spendMaterials);
+     if(!result)return false;
+     g.rev++;changed();snd('build');msg(result,{grassNest:null});return true
+   };
+   g.nearCasino=o=>onOwnIsland()&&!g.restoring&&World.isCasino(o?.kind)&&own.objects.includes(o)&&
+     g.carry?.o!==o&&dist(o,g.p)<=3.4&&Math.abs((o.y||0)-g.p.y)<1.6&&sight().visible(o);
+   g.casinoItems=type=>onOwnIsland()&&['weapon','art'].includes(type)?
+     own.pack.items.filter(i=>Casino.eligible(i,own)===type):[];
+   // Keep a jackpot together. A failed insertion never mutates the original
+   // pack, and the pending prize retains the exact affixes from the draw.
+   function fitPrize(pack,items){
+     for(const item of items){
+       const added=Inventory.quickInsert(pack,item.k,1,undefined,false,Inventory.itemSource(item));
+       if(!added.pack)return;
+       pack=added.pack
+     }
+     return pack
+   }
+   function commitCasino(o,pack,coins,last,pending){
+     const before={pack:own.pack,bag:own.bag,coins:own.coins},previous=o.casinoLast,prize=o.casinoPending;
+     if(pack!==own.pack){
+       own.pack=pack;
+       own.bag=Inventory.totals(pack)
+     }
+     own.coins=coins;
+     o.casinoLast=last;
+     if(pending)o.casinoPending=pending;
+     else delete o.casinoPending;
+     if(!save()){
+       Object.assign(own,before);
+       if(previous)o.casinoLast=previous;
+       else delete o.casinoLast;
+       if(prize)o.casinoPending=prize;
+       else delete o.casinoPending;
+       return {error:'存档失败，本次操作已取消'}
+     }
+     continuePlacement();g.dirty();g.share();
+     return {ok:true}
+   }
+   g.playCasino=(o,bet,signature)=>{
+     if(!g.nearCasino(o))return {error:'请靠近自己岛上的游乐设施'};
+     if(g.p.itemUse)return {error:'请先结束当前物品的使用'};
+     if(o.casinoPending)return {error:'请先领取上局奖励'};
+     const item=bet?.type==='coins'?undefined:own.pack.items.find(i=>i.id===bet?.id);
+     const quote=Casino.preview(own,o.kind,bet,item);
+     if(quote.error)return {error:quote.error};
+     if(signature!==quote.signature)return {error:'赌注或可选奖品已变化，请重新确认'};
+     const stake=bet.type==='coins'?bet.amount:0,balance=World.cents(own.coins)-stake*100;
+     if(balance<0)return {error:'金币不足'};
+     if(!Number.isSafeInteger(balance+Math.max(...quote.rows.map(r=>r.coins||0))*100))return {error:'金币数量超出上限'};
+     const result=Casino.roll(own,o.kind,bet,item);
+     if(result.error)return result;
+     let pack=own.pack,pending;
+     if(item&&result.code!=='refund'){
+       pack=Inventory.copy(pack);
+       if(bet.type==='weapon'&&result.rewards.length){
+         // Upgrade the actual copy, preserving its slot, bindings and coating.
+         Object.assign(pack.items.find(i=>i.id===item.id),result.rewards[0])
+       }else{
+         Inventory.take(pack,item.k,1,item.id);
+         const fitted=fitPrize(pack,result.rewards);
+         if(fitted)pack=fitted;
+         else pending=result.rewards
+       }
+     }
+     const last={label:result.label,...(result.reels?{reels:result.reels}:{number:result.number})};
+     const saved=commitCasino(o,pack,(balance+result.coins*100)/100,last,pending);
+     return saved.error?saved:{...result,pending:!!pending}
+   };
+   g.collectCasino=o=>{
+     if(!g.nearCasino(o)||!o.casinoPending)return {error:'没有可领取的奖励'};
+     const pack=fitPrize(own.pack,o.casinoPending);
+     if(!pack)return {error:'背包空间或负重不足，请先腾出位置'};
+     return commitCasino(o,pack,own.coins,o.casinoLast)
+   };
+   g.canSellHere=k=>{
+     if(!onOwnIsland()||k!=null&&!World.acceptsSale('market',k))return false;
+     // The inventory polls this on refresh. Only an unassigned trader
+     // needs the allocation pass used by old saves and newly built stalls.
+     let staffed=false,waiting=false;
+     for(const f of own.friends)if(f.job==='trade'){
+       staffed=true;
+       if(!f.stall)waiting=true
+     }
+     return staffed&&(waiting?World.markets(own):own.objects).some(o=>o.kind==='market'&&World.trader(own,o))
+   };
+   // The counter and the inventory use the same per-copy appraisal. Round
+   // each jar or fish before adding it to the day's volume for that product.
+   function salePlan(lines){
+     const sales={},prices={};
+     let gain=0;
+     for(const {item,grid,n} of lines){
+       const {k}=item;
+       if(item.mount||grid===own.pack&&item.id===own.weaponId)return {error:'请先卸下或收起手持武器'};
+       if(!World.acceptsSale('market',k))return {error:db[k]+'不可出售'};
+       const bid=prices[k]??=World.quote(own,k);
+       gain+=World.cents(World.saleValue(bid.unit,item))*n;
+       sales[k]=(sales[k]??bid.sold)+n;
+       if(!Number.isSafeInteger(sales[k]))return {error:'出售数量超出上限'}
+     }
+     const balance=World.cents(own.coins)+gain;
+     if(!Number.isSafeInteger(balance))return {error:'金币超出上限'};
+     return {sales,total:gain/100,coins:balance/100}
+   }
+   function sellSelection(lines,sale,n){
+     for(const {grid,item,n} of lines){
+       Inventory.take(grid,item.k,n,item.id);
+       if(grid===own.pack)own.bag[item.k]-=n
+     }
+     own.coins=sale.coins;
+     Object.assign(own.trade.sales[0],sale.sales);
+     const text=Object.keys(sale.sales).length===1?db[lines[0].item.k]+' ×'+n:n+' 件物品';
+     msg('售出'+text+'，获得 '+sale.total+' 金币',{coin:null},'金币 +'+sale.total);snd('loot')
+   }
+   // A shelf and the player's pack can both contain item 1. Resolve every
+   // row against its live grid and validate the whole selection before taking
+   // anything. A queued visitor request can never address the host's stores.
+   function batchPlan(rows,remote){
+     const actor=remote?g.peer:g.p,owner=remote?g.coop:own,p=activePack(owner);
+     if(!actor||!p||actor.hp<=0||g.restoring)return {error:'当前不能操作物品'};
+     if(!Array.isArray(rows)||!rows.length||remote&&rows.length>p.items.length)return {error:'请选择物品'};
+     const lines=[],seen=new Set(),copies=[];
+     const box=g.container,use=actor.itemUse;
+     let stores,n=0;
+     for(const row of rows){
+       const {zone,id,k,n:amount}=row||{};
+       let grid=p,shelf;
+       if(zone!=='main'&&zone!=='pocket'){
+         if(remote||g.guest||g.run||!box?.warehouse||typeof zone!=='string'||!/^shelf-\d+$/.test(zone))
+           return {error:'仓库已不可用'};
+         let error;
+         stores??=storeGroup(box,text=>{error=text});
+         if(!stores)return {error};
+         shelf=Number(zone.slice(6));grid=stores[shelf]?.grid
+       }
+       const item=grid?.items.find(i=>i.id===id&&i.k===k);
+       if(!item||item.mount||!!item.pocket!==(zone==='pocket')||seen.has(item)||
+          !Number.isInteger(amount)||amount<1||amount>item.n)return {error:'物品或数量已变化，请重新选择'};
+       if(grid!==p&&JSON.stringify(item)!==JSON.stringify(box.shelves[shelf].grid.items.find(i=>i.id===id)))
+         return {error:'仓库物资已变化，请重新选择'};
+       if(use&&(id===use.id&&grid===(salveSources.get(use)?.grid||p)||id===use.targetId&&grid===p))
+         return {error:'请先停止使用选中的物品'};
+       seen.add(item);n+=amount;
+       lines.push({grid,item,n:amount});copies.push([zone,amount,item])
+     }
+     const visiting=!g.run&&(remote||g.guest);
+     const dropError=visiting&&!g.visitorPermissions?.drop?'岛主未允许丢下物品':
+       visiting&&g.visitorBusy?'正在同步背包':null;
+     const buyer=!remote&&g.canSellHere();
+     const sale=buyer?salePlan(lines):{error:g.run||visiting?'只能在自己岛上出售物品':'请先安排居民值守普通贸易站'};
+     // The token is just a stale-preview check. All items, quantities, prices
+     // and permissions are resolved again on the machine performing the edit.
+     const token=JSON.stringify([g.run?.seed,stores&&[box.key,box.rev],buyer?[own.day,sale.total]:null,copies]);
+     return {lines,n,stores,sale,dropError,token}
+   }
+   g.batchQuote=rows=>{
+     const {error,n,token,sale,dropError}=batchPlan(rows,false);
+     return {n:n||0,total:sale?.total??0,sellError:error||sale.error||null,dropError:error||dropError,token}
+   };
+   function dropSelection(lines,remote){
+     const owner=remote?g.coop:own,actor=remote?g.peer:g.p,p=activePack(owner);
+     const cargo=cargoPlan(remote),next=Inventory.copy(p);
+     const piles=groundDrops(),staged=piles.slice();
+     for(const {grid,item,n} of lines){
+       const pile=itemPile(actor,item,n,staged);
+       if(g.run){
+         const found=foundUnits(item,n,cargo);
+         if(found&&!cargo.release(item,found))return false;
+         if(n>found&&!pile.packKey){
+           pile.personal[Inventory.stackKey(item)]=n-found;
+           if(uniqueItem(item.k))pile.grid.items[0].personal=true
+         }
+       }
+       if(grid===p&&!Inventory.take(next,item.k,n,item.id))return false;
+       staged.push(pile)
+     }
+     if(!cargo.commit(next,true))return false;
+     for(const {grid,item,n} of lines)if(grid!==p)Inventory.take(grid,item.k,n,item.id);
+     for(const d of staged.slice(piles.length)){piles.push(d);view.fx(d)}
+     if(!g.run)g.rev++;
+     refreshNearby();
+     if(remote&&g.run)g.send('loadout');
+     return true
+   }
+   function applyBatch(action,rows,token,remote){
+     const sell=action==='sell';
+     if(action!=='leave'&&(!sell||remote))return false;
+     const {error,lines,n,stores,sale,dropError,token:current}=batchPlan(rows,remote);
+     const fail=text=>{bagError(remote)(text);return false};
+     if(error)return fail(error);
+     if(sell?sale.error:dropError)return fail(sell?sale.error:dropError);
+     if(token!==current)return fail('物品或报价已变化，请重新确认');
+     if(g.guest)return g.run?g.send('pack',{op:{action:'leave',rows,token}})!==false:
+       g.requestVisitItem('drop',{rows,token});
+     if(sell)sellSelection(lines,sale,n);
+     else{
+       if(!dropSelection(lines,remote))return fail('物资已变化');
+       const text='已丢下 '+n+' 件物品';
+       if(remote)g.send('notice',{text,brief:text,cue:{bag:null}});
+       else{msg(text,{bag:null},text);snd('click')}
+     }
+     if(stores)refreshStores(stores);
+     if(!remote)continuePlacement();
+     changed();if(sell)g.share();return true
+   }
+   g.batchItems=(action,rows,token)=>applyBatch(action,rows,token,false);
+   function updateExpeditionPosts(){
+     const now=Date.now();
+     for(const o of own.objects)if(o.kind==='expeditionPost'&&o.workSince!=null){
+       World.settleSite(o,true,now,{},own)
+     }
    }
    function assignJob(index,job,stall){
      if(!Number.isInteger(index)||typeof job!=='string'||job!=='idle'&&!Object.hasOwn(World.jobs,job))return;
@@ -1727,7 +2208,7 @@ window.Game=(()=>{
      const before=World.craftBonus(own),now=Date.now();
      const prior=sites.find(o=>o.kind===f.job&&o.site===f.site);
      if(prior)World.settleSite(prior,false,now);
-     if(site){World.settleSite(site,true,now);f.site=site.site}
+     if(site){World.settleSite(site,true,now,{},own);f.site=site.site}
      else delete f.site;
      f.job=job;
      if(own.quests&&job!=='idle')own.quests.worked=true;
@@ -1746,6 +2227,36 @@ window.Game=(()=>{
      changed();g.share();snd('click')
    }
    const needTrader='贸易站无人管理，请在「安排工作」中指派一名居民负责贸易。';
+   function chargePurchase(station,{k,price}){
+     own.coins=(World.cents(own.coins)-World.cents(price))/100;
+     if(station.kind!=='market'||World.diagrams.includes(k)){
+       const sold=own.trade.armSales??={};
+       const tally=sold[station.stall]??={};
+       tally[k]=(tally[k]||0)+1
+     }else own.trade.bought[k]=(own.trade.bought[k]||0)+1
+   }
+   g.prepareExpedition=(station,row,action,n=1,slot)=>{
+     if(!onOwnIsland()||station?.kind!=='loadoutStation'||!own.objects.includes(station)||
+       dist(station,g.p)>3.4||!sight().visible(station))return {error:'请靠近自己的远征装配站'};
+     if(g.p.itemUse)return {error:'请先结束当前物品的使用'};
+     const plan=Loadout.plan(own,row,action,n,slot);
+     if(plan.error)return plan;
+     const before=own.pack,{k}=row.item;
+     if(!cargoPlan(false).commit(plan.pack,true))return {error:'无法更新背包'};
+     if(plan.store)plan.store.grid=plan.rest;
+     if(plan.shop)chargePurchase(plan.shop,plan.lot);
+     if(plan.bind){
+       own[plan.bind.group][plan.bind.index]=k;
+       if(k==='med')(own.raidCopies??={}).med=plan.id
+     }
+     if(action==='equip'&&weapons.includes(k)){
+       g.bindNewMounts(before,own.pack);
+       wield(own,k,plan.id)
+     }
+     clampVitals(g.p,own);
+     continuePlacement();refreshStores();changed();g.share();snd('loot');
+     return {n,key:plan.bind?.key}
+   };
    function action(name,k,job,station){
      if(g.run||g.guest)return;
      if(['buy','sell','sellAll'].includes(name)){
@@ -1758,8 +2269,9 @@ window.Game=(()=>{
          if(k==='goldChart'&&!World.storyOpen(own))return msg('先拼合白鸥号航图');
          if(!spendMaterials({[k]:1}))return;
          own.blueprints.push(k);
-         const note=k==='goldChart'?'黄金乡航线已开通':World.storyOpen(own)?
-           '白鸥号航图已拼合，落叶林场、风车农庄、白沙渔村同时开放。':db[k]+'已收录，还差一份航线资料。';
+         if(k!=='goldChart'&&World.storyOpen(own))updateExpeditionPosts();
+         const note=k==='goldChart'?'黄金乡航线已开通，普通贸易站开始供应金锭。':World.storyOpen(own)?
+           '白鸥号航图已拼合，落叶林场、风车农庄、白沙渔村同时开放。各商铺已上架新货。':db[k]+'已收录，还差一份航线资料。';
          msg(note,{[k]:1},note);snd('craft');break}
        case 'upgradeRecipe':{
          const cost=World.upgradeCost(own,k);
@@ -1800,22 +2312,13 @@ window.Game=(()=>{
          else msg('已点亮'+node.name+'，'+node.effect,{[node.icon]:null});
          snd('craft');break}
        case 'sell':case 'sellAll':{
-         if(!World.acceptsSale(station.kind,k))return;
+         if(!onOwnIsland()||!World.acceptsSale(station.kind,k))return;
          const items=saleItems(k,Inventory.graded(k)?job??0:undefined);
          if(!items.length)return;
-         const n=name==='sellAll'?items.reduce((total,i)=>total+i.n,0):1;
-         const bid=World.quote(own,k);
-         const gain=name==='sellAll'?items.reduce((sum,i)=>sum+World.cents(World.saleValue(bid.unit,i))*i.n,0):
-           World.cents(World.saleValue(bid.unit,items[0]));
-         const total=World.cents(own.coins)+gain;
-         if(!Number.isSafeInteger(total)||!Number.isSafeInteger(bid.sold+n))return;
-         for(const item of items){
-           Inventory.take(own.pack,k,name==='sellAll'?item.n:1,item.id);
-           if(name==='sell')break
-         }
-         own.bag[k]-=n;own.coins=total/100;own.trade.sales[0][k]=bid.sold+n;
-         const income=gain/100;
-         msg('售出'+db[k]+' ×'+n+'，获得 '+income+' 金币',{coin:null},'金币 +'+income);snd('loot');break}
+         const lines=(name==='sellAll'?items:items.slice(0,1)).map(item=>({grid:own.pack,item,n:name==='sell'?1:item.n}));
+         const sale=salePlan(lines);
+         if(sale.error)return;
+         sellSelection(lines,sale,lines.reduce((total,line)=>total+line.n,0));break}
        case 'buy':{
          const lot=World.marketOffers(own,station).find(lot=>lot.k===k);
          if(!lot)return msg(k==='sulfurSeed'&&!World.hasHerbalist(own)?'先护送'+residentName(World.herbalist)+'回岛':'今日未上架');
@@ -1830,13 +2333,8 @@ window.Game=(()=>{
              if(!result.pack)return msg(result.error);
              own.pack=result.pack;add(own.bag,{[k]:1})
            }
-         }else if(!award({[k]:n},{},false,lot.quality))return;
-         own.coins=(World.cents(own.coins)-World.cents(price))/100;
-         if(station.kind!=='market'||World.diagrams.includes(k)){
-           const sold=own.trade.armSales??={};
-           const tally=sold[station.stall]??={};
-           tally[k]=(tally[k]||0)+1
-         }else own.trade.bought[k]=(own.trade.bought[k]||0)+1;
+         }else if(!award({[k]:n},{},false,lot.catch??lot.accessory??lot.quality))return;
+         chargePurchase(station,lot);
          msg('购入'+db[k]+' ×'+n,{[k]:n});snd('loot');break}
        case 'craft':{
          const locked=World.recipeLock(own,k);
@@ -1857,7 +2355,15 @@ window.Game=(()=>{
          if(!has('cabin'))return msg('需要先建造木屋');
          if(!expandCost())return msg('岛屿已满级');
          if(k!=null&&Number(k)!==own.level+1)return;
+         if(own.expansionEnd)return msg(Date.now()<own.expansionEnd?'岛屿正在扩建':'请在木屋科技树确认扩建');
          if(!spendMaterials(expandCost()))return;
+         own.expansionEnd=Date.now()+World.islandLevels[own.level+1].duration;
+         msg('已开始扩建，计时结束后请在木屋科技树确认。',{house:own.level+1},'扩建已开始');
+         snd('build');changed();return;
+       case 'confirmExpand':
+         if(!own.expansionEnd||Number(k)!==own.level+1||!has('cabin'))return;
+         if(Date.now()<own.expansionEnd)return msg('岛屿正在扩建');
+         delete own.expansionEnd;
          World.expandIsland(own,g.w);
          msg('岛屿升至 '+own.level+' 级'+(Object.keys(World.islandLevels[own.level].nodes).length?'，可研究新设施':''),{house:own.level},'岛屿已扩建');
          snd('build');changed(true);return;
@@ -1941,13 +2447,12 @@ window.Game=(()=>{
    }
    // Fractional frame steps can leave a crop a fraction of a microsecond short.
    const cropEpsilon=1e-6;
-   const growthRate=()=>g.s.objects.some(o=>o.kind==='greenhouse')?World.greenhouseRate:1;
    function advance(dt){
      const s=own;s.minute+=dt*2;
      if(s.minute>=1440){s.day+=floor(s.minute/1440);s.minute%=1440}
      const sky=World.weather(s);
      if(cropsAway.size)return sky;
-     const farmers=World.jobCount(s,'farm'),rain=sky.rain>=.1,rate=growthRate();
+     const farmers=World.jobCount(s,'farm'),rain=sky.rain>=.1;
      const plots=Object.values(s.plots);
      let ripened=false,grew=false;
      for(const plot of plots){
@@ -1956,7 +2461,7 @@ window.Game=(()=>{
          if(g.w.home&&!rain)queueFieldJob(plot,false,true)
        }
        if(plot.plant&&plot.water&&plot.age<World.cropTime){
-         plot.age+=dt*rate;
+         plot.age+=dt;
          if(plot.age>=World.cropTime-cropEpsilon){plot.age=World.cropTime;ripened=true}
        }
        if(plot.age>=World.cropTime&&World.isSapling(plot.plant)){
@@ -2027,7 +2532,7 @@ window.Game=(()=>{
    // Face the chopping block or stone face. If a wall blocks the front,
    // stand on a clear flank instead. Reuse the route until the layout changes.
    function siteVisit(f,site,rebuild){
-     const {tool}=World.worksiteRecipes[site.kind];
+     const tool=World.worksiteRecipes[site.kind]?.tool;
      if(rebuild||f.site!==site.site||!f.goal){
        let goal;
        for(const side of [0,1,3,2]){
@@ -2050,7 +2555,7 @@ window.Game=(()=>{
      if(f.goal===site)return true;
      const {x,z,dx,dz}=f.goal;
      f.x=x;f.y=site.y;f.z=z;f.dx=dx;f.dz=dz;
-     if(g.carry?.o===site||!g.guest&&World.siteFull(site)){
+     if(!tool||g.carry?.o===site||!g.guest&&World.siteFull(site)){
        delete f.siteJob;return true
      }
      const task=f.siteJob??={tool,mode:'gather',dx,dz};
@@ -2224,6 +2729,12 @@ window.Game=(()=>{
      const selectObject=!g.carry&&!g.display&&(g.tool==='pick'||g.tool==='carry'||World.isCombatTool(g.tool));
      return selectObject&&tile.o||tile
    }
+   function demolitionLock(o){
+     if(o.kind==='grassNest'&&Pets.status(Pets.get(own,o.petId))==='egg')return '蛋正在孵化，请搬迁草窝或等它破壳';
+     if(o.casinoPending)return '请先领完奖励再拆除'+db[o.kind];
+     if(o.kind==='warehouse'&&o.grid.items.length)return '请先清空这座仓库再拆除';
+     if(o.kind==='expeditionPost'&&World.siteState(o).count)return '请先领完远征奖励再拆除招募站'
+   }
    function beginWork(tile,right=false,nearby=false){
      if(g.run||g.guest)return;
      if(g.tool==='fishingRod'&&!nearby&&tile&&!g.display)return fish(tile,right);
@@ -2292,9 +2803,10 @@ window.Game=(()=>{
        if(!onSurface())return msg('请回到地表再拆除设施');
        if(!Carry.canTake(o))return msg('码头和渡船为固定设施');
        if(dist(p,o)>World.breakReach(o))return msg('请靠近设施');
-       if(o.kind==='warehouse'&&o.grid.items.length)return msg('请先清空这座仓库再拆除');
-       if(!o.built&&!decor(o)&&g.confirmBreak?.o!==o){
+       const lock=demolitionLock(o);if(lock)return msg(lock);
+       if((!o.built&&!decor(o)||o.petId)&&g.confirmBreak?.o!==o){
          g.confirmBreak={o,until:g.t+3};
+         if(o.petId)msg('再次按住拆窝。宠物将在现实时间 24 小时后离岛，可用空窝召回');
          return
        }
        g.confirmBreak=null;
@@ -2331,7 +2843,10 @@ window.Game=(()=>{
      if(g.run)return null;
      const c=g.carry;
      const held=c?{x:c.x,z:c.z,y:c.y,kind:c.kind}:null;
-     if(c?.kind==='display')held.k=c.o.k;
+     if(c?.kind==='display'){
+       held.k=c.o.k;
+       if(c.o.packed)held.packed=true
+     }
      if(c?.o?.open)held.open=true;
      if(c?.o&&Object.hasOwn(recipes,c.kind)){
        held.originTurn=g.w.turnOf(c.o);
@@ -2415,11 +2930,7 @@ window.Game=(()=>{
        const supported=tile.face?w.get(tile.x,tile.z)?.includes(y):!col.length||col.includes(y-1);
        if(!supported)return '请依附相邻方块铺设'
      }
-     if(World.protectedCell(x,z)||own.plots[key(x,z)])return '请避开岛心、码头和农田';
-     const overlaps=o=>o&&o!==carried&&g.w.intersects(x,z,'display',o);
-     if(own.objects.some(overlaps)||own.displays.some(overlaps)||own.drops.some(overlaps)||
-        [p,g.peer,...g.locals].some(overlaps))return '这里已被占用';
-     return ''
+     return World.displayError(own,w,display,x,z,y,[p,g.peer,...g.locals])
    }
    const canDisplay=tile=>!placementError(tile);
    function placeDisplay(tile){
@@ -2437,7 +2948,7 @@ window.Game=(()=>{
      }
      const d={kind:'display',k,x,z,y};
      own.displays.push(d);g.rev++;
-     changed();view.fx(d,'#ffe6a3',6);snd('build');return true
+     changed();view.fx({...World.displayArea(d),y},'#ffe6a3',6);snd('build');return true
    }
    const unlockedFinish=kind=>Object.hasOwn(World.surfaces,kind)&&World.knows(own,World.surfaces[kind].skill);
    function chooseFinish(kind){
@@ -2573,7 +3084,7 @@ window.Game=(()=>{
    function terrainError({x,z,y},right){
      const {p,w,tool}=g,plot=own.plots[key(x,z)],dig=tool==='pick';
      const below=top=>dig&&p.y<=-3&&(right?p.y+2<top:y<top);
-     if(own.displays.some(d=>d.x===x&&d.z===z&&!below(d.y)))return '请先按 '+g.bindings.slot('F')+' 收回工艺品';
+     if(own.displays.some(d=>World.overlaps(x,z,'block',d)&&!below(d.y)))return '请先按 '+g.bindings.slot('F')+' 收回工艺品';
      if(own.objects.some(item=>w.intersects(x,z,'tile',item)&&!below(item.y))||World.protectedCell(x,z))return '这里有设施或属于岛心保护区';
      if(!dig)return;
      if(plot&&!below(plot.y))return '用锄头右键复原农田后再施工';
@@ -2613,7 +3124,7 @@ window.Game=(()=>{
        if(g.buildTurn!=null)building.turn=g.buildTurn;
        if(isHomeDoor(g.build))building.open=false;
        if(g.build==='warehouse')building.grid=Inventory.storeGrid();
-       if(g.build==='waterPurifier')building.waterSince=Date.now();
+       if(g.build==='waterPurifier')Object.assign(building,{waterSince:Date.now(),saltPhase:0});
        s.objects.push(building);if(World.isMarket(building.kind))World.markets(s);
        if(World.isWorksite(building.kind))World.worksites(s);
        msg('建好了'+db[g.build],{house:null,check:null});snd('build');view.fx({x,z,y});
@@ -2622,7 +3133,8 @@ window.Game=(()=>{
      if(tool==='pick'&&o&&!o.resource){
        if(!s.objects.includes(o)||!onSurface())return;
        if(!recipes[o.kind])return msg('码头和渡船为固定设施');
-       if(o.kind==='warehouse'&&o.grid.items.length)return msg('请先清空这座仓库再拆除');
+       // A batch may have returned during the demolition animation.
+       const lock=demolitionLock(o);if(lock)return msg(lock);
        if(!o.built&&!decor(o)&&!confirmed)return msg('再次按住确认拆除初始建筑');
        if(dist(o,p)>World.breakReach(o))return msg('请靠近设施');
        if(o.built||!decor(o)){
@@ -2633,7 +3145,7 @@ window.Game=(()=>{
            if(count)recovered.waterJug=count;
            if(salt)recovered.salt=salt
          }
-         if(World.isWorksite(o.kind))for(const [id,n] of Object.entries(World.siteState(o).goods))if(n)recovered[id]=(recovered[id]||0)+n;
+         if(World.worksiteRecipes[o.kind])for(const [id,n] of Object.entries(World.siteState(o).goods))if(n)recovered[id]=(recovered[id]||0)+n;
          if(!scatter(o,recovered))return
        }
        if(World.isWorksite(o.kind)){
@@ -2645,6 +3157,7 @@ window.Game=(()=>{
          if(f){f.job='idle';delete f.stall}
          if(s.trade.armSales)delete s.trade.armSales[o.stall]
        }
+       if(o.kind==='grassNest')Pets.detach(s,o);
        s.objects.splice(s.objects.indexOf(o),1);
        changed(true);msg('已拆除'+db[o.kind],{pick:null,check:null});return true
      }
@@ -2685,17 +3198,18 @@ window.Game=(()=>{
      }else return;
      g.rev++;view.invalidate();changed();return true
    }
-   function resourceLoot(kind){
-     const loot={pine:{wood:5,seed:1},apple:{wood:4,turnip:1,appleFruit:2},rock:{stone:4,ironOre:1},ore:{stone:2,ironOre:4},bush:{spore:2,seed:1}}[kind];
+   function resourceLoot({kind,gold}){
+     const loot={pine:{wood:5,seed:1},apple:{wood:4,turnip:1,appleFruit:2},rock:{stone:4,ironOre:1},
+       ore:gold&&g.w.map?.stage>=2?{stone:2,goldOre:g.w.map.id==='goldrealm'?3:2}:{stone:2,ironOre:4},bush:{spore:2,seed:1}}[kind];
      if(World.isSapling(kind))loot[World.seedFor[kind]]=1;
-     if(kind==='ore')add(loot,World.magicDrop('ore'));
+     if(kind==='ore')add(loot,World.magicDrop('ore',Math.random,g.w.map?.stage));
      return loot
    }
    function collect(o){
      if(!onSurface()||g.p.lift||g.p.vy)return msg('请在地表采集');
      if(dist(o,g.p)>2.5)return msg('走近后再采集');
      if(!own.objects.includes(o))return;
-     const loot=resourceLoot(o.kind);
+     const loot=resourceLoot(o);
      if(!loot)return;
      if(!scatter(o,loot))return;
      own.objects.splice(own.objects.indexOf(o),1);own.harvests++;snd(World.isSapling(o.kind)?'chop':'dig');changed(true);return true
@@ -2750,10 +3264,9 @@ window.Game=(()=>{
        }
        const room=w.houseAt?.(p.x,p.z);
        if(room?.loft||room?.decks||w.solid.connected&&w.connected(p.x,p.z,x,z)){
-         const y=w.footing(p,x,z);
+         const y=w.footing(p,x,z,p.lift?feet:0);
          if(y==null)return false;
-         // Grounded actors follow each riser both ways. Jump height is
-         // relative to that support, never a shortcut through the deck.
+         // Preserve absolute height as the support changes below a jump.
          if(p.lift)p.lift=max(0,feet-y);
          p.x=x;p.z=z;p.y=y;
          return true
@@ -2803,21 +3316,22 @@ window.Game=(()=>{
        p.jumpBuffer=p.dashBuffer=0
      }
      if(!preview&&p.gesture&&((p.gesture.time+=dt)>=p.gesture.duration||p.hp<=0||p.hurt||p.gather||
-       input.attack||input.tap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01||
+       input.attack||input.tap||input.altAttack||input.altTap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01||
        p===g.p&&(g.task||g.carry||g.display)))delete p.gesture;
-     if(p.gather&&(input.attack||input.tap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01))p.gather=null;
+     if(p.gather&&(input.attack||input.tap||input.altAttack||input.altTap||input.jump||input.dash||hypot(input.x||0,input.z||0)>.01))p.gather=null;
      const carried=activePack(profile);
+     const pet=Pets.species[profile===own?Pets.follower(own):profile?.petKind];
      if(!preview)World.tickWard(p,clock);
      if(!preview&&p.hp>0)p.mana=min(World.maxMana(carried,profile),p.mana+clock*World.mana.regen*
-       (1+(World.bonus(carried,'manaRegen')+(World.hasAccessory(carried,'mageSeal')?15:0))/100));
+       (1+(World.bonus(carried,'manaRegen')+(World.hasAccessory(carried,'mageSeal')?15:0)+(pet?.mana||0))/100));
      const hand=(g.run?.c||g.practice)?.hands[+(p!==g.p)];
      const spinning=hand&&profile?.weapon==='anchor'&&!input.cancelAttack&&
        (hand.swing?.rotating||input.attack&&!hand.down&&hand.cooldown<=dt&&p.energy>=1);
      const hasted=p.haste>0;
      p.inv=max(0,p.inv-clock);
-     for(const k of ['stimulant','adrenaline','slow','haste'])if(p[k]>0)p[k]=max(0,p[k]-clock);
-     if(!spinning)p.energy=min(World.maxEnergy(carried,profile),p.energy+clock*(World.knows(profile,'stamina')?26:18)*
-       (p.stimulant>0?1.5:1)*(1+(World.bonus(carried,'energyRegen')+World.foodBonus(profile).regen)/100));
+     for(const k of ['stimulant','adrenaline','slow','haste','trailTime'])if(p[k]>0)p[k]=max(0,p[k]-clock);
+     if(!spinning)p.energy=min(World.maxEnergy(carried,profile),p.energy+clock*18*
+       (p.stimulant>0?1.5:1)*(1+(World.bonus(carried,'energyRegen')+World.foodBonus(profile).regen+(pet?.energy||0))/100));
      // Between guest input batches the host's status clocks still run.
      // Never extrapolate the last direction across a missing turn or stop.
      if(hold&&p.hp>0)return;
@@ -2833,7 +3347,7 @@ window.Game=(()=>{
      const lx=input.look?.x||0,lz=input.look?.z||0,look=hypot(lx,lz);
      const fromX=p.x,fromZ=p.z;
      // The gaze can track the cursor while the roll follows its initial heading.
-     if(!(hand&&p.attack>.38&&input.attack&&!input.aim)){
+     if(!(hand&&p.attack>.38&&(input.attack||input.altAttack)&&!input.aim)){
        if(look>.01){p.dx=lx/look;p.dz=lz/look}
        else if(walking){p.dx=dx/len;p.dz=dz/len}
      }
@@ -2841,18 +3355,18 @@ window.Game=(()=>{
        p.jumpBuffer=0;
        p.vy=jumpSpeed;if(p===g.p)snd('jump')
      }
-     if(p.dashBuffer&&p.energy>=32&&p.dash<=0&&!(p===g.p&&(g.carry||g.task))){
+     const rollCost=World.wearing(carried,'climbClip')?24:World.wearing(carried,'trailBracer')?25.6:World.wearing(carried,'sevenTag')?27.2:32;
+     if(p.dashBuffer&&p.energy>=rollCost&&p.dash<=0&&!(p===g.p&&(g.carry||g.task))){
        p.dashBuffer=0;
-       p.dash=rollTime;p.energy-=32;p.inv=max(p.inv,rollTime);if(!preview)snd('roll');
+       p.tagDodge=false;p.dash=rollTime;p.energy-=rollCost;p.inv=max(p.inv,rollTime);if(!preview)snd('roll');
        p.dashX=walking?dx/len:p.dx;p.dashZ=walking?dz/len:p.dz
      }
      const rolling=p.dash>0;
      p.dashBuffer=max(0,p.dashBuffer-(rolling?min(dt,p.dash):dt));
      const steps=Math.max(1,Math.ceil(dt*90)),step=dt/steps;
-     const combo=World.hasAccessory(carried,'dialRunShoes');
-     const shoes=combo||World.hasAccessory(carried,'runShoes');
-     const laces=combo||World.hasAccessory(carried,'dialLaces');
-     const speed=World.bonus(carried,'speed')+(laces?8:0)+(shoes&&p.running?20:0);
+     const shoes=World.hasAccessory(carried,'runShoes');
+     const laces=World.wearing(carried,'dialLaces')?12:World.wearing(carried,'dialRunShoes')?10:0;
+     const speed=World.bonus(carried,'speed')+laces+(shoes&&p.running?30:0)+(pet?.speed||0);
      const stride=3.95*(usingItem ? .5 : 1)*(1+speed/100)*(p.goldCurse?Combat.goldSpeed(p):1)*(hasted?Combat.magic.haste.multiplier:1)*(p.stimulant>0?1.25:1)*(p.slow>0&&!p.adrenaline ? .6 : 1);
      let travel=0;
      for(let i=0;i<steps;i++){
@@ -2864,15 +3378,21 @@ window.Game=(()=>{
          const d=rollDistance(1-p.dash/rollTime)-rollDistance(start);
          move(p,(p.dashX??p.dx)*d,(p.dashZ??p.dz)*d);travel+=d
        }
-       const ice=g.run&&!p.lift&&!rolling&&g.w.tile(R(p.x),R(p.z))?.kind==='iceLake';
+       const ice=g.run&&!p.lift&&!p.dash&&g.w.tile(R(p.x),R(p.z))?.kind==='iceLake';
        if(!ice)p.skateX=p.skateZ=0;
+       else if(part>0){
+         // Carry the roll's heading into the glide, even if the keys were
+         // released or the roll ended exactly on a simulation step.
+         const glide=rollLength/rollTime/stride;
+         p.skateX=(p.dashX??p.dx)*glide;p.skateZ=(p.dashZ??p.dz)*glide
+       }
        if(step>part&&(walking||ice)){
          const d=stride*(step-part),ux=walking?dx/len:0,uz=walking?dz/len:0;
          let vx=ux,vz=uz;
          if(ice){
            // Integrate one displacement, including on release. Applying a
            // backwards correction after collision would pull us off a wall.
-           const grip=1-Math.exp(-step*(walking?4:6));
+           const grip=1-Math.exp(-(step-part)*(walking?4:6));
            p.skateX=(p.skateX||0)*(1-grip)+ux*grip;
            p.skateZ=(p.skateZ||0)*(1-grip)+uz*grip;
            if(!walking&&hypot(p.skateX,p.skateZ)<.025)p.skateX=p.skateZ=0;
@@ -2884,14 +3404,14 @@ window.Game=(()=>{
      // Sliding feet stay planted. Lean still follows the residual speed,
      // normalized against a full stride even when there is no input.
      if(!walking&&!rolling)p.moving=false;
-     if(rolling&&!p.dash&&World.hasAccessory(carried,'climbClip'))p.clipTime=2;
+     if(rolling&&!p.dash&&World.wearing(carried,'trailBracer'))p.trailTime=3;
      // Count real movement, never time spent holding a direction against a wall.
      if(!shoes){
        if(p.runTime){p.runTime=p.restTime=0;p.running=false}
      }else if(!rolling){
        if(walking&&hypot(p.x-fromX,p.z-fromZ)>.00001){
-         p.restTime=0;p.runTime=min(2,(p.runTime||0)+dt);
-         p.running=p.runTime>=2-1e-8;
+         p.restTime=0;p.runTime=min(3,(p.runTime||0)+dt);
+         p.running=p.runTime>=3-1e-8;
        }else if((p.restTime=(p.restTime||0)+dt)>.5||!p.running){
          p.running=false;p.runTime=0
        }
@@ -2952,7 +3472,7 @@ window.Game=(()=>{
          if(score<=1.05&&visible(o))scored.push({o,score});
          continue
        }
-       if(k==='display'&&dist(p,o)<.55&&p.y===o.y&&visible(o)){first.push(o);continue}
+       if(k==='display'&&World.displayDistance(o,p)<.55&&p.y===o.y&&visible(o)){first.push(o);continue}
        if(o.worker==null&&o.age==null&&g.w.home&&['fence','lamp'].includes(k)&&!o.built)continue;
        const gather=canGather&&World.gatherable(k);
        if(!g.w.home){
@@ -2962,12 +3482,12 @@ window.Game=(()=>{
        }
        if(k==='friend'&&o.taken||o.open||o.gone)continue;
        const [a,b]=World.dimensions(k,g.w.home?g.w.turnOf(o):0)||[.55,.55];
-       const d=hypot(max(0,Math.abs(o.x-p.x)-a/2),max(0,Math.abs(o.z-p.z)-b/2));
+       const d=k==='display'?World.displayDistance(o,p,a/2):hypot(max(0,Math.abs(o.x-p.x)-a/2),max(0,Math.abs(o.z-p.z)-b/2));
        if(d>(g.run?1.28:1.05)||Math.abs((o.y||0)-p.y)>1.5)continue;
        if((g.run&&dist(o,p)>1.6)||!visible(o))continue;
        if(g.run&&k!=='door'&&[.25,.5,.75].some(t=>{
          const x=p.x+(o.x-p.x)*t,z=p.z+(o.z-p.z)*t;
-         return !((o.room||gather||k==='container')&&R(x)===o.x&&R(z)===o.z)&&g.w.deckSolid(x,z,o.y)
+         return !((o.room||o.summoner||gather||k==='container')&&R(x)===o.x&&R(z)===o.z)&&g.w.deckSolid(x,z,o.y)
        }))continue;
        // The pier and the moored boat share one prompt. Keep both reach
        // areas, with the marker on the pier wherever both are usable.
@@ -3063,12 +3583,12 @@ window.Game=(()=>{
      const {kind,drop}=o;
      const cue=(icon,text,label=text,n)=>({icon,text,label,n});
      if(o===g.run?.beacon)return cue('beacon','临时撤离 · '+Math.ceil(o.left)+' 秒');
-     if(g.run&&World.gatherable(kind))return cue('collector','采集'+db[kind]+' · '+World.gatherTime[kind]+' 秒');
+     if(g.run&&World.gatherable(kind))return cue('collector','采集'+(o.name||db[kind])+' · '+gatherDuration(pack(),kind)+' 秒');
      if(isHomeDoor(kind))return cue(kind,(o.open?'关闭':'打开')+db[kind]);
      if(kind==='paper')return cue('book','阅读 · '+o.name);
      if(isBoardingPoint(kind))return cue('ship','出航');
      if(kind==='sign')return g.run?cue('map',o.name?'查看 · '+o.name:'查看路牌'):cue('book','航行手册');
-     if(kind==='display')return cue(o.k,'收回'+db[o.k]);
+     if(kind==='display')return cue(o.k,(o.packed?'拆箱收回':'收回')+db[o.k]);
      if(World.buildGroups.厨房家具.includes(kind)){
        if(kind==='recipeStand')return cue('book','食谱架 · 查看收藏与做法');
        const label={cuttingBoard:'切配与和面',oven:'烘烤',pot:'开锅料理',stove:'放置煮锅'};
@@ -3076,8 +3596,14 @@ window.Game=(()=>{
        return cue(station==='oven'?'bread':station==='cuttingBoard'?'flour':'dish',db[kind]+' · '+label[station])
      }
      if(World.isWorksite(kind)){
-       const {goods,remaining,full}=World.siteState(o);
+       const {goods,remaining,full,count}=World.siteState(o);
        const worker=World.siteWorker(own,o),items=World.names(goods),seconds=Math.ceil(remaining/1000);
+       if(kind==='expeditionPost'){
+         const time=floor(seconds/3600)+':'+[floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');
+         const status=worker?residentName(worker.id)+' · '+(full?'已存满':'下次返程 '+time):'安排驻扎';
+         const label=count?'领取远征奖励 '+count+'/'+World.expeditionCapacity+' 批':db[kind]+' · '+status;
+         return cue(kind,label,db[kind]+' · '+status+(count?' · '+items:''))
+       }
        const clock=floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
        const status=!worker?'安排工作':residentName(worker.id)+' · '+(full?'已存满':'下份 '+clock);
        const {main,bonuses}=World.worksiteRecipes[kind];
@@ -3100,8 +3626,16 @@ window.Game=(()=>{
      if(tree)return cue(tree.icon,World.productionTrees.includes(kind)?db[kind]+' · 制作 / 科技树':tree.name+'科技树');
      if(seating.includes(kind))return cue('moon','休息');
      if(kind==='warehouse')return cue(kind,'打开仓库');
+     if(kind==='grassNest'){
+       const pet=Pets.get(own,o.petId),state=Pets.status(pet);
+       return cue(kind,'草窝 · '+(state==='egg'?'孵化中':!pet?'孵化或安置宠物':
+         Pets.nameOf(pet)+(Pets.night(own)?'在睡觉':o.petId===own.petFollower?'跟随中':'在附近活动')))
+     }
+     if(kind==='loadoutStation')return cue(kind,'远征装配站 · 配装与补给');
+     if(World.isCasino(kind))return cue(kind,db[kind]+(o.casinoPending?' · 领取奖励':' · 选择赌注'));
      if(World.isMarket(kind))return World.hasTrader(g.s,o)?cue('coin',db[kind]+' · '+residentName(World.trader(g.s,o).id)):cue('people',db[kind]+'无人管理 · 安排工作');
      if(drop?.corpse)return cue('bag','搜索尸体',o.name);
+     if(drop?.parcel)return cue('parcel','打开快递盒',o.name);
      if(drop?.packKey)return cue(drop.packKey,'打开'+db[drop.packKey]);
      if(o.nearby)return cue('bag','附近物资');
      if(drop){
@@ -3113,6 +3647,9 @@ window.Game=(()=>{
        if(k)return cue(k,'拾取'+db[k]+' ×',o.name||'拾取'+db[k]+' × '+drop.loot[k],drop.loot[k])
      }
      if(o.needs&&g.w.missing(o).length)return cue('lock',o.hint,o.name+' · '+o.hint);
+     if(o.millBrake)return cue('lift',o.used?'制动闸已松开':o.name);
+     if(kind==='lift'&&g.w.map.id==='millvale')return cue('lift',o.name);
+     if(o.raincoat)return cue('lift',o.used?'雨衣静了下来':o.name);
      if(kind==='radio'&&o.name)return cue('monitor',o.used?'回看 · '+o.name:o.name);
      if(o.event&&!o.searched)return cue('search',o.name);
      if(kind==='container'||kind==='vehicle'){
@@ -3127,11 +3664,12 @@ window.Game=(()=>{
        if(o.age>=World.cropTime)return cue(o.plant,'收获'+db[o.plant]);
        const plant=({sulfur:'硝磺草',softWire:'钢丝棉'})[o.plant]||db[o.plant];
        if(!o.water)return cue('water','浇水','给'+plant+'浇水');
-       const seconds=max(1,Math.ceil((World.cropTime-o.age-cropEpsilon)/growthRate()));
+       const seconds=max(1,Math.ceil(World.cropTime-o.age-cropEpsilon));
        const minutes=floor(seconds/60),rest=seconds%60;
        const remaining=[minutes&&minutes+' 分钟',rest&&rest+' 秒'].filter(Boolean).join(' ')+'后成熟';
        return {...cue('sun','查看长势',plant+' · '+remaining),remaining}
      }
+     if(o.deerGate||kind==='lift'&&g.w.map.id==='nursery')return cue('lift',o.deerGate&&g.run.knocked?'推开木门 · 林间育幼场':o.name);
      if(kind==='stairs'||kind==='hatch')return cue('lift',o.name);
      if(kind==='exit'&&o.requires==='fuel'&&!g.run.fuel)return cue('lock','需先启动工业区泵站');
      if(kind==='lift'&&o.to)return Combat.frostEye(g.run.c)?cue('lock','击败典狱长后开放'):cue('lift','前往西岸登艇撤离');
@@ -3155,6 +3693,30 @@ window.Game=(()=>{
      g.menu('paper',o);
      return true
    }
+   function collectExpeditions(o,stock,now){
+     // Keep each batch separate until its last stack is claimed. A partial
+     // pickup must preserve the exact grade and affixes of every remainder.
+     const taken={},pending=[];
+     let pack=own.pack,error;
+     for(const batch of stock.batches){
+       const rest=[];
+       for(const item of batch){
+         const {k,n}=item;
+         const result=Inventory.quickInsert(pack,k,n,undefined,false,Inventory.itemSource(item));
+         if(!result.pack){error=result.error;rest.push(item);continue}
+         pack=result.pack;taken[k]=(taken[k]||0)+result.n;
+         if(result.n<n)rest.push({...item,n:n-result.n})
+       }
+       if(rest.length)pending.push(rest)
+     }
+     if(pack===own.pack)return msg(error+'，奖励仍在远征招募站里',{bag:null},error);
+     World.settleSite(o,!!World.siteWorker(own,o),now,{},own);
+     o.postStock=pending;
+     own.pack=pack;add(own.bag,taken);
+     const brief=pending.length?'还有 '+pending.length+' 批未领完，已留在招募站':'已领取 '+stock.count+' 批远征奖励';
+     msg('取出'+World.names(taken),taken,brief);
+     snd('loot');changed();return true
+   }
    function collectProduction(o){
      if(g.carry?.o===o)return msg('请先放下'+db[o.kind]);
      const now=Date.now(),purifier=o.kind==='waterPurifier';
@@ -3164,6 +3726,7 @@ window.Game=(()=>{
        if(purifier)return msg('正在净化海水',{waterJug:null},interaction(o).remaining);
        return g.menu('house',o)
      }
+     if(o.kind==='expeditionPost')return collectExpeditions(o,stock,now);
      const taken={};
      let pack=own.pack,error;
      for(const [k,n] of Object.entries(goods)){
@@ -3212,7 +3775,7 @@ window.Game=(()=>{
      if(o.kind==='paper')return readPaper(o);
      if(o.kind==='display'){
        if(g.carry?.o===o)return msg('请先放下工艺品，或按 Esc 取消搬运');
-       if(dist(p,o)>1.6||Math.abs(p.y-o.y)>1||!sight(p).visible(o))return msg('请靠近工艺品');
+       if(World.displayDistance(o,p)>1.6||Math.abs(p.y-o.y)>1||!sight(p).visible(o))return msg('请靠近工艺品');
        const result=Inventory.quickInsert(own.pack,o.k,1);
        if(!result.pack)return msg(result.error+'，请先整理背包');
        own.pack=result.pack;add(own.bag,{[o.k]:1});
@@ -3239,6 +3802,7 @@ window.Game=(()=>{
      if(dist(o,p)>3.4)return msg('请靠近一些');
      if(o.kind==='waterPurifier'||World.isWorksite(o.kind))return collectProduction(o);
      if(o.kind==='warehouse')return openStores(o);
+     if(o.kind==='grassNest'||o.kind==='loadoutStation'||World.isCasino(o.kind))return g.menu(o.kind,o);
      if(World.isMarket(o.kind))return g.menu(World.hasTrader(own,o)?'meet':'house',o);
      if(o.resource)return beginWork({...o,o},false,true);
      if(o.worker!=null)return g.menu('meet',o);
@@ -3250,7 +3814,6 @@ window.Game=(()=>{
        }
        select(o.plant?'water':g.seed);return work(o)
      }
-     if(o.kind==='greenhouse')return msg('温室生效中，浇水后的作物生长速度提高 70%',{seed:null},'作物生长加快 70%');
      if(World.buildGroups.厨房家具.includes(o.kind))return g.menu('kitchen',o);
      if(isBoardingPoint(o.kind))return g.menu('sail',o);
      if(World.directProduction[o.kind])return g.menu('craft',o);
@@ -3278,7 +3841,7 @@ window.Game=(()=>{
      const {c,drops,...run}=g.run;
      const floors=levels.slice();
      floors[+run.below]={w:g.w,c,drops};
-     const fields=['loot','grades','rareCache','grid','personal','taken','used','searched','gone','open','sourceId','revision'];
+     const fields=['loot','grades','rolls','grid','personal','taken','used','searched','gone','open','sourceId','revision'];
      function floorData({w,c,drops}){
        const changes=[];
        w.objects.forEach((o,index)=>{
@@ -3288,14 +3851,15 @@ window.Game=(()=>{
        });
        return {changes,c,drops,layout:w.map.layout}
      }
+     const {peer,coop}=g.awayGuest||g;
      return {until:g.reconnect?.until??Date.now()+reconnectMs,...raidInfo(),run,weapon:own.weapon,weaponId:own.weaponId,
-       floors:floors.map(floorData),sourceId,sharedId,p:g.p,peer:g.peer,t:g.t,
+       floors:floors.map(floorData),sourceId,sharedId,p:g.p,peer,t:g.t,awayUntil:g.awayGuest?.until,
        guest:g.guest,room:g.roomKey,peerSkin:g.peerSkin,hostIsland:g.guest?g.s:undefined,
-       coop:g.coop?{...g.coop,talk:null,searchKey:null}:null}
+       coop:coop?{...coop,talk:null,searchKey:null}:null}
    }
    function restoreRaid(data){
      const map=World.voyage(Maps.find(m=>m.id===data.map),data.run?.seed);
-     if(!map||!Inventory.valid(data.run?.pack)||!data.p||!data.floors?.[0])return;
+     if(!map||map.trial||!Inventory.valid(data.run?.pack)||!data.p||!data.floors?.[0])return;
      // Resume only this local trip. The chart and the god mode switch stay untouched.
      if(World.routeLock(map,own)&&!(data.run.temporaryRoute===map.id&&g.canGodMode()&&
        !data.peer&&!data.guest&&!data.coop&&!data.room))return;
@@ -3311,13 +3875,13 @@ window.Game=(()=>{
        const oldArena=arenaLayout&&current.layout===arenaLayout&&(layout===arenaLayout-1||flat);
        const southStairs=port&&layout===11;
        if(!oldPort&&!inland&&!flat&&!southStairs&&!oldArena&&layout!==current?.layout)throw Error('远征地图版本已变化');
-       const w=World.raid(i?map.basement:map,false,data.includeKey);
+       const w=World.raid(i?map.basement:map,false,data.includeKey,own);
        const rescue=!i&&data.rescue&&w.placeRescue(data.rescue);
        // The palace columns occupy the former optional rescue slot. All
        // persistent containers, gates and consoles retain their old indices.
        const cover=oldArena&&w.objects.filter(o=>o.cover);
        const previousRescue=!rescue?-1:oldPort?w.objects.indexOf(w.vehicles[0].storage):
-         oldArena?w.objects.indexOf(cover[0]):-1;
+         oldArena?w.objects.indexOf(cover[0]):!i&&['timberland','windfarm'].includes(map.id)&&layout===1?w.objects.indexOf(w.hatch):-1;
        for(const [index,props] of changes){
          // In layout 8 the optional rescue occupied the first new vehicle
          // slot. A partially searched NPC keeps only the unclaimed gifts.
@@ -3350,6 +3914,7 @@ window.Game=(()=>{
            spillSupplies(drops,k,extra,{x:o.x,z:o.z,y:o.y??w.heightAt(o.x,o.z)},owned)
          }
        }
+       for(const enemy of c.enemies)if(enemy.kind==='goldLord')delete enemy.goldCurse;
        // Terrain-only revisions keep the same indices and deck coordinates.
        if(flat||inland||oldPort||southStairs||oldArena){
          const actors=i===+data.run.below?[data.p,data.peer,...data.run.allies]:[];
@@ -3373,7 +3938,9 @@ window.Game=(()=>{
            if(run?.x===125&&run.z===55||!southStairs&&!a.y)a.y=w.heightAt(a.x,a.z)
          }
        }
-       if(!data.guest)surveyCaches(w);
+       if(!i&&map.mill&&!c.mill)c.mill={x:map.mill[0],z:map.mill[1],released:false};
+       if(c.grove)Seven.sync(c,w);
+       if(!data.guest)rollCaches(w);
        return {w,c,drops}
      });
      const active=restored[+data.run.below];
@@ -3396,12 +3963,16 @@ window.Game=(()=>{
        r.exiting=r.temporaryExit=false;r.timer=0
      }
      Inventory.selectWeapon(own,g.run.pack,data.weapon,data.weaponId);
+     if(!g.guest&&g.coop?.cargo)Inventory.selectWeapon(g.coop,g.coop.cargo,g.coop.weapon,g.coop.weaponId);
      g.tool=g.weapon=own.weapon;
      if(g.guest)g.s=data.hostIsland;
      if(data.until<=Date.now()){
        g.expiredRoom=data.room;g.roomKey=null;
        g.guest=false;g.s=own;g.peer=g.coop=null;
        settle(false,'断线超时，已放弃行动',g.run.loot);g.expiredRaid=true
+     }else if(g.peer&&!g.guest&&Number.isSafeInteger(data.awayUntil)){
+       parkGuest(data.awayUntil);
+       g.resumeRole='host'
      }else if(g.peer){
        g.reconnect={until:data.until,local:true};
        if(g.guest)g.setCropsAway('visit',true);
@@ -3414,16 +3985,18 @@ window.Game=(()=>{
      levels[+r.below]={w:g.w,c:r.c,drops:r.drops};
      if(!levels[+below]){
        const map=levels[0].w.map.basement;
-       levels[1]={w:World.raid(map,!g.guest),c:Combat.create(map,!!g.peer),drops:[]}
-       if(!g.guest)surveyCaches(levels[1].w)
+       levels[1]={w:World.raid(map,!g.guest,undefined,own),c:Combat.create(map,!!g.peer),drops:[]}
+       if(!g.guest)rollCaches(levels[1].w)
      }
      const next=levels[+below];
      g.w=next.w;r.c=next.c;r.drops=next.drops;r.below=below;r.found=true;
-     if(own.quests&&below)own.quests.below=true;
+     if(r.c.grove)Seven.sync(r.c,g.w);
+     if(own.quests&&below&&g.w.theme==='lab')own.quests.below=true;
+     if(!below&&r.millUnlatched&&!g.guest)Mill.release(r.c,!!(g.peer||g.awayGuest));
      cancelDisplay();Combat.resetHands(r.c);
      r.exiting=false;r.temporaryExit=false;r.timer=0;
      const [x,z]=below?g.w.map.spawn:landing||g.w.map.returnAt;
-     for(const [i,a] of [g.p,g.peer,...r.allies].entries()){
+     for(const [i,a] of [g.p,g.peer||g.awayGuest?.peer,...r.allies].entries()){
        if(!a)continue;
        a.gather=null;delete a.itemUse;
        stopMotion(a);
@@ -3434,6 +4007,14 @@ window.Game=(()=>{
      closeSearch();g.remote={};
      if(g.peer&&!g.guest)g.resetPeerInput?.();
      g.menu('');g.dirty();Sound.scene(g.w.theme);
+     if(!landing&&levels[0].w.map.id==='windfarm'){
+       msg(below?g.w.map.hint:r.millUnlatched?'已回到西岭。':'旧磨依然一动不动。',{lift:null},below?'西岭传动间':'西岭磨坊');
+       return
+     }
+     if(!landing&&levels[0].w.map.id==='timberland'){
+       msg(below?g.w.map.hint:'已回到鹿鸣岭。带着收获从海岸撤离。',{lift:null},below?'林间育幼场':'鹿鸣岭');
+       return
+     }
      if(!landing)msg(below?g.w.map.name+'　'+g.w.map.hint:'已返回'+(g.w.map.id==='tideport'?'医疗中心':'风蚀岭')+'，搜获仍在背包中。',below?{lift:null,monitor:2}:{lift:null,map:null},below?'启动两侧仪器':'已返回地面')
    }
    // Each player reads at their own pace. Only the host creates the shared gifts.
@@ -3446,25 +4027,31 @@ window.Game=(()=>{
      if(!done||!p||p.hp<=0||!g.w.objects.includes(o))return;
      if(!o.used&&dist(p,o)<=3.2&&Math.abs(p.y-o.y)<=.75&&sight(p).visible(o)){
        o.used=true;
-       for(const [k,n] of Object.entries(o.loot)){
+       const loot=World.newLoot(o.loot,g.w.map.stage);
+       for(const [k,n] of Object.entries(loot)){
          const d={...dropPoint(p,o),manual:true,gift:true,loot:{[k]:n}};
-         g.run.drops.push(d);view.fx(d,Inventory.quality(k).color,4)
+         g.run.drops.push(rollSource(d,g.w.map.stage));view.fx(d,Inventory.quality(k).color,4)
        }
-       tell(o.name+' 放下了'+World.names(o.loot),'friend',{bag:null},'靠近物品拾取');
+       if(Object.keys(loot).length)tell(o.name+' 放下了'+World.names(loot),'friend',{bag:null},'靠近物品拾取');
        g.dirty()
      }
      snd('click')
    }
+   function gatherDuration(carried,kind){
+     const percent=World.wearing(carried,'windSpool')?50:World.wearing(carried,'goldReel')?60:100;
+     return R(World.gatherTime[kind]*percent)/100
+   }
    function startGather(p,o){
      const hand=g.run.c.hands[+(p===g.peer)];
      if(p.dash||p.lift||p.vy||p.hurt>0||hand.swing||hand.charge||hand.buffered||g.run.exiting)return;
-     const item=Inventory.equipped(p===g.peer?partnerPack():g.run.pack,'collector');
+     const carried=p===g.peer?partnerPack():g.run.pack;
+     const item=Inventory.equipped(carried,'collector');
      if(!item)return;
      const d=dist(p,o)||1;
      p.dx=(o.x-p.x)/d;p.dz=(o.z-p.z)/d;
      // Actor snapshots carry only indices and pose data, never live map references.
      p.gather={index:g.w.objects.indexOf(o),id:item.id,kind:o.kind,dx:p.dx,dz:p.dz,
-       durability:Inventory.durability(item),duration:World.gatherTime[o.kind],progress:0}
+       durability:Inventory.durability(item),duration:gatherDuration(carried,o.kind),progress:0}
    }
    function stepGather(p,who,dt){
      const a=p?.gather;
@@ -3480,7 +4067,7 @@ window.Game=(()=>{
      if(a.progress<1-1e-8){
        if(floor(a.progress*4)!==beat){
          const wood=World.isSapling(a.kind);
-         view.fx(o,wood?'#ffc477':'#b8d6e5',4);snd(wood?'chop':'dig')
+         view.fx(o,wood?'#ffc477':o.gold?'#ffd452':'#b8d6e5',4);snd(wood?'chop':'dig')
        }
        return
      }
@@ -3491,7 +4078,11 @@ window.Game=(()=>{
      if(broken===undefined)return;
      o.gone=true;g.w.flags.push(a.index);
      // Leave the yield in the world. A new interaction picks it up like any other loose pile.
-     g.run.drops.push({...dropPoint(p),manual:true,loot:resourceLoot(o.kind)});
+     const raw=resourceLoot(o),carried=activePack(who);
+     if(o.kind==='ore'&&(World.wearing(carried,'prospectorLens')||
+       World.wearing(carried,'goldReel')&&Math.random()<.8))raw[raw.goldOre?'goldOre':'ironOre']++;
+     const loot=World.newLoot(raw,g.w.map.stage);
+     if(Object.keys(loot).length)g.run.drops.push(rollSource({...dropPoint(p),manual:true,loot},g.w.map.stage));
      save();
      const text=broken?'采集装置已损坏':'装置耐久 '+(a.durability-1)+'/'+Inventory.spec.collector.maxDurability;
      const cue={collector:null},sound=broken?'break':World.isSapling(o.kind)?'chop':'dig';
@@ -3507,8 +4098,44 @@ window.Game=(()=>{
        inv:1,dash:0,lift:0,vy:0,gather:null,leanX:0,leanZ:0,moving:false}));
      g.rev++;g.view.invalidate();tell(o.name,'door',{lift:null},o.name)
    }
+   g.trialLimit=12;
+   g.atSummoner=()=>!!trialHome&&g.p.hp>0&&nearbyTargets().some(o=>o.summoner);
+   g.summonMonster=kind=>{
+     if(!g.atSummoner()||!Object.hasOwn(Combat.types,kind))return;
+     const c=g.run.c;
+     if(c.enemies.length>=g.trialLimit||Combat.isBoss(kind)&&Combat.frostEye(c))return;
+     const hall=g.w.map.houses[0];
+     // Start near the centre. Leave space for the largest boss and a clear approach.
+     for(const dz of [2,0,-2,-4,-6])for(const dx of [0,-2,2,-4,4,-6,6,-8,8]){
+       const x=hall.x+dx,z=hall.z+dz,point={x,z};
+       if(g.w.solid(x,z)||dist(g.p,point)<6||c.enemies.some(e=>dist(e,point)<2)||
+          c.summons.some(e=>dist(e,point)<2))continue;
+       const enemy=Combat.spawn(c,x,z,kind);
+       enemy.alert=5;
+       return enemy
+     }
+   };
+   g.clearMonsters=()=>{
+     if(!g.atSummoner())return;
+     const {c}=g.run;
+     c.enemies=[];c.shots=[];c.fx=[];
+     g.run.drops=g.run.drops.filter(d=>!d.corpse);
+     restoreVitals()
+   };
    function encounter(p,o){
      const r=g.run;if(!o)return msg('靠近物资、人物或撤离点');
+     if(o.summoner&&trialHome&&p===g.p)return g.menu('summoner');
+     if(o.millBrake){
+       if(o.used)return msg('制动链已经绷断。沿南边的梯子回到地面。');
+       o.used=true;r.millUnlatched=true;
+       return tell('制动链从手里滑了出去。头顶的木梁响了三下，面粉簌簌落下。','millBeat',{lift:null},'松闸 · 返回地面的西岭磨坊',true)
+     }
+     if(o.raincoat){
+       const e=Combat.frostEye(r.c);
+       if(o.used||!e)return msg('雨衣的袖口已经磨白了。');
+       o.used=true;r.c.grove.coat=true;e.alert=5;
+       return tell('黄色的袖子晃了晃。七号看见了。','open',{lift:null},'老柏的雨衣')
+     }
      if(o.kind==='paper')return p===g.p&&readPaper(o);
      // Signs belong to the scenery. Reading one never consumes a shared object
      // or opens a prompt for somebody on the other side of the island.
@@ -3548,8 +4175,12 @@ window.Game=(()=>{
      if(o.kind==='hatch'&&g.w.map.id==='tideport'&&!r.isolation&&!g.canTravelAll())return tell('请先在医生办公室或港务大楼取得隔离权限。','click',{lock:null},'缺少隔离权限');
      if(o.kind==='stairs')return ferryPassage(o);
      if(o.kind==='hatch'||o.kind==='lift'){
+       if(o.deerGate&&!r.knocked){
+         r.knocked=true;
+         return tell('你敲了敲木门。林子里响了两声，嗒、嗒。门闩松了。','hoofKnock',{lift:null},'再按一次推开木门',true)
+       }
        if(o.requires==='clear'&&Combat.frostEye(r.c))return tell('需要击败典狱长。','click',{lock:null},'应急升降机未解锁');
-       if([g.p,g.peer,...r.allies].some(a=>a&&(a.hp<=0||dist(a,o)>3)))return tell('请全员靠近升降机，扶起倒地的伙伴。','click',{people:null,lift:null,warning:null},'全员到升降机集合');
+       if([g.p,g.peer,...r.allies].some(a=>a&&(a.hp<=0||dist(a,o)>3)))return tell(o.millGate||g.w.map.id==='millvale'?'全员需在检修梯旁集合，扶起倒地的伙伴。':o.deerGate||r.c.grove?'请全员在木门旁集合，扶起倒地的伙伴。':'请全员靠近升降机，扶起倒地的伙伴。','click',{people:null,lift:null,warning:null},o.millGate||g.w.map.id==='millvale'?'全员到检修梯集合':o.deerGate||r.c.grove?'全员到木门集合':'全员到升降机集合');
        if(o.to){
          // Arrive one tile inland so both escorts and the second player
          // have dry footing. The usual boarding countdown runs on the coast.
@@ -3633,21 +4264,29 @@ window.Game=(()=>{
      if(g.run||g.guest&&!guest)return;
      if(below&&(!map?.basement||!g.canTravelAll()))return;
      if(!guest&&g.peer&&!g.coop?.pack)return msg('等待好友准备完毕');
+     if(!guest&&g.peer&&g.coop.choosingDelivery)return msg('等待好友完成远征结算');
      if(!guest&&g.peer&&g.visitorBusy)return msg('正在同步访客背包，请稍后出航');
      const {lock,temporary}=g.routeAccess(map,guest);
      if(lock)return msg(lock,{map:null},lock);
-     if(own.story&&!Phone.ready(own)){
+     if(!map.trial&&own.story&&!Phone.ready(own)){
        if(!guest)return g.menu('gift',{below});
        Phone.give(own);
        msg('海岛电话已启用，按 '+g.bindings.slot('P')+' 联系岛民。',{phone:null},'海岛电话已启用')
      }
+     if(g.awayGuest)g.endVisit();
+     g.returnCargo=null;
      g.finishHomeLoot();
+     if(map.trial){
+       const {appearances,...state}=own;
+       trialHome={...state,appearances};
+       Object.assign(own,structuredClone(state))
+     }
      const dock=!resume&&!below&&g.crossing?.capture();
      const includeKey=guest?hostKey:g.needsHerbalist();
        const seed=guest?hostSeed:Math.floor(Math.random()*4294967296);
        map=World.voyage(map,seed);
-     cancelWork();fieldJobs.clear();g.practice=null;g.w=World.raid(map,!guest,includeKey);g.locals=[];g.build=null;g.weapon=g.tool=own.weapon;
-     if(!guest)surveyCaches(g.w);
+     cancelWork();fieldJobs.clear();g.practice=null;g.w=World.raid(map,!guest,includeKey,own);g.locals=[];g.build=null;g.weapon=g.tool=own.weapon;
+     if(!guest)rollCaches(g.w);
      g.p=actor(...map.spawn,World.health(own),own);
      if(g.peer){
        // The visitor lands east of the host on both clients, before the
@@ -3664,9 +4303,9 @@ window.Game=(()=>{
      }
      g.run={seed,c:Combat.create(map,!!g.peer),pack:Inventory.copy(own.pack),loot:{},knifeLoot:{},drops:[],allies:[],exiting:false,timer:0,seconds:0,below:false,found:false,signals:0};
      if(temporary)g.run.temporaryRoute=map.id;
-     const spot=!guest&&own.queue.length&&g.w.rescueSpot(rescueRandom);
+     const spot=!map.trial&&!guest&&own.queue.length&&g.w.rescueSpot(rescueRandom);
      const rescue=g.w.placeRescue(guest?hostRescue:spot&&{...spot,characterId:own.queue[0]});
-     own.raids++;
+     if(!map.trial)own.raids++;
      if(below){changeFloor(true);changed();return}
      g.menu('');Sound.scene(map.theme);msg(map.report||map.hint,null);changed();
      if(!resume){
@@ -3678,25 +4317,102 @@ window.Game=(()=>{
    function finish(success,reason,fromHost=false){
      const r=g.run;if(!r)return;
      const rescued=success?r.allies.filter(a=>a.hp>0).map(a=>a.characterId):[];
-     if(!fromHost&&g.peer)g.send('end',{success,reason,rescued});
+     if(!fromHost&&(g.peer||g.awayGuest))g.send('end',{success,reason,rescued});
      settle(success,reason,r.loot,rescued)
    }
+   // Capture the movable part of the haul while the raid still identifies
+   // individual finds. A mixed stack contributes only its increase over base.
+   function returnCargo(loot){
+     const pack=g.run.pack,remaining={...loot},extra={},items=[];
+     for(const [p,sign] of [[pack,1],[own.pack,-1]])for(const i of p.items){
+       if(uniqueItem(i.k))continue;
+       const key=Inventory.stackKey(i);
+       extra[key]=(extra[key]||0)+sign*i.n
+     }
+     let count=0;
+     for(const i of Inventory.depositItems(pack,own,{warehouse:true}).reverse()){
+       const {id,k}=i,key=Inventory.stackKey(i);
+       const found=uniqueItem(k)?Number(!!i.shared):extra[key];
+       const n=min(i.n,remaining[k]||0,found);
+       if(!(n>0))continue;
+       items.push({id,k,n});count+=n;remaining[k]-=n;
+       if(!uniqueItem(k))extra[key]-=n
+     }
+     return count?{pack,items:items.reverse(),count}:null
+   }
+   g.dismissReturn=()=>{
+     if(!g.returnCargo)return;
+     g.returnCargo=null;
+     if(g.guest)g.share()
+   };
+   g.transferReturn=()=>{
+     const cargo=g.returnCargo;
+     if(!cargo||g.run||g.restoring||g.reconnect||g.guest&&g.visitorBusy||cargo.pack!==own.pack)return;
+     const {items,count}=cargo;
+     let moved=0;
+     if(g.guest){
+       // The visitor's active world belongs to the host. Place the shipment
+       // against the visitor's own terrain, including previous deliveries.
+       const next=Inventory.copy(own.pack),contents=[];
+       for(const {id,k,n} of items){
+         const item=next.items.find(i=>i.id===id&&i.k===k);
+         if(!item||item.n<n)return;
+         contents.push({...item,n,pocket:false});
+         Inventory.take(next,k,n,id)
+       }
+       const grid=Inventory.nearbyGrid(contents);
+       const point=dropPoint({x:0,z:1,y:0,dx:1,dz:0},null,own.drops,World.home(own));
+       own.drops.push({...point,manual:true,parcel:true,name:'快递盒 · '+own.log[0].map,grid,loot:Inventory.totals(grid)});
+       own.pack=next;moved=count
+     }else{
+       const stores=World.warehouses(own);
+       if(!stores.length)return {error:'尚未建造仓库，物资留在背包里'};
+       depositAcross(items,stores,false,(o,{id,k,n},stackOnly)=>{
+         if(stackOnly&&!Inventory.canStack(o.grid,k,own.pack.items.find(i=>i.id===id)))return 0;
+         const plan=Inventory.transfer(own.pack,o.grid,{id,k,n,quick:true,stackOnly});
+         if(!plan.pack)return 0;
+         own.pack=plan.rest;o.grid=plan.pack;moved+=plan.n;
+         return plan.n
+       });
+       if(!moved)return {error:'仓库空间不足，物资留在背包里'}
+     }
+     g.returnCargo=null;
+     own.bag=Inventory.totals(own.pack);
+     checkWeapon(own);changed();g.share();snd('loot');
+     return {moved,left:count-moved,shipped:g.guest}
+   };
    function settle(success,reason,loot,rescued=[]){
      if(!g.run)return;
      const pickup=success&&g.crossing?.capture();
      const surface=levels[0]?.w||g.w,route=surface.map,id=route.id;
      levels=[];closeSearch();
+     if(trialHome){
+       const home=trialSnapshot();
+       for(const k of Object.keys(own))if(!Object.hasOwn(home,k))delete own[k];
+       Object.assign(own,home);
+       trialHome=null;
+       resumeCrops();
+       return backHome(pickup,()=>{
+         g.menu('');msg('试玩结束，已恢复出发前的装备和物品。',{ship:null})
+       })
+     }
      const arrivals=[];
+     g.returnCargo=null;
      if(success){
        const counts={...own.bag};add(counts,loot);
        if(Inventory.valid(g.run.pack,counts)){
+         g.returnCargo=returnCargo(loot);
          own.pack=g.run.pack;
          delete own.pack.gearShared;
          for(const i of [...own.pack.items,...Object.values(own.pack.accessories||{})])delete i.shared;
          add(own.bag,loot)
        }else award(loot,{},true);
        Quests.returned(own,loot);
-       own.returned++;if(!own.cleared.includes(id))own.cleared.push(id);
+       own.returned++;
+       if(!own.cleared.includes(id)){
+         own.cleared.push(id);
+         if(World.storyRoutes.includes(id))updateExpeditionPosts()
+       }
        // The same key resident joins both islands. A random rescue advances
        // each player's own queue, even if they imported different models.
        for(const o of surface.objects){
@@ -3725,12 +4441,15 @@ window.Game=(()=>{
        if(!Inventory.validCondition(item)||!Inventory.validPreparation(k,item)||!Inventory.validCatch(k,item))continue;
        if(World.isAccessory(k)&&!Inventory.validAccessory(item))continue;
        if(k==='dish'&&!World.validDish(item.dish))continue;
-       deliver({[k]:n},durability,quality,World.isAccessory(k)||k==='dish'||Inventory.isFish(k)||Inventory.hasPreparation(item)?item:undefined)
+       deliver({[k]:n},durability,quality,World.isAccessory(k)||k==='dish'||Inventory.isFish(k)||Inventory.hasPreparation(item)||item.coating||item.spell?item:undefined)
      }
      const friend=arrivals.map(i=>own.characters[i].name).join('、');
      Phone.returned(own,success,arrivals);
      own.log.unshift({success,reason,loot,friend,map:route.name,herbalist:arrivals.includes(World.herbalist)});own.log.length=min(8,own.log.length);
-     cancelDisplay();g.run=null;g.p=actor(0,1,World.health(own),own);
+     backHome(pickup,()=>{snd(success?'success':'fail');g.menu('result')})
+   }
+   function backHome(pickup,result){
+     cancelDisplay();victory=null;g.run=null;g.p=actor(0,1,World.health(own),own);
      checkWeapon(own);
      g.w=World.home(g.s);g.rev++;g.tool=own.weapon;g.weapon=own.weapon;g.locals=[];
      // Wait for the guest's post-settlement inventory before another departure.
@@ -3738,58 +4457,63 @@ window.Game=(()=>{
      Sound.scene('home');
      // Commit the trip once, before the skippable return journey.
      changed();
-     const result=()=>{snd(success?'success':'fail');g.menu('result')};
      if(pickup){
        g.menu('');
        g.crossing.returnHome(pickup,result)
      }else result();
      g.share()
    }
-   let stopClock,stopFor=0;
+   let stopClock,stopFor=0,victory;
    // Practice uses the expedition attack clock and poses, but has no enemies,
    // loot or inventory mutations. It never becomes part of an island save.
    function weaponModifiers(profile){
      const pack=activePack(profile);
-     return {pack,profile,meleeBonus:WeaponDamage.strength(profile),
+     return {pack,profile,
        damageBonus:(k,id)=>Inventory.damageBonus(Inventory.equipped(pack,k,id))}
+   }
+   function offhandInput(profile,control,enabled=true){
+     const {offhand,offhandId}=profile;
+     if(!enabled||!offhand)return {};
+     const spell=World.spellFor(profile,offhand,true,activePack(profile));
+     return {offhand,offhandId,altAttack:!!control.altAttack,altTap:!!control.altTap,
+       altSpell:World.casters.includes(offhand)&&World.knows(profile,offhand)&&World.canCast(profile,spell)?spell:null}
    }
    function practice(dt,input){
      const remote=g.remote||{};
      const ready=World.isCombatTool(g.tool)&&!g.task&&!g.carry&&!g.display&&!g.counter;
      const paired=g.peer&&g.coop;
-     if(!g.practice&&!(ready&&(input.tap||input.attack)||paired&&(remote.tap||remote.attack))){
+     if(!g.practice&&!(ready&&(input.tap||input.attack||input.altTap||input.altAttack)||
+       paired&&(remote.tap||remote.attack||remote.altTap||remote.altAttack))){
        remote.cancelAttack=false;
        Combat.tickAccessories(null,{player:g.p,pack:own.pack},dt);
        if(paired)Combat.tickAccessories(null,{player:g.peer,pack:g.coop.pack},dt);
        return
      }
      const c=g.practice??=Combat.create({});
-     const solid=(x,z)=>{
-       const floor=g.w.floor(x,z,g.p.y);
-       if(floor==null||floor>g.p.y)return true;
-       const o=g.w.obstacle(x,z,0);
-       return !!o&&o.y<=g.p.y+1
-     };
      function controls(player,profile,control,enabled){
-       const {weapon,weaponId,bag}=profile,spell=World.spellFor(profile);
+       const {weapon,weaponId,bag}=profile,spell=World.spellFor(profile,weapon,false,activePack(profile));
        const cancelAttack=!enabled||!!control.cancelAttack;
-       const env={player,godMode:g.godMode&&player===g.p,weapon:enabled?weapon:'unarmed',weaponId,solid,bag,...weaponModifiers(profile),
+       const env={player,practice:true,godMode:g.godMode&&player===g.p,weapon:enabled?weapon:'unarmed',weaponId,
+         solid:Combat.practiceSolid(g.w,player),bag,...weaponModifiers(profile),
          attack:!cancelAttack&&!!control.attack,tap:!cancelAttack&&control.tap,cancelAttack,aim:control.aim,
+         ...offhandInput(profile,control,!cancelAttack),
          spell:World.casters.includes(weapon)&&World.knows(profile,weapon)&&World.canCast(profile,spell)?spell:null,
          stock:k=>['ammo','shell','stoneArrow'].includes(k)?Infinity:bag[k]||0,spendAmmo:()=>true,
          sound:snd,notify:profile===own?msg:(text,cue)=>g.send('notice',{text,cue,sound:'click'})};
-       control.tap=control.cancelAttack=false;
+       control.tap=control.altTap=control.cancelAttack=false;
        return env
      }
      const env=controls(g.p,own,input,ready);
      if(paired)env.partner=controls(g.peer,g.coop,remote,true);
      Combat.step(c,dt,env);
-     if(!c.shots.length&&!c.fx.length&&!c.summons.length&&!c.hands.some(h=>
-       h.down||h.charge||h.swing||h.buffered||h.cooldown>0||c.clock-h.lastSwing<1.5))g.practice=null
+     // Keep the last shot's timestamp after the projectile and flash expire.
+     if(!c.shots.length&&!c.pools?.length&&!c.fx.length&&!c.summons.length&&!c.hands.some(h=>
+       h.down||h.altDown||h.charge||h.swing||h.buffered||h.cooldown>0||c.clock-h.lastSwing<1.5||
+       h.lastShot!=null&&c.clock-h.lastShot<WeaponDamage.lensDelay-1e-8))g.practice=null
    }
    // Guests share the host's weather clock but use their own contacts.
    // A missed call remains in history when changing islands or floors.
-   let lastAlert,lastTide;
+   let lastAlert,lastTide,lastThunder;
    function localWeather(sky){
      // The same calendar slot may happen later back on the guest's island.
      const event=sky.tideId&&g.guest?sky.tideId+'@'+(window.Net?.state?.room?.peer?.id||0):sky.tideId;
@@ -3804,11 +4528,16 @@ window.Game=(()=>{
        if(!own.phone?.unlocked||own.phone.quiet)msg('大涨潮将至，留意四周的动静！',{warning:null})
      }
      if(active!==lastTide){
+       lastThunder=undefined;
        if(active){
          Sound.scene('tide');snd('tideBreak');
          if(g.run&&active!==lastAlert)msg('大涨潮中，留意四周！',{warning:null},'大涨潮 · 留意四周')
        }
        else if(lastTide){Sound.scene(g.w.theme);snd('surf')}
+     }
+     const bolt=sky.lightning;
+     if(bolt&&bolt.index!==lastThunder&&bolt.age>=bolt.delay){
+       lastThunder=bolt.index;snd('tideThunder')
      }
      lastAlert=warning;lastTide=active;
    }
@@ -3819,6 +4548,7 @@ window.Game=(()=>{
      if(g.confirmBreak&&(g.confirmBreak.until<g.t||dist(g.p,g.confirmBreak.o)>World.breakReach(g.confirmBreak.o)||!sight().visible(g.confirmBreak.o)))g.confirmBreak=null;
      if(g.guest){
        // Guests own their home inventory. Raid actions run exclusively on the host.
+       if(!g.run&&!g.visitorBusy)stepTorches(own,dt);
        if(!g.run&&g.p.itemUse?.slot)stepUse(g.p,own,input,dt);
        if(g.s!==own)localWeather(World.weather(g.s,g.w.map));
        workers(g.s);return
@@ -3836,6 +4566,8 @@ window.Game=(()=>{
      if(g.task?.hold&&!g.task.hit&&(input.dash||input.jump||g.inputLocked||g.counter))cancelWork();
      // Keep the restrictions through the frame that applies the last point.
      const usingItem=!!g.p.itemUse,peerUsingItem=!!g.peer?.itemUse||!g.run&&!!g.remote?.repairing;
+     stepTorches(own,dt);
+     if(g.run&&g.peer&&g.coop)stepTorches(g.coop,dt);
      stepUse(g.p,own,input,dt);
      if(g.peer&&g.coop)stepUse(g.peer,g.coop,g.remote||{},dt);
      walk(g.p,input,dt,own,usingItem);
@@ -3852,7 +4584,10 @@ window.Game=(()=>{
      if(!g.run){practice(dt,input);workers(own);return}
      const r=g.run;r.seconds+=dt;stepField(r,dt);
      if(g.w.hatch&&!r.found&&[g.p,g.peer].some(p=>p&&dist(p,g.w.hatch)<4&&sight(p).visible(g.w.hatch))){
-       r.found=true;tell(g.w.map.id==='tideport'?'发现隔离中心，请先在医院或港务大楼授权。':'雪下传来电机声。靠近黄黑条纹井盖，按 F 检查。','open',{pin:null,lift:null},g.w.map.id==='tideport'?'发现隔离中心':'发现检修井',true)
+       r.found=true;
+       if(g.w.hatch.millGate)tell('旧磨下面传来铁链声。检修梯藏在两扇木板底下。','open',{lift:null},'发现西岭传动间',true);
+       else if(g.w.hatch.deerGate)tell('灌木后藏着一扇木门。门板下沿有两排蹄印。','open',{pin:null},'发现林间木门',true);
+       else tell(g.w.map.id==='tideport'?'发现隔离中心，请先在医院或港务大楼授权。':'雪下传来电机声。靠近黄黑条纹井盖，按 F 检查。','open',{pin:null,lift:null},g.w.map.id==='tideport'?'发现隔离中心':'发现检修井',true)
      }
      if(weather.kind==='highTide'||r.c.tideEvent)
        Combat.tideWave(r.c,g.w,weather,g.peer?[g.p,g.peer]:[g.p],r.allies);
@@ -3860,29 +4595,32 @@ window.Game=(()=>{
      function env(p,control,profile){
        if(p.stoneSkin>0)p.stoneSkin=max(0,p.stoneSkin-dt);
        p.defense=Inventory.defense(profile===own?r.pack:profile.cargo,p);
-       const {tap,cancelAttack}=control,spell=World.spellFor(profile);
+       const {tap,cancelAttack}=control,spell=World.spellFor(profile,profile.weapon,false,activePack(profile));
        const ready=World.casters.includes(profile.weapon)&&World.knows(profile,profile.weapon);
-       control.tap=control.cancelAttack=false;
+       const secondary=offhandInput(profile,control);
+       control.tap=control.altTap=control.cancelAttack=false;
        return {player:p,godMode:g.godMode&&p===g.p,...weaponModifiers(profile),allies:r.allies,solid:g.w.solid,building:g.w,visible:sight(p).visible,visibility,attack:!!control.attack,tap,cancelAttack,aim:control.aim,
+         ...secondary,enemyLimit:trialHome?g.trialLimit:undefined,
          get weapon(){return profile.weapon},get weaponId(){return profile.weaponId},
          wearWeapon:(k,id)=>wearItem(profile,k,id),
+         useCoating:(k,id)=>useCoating(profile,k,id),recoverAmmo,
          throwAnchor:id=>throwAnchor(profile,id),landAnchor,
          spell:ready&&World.canCast(profile,spell)?spell:null,
          searchKey:profile===own?g.container?.key:profile.searchKey,
          onHit:()=>hitPlayer(p,profile),
-         bag:profile.bag,stock:k=>stock(profile,k),spendAmmo:k=>useSupply(profile,k),
+         bag:profile.bag,stock:(k,id)=>id!=null&&World.throwable(k)?
+           activePack(profile).items.find(i=>i.k===k&&i.id===id)?.n||0:stock(profile,k),
+         spendAmmo:(k,id)=>useSupply(profile,k,id),
          recoil:(x,z)=>{p.pushX=(p.pushX||0)+x*.19;p.pushZ=(p.pushZ||0)+z*.19},
          notify:profile===own?msg:(text,cue)=>g.send('notice',{text,cue,sound:'click'}),sound:snd,
          drop:(x,z,loot,corpse,target)=>{
-           const name={crawler:'机械蟹残骸',drone:'无人机残骸',guard:'重装守卫残骸',frostEye:'霜眼残骸',goldLord:'黄金卿遗骸',goldDigger:'掘金者遗骸',goldGuardian:'金爪守卫兽遗骸',goldRider:'亡灵骑士遗骸'}[corpse.kind]||Combat.types[corpse.kind].name+(Combat.wild.has(corpse.kind)?'遗骸':'残骸');
+           const name={crawler:'机械蟹残骸',drone:'无人机残骸',guard:'重装守卫残骸',frostEye:'霜眼残骸',goldLord:'黄金卿遗骸',goldDigger:'掘金尸鬼遗骸',goldGuardian:'金爪守卫兽遗骸',goldRider:'亡灵骑士遗骸'}[corpse.kind]||Combat.types[corpse.kind].name+(Combat.wild.has(corpse.kind)?'遗骸':'残骸');
            const heavy=Combat.elite(corpse.kind);
-           if(!Combat.wild.has(corpse.kind))add(loot,World.valuables(heavy));
-           add(loot,World.magicDrop(corpse.kind));
-           add(loot,World.monsterDrop(corpse.kind));
-           World.limitMedicineLoot(loot);
-           if(corpse.kind==='goldLord')tell('黄金卿的王冠碎裂了。搜查他的遗骸，取走黄金国永生药。','rescue',{goldElixir:null},'黄金卿已击败 · 搜查遗骸');
-           if(corpse.kind==='warden')tell('收容程序终止。封存航线图与东北升降机已解锁。','rescue',{portLog:null},'典狱长已击败');
-           if(corpse.kind==='frostEye')tell('霜眼已停机。风暴档案柜解锁，别忘了搜查守卫残骸。','rescue',{weatherLog:null},'霜眼已击败 · 档案解锁');
+           const stage=g.w.map.stage;
+           if(!Combat.wild.has(corpse.kind))add(loot,World.valuables(heavy,Math.random,stage));
+           add(loot,World.magicDrop(corpse.kind,Math.random,stage));
+           add(loot,World.monsterDrop(corpse.kind,Math.random,stage,own));
+           loot=World.newLoot(loot,stage);
            // The lethal hit is resolved before the enemy is removed. Retain
            // just its pose for the brief fall, in the host's effect timeline.
            const actor=r.c.enemies.find(e=>e.id===target),hit=actor?.hitReact;
@@ -3890,11 +4628,11 @@ window.Game=(()=>{
              const {stride,moving,attack,enraged,lastSkill,charge}=actor;
              const pose={stride,moving,attack,enraged,lastSkill};
              if(charge)pose.charge={left:charge.left,total:charge.total,skill:charge.skill};
-             const contact={crawler:.34,drone:.48,guard:.51,frostEye:.8,warden:.82,goldLord:.86}[corpse.kind]??(heavy?.53:.4);
+             const contact={crawler:.34,drone:.48,guard:.51,frostEye:.91,warden:1.14,goldLord:1.36,seven:1.05,quixote:1.53}[corpse.kind]??(heavy?.53:.4);
              const fall={type:'fall',x,z,target,pose,hit,at:r.c.clock,age:0,contact,life:contact+.34};
              r.c.fx.push(fall);
              // Keep the wreck in the same room and on the same side of a wall.
-             const distance=({crawler:.35,drone:.45,guard:.2,frostEye:0,warden:0,goldLord:0}[corpse.kind]??(heavy?.2:.34))*hit.power;
+             const distance=({crawler:.35,drone:.45,guard:.2,frostEye:0,warden:0,goldLord:0,quixote:0}[corpse.kind]??(heavy?.2:.34))*hit.power;
              for(let step=.05;step<=distance;step+=.05){
                const u=fall.x+hit.dx*step,v=fall.z+hit.dz*step;
                if(g.w.solid(u,v)||g.w.heightAt(u,v)!==g.w.heightAt(fall.x,fall.z)||
@@ -3902,7 +4640,11 @@ window.Game=(()=>{
                x=u;z=v
              }
            }
-           r.drops.push({x,z,y:g.w.heightAt(x,z),loot,corpse,name,target})
+           if(Object.keys(loot).length)r.drops.push(rollSource({x,z,y:g.w.heightAt(x,z),loot,corpse,name,target},stage));
+           if(!trialHome&&Combat.isBoss(corpse.kind)){
+             const fall=r.c.fx.find(f=>f.type==='fall'&&f.target===target);
+             victory={clock:r.c,at:r.c.clock+(fall?.contact??.65)+.12,kind:corpse.kind}
+           }
          }}
      }
      const e=env(g.p,input,own);
@@ -3912,6 +4654,15 @@ window.Game=(()=>{
      }
      if(g.peer&&g.coop)e.partner=env(g.peer,g.remote||{},g.coop);
      Combat.step(r.c,dt,e);g.weapon=r.c.weapon;g.peerWeapon=r.c.weapon2;
+     if(victory&&victory.clock!==r.c)victory=null;
+     if(victory&&r.c.clock>=victory.at){
+       const {kind}=victory;victory=null;
+       if(kind==='quixote')tell('风又吹起来了。只有西岭的旧磨停了。','rescue',{bearing:null},'堂吉诃德已倒下 · 搜查轮毂');
+       if(kind==='seven')tell('林间安静下来了。七号的左耳上还挂着一枚黄色耳标。','rescue',{sevenTag:null},'七号已倒下 · 搜查遗骸');
+       if(kind==='goldLord')tell(Combat.types[kind].name+'的王冠碎裂了。他手里仍攥着贤者之石。搜查他的遗骸，取走黄金国永生药。','rescue',{goldElixir:null},'黄金卿已击败 · 搜查遗骸');
+       if(kind==='warden')tell('收容程序终止。封存航线图与东北升降机已解锁。','rescue',{portLog:null},'典狱长已击败');
+       if(kind==='frostEye')tell('霜眼已停机。风暴档案柜解锁，别忘了搜查守卫残骸。','rescue',{weatherLog:null},'霜眼已击败 · 档案解锁')
+     }
      clearFoodOnDeath(g.p,own);
      if(g.peer)clearFoodOnDeath(g.peer,g.coop);
      const impact=r.c.hands[0].impact;

@@ -377,7 +377,7 @@ test('a standalone cookbook never opens a missing workstation',()=>{
 test('the open pantry lists a new jug from a distant purifier as soon as it fills',t=>{
   t.mock.timers.enable({apis:['Date'],now:1000000});
   const {game,s,ui,panel,press}=playableKitchen();
-  const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()};
+  const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now(),saltPhase:0};
   s.objects.push(tank);game.changed(true);assert(game.award({flour:1}));
   ui.render();press('pantry');press('item:flour');
   t.mock.timers.tick(179999);ui.update(.1);
@@ -394,13 +394,13 @@ test('an open oven pantry and an open boiling pot both offer freshly purified sa
   t.mock.timers.enable({apis:['Date'],now:1000000});
   for(const kind of ['oven','pot']){
     const {game,s,ui,panel,press,time}=playableKitchen(kind);
-    const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()};
+    const tank={kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now(),saltPhase:0};
     const boiling=kind==='pot',ingredient=boiling?'cutNoodles':'porkChop',action=boiling?'season:salt':'spice:salt';
     s.objects.push(tank);game.changed(true);
     assert(game.award({[ingredient]:1}));
     ui.render();press('pantry');press('item:'+ingredient);
     if(boiling){press('start');press('fire:2');press('seasoning')}
-    t.mock.timers.tick(World.purifierInterval-1);ui.update(.1);
+    t.mock.timers.tick(World.saltInterval-1);ui.update(.1);
     assert(!panel.html.includes('data-cook="'+action+'"'));
     t.mock.timers.tick(1);ui.update(.1);
     assert.match(panel.html,/净化器/);
@@ -412,7 +412,7 @@ test('an open oven pantry and an open boiling pot both offer freshly purified sa
     press('take');
     assert.deepEqual(s.pack.items.find(i=>i.dish).dish.spices,['salt']);
     assert.equal(World.purifierState(tank).salt,0);
-    assert.equal(World.purifierState(tank).count,1);
+    assert.equal(World.purifierState(tank).count,2);
     assert(!s.bag.salt)
   }
 });
@@ -663,7 +663,7 @@ test('one salt sets tofu and only spare salt can season the dish when moving bet
     const {game,s,ui,press,time,tap,panel}=playableKitchen('pot');
     assert(game.award({soyMilk:1,cabbageSlices:1}));
     if(purified){
-      s.objects.push({kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now()});
+      s.objects.push({kind:'waterPurifier',built:true,x:-7,y:0,z:0,waterSince:Date.now(),saltPhase:0});
       game.changed(true)
     }else{
       assert(game.award({salt:1}));
@@ -672,7 +672,7 @@ test('one salt sets tofu and only spare salt can season the dish when moving bet
     ui.render();press('pantry');
     if(purified){
       assert.doesNotMatch(panel.html,/data-cook="item:salt"/);
-      t.mock.timers.tick((extra?2:1)*World.purifierInterval);ui.update(.1);
+      t.mock.timers.tick((extra?2:1)*World.saltInterval);ui.update(.1);
       assert.match(panel.html,/净化器/)
     }
     press('item:salt');press('item:soyMilk');

@@ -44,7 +44,7 @@ test('every expedition surface gets an independent warning, storm and smooth ret
     assert.equal(sky(end+12).tide,.5);
     assert(!sky(end+24).tide);
     assert.deepEqual(World.weather(at(start+4),World.voyage(m,234)),sky(start+4));
-    if(m.basement)assert.equal(World.weather(at(start+4),m.basement),World.climates.lab);
+    if(m.basement)assert.equal(World.weather(at(start+4),m.basement),['nursery','millvale'].includes(m.basement.id)?World.climates.clear:World.climates.lab);
     assert(!m.enemies.some(e=>Combat.tideKinds.includes(e.kind)))
   }
   assert.equal(starts.size,maps.length)
@@ -72,6 +72,26 @@ test('home retains ordinary rainfall and no alert, storm sounds or visitors acro
   assert(!sounds.includes('tideRumble')&&!sounds.includes('tideBreak'));
   assert(!loaded.tideVisitors&&!loaded.run&&!loaded.practice);
   assert.equal(World.weather(at(1628),'home').name,'转晴')
+});
+
+test('each forecast flash gets one delayed thunderclap, even with reduced flashes',t=>{
+  const g=island(),start=onset(snow),thunder=[];
+  g.start(snow);beach(g);g.own.reduceFlash=true;
+  t.mock.method(Sound,'play',k=>{if(k==='tideThunder')thunder.push(World.weather(g.s,snow).lightning)});
+  for(let i=0;i<3;i++){
+    let minute=start+30*i;
+    while(minute<start+30*(i+1)&&!World.weather(at(minute),snow).lightning)minute+=.1;
+    const bolt=World.weather(at(minute),snow).lightning;
+    assert.equal(bolt.index,i);assert(bolt.age<.06);
+    jump(g,minute);ticks(g,.2);
+    assert.equal(thunder.length,i);
+    ticks(g,1.4);
+    assert.equal(thunder.length,i+1);
+    assert.equal(thunder[i].index,i);
+    assert(thunder[i].age>=bolt.delay&&thunder[i].age<bolt.delay+.051)
+  }
+  jump(g,start+World.weather(at(start),snow).tideLeft*2+1);
+  ticks(g,1);assert.equal(thunder.length,3)
 });
 
 test('waves approach on passable outdoor tiles from four sides, persist and leave only earned loot',()=>{

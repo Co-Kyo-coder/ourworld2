@@ -213,7 +213,7 @@ test('guest poison uses the guest bottle, health and coated knife stack only',()
 test('the guest can use a found knife without spending either player’s carried knives',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   for(const g of [h,v])assert(g.award({knife:2}));
-  a.ctx.Inventory.rollQuality=()=>4;
+  a.ctx.Inventory.lootQuality=()=>4;
   const {flush,advance}=connect(a,b);
   const o=h.w.objects.find(o=>o.kind==='container');
   o.loot={knife:1};Object.assign(h.p,{x:o.x,z:o.z+1,y:h.w.floor(o.x,o.z+1)});
@@ -274,7 +274,7 @@ test('storage, taking off a pack and picking up a dropped gun preserve its remai
 
 for(const success of [true,false])test('personal and recovered copies stay separate through a chest and '+(success?'extraction':'failure'),()=>{
   const {g,ctx}=fresh(),full=ctx.Inventory.spec.gun.maxDurability*4;
-  ctx.Inventory.rollQuality=()=>4;
+  ctx.Inventory.lootQuality=()=>4;
   assert(g.award({gun:1}));
   items(g)[0].durability=12;
   g.start(map);chest(g);
@@ -313,11 +313,11 @@ test('a fatal poison tick leaves a single searchable wreck and does not spend or
   for(let i=0;i<20;i++)g.tick(1/60,{});
   assert.equal(e.hp,5);assert.equal(g.own.bag.knife,2);assert.equal(g.own.bag.poisonKnife,0);
   for(let i=0;i<55;i++)g.tick(1/60,{});
-  assert.equal(e.hp,0);assert.equal(g.run.drops.length,1);
+  assert.equal(e.hp,0);assert.equal(g.run.drops.filter(d=>d.corpse).length,1);
   assert(c.fx.some(f=>f.type==='fall'&&f.target===e.id))
 });
 
-test('one knife recipe yields six throws and no reusable projectile',()=>{
+test('one knife recipe yields six throws before any knives are picked up',()=>{
   const {g,ctx}=fresh();forge(g);
   assert(wh.move(g,{id:items(g,'sword')[0].id}));
   g.action('craft','knife');
@@ -580,7 +580,7 @@ test('guest wear and breakage follow the selected weapon through host snapshots 
 
 test('one looted gun carries its wear across a chest handoff without touching either personal gun',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g,full=a.ctx.Inventory.spec.gun.maxDurability*4;
-  a.ctx.Inventory.rollQuality=()=>4;
+  a.ctx.Inventory.lootQuality=()=>4;
   assert(h.award({gun:1}));assert(v.award({gun:1}));
   items(h)[0].durability=7;items(v)[0].durability=12;
   const {advance,flush}=connect(a,b);
@@ -730,7 +730,7 @@ test('two players can each fire and break their own last-use gun from the same c
 test('a guest securing loot before a wipe preserves its grade and condition on the guest island only',()=>{
   const a=fresh(),b=fresh(),h=a.g,v=b.g;
   assert(v.award({balloon:1}));
-  a.ctx.Inventory.rollQuality=()=>4;
+  a.ctx.Inventory.lootQuality=()=>4;
   const {advance,flush}=connect(a,b);
   chest(h);
   guestTake(h,v,flush,'gun');h.closeSearch();advance();

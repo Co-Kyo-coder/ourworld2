@@ -86,6 +86,36 @@ test('crafting a nurse pin takes full jars only, leaving used ones intact on can
   assert.equal(shelf.grid.items[0].durability,30);
   assert(Inventory.valid(s.pack,s.bag))
 });
+test('old knife assembly orders refund only the components paid while new ones also return their new material',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1800000000000});
+  for(const [k,material,n] of [['knifeMaster','flaxCord',2],['lethalBelt','auricSteel',1]]){
+    for(const legacy of [true,false]){
+      const g=island(),s=g.own;
+      s.level=5;s.learned.push('accessoryBench');
+      s.objects.push({kind:'accessoryBench',x:-2,z:1,y:0,built:true});
+      g.applyDiagram(k+'Plan');
+      const cost=World.batchCost(k,1);
+      assert.equal(cost[material],n);
+      wh.seed(s,cost);
+      assert(g.planCraft(k,1));
+      const order=s.orders[0],parts=structuredClone(order.parts),grade=structuredClone(order.accessories);
+      assert.equal(order.legacyCost,false);
+      if(legacy)delete order.legacyCost;
+      g.save();
+      const loaded=Game.create(),pending=loaded.own.orders[0];
+      assert.equal(pending.legacyCost,legacy);
+      assert(World.knows(loaded.own,k));
+      assert.deepEqual(pending.accessories,grade);
+      assert(loaded.resolveOrder(pending,true));
+      for(const [id,items] of Object.entries(parts)){
+        const item=loaded.pack().items.find(x=>x.k===id);
+        assert.equal(item.quality,items[0].quality);assert.deepEqual(item.affixes,items[0].affixes)
+      }
+      assert.equal(World.available(loaded.own,material),legacy?0:n)
+    }
+  }
+});
+
 test('recipe upgrades scale independently, are paid once and never change queued rolls',t=>{
   const g=island(),s=g.s;
   s.objects.push({kind:'smithy',x:-2,z:1,y:0,built:true});
@@ -123,14 +153,15 @@ test('each smithy armour pattern upgrades independently and rolls the same grade
   t.mock.timers.enable({apis:['Date'],now:100000});
   t.mock.method(Math,'random',()=>.9999);
   const patterns=Object.keys(World.forgedGear);
-  assert.equal(patterns.length,4);
+  assert.equal(patterns.length,8);
   for(const k of patterns){
     const g=island(),s=g.s;
     s.objects.push({kind:'smithy',x:-2,z:1,y:0,built:true});
     s.coins=10000;
     assert(World.canForge(k));
     assert.equal(World.upgradeCost(s,k),null);
-    s.learned.push('smithy','furnace','sword',...patterns);
+    s.level=6;
+    s.learned.push('smithy','furnace','sword','blastFurnace','metallurgy',...patterns);
     assert(g.award(World.batchCost(k,2)));
     function craft(){
       assert(g.planCraft(k,1));
@@ -220,7 +251,7 @@ test('merchants keep rare daily plans and distinct daily stock limits through re
     })
   }
   assert.deepEqual(supplies,new Set(Object.keys(World.fieldGoods)));
-  assert.deepEqual(armour,new Set(['helmet','armor',...Object.keys(World.forgedGear)]));
+  assert.deepEqual(armour,new Set(['helmet','armor',...Object.keys(World.forgedGear).filter(k=>Inventory.spec[k].stage===1)]));
   assert.equal(grades.size,5);
   assert.deepEqual(armourGrades,new Set([0,1,2,3,4]));
   assert(plans.every(n=>n>8&&n<45))
@@ -309,10 +340,35 @@ test('all three repair boxes sell individually, two per stall, with saved stock 
     assert.deepEqual(loaded.pack().items.filter(i=>i.k===k).map(Inventory.durability),[31,100])
   }
 });
-test('weapons counter buys back spare equipment, never worn pieces or raw materials',()=>{
-  const g=island(),s=g.s,o={kind:'armsMarket',x:-2,z:1,y:0,built:true};
-  s.marketSeed=532;s.coins=5000;s.objects.push(o);
+test('the arms counter still sells weapons but cannot buy anything with or without a staffed trade station',()=>{
+  const g=island(),s=g.s;
+  const [arms,market]=['armsMarket','market'].map((kind,i)=>({kind,x:-2+4*i,z:1,y:0,built:true}));
+  s.marketSeed=532;s.coins=50000;s.objects.push(arms,market);
   s.friends.push({id:s.queue.shift(),job:'trade'});
+  World.markets(s);assert(World.hasTrader(s,arms));assert(!World.hasTrader(s,market));
+  for(const k of Object.keys(World.sell))assert(!World.acceptsSale('armsMarket',k),k);
+  const offer=World.marketOffers(s,arms).find(lot=>World.weapons.includes(lot.k)&&!s.bag[lot.k]);
+  assert(offer);
+  const {k,quality,n,price,left}=offer;
+  g.action('buy',k,null,arms);
+  assert.equal(s.bag[k],n);assert.equal(World.cents(s.coins),5000000-World.cents(price));
+  assert.equal(World.marketOffers(s,arms).find(lot=>lot.k===k).left,left-1);
+  const balance=s.coins;
+  for(const action of ['sell','sellAll'])for(const station of [arms,market,undefined])g.action(action,k,quality,station);
+  assert.equal(s.bag[k],n);assert.equal(s.coins,balance);assert(!s.trade.sales[0][k]);
+  s.friends.push({id:s.queue.shift(),job:'trade',stall:market.stall});assert(World.hasTrader(s,market));
+  for(const action of ['sell','sellAll'])g.action(action,k,quality,arms);
+  assert.equal(s.bag[k],n);assert.equal(s.coins,balance);assert(!s.trade.sales[0][k]);
+  g.action('sellAll',k,quality,market);
+  assert.equal(s.bag[k],0);assert.equal(s.trade.sales[0][k],n);
+  assert.equal(World.cents(s.coins),World.cents(balance)+n*World.cents(World.quote(s,k).unit))
+});
+test('only the ordinary trade station buys back spare armor purchased at the arms counter',()=>{
+  const g=island(),s=g.s,o={kind:'armsMarket',x:-2,z:1,y:0,built:true};
+  const market={kind:'market',x:2,z:1,y:0,built:true};
+  s.marketSeed=532;s.coins=50000;s.objects.push(o,market);
+  s.blueprints.push('weatherLog','portLog','goldChart');
+  for(const shop of [o,market])s.friends.push({id:s.queue.shift(),job:'trade'});
   for(const k of ['helmet','armor',...Object.keys(World.forgedGear)]){
     let offer;
     for(let i=0;i<100&&!offer;i++){
@@ -327,11 +383,13 @@ test('weapons counter buys back spare equipment, never worn pieces or raw materi
     assert.equal(Inventory.durability(item),Inventory.maxLife(offer));
     assert(g.bagOp({action:'wear',slot,id:item.id}));
     const before=s.coins;
-    g.action('sell',k,offer.quality,o);g.action('sellAll','wood',null,o);
+    g.action('sell',k,offer.quality,market);g.action('sellAll','wood',null,o);
     assert.equal(s.coins,before);
     assert.equal(g.pack().gear[slot],k);
     assert(g.bagOp({action:'wear',slot}));
     g.action('sell',k,offer.quality,o);
+    assert.equal(s.bag[k],1);assert.equal(s.coins,before);
+    g.action('sell',k,offer.quality,market);
     assert.equal(s.bag[k],0);
     assert.equal(World.cents(s.coins),World.cents(before)+World.cents(World.quote(s,k).unit));
     assert.equal(World.marketOffers(s,o).find(l=>l.k===k).left,offer.limit-1)
@@ -458,7 +516,7 @@ test('trade art is searchable, weighted by grade and sellable at the daily bid',
     assert.equal(samples[k],5-Inventory.rank(k),k);
     assert(World.placeables.includes(k)&&World.tradeLoot.includes(k)&&World.expeditionLoot.has(k));
     assert(!World.plans[k]&&!World.shop[k]&&bid.price===null);
-    assert.equal(spec.group,'rare');assert.equal(spec.max,1);
+    assert(spec.tags.includes('工艺品'));assert.equal(spec.max,1);
     assert(spec.description.includes('出售')&&spec.g>0&&bid.unit>0);
     assert(g.award({[k]:2}),k);
     const before=World.cents(s.coins);
@@ -508,6 +566,81 @@ test('same-day sales ignore weapon grade and rotating seeds can be purchased',()
   for(const seed of Object.keys(World.saplings))assert.equal(s.bag[seed],3)
 });
 
+
+test('the metallurgical furnace requires island level six, blast furnace research and gold ore',()=>{
+  const g=island(),s=g.own;
+  const k='metallurgy',cost={goldOre:6,steel:4,core:2};
+  assert.deepEqual(World.skills[k].cost,cost);
+  assert.deepEqual(World.parents(k),['blastFurnace']);
+  assert.equal(World.skills[k].level,6);
+  assert(World.buildGroups['生产'].includes(k));
+  wh.seed(s,{...cost,goldOre:5,blastPlan:1});
+  for(let level=1;level<=6;level++){
+    wh.seed(s,g.expandCost());g.action('expand',level);
+    s.expansionEnd=1;g.action('confirmExpand',level);
+    assert.equal(s.level,level);
+    g.action('learn',k);
+    assert(!World.knows(s,k));
+    assert.equal(World.available(s,'goldOre'),5);
+    assert.match(World.missingSkill(s,k),level<6?/岛屿 6 级/:/高炉/)
+  }
+  assert(!g.planCraft('goldIngot',1));
+  g.action('learn','blastFurnace');
+  assert(World.visibleSkill(s,k));
+  g.action('learn',k);
+  assert(!World.knows(s,k));
+  assert.equal(World.available(s,'goldOre'),5);
+  assert(g.award({goldOre:1}));
+  g.action('learn',k);
+  assert(World.knows(s,k));
+  for(const id of Object.keys(cost))assert.equal(World.available(s,id),0,id);
+  assert(!g.planCraft('goldIngot',1));
+  assert.deepEqual(World.recipes[k],{stone:24,steel:6,goldOre:3});
+  wh.seed(s,World.recipes[k]);
+  g.select('hammer');g.chooseBuild('生产',k);
+  assert(g.work({x:-2,z:1,y:0}));
+  assert(g.has(k));
+  const restored=Game.create();
+  assert(restored.has(k)&&World.knows(restored.own,k));
+  assert.equal(World.available(restored.own,'goldOre'),0);
+  assert.throws(()=>Game.decode({...structuredClone(restored.own),level:5}));
+  assert.throws(()=>Game.decode({...structuredClone(restored.own),learned:[k]}))
+});
+
+test('gold smelting and alloy casting use a shared queue, separate from steel, with exact refunds',t=>{
+  t.mock.timers.enable({apis:['Date'],now:100000});
+  const g=island(),s=g.own;
+  s.level=6;s.learned.push('blastFurnace','metallurgy');
+  s.objects.push({kind:'blastFurnace',x:-2,z:1,y:0,built:true});
+  wh.seed(s,{goldOre:5,charcoal:5,ironOre:2,steel:4,cursedGold:1,magicCrystal:2});
+  assert(g.award({goldOre:1}));
+  assert(!g.planCraft('goldIngot',1));
+  s.objects.push({kind:'metallurgy',x:3,z:1,y:0,built:true});
+  assert.deepEqual(World.plans.goldIngot,{goldOre:3,charcoal:2});
+  assert.deepEqual(World.plans.auricSteel,{steel:2,goldIngot:1,magicCrystal:1});
+  assert(g.planCraft('steel',1));
+  assert(g.planCraft('goldIngot',2));
+  assert.equal(World.available(s,'goldOre'),0);
+  assert.equal(World.available(s,'charcoal'),0);
+  assert(!g.planCraft('goldIngot',1));
+  assert(g.planCraft('auricSteel',1));
+  const [steel,gold,alloy]=s.orders;
+  assert.equal(steel.end,107500);assert.equal(gold.end,120000);assert.equal(alloy.end,134000);
+  assert.deepEqual(World.ordersAt(s,'metallurgy'),[gold,alloy]);
+  assert.equal(alloy.cursedPaid,1);
+  const h=Game.create(),[ironOrder,goldOrder,alloyOrder]=h.own.orders;
+  assert(h.resolveOrder(alloyOrder,true));
+  assert.equal(h.own.bag.cursedGold,1);assert(!h.own.bag.goldIngot);
+  t.mock.timers.tick(20000);
+  assert(h.resolveOrder(goldOrder));assert.equal(h.own.bag.goldIngot,2);
+  assert(h.planCraft('auricSteel',2));
+  assert.equal(h.own.bag.goldIngot,1);assert.equal(h.own.bag.cursedGold,0);
+  assert.equal(h.own.orders[1].cursedPaid,1);
+  t.mock.timers.tick(28000);
+  assert(h.resolveOrder(h.own.orders[1]));assert.equal(h.own.bag.auricSteel,2);
+  assert.deepEqual(h.own.orders,[ironOrder]);
+  assert.equal(Game.create().own.bag.auricSteel,2)
+});
 
 test('steel orders remember mixed or all-plate payments across saves and cancellation',t=>{
   t.mock.timers.enable({apis:['Date'],now:100000});

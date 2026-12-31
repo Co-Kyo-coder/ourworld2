@@ -172,7 +172,7 @@ test('a close swing adjusts in preparation, then leaves its painted arc fixed af
   }
 });
 
-test('the king can pivot freely under the full curse, but still has to face the target before casting',()=>{
+test('legacy curse stacks cannot slow the king, who still faces the target before casting',()=>{
   for(const hz of [30,60,120])for(const enraged of [false,true]){
     const {e,step}=duel('goldLord',2,hz);
     Object.assign(e,{dx:-1,dz:0,cooldown:0,goldCurse:20,enraged});

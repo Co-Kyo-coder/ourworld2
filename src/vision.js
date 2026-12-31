@@ -8,15 +8,34 @@ window.Vision=(()=>{
     return t*t*(3-2*t)
   }
   const daylight=minute=>smooth(min((minute-240)/130,(1260-minute)/200));
-  // The host moves companions in place, while the guest can receive a
-  // fresh array for the same positions. Cache light sources by their values.
-  function sameLights(previous,allies){
-    if(previous?.length!==allies?.length)return false;
-    for(let i=0;i<(allies?.length||0);i++){
-      const source=previous[i],actor=allies[i];
-      if(source.x!==actor.x||source.z!==actor.z||source.lit!==(actor.hp>0))return false
+  // The host moves actors in place, while a guest can receive a fresh
+  // snapshot of the same lights. Cache only positions and radii.
+  function sameLights(previous,mobile){
+    if(previous.length!==mobile.length)return false;
+    for(let i=0;i<mobile.length;i++){
+      const a=previous[i],b=mobile[i];
+      if(a.x!==b.x||a.z!==b.z||a.radius!==b.radius)return false
     }
     return true
+  }
+  function mobileLights(g,data,outdoors){
+    const lights=[];
+    function add(o,radius){
+      if(o&&data.sameLayer(o,outdoors))lights.push({x:o.x,z:o.z,radius})
+    }
+    if(data.heldRange)add(g.guest?g.peer:g.p,data.heldRange);
+    if(g.torchLit?.())add(g.p,World.armory.torch.lightRadius);
+    if(g.peer&&g.torchLit?.(true))add(g.peer,World.armory.torch.lightRadius);
+    const combat=g.passage?null:(g.guest&&g.coopView)||g.run?.c||g.practice;
+    for(const a of combat?.summons||[]){
+      if(a.kind!=='wisp'||a.life<=0)continue;
+      // The orbit uses its own horizontal position and the caster's floor.
+      // Direct co-op snapshots omit the other player's countdown.
+      const caster=a.slot===Number(!!g.guest)?g.p:g.peer;
+      if(caster&&caster.hp>0)add({x:a.x,z:a.z,y:caster.y},World.skills.wisp.lightRadius)
+    }
+    for(const a of g.run?.allies||[])if(a.hp>0)add(a,3);
+    return lights
   }
 
   // Traverse cells crossed by the segment, excluding both endpoints. The
@@ -62,10 +81,16 @@ window.Vision=(()=>{
   }
 
   function layer(w,feet,held,smithyLit){
-    const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:(kind==='blastFurnace'||kind==='smithy'&&smithyLit)?4:0;
+    const range=kind=>kind==='tower'?8:kind==='lamp'?5.5:(kind==='blastFurnace'||kind==='metallurgy'||kind==='smithy'&&smithyLit)?4:0;
     const heldRange=range(held?.kind);
     const {left,top,width,height}=World.bounds(w);
     const walls=w.walls?.slice()||new Uint8Array(width*height),lights=[],doors=[];
+    // The farm's mast remains physically solid. Its centre must still
+    // be targetable at night from any face of the three-tile plinth.
+    if(w.map?.mill){
+      const [x,z]=w.map.mill;
+      for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)walls[(z+j-top)*width+x+i-left]=0
+    }
     const boundary=w.home?new Uint8Array(width*height):null;
     const index=(x,z)=>(z-top)*width+x-left;
     const inBounds=(x,z)=>x>=left&&x<left+width&&z>=top&&z<top+height;
@@ -164,11 +189,9 @@ window.Vision=(()=>{
       if(!outdoors&&o.y>=eye)return false;
       return o.y===feet||!w.roof(o.x,o.z,o.y)
     }
-    function field(px,pz,sun,carrier,outdoors,party){
-      const allies=party?.map(a=>({x:a.x,z:a.z,lit:a.hp>0}));
+    function field(px,pz,sun,outdoors,mobile){
       const inLayer=o=>sameLayer(o,outdoors);
       const shaft=sun*.8**max(0,-feet);
-      const portable=carrier&&{x:carrier.x,z:carrier.z,radius:heldRange};
       function brightArea(radius){
         if(sun<1||levels||hasPassage)return false;
         if(!opaque)return true;
@@ -186,19 +209,13 @@ window.Vision=(()=>{
         if(ambient===1)return 1;
         let value=ambient;
         const sources=bins.get(bin(z)*65536+bin(x))||empty;
-        for(let i=portable?-1:0;i<sources.length;i++){
-          const l=i<0?portable:sources[i];
+        for(let i=0;i<mobile.length+sources.length;i++){
+          const l=i<mobile.length?mobile[i]:sources[i-mobile.length];
           if(l.source?.taken)continue;
           const d2=(x-l.x)**2+(z-l.z)**2;
           if(d2>=l.radius*l.radius)continue;
           const power=(l.sky?shaft:1)*smooth(1-Math.sqrt(d2)/l.radius);
           if(power>value&&reaches(l.x,l.z,x,z,wall))value=power
-        }
-        // A rescued islander carries the same small light away from the rescue point.
-        if(allies)for(const ally of allies){
-          if(!ally.lit||abs(x-ally.x)>=3||abs(z-ally.z)>=3)continue;
-          const power=smooth(1-Math.hypot(x-ally.x,z-ally.z)/3);
-          if(power>value&&reaches(ally.x,ally.z,x,z,wall))value=power
         }
         return round(value*255)/255
       }
@@ -214,10 +231,9 @@ window.Vision=(()=>{
       function outdoorLights(visit){
         const k=Math.sqrt(1-sun);
         for(const l of lights)if(!l.source?.taken)visit(l.x,l.z,l.radius*k);
-        if(portable)visit(portable.x,portable.z,portable.radius*k);
-        if(allies)for(const ally of allies)if(ally.lit)visit(ally.x,ally.z,3*k)
+        for(const l of mobile)visit(l.x,l.z,l.radius*k)
       }
-      return {px,pz,sun,at,light,allies,inLayer,brightArea,outdoors,enclosed,lx:carrier?.x,lz:carrier?.z,
+      return {px,pz,sun,at,light,mobile,inLayer,brightArea,outdoors,enclosed,
         outdoorLights:outdoors&&!hasPassage?outdoorLights:null,full:!opaque&&!hasPassage&&sun===1,visible:o=>light(o)>0}
     }
     return {w,feet,held,heldRange,doors,field,sameLayer,opaque,enclosed,beaconLit,smithyLit}
@@ -260,13 +276,11 @@ window.Vision=(()=>{
       const sky=ambient?(138+117*day)*World.weather(g.s,w.map).light:day*(inside?85:255);
       const sun=lab?0:round(sky*(1-cover)+(70+60*day)*cover)/255;
       if(outdoors&&sun===1)return outside;
-      const owner=g.guest?g.peer:g.p;
-      const carrier=data.heldRange&&owner&&data.sameLayer(owner,outdoors)?owner:null;
-      const prev=data.current;
+      const mobile=mobileLights(g,data,outdoors),prev=data.current;
       if(!prev||prev.outdoors!==outdoors||prev.sun!==sun||
          !outdoors&&data.opaque&&(p.x!==prev.px||p.z!==prev.pz)||
-         prev.lx!==carrier?.x||prev.lz!==carrier?.z||!sameLights(prev.allies,g.run?.allies)){
-        data.current=data.field(p.x,p.z,sun,carrier,outdoors,g.run?.allies)
+         !sameLights(prev.mobile,mobile)){
+        data.current=data.field(p.x,p.z,sun,outdoors,mobile)
       }
       return data.current
     }

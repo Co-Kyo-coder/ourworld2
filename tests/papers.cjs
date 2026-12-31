@@ -48,7 +48,7 @@ test('each field paper can be read once and is then available only in the memoir
       assert.deepEqual(g.run.loot,loot)
     }
   }
-  assert.equal(ids.size,39)
+  assert.equal(ids.size,41)
 });
 
 test('each sign has a title and can still be read in daylight or at night',()=>{

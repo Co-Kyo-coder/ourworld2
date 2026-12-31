@@ -4,6 +4,15 @@
 const terraces=require('./terraces.cjs');
 const {abs,hypot,round,sin,cos}=Math;
 const w=224,h=192;
+// Mark existing mineral nodes after the scenery pass. Never consume a seed
+// or insert an object ahead of a saved container, encounter or rescue.
+const goldVeins={
+  timberland:[[51,155],[88,119],[51,98],[136,42],[163,98],[171,148]],
+  windfarm:[[107,157],[27,103],[91,100],[124,60],[189,67],[153,122]],
+  whitebay:[[163,163],[162,136],[168,49],[112,59],[35,105],[64,122]],
+  goldrealm:[[109,165],[131,165],[68,150],[155,150],[60,127],[181,136],[38,105],[203,101],[70,116],
+    [119,119],[148,88],[77,64],[33,69],[179,87],[101,42],[162,69],[65,49],[187,42]]
+};
 function coast(plan,info,seed){
   const m=plan({...info,stage:2,theme:'forest',w,h},seed);
   const {grid,rect,put,places}=m;
@@ -137,6 +146,11 @@ function coast(plan,info,seed){
       if([grid[z-1][x],grid[z+1][x],grid[z][x-1],grid[z][x+1]].some(c=>'~^H#'.includes(c)))clear.add(key(x,z))
     }
     const map=m.finish(crossings,(x,z)=>clear.has(key(x,z)));
+    for(const [x,z] of goldVeins[info.id]||[]){
+      const ore=map.objects.find(o=>o.kind==='ore'&&o.x===x&&o.z===z);
+      if(!ore||ore.gold)throw Error([info.id,'invalid gold vein',x,z]);
+      Object.assign(ore,{gold:true,name:'金矿石'})
+    }
     m.patrol(...patrols);
     m.sentries(...sentries);
     Object.assign(map,{layout:0,events,spans});
@@ -146,6 +160,66 @@ function coast(plan,info,seed){
   return {...m,place,reserve,shelf,climb,bridge,shortcut,pier,prop,monument,box,event,radio,villager,house,cache,pack,verge,done}
 }
 
+
+// An open-air enclosure, reached through the gate on the upper deer trail.
+function nursery(){
+  const margin=12,w=41+margin*2,h=35+margin*2,objects=[];
+  const put=(kind,x,z,props)=>objects.push({kind,x:x+margin,z:z+margin,...props});
+  // The deer trail connects a sheltered feeding hollow, a broad glade
+  // and the narrow southern gate. A stream cuts into its eastern bank.
+  const clearing=[],elevation=[];
+  const grid=Array.from({length:h},(_,j)=>{
+    let row='',levels='';
+    const ground=Array.from({length:w},(_,i)=>{
+      const x=i-margin,z=j-margin,seed=(i*149+j*227+i*j*89)%127;
+      const oval=(u,v,a,b)=>(Math.hypot((x-u)/a,(z-v)/b)-1)*Math.min(a,b);
+      const edge=Math.min(oval(19,15,16.7,11.7),oval(9,7,7.4,5.4),oval(10,21,9.8,6.6),
+        oval(28,23,6.25,6.2),oval(20,26,5.5,8.5),oval(29,11,9.5,5.8),oval(15,26,3.5,3.6))+
+        .75*Math.sin(.74*x+.37*z)+.47*Math.sin(1.17*z-.13*x)+seed/245+
+        2.5*Math.exp(-((x-3)**2+(z-15)**2)/7);
+      const creek=Math.abs(x-36+3.4*Math.cos((z-21)*.36))<Math.min(2.4+.8*Math.sin(.47*z)+seed/290,(z-12)*.85);
+      const channel=creek&&edge<1.6;
+      // Leave the fighting floor flat. Broken rock shelves rise toward the
+      // rim and flatten at the south pass so the entrance stays in view.
+      const pass=Math.max(0,1-Math.abs(x-20)/7)*Math.max(0,Math.min(1,(z-27)/6));
+      const rim=edge*(.76+.17*Math.cos(x*.32+z*.26)+.09*Math.sin(z*.71))*(1-.68*pass);
+      // Cut a level track through the bank behind the open gates.
+      const track=z>=34&&z<=39&&Math.abs(x-20+.21*(z-34))<(z<37?1.28:.91);
+      row+=channel||edge>0&&!track?'#':'.';
+      const level=edge<=0||channel||track?0:Math.min(6,1+Math.floor(rim*.83));
+      levels+=level;
+      if(channel)return '~';
+      if(track)return ':';
+      if(level){
+        const copse=Math.sin(x*.67)+Math.cos(z*.69)>.46;
+        if(edge>2.5&&edge<11&&copse&&seed<21&&pass<.45){
+          put(seed%3?'pine':'apple',x,z);return '.'
+        }
+        if(level<=2&&seed<9){put('rock',x,z);return '.'}
+        return level===1||level===4||level===6&&seed>22?'.':'^'
+      }
+      const trail=20+2.4*Math.sin((32-z)*.38)*Math.min(1,Math.max(0,(32-z)/4));
+      return edge<=0&&z>=23&&Math.abs(x-trail)<.87+(z>27?.38:0)?':':'.'
+    }).join('');
+    clearing.push(row);elevation.push(levels);return ground
+  });
+  for(const [x,z] of [[5,6],[30,9],[7,23],[28,26],[17,6],[18,30],[23,29]])put('lamp',x,z);
+  for(const [x,z] of [[6,15],[33,14],[20,5],[11,24],[28,24]])put('rock',x,z);
+  for(const [x,z,model] of [[7,7,'hayBale'],[8,7,'barrel'],[30,8,'cutLogs'],[31,8,'stump'],[8,25,'hayBale'],[29,26,'barrel']])
+    put('prop',x,z,{model});
+  // Reuse the settlement fence, with a gap at the shed and the deer trail.
+  for(const [x,z,n,turn] of [[5,10,4,0],[14,6,3,1],[15,5,3,0],[15,27,3,0],[18,28,2,1],[24,29,3,0]])
+    for(let i=0;i<n;i++)put('prop',x+(turn?0:i),z+(turn?i:0),{model:'fence',turn});
+  put('container',9,7,{name:'护林员的急救包',model:'aid',loot:{med:1}});
+  put('radio',11,6,{name:'摇动黄色雨衣',text:'老柏留下的雨衣。',raincoat:true,loot:{}});
+  put('sign',17,29,{name:'七号的木牌',text:'它拿蹄子敲两下，你才给它开门。\n挂在棚边那件雨衣给我留着。\n老柏'});
+  // Append the two fence runs so the old loot and raincoat indices stay put.
+  for(const x of [16,17,18,22,23,24])put('prop',x,32,{model:'fence',turn:0});
+  return {id:'nursery',name:'林间育幼场',theme:'forest',stage:2,layout:1,w,h,grid,clearing,elevation,
+    margin,spawn:[32,41],exit:[32,44],subtitle:'鹿鸣岭 · 旧鹿舍',hint:'林子里传来两声蹄响。南门通往鹿鸣岭。',
+    objects,houses:[],places:[{name:'旧鹿舍',x:20,z:18}],enemies:[{kind:'seven',x:32,z:26}],
+    timber:[[24,27],[40,23],[38,34]],perches:[[18,27],[32,17],[45,26],[40,36],[23,36]]}
+}
 
 function timberland(plan){
   const m=coast(plan,{id:'timberland',name:'落叶林场',spawn:[54,180],exit:[145,8],exitName:'北岸木排',
@@ -228,12 +302,46 @@ function timberland(plan){
   pack('hound',[73,145],[134,87],[172,111],[185,97]);
   verge([54,169,54,128],[58,132,88,132],[114,132,155,132],[125,128,125,39],[160,121,160,40],[54,119,54,45],[16,100,54,100],[55,40,144,40]);
   // Patrol the west end of the log bridge and support the cableway guard.
-  return m.done([['sawbot',91,134],['repair',142,40]],
+  const map=m.done([['sawbot',91,134],['repair',142,40]],
     ['stag',75,169],['wolf',53,136],['stag',55,106],['wolf',53,47],
     ['drone',116,133],['hound',153,133],['stag',124,111],['hound',126,72],
     ['security',159,72],['crawler',123,40])
+  // Append after all generated props so saved container indices stay stable.
+  map.objects.push({kind:'hatch',x:37,z:49,name:'轻敲林间木门',deerGate:true});
+  map.layout++;
+  return {...map,returnAt:[37,51],basement:nursery()}
 }
 
+
+// The service ladder opens into the dry side of the millrace. The brake
+// operates the original western landmark on the floor above.
+function millvale(){
+  const w=53,h=47,objects=[],elevation=[];
+  const put=(kind,x,z,rest={})=>objects.push({kind,x,z,...rest});
+  const prop=(model,x,z,turn=0)=>put('prop',x,z,{model,turn});
+  const grid=Array.from({length:h},(_,z)=>{
+    let levels='';
+    const row=Array.from({length:w},(_,x)=>{
+      const bay=(l,t,r,b)=>x>=l&&x<=r&&z>=t&&z<=b;
+      const room=bay(17,16,34,27)||bay(21,12,31,17)||bay(24,27,28,32)||bay(15,21,19,25)||bay(31,19,37,23);
+      const water=room&&(bay(17,18,34,19)||bay(29,19,30,27))&&!bay(23,18,25,19)&&!bay(29,22,30,23);
+      levels+=room?0:1;
+      return !room?'#':water?'~':'.'
+    }).join('');
+    elevation.push(levels);return row
+  });
+  for(const [x,z] of [[18,17],[27,17],[22,14],[30,14],[17,24],[28,26],[32,20],[25,30]])put('lamp',x,z);
+  for(const [x,z,n] of [[17,20,5],[26,20,3],[31,20,1],[19,17,4],[28,17,5],[21,27,3]])for(let i=0;i<n;i++)prop('fence',x+i,z);
+  for(const [x,z] of [[18,26],[19,26],[30,16],[33,24],[32,24],[35,22]])prop('barrel',x,z);
+  for(const [x,z] of [[22,16],[27,14],[33,26],[16,23]])prop('hayBale',x,z);
+  prop('millDrive',26,15);
+  put('container',35,21,{name:'检修工的工具包',model:'case',loot:{med:1,ammo:12}});
+  put('sign',21,23,{name:'停磨记录',text:'风停了整整三天。昨晚西岭那台旧磨又出了半袋面。\n拆开轴套，里面有东西跟着我的脉搏一起跳。\n制动闸已锁死，别再动那根红柄。'});
+  put('radio',25,16,{name:'松开制动闸',text:'铁链一直通到上面的磨盘。',millBrake:true,loot:{}});
+  return {id:'millvale',name:'西岭传动间',subtitle:'风车谷 · 旧引水渠',theme:'forest',stage:2,layout:1,
+    hint:'沿木桥走到北侧，红柄制动闸控制着地面的旧风车。',w,h,grid,elevation,objects,
+    spawn:[26,28],exit:[26,31],houses:[],places:[{name:'主传动轴',x:26,z:15}],enemies:[]}
+}
 
 function windfarm(plan){
   const fields=[[83,133,101,143],[116,134,134,143],[83,148,101,157],[116,148,132,157],
@@ -326,10 +434,20 @@ function windfarm(plan){
   pack('hound',[54,132],[45,66],[87,97],[136,70],[169,102],[150,138]);
   verge([79,145,138,145],[38,145,38,84],[53,64,187,64],[38,106,134,106],[138,116,178,116],[167,105,167,64]);
   // A moving firing line across the open western fields.
-  return m.done([['reaper',80,146]],
+  const map=m.done([['reaper',80,146]],
     ['boar',102,158],['thornboar',139,142],['hound',112,138],['drone',110,113],
-    ['crawler',51,119],['thornboar',38,142],['hound',64,65],['security',128,63],
-    ['crawler',143,88],['drone',168,56],['thornboar',176,103])
+    ['crawler',58,118],['thornboar',38,142],['hound',64,65],['security',128,63],
+    ['crawler',143,88],['drone',168,56],['thornboar',176,103]);
+  map.mill=[46,116];
+  map.objects.find(o=>o.x===46&&o.z===116&&o.model==='windmill').quixote=true;
+  // Retain the original object order, clearing a turning radius for the sails.
+  for(const [x,z,u,v] of [[41,116,31,120],[41,118,32,121],[44,111,45,104],[49,121,34,122],[41,111,35,113],[50,110,50,104],[40,115,33,121],[36,119,33,122]]){
+    const tree=map.objects.find(o=>o.x===x&&o.z===z);
+    Object.assign(tree,{x:u,z:v})
+  }
+  map.objects.push({kind:'hatch',x:46,z:119,millGate:true,name:'沿检修梯进入西岭传动间'});
+  map.layout++;
+  return {...map,returnAt:[46,121],basement:millvale()}
 }
 
 

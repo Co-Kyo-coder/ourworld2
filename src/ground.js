@@ -749,7 +749,7 @@ window.Ground=(()=>{
    const cells=[null],walls=[],dry=[],snow=w.theme==='snow',port=w.map?.id==='tideport';
    let deco=[],column;
    const details=[deco],columns=w.home?new Map():null;
-   const woodland=w.map?.id==='timberland',beach=w.map?.id==='whitebay'&&sandBanks(w.map);
+   const woodland=w.map?.id==='timberland'||w.map?.id==='nursery',beach=w.map?.id==='whitebay'&&sandBanks(w.map);
    const grove=base?.grove||new Set(),clear=base?.clear||new Set(),noise={};
    // As in expedition houses, wood and the runner are ordinary floor
    // tiles. Keep them local to this bake so moving the house reveals the
@@ -1138,6 +1138,11 @@ window.Ground=(()=>{
          case 'foundation':return pix(rn>.4?0x758396:0x65748c);
          case 'wall':{
            const rim=n==='wall'?1:t;
+           if(w.map?.id==='millvale'){
+             const joint=floor((x+dx+z+dz)*18)%19;
+             return pix(rim<.05?0x382832:rim<.17?(joint?0x9d603b:0x583439):rim<.25?0x532f28:
+               rn<.1?0x2e2527:rn<.45?0x241e22:0x211c22)
+           }
            if(w.theme==='lab'){
              const caution=floor((x+dx+z+dz)*5)%2===0;
              return pix(rim<.05?0x13273c:rim<.14?(caution?0xf7b351:0x27344a):
@@ -1663,8 +1668,8 @@ window.Ground=(()=>{
      };
      out.deck=deck/16;
      out.upstairs=z=>deck===16?1:deck?coverage(z-house.z):0;
-     const here=w.map?.mine&&viewer&&w.tile(round(viewer.x),round(viewer.z));
-     const mine=here?.kind==='mine'?here:null;
+     const here=(w.map?.mine||w.map?.id==='millvale')&&viewer&&w.tile(round(viewer.x),round(viewer.z));
+     const mine=here?.kind==='mine'||w.map?.id==='millvale'?here:null;
      if(mineCell!==mine){mineCell=mine;turn=-1}
      // From inside a building, a neighbouring roof can hide the room.
      // Trace the camera ray through the player's column. Only
@@ -2031,10 +2036,12 @@ window.Ground=(()=>{
        const k=o.kind,landmark=landmarkShadow(o);
        const dims=landmark?[3,3]:World.dimensions(k,w.home?w.turnOf(o):0);
        if(!dims&&k!=='container')continue;
-       const [a,b]=o.site?[3,3]:dims||[.9,.9];
+       // Expedition landmarks use a flag. A home worksite's numerical
+       // assignment ID must not enlarge its contact shadow to three tiles.
+       const [a,b]=o.site===true?[3,3]:dims||[.9,.9];
        const width=round(Math.hypot(ax*a,bx*b)*.5),height=max(3,round(Math.hypot(ay*a,by*b)*.5));
        const tree=k==='pine'||k==='apple';
-       const tall=!dynamic&&(tree||o.site||landmark||w.theme!=='lab'&&(World.isMarket(k)||['cabin','largeCabin','factory','greenhouse','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','enchant'].includes(k)));
+       const tall=!dynamic&&(tree||o.site||landmark||w.theme!=='lab'&&(World.isMarket(k)||['cabin','largeCabin','factory','loadoutStation','slotMachine','tower','workshop','lamp','gym','alchemy','smithy','blastFurnace','metallurgy','enchant'].includes(k)));
        mask.paint(sc,u-ox,v-oy,u,v,o.y||0,tall?(large?200:89):width+5,tall?max(38,height+2):height+2,tall?max(42,height+3):height+3,()=>{
          if(tall){
            sc.save();sc.translate(u,v);

@@ -22,6 +22,47 @@ function platform(height){
   return g
 }
 const grounded=p=>assert.deepEqual([p.lift,p.vy],[0,0]);
+test('jumping over either upstairs rail lands on the flight without crossing the back wall',()=>{
+  const g=Game.create();g.start(snow);
+  const p=g.p,{top,half,front,railHeight}=World.flight;
+  for(const h of g.w.houses.filter(h=>h.floors===2)){
+    const edge=h.z-h.d+front;
+    Object.assign(p,{x:h.x,z:edge+.6,y:top,lift:0,vy:0});
+    run(g,20,{z:-1});
+    assert(p.z>edge&&p.y===top);
+    const start=p.z;
+    for(let i=0;i<60;i++){
+      g.tick(dt,{jump:i===0,z:-1});
+      if(i<5)assert.equal(p.z,start);
+      if(i===10)assert(p.z<edge&&p.y===top/2&&p.y+p.lift>top+railHeight);
+      if(i<38){
+        const t=(i+1)*dt;
+        assert(Math.abs(p.y+p.lift-(top+9*t-15.75*t*t))<1e-7)
+      }
+    }
+    grounded(p);assert.equal(p.y,top/2);assert(p.z>=h.z-h.d+.68);
+    run(g,25,{z:1});assert(p.z<edge&&p.y===top/2);
+    Object.assign(p,{x:h.x-half-.5,z:edge-.75,y:top});
+    run(g,15,{x:1});assert(p.x<h.x-half&&p.y===top);
+    g.tick(dt,{x:1,jump:true});run(g,19,{x:1});run(g,45);
+    assert(p.x>h.x-half&&p.y>0&&p.y<top);grounded(p);
+    assert(Math.abs(p.y-(p.x-h.x+half)*top/(2*half))<1e-7)
+  }
+});
+
+test('a jump near the top can clear the rail back onto the loft, but a low jump cannot',()=>{
+  const g=Game.create();g.start(snow);
+  const h=g.w.houses.find(h=>h.floors===2),{top,half,front}=World.flight;
+  const edge=h.z-h.d+front,p=g.p;
+  for(const dx of [0,half-.3]){
+    Object.assign(p,{x:h.x+dx,z:edge-.6,y:(dx+half)*top/(2*half)});
+    g.tick(dt,{jump:true,z:1});run(g,18,{z:1});run(g,36);
+    grounded(p);
+    if(dx)assert(p.z>edge&&p.y===top);
+    else assert(p.z<edge&&p.y===top/2)
+  }
+});
+
 test('stairs let players walk up and down two half-steps, but not through the high end',()=>{
   const g=platform(1),p=g.p;
   g.s.shapes['1,1,1']='stairsX';g.changed(true);

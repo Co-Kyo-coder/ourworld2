@@ -9,7 +9,7 @@
 .passage .here{color:var(--gold)}
 .arrival h2{font-size:clamp(24px,3.6vw,34px);letter-spacing:4px;color:var(--cream);margin:12px 0 0}
 .arrival p{margin:4px auto 20px}
-.cast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:6px;max-height:min(44dvh,440px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.cast{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:6px;max-height:min(44dvh,440px);overflow-y:auto;overscroll-behavior:contain}
 .cast button{display:grid;justify-items:center;align-content:center;gap:5px;padding:6px 4px 12px;min-width:0;border:2px solid #53808a;border-radius:10px;background:linear-gradient(#163e53,#226067 75%,#163c49 75%);box-shadow:inset 0 2px #6b9c9c,0 3px #0b2233;font-size:16px;text-shadow:var(--stroke)}
 .cast canvas{width:min(100%,17dvh,146px);pointer-events:none;filter:var(--shadow)}
 .cast span{overflow-wrap:anywhere;max-width:100%}
@@ -74,7 +74,7 @@
 .signal-bar i:nth-child(3){height:11px;margin-top:3px}
 .signal-bar i:nth-child(4){height:14px;margin:0 7px 0 0}
 .receiver .tabs{justify-content:space-evenly;margin:12px 0}
-.directory{background:#0b283b77;border-radius:6px;max-height:48dvh;overflow:auto;touch-action:pan-y;scrollbar-width:thin}
+.directory{background:#0b283b77;border-radius:6px;max-height:48dvh;overflow:auto;touch-action:pan-y}
 .call-row{width:100%;padding:8px 12px;border-bottom:1px solid #8bbabb44;text-align:left}
 .call-row canvas{width:56px;filter:var(--shadow)}
 .call-row img{width:30px}
@@ -121,7 +121,7 @@
  .quest-bar,.quest-bar .tabs{gap:5px}
  .quest-bar .btn,.quest-bar .tab{font-size:13px;padding:6px}
  .journal-layout{grid-template-columns:minmax(0,1fr);gap:14px;margin-top:8px}
- .journal-layout nav{display:flex;overflow-x:auto;touch-action:pan-x pan-y;scrollbar-width:thin;padding-bottom:6px}
+ .journal-layout nav{display:flex;overflow-x:auto;touch-action:pan-x pan-y;padding-bottom:6px}
  .quest-row,.quest-lock{flex:0 0 auto;width:auto;gap:6px;padding:5px 9px}
  .quest-row img,.quest-lock img,.quest-title img{width:33px}
  .quest-row b,.quest-detail li,.quest-help,.quest-detail>p{font-size:14px}
@@ -304,7 +304,6 @@ body:has(#gestureMenu:not([hidden])) #mentorTip{display:none}
  radial-gradient(ellipse at 10% 0,#b06c3024,transparent 36%),radial-gradient(circle at 92% 98%,#b68a4055,transparent 30%),
  linear-gradient(90deg,#f6e5bb 49.6%,#ead6a9 50%,#fff1c6 50.5%,#f8e9c4 53%);
  clip-path:polygon(0 0,calc(100% - 28px) 0,100% 28px,100% 100%,0 100%);box-shadow:inset 0 -5px #c39d68,inset 0 0 28px #b0783344;
- scrollbar-color:#bb925f #e5cf9d
 }
 .paper-sheet::after{content:"";position:absolute;right:0;top:0;border:14px solid var(--fold);box-shadow:-2px 2px 1px #8455343b}
 .paper-sheet.ledger{--seal:#22625d;border-left:10px solid #2c635d}
@@ -325,7 +324,7 @@ body:has(#gestureMenu:not([hidden])) #mentorTip{display:none}
 }
 #panel[data-page=folio] header{margin-bottom:clamp(6px,2vh,15px)}
 .memoir{display:grid;grid-template-columns:clamp(205px,28%,260px) minmax(0,1fr);gap:clamp(12px,2.5vw,32px);min-height:0}
-.memoir nav{overflow:auto;scrollbar-width:thin;padding-right:10px;overscroll-behavior:contain}
+.memoir nav{overflow:auto;padding-right:10px;overscroll-behavior:contain}
 .paper-group h2{margin:16px 0 6px;font-size:16px;color:var(--gold);letter-spacing:.12em}
 .paper-group:first-child h2{margin-top:2px}
 .paper-group button{

@@ -25,18 +25,114 @@ function arena(kind,distance=1.3){
   return {c,p,e,env,step,release}
 }
 
-test('the last 100 ms carry a loaded rig through impact, then a planted frame and a slower return',()=>{
+test('bosses accelerate differently but land on the same damage tick',()=>{
   for(const [kind,skill] of [['crawler','claw'],['guard','claw'],['bear','maul'],['warden','slam'],
     ['goldLord','goldSweep'],['frostEye','nova'],['tideGiant','maul']]){
     const motion=left=>Machines.attackMotion({kind,charge:{skill,total:.6,left}});
-    assert.equal(motion(.1).load,1,kind);
-    assert.equal(motion(.1).strike,0,kind);
-    assert(motion(.05).strike<.35,kind);
+    const swing=Combat.isBoss(kind)?.6*4/14:.1;
+    assert.equal(motion(swing).load,1,kind);
+    assert.equal(motion(swing).strike,0,kind);
+    assert(motion(swing/2).strike<.35,kind);
+    if(Combat.isBoss(kind))assert.equal(motion(swing/2).strike,{warden:.25,goldLord:.125,frostEye:.03125}[kind]);
     const rest=attack=>Machines.attackMotion({kind,lastSkill:skill,attack});
     assert.deepEqual(motion(0),rest(1));
     assert.equal(rest(.93).strike,1);
     assert(rest(.53).settle>0&&rest(.53).strike>.45);
     assert.equal(rest(0).strike+rest(0).settle,0)
+  }
+});
+
+test('boss contact and recovery follow the same 10:4:10 clock across frame rates',()=>{
+  for(const hz of [30,60,120])for(const kind of ['goldLord','warden','frostEye']){
+    const {c,e,env,step}=arena(kind,kind==='goldLord'?2:1.3);
+    step();
+    const total=e.charge.total;
+    assert.equal(e.returnSpan,total*10/14);
+    for(let i=0;i<Math.ceil(total*hz)+1&&e.charge;i++)Combat.step(c,1/hz,env);
+    assert.equal(e.attack,1);
+    const start=c.clock;
+    while(e.attack&&c.clock-start<2)Combat.step(c,1/hz,env);
+    assert(Math.abs(c.clock-start-e.returnSpan)<=1/hz+1e-6)
+  }
+});
+
+test('spirals rotate in opposite directions and emit separated waves until the cast ends',()=>{
+  for(const kind of ['goldLord','frostEye'])for(const fast of [false,true]){
+    const {e,c,step,release,p}=arena(kind,9);
+    e.enraged=fast;
+    step();release();
+    p.x+=3;
+    const waves=[];
+    for(let i=0;i<160;i++){
+      const group=c.shots.filter(s=>s.travel===0);
+      if(group.length){
+        assert.equal(group.length,fast?6:5);
+        assert(group.every(s=>s.owner===e.id&&(kind==='goldLord'?s.gilded:s.frost)));
+        const prev=waves.at(-1);
+        if(prev){
+          const s=group[0],turn=prev.dx*s.dz-prev.dz*s.dx;
+          assert(kind==='goldLord'?turn>0:turn<0);
+          assert(prev.travel>=1);
+        }
+        waves.push(group[0])
+      }
+      if(!e.salvo)break;
+      step()
+    }
+    assert.equal(waves.length,fast?12:10);
+    assert(!e.salvo)
+  }
+});
+
+test('falling crates, ice and golden spikes keep many separated, locked and reachable marks',()=>{
+  for(const [kind,last,skill] of [['warden','hook','crate'],['frostEye','barrage','hail'],['goldLord','goldFan','goldSpire']]){
+    const {e,env,p,step,release,c}=arena(kind,6);
+    e.lastSkill=last;
+    env.solid=x=>x<4;
+    step();
+    const {marks,radius}=e.charge;
+    assert.equal(e.charge.skill,skill);
+    assert(marks.length>=10);
+    for(const a of marks){
+      assert(a.x>=4);
+      assert(marks.every(b=>a===b||Math.hypot(a.x-b.x,a.z-b.z)>2*radius))
+    }
+    p.x+=radius*1.35;
+    release();
+    assert.equal(p.hp,100);
+    assert.equal(c.fx.filter(f=>f.radius===radius).length,marks.length)
+  }
+});
+
+test('scattered drops pin moving players at cast time, never predict or reroll the marks',t=>{
+  let seed=0;
+  t.mock.method(Math,'random',()=>seed);
+  for(const [kind,last,skill] of [['warden','hook','crate'],['frostEye','barrage','hail'],['goldLord','goldFan','goldSpire']]){
+    const cast=(value,hidden=false)=>{
+      seed=value;
+      const {e,env,p,step,release,c}=arena(kind,6);
+      const partner={...p,x:16,z:15};
+      env.partner={...env,player:partner};
+      if(hidden)env.solid=x=>x>14;
+      e.cooldown=.21;e.lastSkill=last;
+      for(let i=0;i<40&&!e.charge;i++){p.x+=.04;step()}
+      assert.equal(e.charge.skill,skill);
+      const positions=[{x:p.x,z:p.z},{x:partner.x,z:partner.z}];
+      const {marks}=e.charge;
+      assert.deepEqual(marks.slice(0,hidden?1:2),positions.slice(0,hidden?1:2));
+      if(hidden)assert(marks.every(m=>m.x<=14));
+      const depths=new Set(marks.map(m=>Math.round(10*Math.hypot(m.x-p.x,m.z-p.z))));
+      assert(depths.size>6,kind+' must not form concentric rings');
+      const saved=JSON.parse(JSON.stringify(marks));
+      p.z+=1.5;partner.x-=1.5;step(4);assert.deepEqual(marks,saved);
+      release();
+      const hits=c.fx.filter(f=>f.radius).map(({x,z})=>({x,z}));
+      assert.deepEqual(hits,saved);
+      return saved
+    };
+    const a=cast(.175),b=cast(.926);
+    assert.notDeepEqual(a.slice(2),b.slice(2));
+    cast(.42,true)
   }
 });
 
@@ -81,7 +177,7 @@ test('ice ring punishes a retreat, preserves the clear centre, and cannot pass t
   for(const move of ['stay','back','wall','far']){
     const {e,p,step,release,env}=arena('frostEye');
     step();assert.equal(e.charge.skill,'nova');
-    p.z=13.5;release();step(21);
+    p.z=13.5;release();step(Math.ceil(e.returnSpan*60)+1);
     assert.equal(e.charge.skill,'iceRing');
     if(move==='back')p.z=11;
     if(move==='far')p.z=16;
@@ -100,9 +196,9 @@ test('a hook into a slam costs 57 HP in steel and never follows a sidestep or a 
     release();
     if(response!=='side')p.z+=p.pushZ;
     if(response==='behind')p.z=9;
-    step(20);
+    step(Math.ceil(e.returnSpan*60)+1);
     if(response==='side'||response==='behind'){
-      assert(!e.charge&&!e.followUp&&e.recovery>.3);
+      assert(!e.charge&&!e.followUp&&e.recovery>.15);
       assert.equal(p.hp,response==='side'?100:84);
     }else{
       assert.equal(e.charge.skill,'slam');
@@ -117,7 +213,7 @@ test('enraged ring can punish the inside only with a separately telegraphed fron
   for(const behind of [false,true]){
     const {p,e,step,release}=arena('goldLord',2);
     e.enraged=true;step();assert.equal(e.charge.skill,'goldRing');
-    p.z=behind?9.2:10.8;release();step(22);
+    p.z=behind?9.2:10.8;release();step(Math.ceil(e.returnSpan*60)+1);
     assert.equal(p.hp,100);
     if(behind)assert(!e.charge&&!e.followUp);
     else assert(e.charge?.skill==='goldSweep'&&e.charge.left>.24)
@@ -142,7 +238,7 @@ test('even steel with three salves cannot trade blows, timed rolls still win wit
     let last;
     for(let i=0;i<45*hz&&g.run&&b.hp>0;i++){
       const x=b.x-p.x,z=b.z-p.z,q=b.charge;
-      const roll=dodge&&q&&q!==last&&q.left<.15&&!['deploy','overheat','overload','steam','iceRing'].includes(q.skill);
+      const roll=dodge&&q&&q!==last&&q.left<.15&&!['reinforce','overheat','overload','steam','iceRing'].includes(q.skill);
       if(roll)last=q;
       const step=roll||Math.hypot(x,z)>1.38;
       if(!dodge&&p.hp<=55)g.heal();

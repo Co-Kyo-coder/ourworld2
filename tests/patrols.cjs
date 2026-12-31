@@ -5,7 +5,7 @@ const maps=require('./routes-fixture.cjs');
 
 // Sentries supplement quiet approaches without crowding a landing, a
 // resident, a boss arena or either end of a flight of stairs.
-const counts={snowpost:12,isobar:2,tideport:15,quarantine:2,timberland:10,windfarm:11,whitebay:13,goldrealm:14};
+const counts={snowpost:12,isobar:2,tideport:15,quarantine:2,timberland:10,nursery:0,millvale:0,windfarm:11,whitebay:13,goldrealm:14};
 for(const map of maps.flatMap(m=>[m,m.basement]).filter(Boolean)){
   const w=World.raid(map,false),sentries=map.enemies.filter(e=>e.sentry);
   assert.equal(sentries.length,counts[map.id],map.id+' sentries');

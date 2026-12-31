@@ -30,16 +30,17 @@ test('the storm obscures distant terrain, preserves close combat and clears from
 
 function scene(){
   const canvas=document.createElement('canvas'),g=Game.create(canvas);
-  const ctx=canvas.getContext('2d'),stops=[],rain=[];
+  const ctx=canvas.getContext('2d'),stops=[],rain=[],flashes=[];
   ctx.fillRect=function(x,y,w,h){
     if(this.fillStyle?.stops)stops.push(...this.fillStyle.stops);
+    if(this.fillStyle==='#ecf7ff')flashes.push({rect:[x,y,w,h],alpha:this.globalAlpha});
     if(this.fillStyle==='#091f67')rain.push([x,y,this.globalAlpha])
   };
   function frame(){
-    stops.length=rain.length=0;g.view.draw(g,1/60);
+    flashes.length=stops.length=rain.length=0;g.view.draw(g,1/60);
     return g.view.screen(g.p.x,g.p.z,g.p.y)
   }
-  return {g,frame,stops,rain}
+  return {g,frame,stops,rain,flashes,canvas}
 }
 function time(g,minute){
   g.s.day=1+Math.floor(minute/1440);g.s.minute=minute%1440;
@@ -66,6 +67,45 @@ test('a warning colours and shakes the world without steering a shot or overridi
   g.own.shake=100;motion.matches=true;
   try{assert.deepEqual(frame(),rest);assert(stops.includes('#260d5edb'))}
   finally{motion.matches=false}
+});
+
+test('active tide shivers frequently within one pixel, preserving aim and respecting both visual settings',()=>{
+  const {g,frame,flashes,canvas}=scene();
+  g.start({...require('../maps/01-snowpost.json'),enemies:[]});
+  g.own.dynamicLighting=false;
+  const start=onset(g),cursor={clientX:385,clientY:160};
+  const aim=()=>[g.view.pointer(cursor).aim,g.view.look(cursor,g.p)];
+  time(g,start);const rest=frame(),direction=aim();
+  for(let n=3;n<=5;n++){
+    let moved=0;
+    for(let i=0;i<12;i++){
+      time(g,start+2*(n*1.8+i*.15));
+      const delta=frame().map((v,k)=>Math.abs(v-rest[k]));
+      assert(Math.max(...delta)<=1);
+      if(delta.some(Boolean))moved++;
+      assert.deepEqual(aim(),direction)
+    }
+    assert(moved>=2&&moved<12)
+  }
+  let sky;
+  for(let i=0;i<240;i++){
+    sky=time(g,start+i*.1);
+    if(sky.lightning?.age>.06)break
+  }
+  assert(sky.lightning);
+  g.own.shake=0;assert.deepEqual(frame(),rest);
+  assert.equal(flashes.length,1);
+  assert.deepEqual(flashes[0].rect,[0,0,canvas.width,canvas.height]);
+  assert(flashes[0].alpha>.6&&flashes[0].alpha<1);
+  g.own.reduceFlash=true;frame();assert.equal(flashes.length,0);
+  g.own.reduceFlash=false;g.own.shake=100;motion.matches=true;
+  try{assert.deepEqual(frame(),rest);assert.equal(flashes.length,0)}
+  finally{motion.matches=false}
+  const atFlash=(g.s.day-1)*1440+g.s.minute-2*sky.lightning.age;
+  time(g,atFlash+.44);frame();
+  assert(flashes[0].alpha>0&&flashes[0].alpha<.4);
+  time(g,atFlash+2*sky.lightning.delay);frame();
+  assert.equal(flashes.length,0)
 });
 
 test('home has no warning tint or blue rain, while the expedition has both weather and shelter',t=>{

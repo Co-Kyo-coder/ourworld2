@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>七号 · 林间育幼场</title>
+<style>
+*{box-sizing:border-box}body{background:#211c19;color:#fff4d6;margin:0;overflow:hidden;font:600 14px/1.45 "Microsoft YaHei",sans-serif}
+canvas,.shade{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.shade{pointer-events:none;background:linear-gradient(#1e1916e0,transparent 18%,transparent 76%,#211810dd),radial-gradient(ellipse,transparent 54%,#2b150c44)}
+header,footer,nav,.keys,.brand{display:flex;align-items:center;gap:7px}
+header,footer{position:fixed;left:0;right:0;padding:18px 24px;justify-content:space-between}
+header{top:0}footer{bottom:0;flex-direction:column}h1{font-size:20px;margin:0;letter-spacing:.15em}small{color:#ffd67f;font-size:12px;letter-spacing:.08em}
+.tag{color:#593015;background:#f5b338;padding:12px 8px 4px;clip-path:polygon(30% 0,70% 0,100% 26%,100% 100%,0 100%,0 26%);font:900 20px monospace}
+.tag:before{content:"";display:block;margin:-8px auto 3px;width:5px;height:5px;background:#593015;border-radius:50%}
+button,nav{background:#241d16ec;color:#ffe8b8;border:1px solid #a47b44;box-shadow:0 2px 0 #1e1410}
+button{cursor:pointer;font:inherit;padding:8px 12px;white-space:nowrap;touch-action:manipulation}
+button:hover{background:#634324;color:#fff}button[aria-pressed=true]{background:#ffcb67;color:#402513;border-color:#ffe3a2;box-shadow:inset 0 -3px #ce873a}
+nav{padding:5px;gap:3px;position:relative}nav button{box-shadow:none;border-color:transparent}
+#hint{font-size:16px;color:#fff8dd;text-shadow:0 2px 2px #24130c,0 0 5px #24130c;background:#271a12a8;padding:4px 14px}
+#bar{position:absolute;left:0;bottom:0;height:2px;background:#f5b338}
+#stats{position:fixed;top:80px;left:24px;padding:7px 12px;background:#241811c9;border-left:3px solid #fac05b}
+@media(max-width:760px){header,footer{padding:9px}body{font-size:12px}button{padding:7px 6px}nav{width:min(450px,100%);display:grid;grid-template-columns:repeat(3,1fr)}.keys{gap:3px}#hint{font-size:12px}h1{font-size:16px}small{font-size:10px}.tag{display:none}#stats{left:9px;top:60px}}
+</style>
+<canvas aria-label="林间育幼场实机演示"></canvas><div class="shade"></div>
+<header>
+<div class="brand"><div class="tag">07</div><div><h1>七号</h1><small>落叶林场 · 林间育幼场</small></div></div>
+<div class="keys">
+<button id="left" title="向左旋转 Q">◀</button><button id="right" title="向右旋转 E">▶</button>
+<button id="slow">慢放</button><button id="pause">暂停</button><button id="audio">声音</button><button id="reset">重播</button>
+</div>
+</header>
+<div id="stats" hidden></div>
+<footer><div id="hint"></div>
+<nav><button data-skill="wake">初见</button><button data-skill="plow">撼林</button><button data-skill="hunt">秋狩</button><button data-skill="timber">拔木</button><button data-skill="gore">挑角</button><button data-skill="shed">落冠</button><button data-skill="lash">甩角</button><button id="loop">连播</button><button data-skill="play">亲自挑战</button><i id="bar"></i></nav>
+</footer>
+<script>window.MAP_DATA=/*MAP*/;</script>
+<script>
+/*GAME*/
+</script>
+<script>
+(()=>{
+  const by=id=>document.getElementById(id),canvas=document.querySelector('canvas');
+  const g=Game.create(canvas,{profile:{save(){return true}}});
+  g.own.blueprints.push(...World.routeItems);g.start(Maps[0]);g.changeFloor(true);
+  const buttons=[...document.querySelectorAll('[data-skill]')];
+  const player={...g.p},kit=Inventory.copy(g.pack()),w=g.w;
+  const keys=new Set(),pressed=(k,v)=>by(k).setAttribute('aria-pressed',v);
+  const raincoat=w.objects.find(o=>o.raincoat);
+  const idle=3.6;
+  const tips={wake:'林子里传来两声蹄响。',plow:'撼林　/　横移避开翻起的泥土',hunt:'秋狩　/　看准叶幕里的角影',timber:'拔木　/　剩余生命 70%、40%、10% 时各一次',gore:'挑角　/　低头时向侧后方闪避',shed:'落冠　/　血肉拽住了脱落的巨角',lash:'甩角　/　绕到七号背后'};
+  let index=0,cycle=true,paused=false,slow=false,audio=false,play=false,zoom=1,last=0,age=0,budget=0,angle=0,c,e,env,skill,done;
+  let dash=false,jump=false;
+  Iso.rotate(-.51);Sound.set(false);
+  function pause(v){paused=v;by('pause').textContent=v?'播放':'暂停'}
+  function choose(i){
+    index=i;skill=buttons[i].dataset.skill;play=skill==='play';
+    age=budget=0;done=false;raincoat.used=false;keys.clear();dash=jump=false;
+    if(play)cycle=false;
+    pressed('loop',cycle);by('reset').textContent=play?'重试':'重播';
+    buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===index));
+    g.s.minute=755;g.run.seconds=0;g.run.drops=[];g.run.pack=Inventory.copy(kit);
+    g.own.pack=Inventory.copy(kit);
+    const sword=g.pack().items.find(i=>i.k==='sword');
+    g.weapon=g.own.weapon=sword?'sword':'unarmed';g.own.weaponId=sword?.id;
+    c=g.run.c=Combat.create(w.map);e=Combat.frostEye(c);
+    w.groveRevision=-1;Seven.sync(c,w);
+    const reach={wake:4.5,plow:8,hunt:5,timber:1,gore:2.85,shed:6.7,lash:6.7,play:10}[skill];
+    g.p={...player,x:skill==='timber'?31:32,z:26+reach,y:0,dx:0,dz:-1,hp:play?360:900,maxHp:play?360:900,inv:play?.6:100};
+    env={player:g.p,pack:g.pack(),weapon:'unarmed',solid:w.solid,building:w,sound:Sound.play,notify(){}};
+    if(!play&&skill!=='wake'){
+      if(skill==='shed'||skill==='lash'){e.hp=e.maxHp/2;e.enraged=skill==='lash'}
+      if(skill==='timber'){e.x=27;e.z=23;e.hp=e.maxHp*.7}
+      Seven.start(c,e,env,g.p,skill)
+    }
+    by('stats').hidden=!play;by('hint').textContent=tips[skill]||'WASD 移动　J / 鼠标左键挥剑　Shift 翻滚　空格跳跃　F 摇雨衣　R 重试';
+    const next=(skill==='wake'?.94:skill==='timber'?.72:skill==='hunt'?.59:skill==='gore'?.96:skill==='lash'||skill==='shed'?.72:.67)*(innerWidth<600?.72:1);
+    g.view.zoom(next/zoom);zoom=next;g.view.draw(g,1);pause(false)
+  }
+  function tick(dt){
+    if(done){
+      if(e.hp<=0){c.clock+=dt;g.t+=dt;for(const f of c.fx)f.age+=dt;c.fx=c.fx.filter(f=>f.age<f.life)}
+      return
+    }
+    age+=dt;
+    if(play){
+      const [x,z]=Iso.movement(keys.has('KeyD')-keys.has('KeyA'),keys.has('KeyS')-keys.has('KeyW'));
+      const dx=e.x-g.p.x,dz=e.z-g.p.z,l=Math.hypot(dx,dz)||1;
+      // Keep a knockout inside this temporary duel, away from expedition settlement.
+      const hp=g.p.hp;
+      g.p.hp+=500;g.p.maxHp+=500;
+      g.tick(dt,{x,z,dash,jump,look:{x:dx/l,z:dz/l},attack:keys.has('KeyJ')||keys.has('mouse')});
+      g.p.hp=Math.max(0,Math.min(hp,g.p.hp-500));g.p.maxHp-=500;
+      dash=jump=false;
+      done=e.hp<=0||g.p.hp<=0;
+      if(done)by('hint').textContent=(e.hp<=0?'七号倒下了。林子里又安静了。':'挑战结束。')+'　R 重试'
+    }else{
+      g.t+=dt;
+      if(skill==='wake'&&age>=idle&&age-dt<idle)Seven.start(c,e,env,g.p,'wake');
+      if(e.seven)Combat.step(c,dt,env);else c.clock+=dt
+    }
+  }
+  function duration(){
+    return .68+(skill==='wake'?idle:0)+Seven.span[skill]/(skill==='lash'?1.12:1)+(skill==='shed'?Seven.span.lash/1.12:0)
+  }
+  function draw(dt){
+    if(skill==='shed'&&e.seven?.skill==='lash')by('hint').textContent=tips.lash;
+    by('bar').style.width=(play?e.hp/e.maxHp:Math.min(1,age/duration()))*100+'%';
+    if(play)by('stats').textContent='生命 '+Math.ceil(g.p.hp)+'　体力 '+Math.round(g.p.energy)+'　｜　七号 '+Math.ceil(e.hp)+'　'+(Seven.hints[e.seven?.skill]||'');
+    g.view.draw(g,dt)
+  }
+  function frame(now){
+    const real=Math.min(.1,(now-last)/1000),dt=slow?real*.35:real;last=now;
+    if(!paused&&!play&&age>=duration())choose(cycle?(index+1)%(buttons.length-1):index);
+    if(!paused){
+      budget+=dt;
+      while(budget>=1/60){budget-=1/60;tick(1/60)}
+    }
+    if(angle){const a=Math.sign(angle)*Math.min(Math.abs(angle),real*2.7);Iso.rotate(a);angle-=a}
+    draw(paused?0:dt);requestAnimationFrame(frame)
+  }
+  buttons.forEach((b,i)=>b.onclick=()=>{cycle=false;choose(i)});
+  by('loop').onclick=()=>{cycle=!cycle;if(play)choose(0);pressed('loop',cycle);pause(false)};
+  by('slow').onclick=()=>pressed('slow',slow=!slow);
+  by('reset').onclick=()=>choose(index);by('pause').onclick=()=>pause(!paused);
+  by('left').onclick=()=>angle-=.5;by('right').onclick=()=>angle+=.5;
+  by('audio').onclick=()=>{pressed('audio',audio=!audio);Sound.set(audio);if(audio)Sound.unlock()};
+  canvas.onpointerdown=()=>keys.add('mouse');addEventListener('pointerup',()=>keys.delete('mouse'));
+  addEventListener('blur',()=>keys.clear());
+  addEventListener('keydown',event=>{
+    const k=event.code;keys.add(k);if(k==='Space')event.preventDefault();
+    if(event.repeat)return;
+    if(k==='KeyQ')angle-=.5;if(k==='KeyE')angle+=.5;
+    if(k==='KeyR')choose(index);
+    if(k==='KeyF'&&play&&!done&&!paused&&g.find()===raincoat)g.interact();
+    if(k.startsWith('Shift'))dash=true;
+    if(k==='Space'&&play)jump=true;else if(k==='Space'||k==='KeyP')pause(!paused)
+  });
+  addEventListener('keyup',e=>keys.delete(e.code));
+  const selected=buttons.findIndex(b=>'#'+b.dataset.skill===location.hash);
+  if(selected>=0)cycle=false;
+  choose(Math.max(0,selected));pause(matchMedia('(prefers-reduced-motion: reduce)').matches);requestAnimationFrame(frame)
+})();
+</script>
+</html>

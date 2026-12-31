@@ -2,6 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const wh=require('./warehouse-fixture.cjs');
+const {expand}=require('./game-fixture.cjs');
 const {island}=require('./game-fixture.cjs').install({persist:true});
 const [snow,port]=require('./routes-fixture.cjs');
 const bench='accessoryBench';
@@ -21,18 +22,20 @@ function frame(g,n,input={}){
 }
 const near=(a,b)=>assert(Math.abs(a-b)<1e-6,a+' != '+b);
 
-test('the cabin unlocks the bench at level 1, and a learned plan survives demolition and failure',()=>{
+test('the cabin unlocks the bench at level 5, and a learned plan survives demolition and failure',()=>{
   const g=island(),s=g.own,k='dialLaces';
   s.objects.push({kind:'cabin',x:4,y:0,z:3,built:true});
   wh.seed(s,{iron:5,wire:2});
-  assert.equal(World.skills[bench].level,1);
+  assert.equal(World.skills[bench].level,5);
   assert.deepEqual(World.skills[bench].cost,{iron:5,wire:2});
   assert.deepEqual(World.recipes[bench],{wood:18,iron:12,steel:2});
   g.action('learn',bench);
   assert(!World.knows(s,bench));
   learn(g,k);
   assert(!g.planCraft(k,1));
-  g.action('expand',1);g.action('learn',bench);
+  s.level=4;
+  g.action('learn',bench);assert(!World.knows(s,bench));
+  wh.seed(s,g.expandCost());expand(g,5);g.action('learn',bench);
   assert(World.knows(s,bench));
   wh.seed(s,World.recipes[bench]);
   g.select('hammer');g.chooseBuild('生产',bench);
@@ -90,11 +93,12 @@ test('gold batches keep signed lines across upgrades, reloads, partial pickup an
   assert.equal(j.own.bag[k],3)
 });
 
-test('all 22 first-stage finished accessories can drop like weapons, and each plan has a real source',()=>{
+test('all 20 first-stage finished accessories can drop like weapons, and each plan has a real source',()=>{
   const objects=[snow,port,snow.basement,port.basement].flatMap(m=>m.objects);
   const common=Object.keys(World.accessories).filter(k=>Inventory.spec[k].stage===1);
-  assert.equal(common.length,22);
-  assert.deepEqual(World.stageGear,[...World.weapons,...common]);
+  assert.equal(common.length,20);
+  const firstStage=World.stageGear.filter(k=>Inventory.spec[k].stage===1);
+  assert.deepEqual(firstStage,[...World.weaponDesigns.filter(k=>k!=='poisonKnife'&&Inventory.spec[k].stage===1),...common]);
   for(const [k,a] of Object.entries(World.accessories)){
     if(a.stage===2)continue;
     const local=a.boss?{kind:a.boss}:objects.find(o=>o.loot&&o.name===a.source);
@@ -105,7 +109,7 @@ test('all 22 first-stage finished accessories can drop like weapons, and each pl
     assert.equal(World.recipeStation(k),bench);
     assert(World.hidden.includes(k)&&World.stageGear.includes(k));
     const draw=pool=>(pool.indexOf(k)+.5)/pool.length;
-    const crate=[.08,draw(World.crateGear)],enemy=[.001,draw(World.stageGear),.99];
+    const crate=[.08,draw(World.crateGear.filter(id=>Inventory.spec[id].stage===1))],enemy=[.001,draw(firstStage),.99];
     assert.deepEqual(World.smithDrop(false,()=>crate.shift()),{[k]:1});
     assert.deepEqual(World.monsterDrop('crawler',()=>enemy.shift()),{[k]:1});
     assert(!World.shop[k])
@@ -114,12 +118,17 @@ test('all 22 first-stage finished accessories can drop like weapons, and each pl
 
 const assemblies={
   dialRunShoes:{dialLaces:1,runShoes:1},
-  knifeMaster:{knifeStrap:1,knifeBadge:1},
-  lethalBelt:{sampleVial:1,toxinBelt:1}
+  knifeMaster:{knifeStrap:1,knifeBadge:1,flaxCord:2},
+  lethalBelt:{sampleVial:1,toxinBelt:1,auricSteel:1},
+  lookoutSling:{beaconLens:1,patrolSling:1,auricSteel:1},
+  trailBracer:{climbClip:1,loggersBracer:1,flaxCord:1},
+  rangerRing:{hunterRing:1,coastGuardTab:1,reefPearl:1},
+  tideSeal:{mageSeal:1,tideEarring:1,reefPearl:1},
+  goldReel:{windSpool:1,prospectorLens:1,auricSteel:1}
 };
 function withBench(){
   const g=island(),s=g.own;
-  s.level=1;s.objects.push({kind:bench,x:-2,z:1,y:0,built:true});
+  s.level=5;s.objects.push({kind:bench,x:-2,z:1,y:0,built:true});
   s.learned.push(bench);
   return g
 }
@@ -148,6 +157,7 @@ test('each new recipe needs its own diagram, consumes one batch and rolls a new 
 test('assembly skips worn pieces, picks the lowest grade across stores and restores exact rolls after reload',()=>{
   const g=withBench(),s=g.own,k='knifeMaster';
   learn(g,k);equip(g,'knifeBadge');
+  wh.seed(s,{flaxCord:2});
   const worn=structuredClone(g.pack().accessories.acc1);
   assert(!World.available(s,'knifeBadge'));
   const strap=Inventory.rollAccessory('knifeStrap',3,()=>.1);
@@ -202,8 +212,9 @@ test('dial running shoes grant both movement effects once even with their compon
     if(duplicates){equip(g,'runShoes');equip(g,'dialLaces')}
     g.own.objects=[];g.own.level=3;g.changed(true);
     Object.assign(g.p,{x:-6,z:1,y:0});
-    frame(g,120,{x:1});near(g.p.x,-6+3.95*1.08*2);assert(g.p.running);
-    const start=g.p.x;frame(g,30,{x:-1});near(start-g.p.x,3.95*1.28/2);
+    const rate=duplicates?1.12:1.10;
+    frame(g,180,{x:1});near(g.p.x,-6+3.95*rate*3);assert(g.p.running);
+    const start=g.p.x;frame(g,30,{x:-1});near(start-g.p.x,3.95*(rate+.30)/2);
     frame(g,31);assert(!g.p.running)
   }
 });
@@ -211,14 +222,15 @@ test('running requires actual travel, stacks with laces and keeps momentum on tu
   const g=island();equip(g,'runShoes');equip(g,'dialLaces');
   g.own.objects=[];g.own.level=3;g.changed(true);
   Object.assign(g.p,{x:-6,z:1,y:0});
-  frame(g,60,{x:1});near(g.p.x,-6+3.95*1.08);
+  frame(g,60,{x:1});near(g.p.x,-6+3.95*1.12);
   assert(!g.p.running);
+  frame(g,60,{x:1});assert(!g.p.running);
   frame(g,60,{x:1});assert(g.p.running);
-  const start=g.p.x;frame(g,30,{x:-1});near(start-g.p.x,3.95*1.28/2);
+  const start=g.p.x;frame(g,30,{x:-1});near(start-g.p.x,3.95*1.42/2);
   g.tick(1/60,{dash:true,x:-1});frame(g,21,{x:-1});
   assert(g.p.running);
   frame(g,30);assert(g.p.running);frame(g,1);assert(!g.p.running);
-  const before=g.p.x;frame(g,12,{x:1});near(g.p.x-before,3.95*1.08/5)
+  const before=g.p.x;frame(g,12,{x:1});near(g.p.x-before,3.95*1.12/5)
 });
 
 test('caps and recovery include positive and corroded lines, without free healing on equip',()=>{
@@ -231,12 +243,28 @@ test('caps and recovery include positive and corroded lines, without free healin
   g.p.hp=70;g.heal();
   frame(g,90);assert.equal(g.p.hp,93);assert(!g.p.ward);
   frame(g,90);assert.equal(g.p.hp,108);assert.equal(g.p.ward,9);
-  g.heal();frame(g,180);assert.equal(g.p.ward,35);
+  g.heal();frame(g,180);assert.equal(g.p.ward,53);
   g.action('sleep');assert.equal(g.p.energy,106);assert.equal(g.p.mana,92);
   const h=Game.create();assert.equal(h.p.energy,106);assert.equal(h.p.mana,92);
   assert(h.bagOp({action:'wear',slot:'acc1'}));
   assert.equal(h.p.maxHp,100);assert.equal(h.p.hp,100);assert.equal(h.p.energy,100);
-  World.tickWard(g.p,30);assert(!g.p.ward)
+  World.tickWard(g.p,30);assert.equal(g.p.ward,38);
+  World.tickWard(g.p,76);assert(!g.p.ward)
+});
+
+test('a roll spends the strongest reduction and starts the three-second bracer window on landing',()=>{
+  for(const [gear,cost] of [[[],32],[['climbClip'],24],[['trailBracer'],25.6],[['trailBracer','climbClip'],24]]){
+    const g=island();
+    for(const k of gear)equip(g,k);
+    frame(g,1,{dash:true});
+    near(g.p.energy,100-cost);assert(!g.p.trailTime);
+    frame(g,20);
+    assert(!g.p.dash);
+    if(gear.includes('trailBracer')){
+      near(g.p.trailTime,3);frame(g,179);
+      assert(g.p.trailTime>0);frame(g,2);assert.equal(g.p.trailTime,0)
+    }else assert(!g.p.trailTime)
+  }
 });
 
 test('the last ticket starts only once per expedition, even after abandoning a countdown',()=>{
@@ -290,15 +318,16 @@ test('durability conservation saves a use or spends an extra use when corroded',
   }
 });
 
-test('the whistle reports hidden rare caches, without revealing contents or rerolling on reload',()=>{
+test('the whistle never marks valuable caches, including when resuming a legacy expedition',()=>{
   const g=island({resume:true});
   const m={...snow,enemies:[]};global.Maps=[m];
   equip(g,'rescueWhistle');
   g.start(m);
-  const box=g.w.objects.find(o=>o.rareCache&&o.kind==='container');
+  assert(!g.w.objects.some(o=>o.rareCache));
+  const box=g.w.objects.find(o=>o.kind==='container'&&o.loot);
   assert(box&&!box.grid&&!box.searched);
   const index=g.w.objects.indexOf(box);
-  for(const o of g.w.objects)if(o!==box)delete o.rareCache;
+  box.rareCache=true; // obsolete flag on an old save
   Object.assign(g.p,{x:box.x,z:box.z+1,y:box.y});
   let pings=0;
   global.document={createElement:()=>{
@@ -308,10 +337,10 @@ test('the whistle reports hidden rare caches, without revealing contents or rero
   }};
   require('../src/minimap.js');
   const draw=()=>{pings=0;Mini.draw(document.createElement('canvas'),g);return pings};
-  assert(draw()>0);box.searched=true;assert.equal(draw(),0);box.searched=false;
+  assert.equal(draw(),0);box.searched=true;assert.equal(draw(),0);box.searched=false;
   g.p.x=box.x+16;assert.equal(draw(),0);
   assert(g.save());
   const resumed=Game.create(undefined,{resume:true});
-  assert(resumed.run);assert(resumed.w.objects[index].rareCache);
+  assert(resumed.run);assert(!resumed.w.objects[index].rareCache);
   assert.deepEqual(resumed.w.objects[index].loot,box.loot)
 });

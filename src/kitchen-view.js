@@ -119,7 +119,7 @@ window.KitchenView=(()=>{
    const {world,facility:o,station,supported}=f;
    const turn=world.turnOf(o),board=station==='cuttingBoard',oven=station==='oven',pot=station==='pot';
    const ox=board?.119:0,oz=oven?.10:board?.013:0;
-   const top=board?1.003:oven?.325:pot?.334+(supported?World.stoveTop:0):World.stoveTop;
+   const top=f.fullModel?0:board?1.003:oven?.325:pot?.334+(supported?World.stoveTop:0):World.stoveTop;
    const local=(x,z)=>{
      const [u,v]=World.offset((4-turn)%4,x-o.x,z-o.z);
      return [u-ox,v-oz]
@@ -150,12 +150,14 @@ window.KitchenView=(()=>{
    for(const q of world.objects){
      if(q===o)continue;
      const [x,z]=local(q.x,q.z),turns=(world.turnOf(q)+4-turn)%4;
+     if(f.fullModel&&z>.5&&q.kind!=='largeCabin')continue;
      if(q.kind!=='largeCabin'&&(z>1.6||z< -9||abs(x)>8||abs(x)<.53&&z>.52))continue;
      const natural=['pine','apple','bush','rock','ore'].includes(q.kind);
      const key=natural?Nature.modelKey(q.kind==='ore'?'rock':q.kind,World.variant(q)):Buildings.homeModel(q.kind,turns,q.open);
      const lift=q.kind==='pot'&&world.objects.some(p=>p.kind==='stove'&&p.x===q.x&&p.z===q.z)?World.stoveTop:0;
      model(key,x,(q.y||0)-base+lift,z,natural)
    }
+   if(f.fullModel)return;
    model(station+((board||oven||pot&&!f.lid)?':working':''),-ox,-(pot?.334:top),-oz);
    if(f.counter)worktop(mesh,station,supported)
  }
@@ -291,26 +293,37 @@ window.KitchenView=(()=>{
      pixels[i]=0xff000000|(blue<<16)|(green<<8)|red
    }
  }
- function draw(canvas,frame){
-   const {station,facility,world,skin,viewYaw=0,viewPitch=0,entry=0}=frame;
+ // First-person stations share the perspective rasterizer, depth buffer and
+ // surrounding island. Only moving parts need a new mesh on every frame.
+ function scene(canvas,frame,cam,key,background,foreground){
+   const {facility,world}=frame;
    const {width:w,height:h}=canvas;
    let b=buffers.get(canvas);
    if(!b||b.image.width!==w||b.image.height!==h)b=allocate(canvas,w,h);
-   const cam=camera(w,h,station,viewYaw,viewPitch,entry,frame.reading);
-   const light=frame.light??1;
-   const mesh=renderer(b,cam,light);
-   const key=[station,frame.lid,frame.supported,frame.counter,frame.reading,viewYaw,viewPitch,entry,light].join('/');
+   const mesh=renderer(b,cam,frame.light??1);
    if(b.world!==world||b.facility!==facility||b.key!==key){
      b.pixels.fill(0xffffc38d);b.depth.fill(0);
      island(mesh,frame);
+     // At a wall the station camera may be outside the cabin. The cutaway
+     // keeps its walls behind the working model, including its moving parts.
+     if(frame.fullModel)b.depth.fill(0);
+     if(background)background(mesh);
      b.base=b.pixels.slice();b.staticDepth=b.depth.slice();b.world=world;b.facility=facility;b.key=key
    }else{b.pixels.set(b.base);b.depth.set(b.staticDepth)}
-   const f={...frame,point:cam.point,skin};
-   if(!f.lid&&station!=='stove')KitchenFood.draw(mesh,f);
-   if(f.active)KitchenHands.draw(mesh,f.done?{...f,tool:undefined}:f);
+   foreground(mesh);
    ink(b);
    b.ctx.putImageData(b.image,0,0);
    return cam
+ }
+ function draw(canvas,frame){
+   const {station,viewYaw=0,viewPitch=0,entry=0,light=1}=frame;
+   const cam=camera(canvas.width,canvas.height,station,viewYaw,viewPitch,entry,frame.reading);
+   const key=[station,frame.lid,frame.supported,frame.counter,frame.reading,viewYaw,viewPitch,entry,light].join('/');
+   return scene(canvas,frame,cam,key,null,mesh=>{
+     const f={...frame,point:cam.point};
+     if(!f.lid&&station!=='stove')KitchenFood.draw(mesh,f);
+     if(f.active)KitchenHands.draw(mesh,f.done?{...f,tool:undefined}:f)
+   })
  }
  // The rack uses the kitchen's mesh renderer at a fixed viewing angle. Reuse
  // island furniture directly, and frame the hand tools in their own units.
@@ -482,5 +495,5 @@ window.KitchenView=(()=>{
    b.ctx.putImageData(b.image,0,0);
    rackImages.set(key,b.image)
  }
- return {draw,camera,tool}
+ return {draw,camera,tool,scene}
 })();

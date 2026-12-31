@@ -1,5 +1,6 @@
 'use strict';
 const wh=require('./warehouse-fixture.cjs');
+const {expand}=require('./game-fixture.cjs');
 const assert=require('node:assert/strict'),{test}=require('node:test');
 const {saves,island}=require('./game-fixture.cjs').install({persist:true});
 const I=Inventory;
@@ -271,14 +272,68 @@ test('different knife grades stay separate through split, storage and shift-clic
   assert.equal(split.pack.items.at(-1).quality,4)
 });
 
-test('all current weapons are stage one while condition limits remain compatible with older saves',()=>{
+test('registered item tags describe combat, ingredients and materials independently of drop eligibility',()=>{
+  const has=(k,...tags)=>tags.every(tag=>I.spec[k].tags.includes(tag));
+  for(const [k,d] of Object.entries(I.spec)){
+    assert(d.tags.length&&d.tags.every(tag=>I.tags[tag]===tag),k);
+    assert.equal(new Set(d.tags).size,d.tags.length,k);
+    assert.equal(typeof d.randomDrop,'boolean',k);
+    assert(Array.isArray(d.sources)&&d.sources.every(source=>typeof source==='string'&&source),k);
+    if(d.randomDrop)assert(World.expeditionLoot.has(k),k);
+    if(['weapon','gear','pack','accessory'].includes(d.group))assert(has(k,'战斗用品',I.groupNames[d.group]),k);
+    if(['ammo','aid','tool'].includes(d.group))assert(has(k,'战斗辅助',I.groupNames[d.group]),k)
+  }
+  assert(!Object.hasOwn(I.tags,'杂物'));
+  for(const k of ['scrap','lacquer','wire'])assert(has(k,'材料')&&!has(k,'工艺品'),k);
+  for(const k of World.collectibles)assert(has(k,'工艺品')&&!has(k,'材料'),k);
+  for(const k of Object.keys(Fish.species))assert(has(k,'食材','渔获')&&I.spec[k].randomDrop,k);
+  assert(has('prawn','甲壳类')&&has('cod','鱼类')&&has('squid','头足类'));
+  assert(has('herb','医疗材料','材料')&&has('repairKit','维修','工具'));
+  for(const k of ['dish','bread','sulfurSeed','goldIngot','cursedGold','goldChart','goldElixir','brassKey','pass','wolfBell','bearing'])
+    assert(!I.spec[k].randomDrop,k);
+  for(const k of World.weaponPlans)assert.deepEqual(I.spec[k].sources,['frostEye','warden'],k);
+  for(const [k,a] of Object.entries(World.accessories)){
+    const plan=I.spec[k+'Plan'];
+    assert(plan.randomDrop,k);
+    assert.deepEqual(plan.sources,a.boss?[a.boss]:[],k)
+  }
+});
+
+test('every item has a stage independent of its fixed, rolled or cooking quality',()=>{
+  const second=new Set(['sevenTag','sevenTagPlan','goldChart','goldIngot','cursedGold','goldElixir','goldElixirPlan',
+    ...['knifeMaster','lethalBelt','lookoutSling','trailBracer','rangerRing','tideSeal','goldReel',
+      'patrolSling','loggersBracer','windSpool','coastGuardTab','tideEarring','prospectorLens'].flatMap(k=>[k,k+'Plan']),
+    'gustScroll','refreshScroll',
+    'goldOre','auricSteel','heartwood','flaxCord','reefPearl','reefHelmet','reefArmor','giltHelmet','giltArmor',
+    'timberAxe','windBow','reefSpear','giltSaber','patrolRifle','reefShotgun','giltPistol','giltRound','giltShell']);
+  for(const [k,def] of Object.entries(I.spec)){
+    assert.equal(def.stage,second.has(k)?2:1,k);
+    const rolls=k!=='poisonPotion'&&['weapon','accessory','gear'].includes(def.group);
+    assert.equal(I.graded(k),rolls,k);
+    if(!rolls&&!I.preparedFood(k))assert(!I.validQuality(k,4),k);
+    if(!I.preparedFood(k)&&k!=='dish'){
+      const grade=rolls&&!World.exclusiveWeapon(k)?'随机品质':I.quality(k).name;
+      assert.equal(I.qualityLabel(k),'第 '+def.stage+' 阶段 · '+grade,k)
+    }
+  }
+  assert.equal(I.maxLife({k:'collector'}),30);
+  assert.equal(I.maxLife({k:'med'}),World.salve.capacity);
+  assert.equal(I.qualityLabel('goldElixir',{quality:1}),'第 2 阶段 · 优良')
+});
+
+test('both weapon stages set per-design condition limits and retain legacy values',()=>{
+  const second={timberAxe:185,windBow:170,reefSpear:165,giltSaber:210,patrolRifle:175,reefShotgun:165,giltPistol:155};
   for(const k of World.weapons){
     const spec=I.spec[k];
-    assert.equal(spec.stage,1,k);
+    assert.equal(spec.stage,second[k]?2:1,k);
+    if(k==='poisonPotion'){
+      assert.equal(I.rank(k,{k}),1);assert.equal(spec.maxDurability,undefined);assert.equal(spec.max,5);
+      continue
+    }
     assert.equal(I.rank(k,{k}),0,k);
     if(World.isKnife(k)){assert.equal(spec.maxDurability,undefined);assert.equal(spec.max,20);continue}
-    const max=k==='sword'?80:k==='carbine'?240:['bow','dagger','mace','spear'].includes(k)?100:
-      ['gun','crossbow','saber','glaive','maul','greataxe'].includes(k)?120:['rifle','greatsword'].includes(k)?180:150;
+    const max=second[k]|| (k==='torch'?300:k==='sword'?80:k==='carbine'?240:['bow','dagger','mace','spear'].includes(k)?100:
+      ['gun','crossbow','saber','glaive','maul','greataxe'].includes(k)?120:['rifle','greatsword'].includes(k)?180:150);
     assert.equal(spec.maxDurability,max,k);
     const p=I.insert(I.empty('survey'),{[k]:2}).pack;
     assert.equal(p.items.length,2,k);
@@ -610,7 +665,7 @@ test('old armour defaults and explicit raid slot bindings survive reload',()=>{
   const helmet=item(g,'ironHelmet'),kit=item(g,'armorRepairKit');
   assert(g.bagOp({action:'wear',slot:'body',id:item(g,'steelArmor').id}));
   delete s.pack.gearQuality;delete item(g,'ironHelmet').quality;
-  s.raidBelt=['ironHelmet','armorRepairKit',null,null];
+  s.raidBelt=[...I.fixedGroups,'ironHelmet','armorRepairKit'];
   s.raidCopies={ironHelmet:helmet.id,armorRepairKit:kit.id};assert(g.save());
   const h=Game.create(),p=h.pack();
   assert.equal(I.gearItem(p,'body').quality,2);
@@ -662,7 +717,7 @@ test('the three starter salves retain individual doses and belt selection throug
   assert(!I.canStack(g.pack(),'med'));assert.deepEqual(I.shape(jars[0]),{w:1,h:1});
   for(const durability of [0,0.5,101])assert(!I.validCondition({k:'med',durability}));
   jars[0].durability=19;jars[1].durability=72;
-  g.own.raidBelt[0]='med';g.own.raidCopies={med:jars[1].id};
+  g.own.raidBelt[2]='med';g.own.raidCopies={med:jars[1].id};
   assert(wh.move(g,jars[0]));
   const h=Game.create();assert.equal(h.own.raidCopies.med,jars[1].id);
   assert(wh.move(h,{k:'med'}));
@@ -792,15 +847,19 @@ test('reordered presets migrate to empty slots once, without losing gear or hand
   s.raidAuto=['1','3','5','6','7'];
   I.prepare(s);
   assert.deepEqual(s.belt,['pick','hoe','water','hammer','carry']);
-  assert.deepEqual([...s.raidBelt,...s.raidExtra],Array(12).fill(null));
+  assert.deepEqual([...s.raidBelt,...s.raidExtra],[...I.fixedGroups,...Array(10).fill(null)]);
   assert.equal(s.weapon,'unarmed');assert.equal(s.bag.sword,1);
   assert.equal(new Set([...I.keys.belt,...I.keys.raidBelt]).size,9);
-  s.raidBelt=['bow','sword','gun','med'];
-  assert.deepEqual(Game.decode(structuredClone(s)).raidBelt,s.raidBelt);
+  s.raidBelt=[...I.fixedGroups,'gun','med'];
+  s.raidExtra.splice(0,2,'bow','sword');
+  const restored=Game.decode(structuredClone(s));
+  assert.deepEqual(restored.raidBelt,s.raidBelt);
+  assert.deepEqual(restored.raidExtra,s.raidExtra);
   const custom=World.initial();
   custom.raidBelt=['rapier','sword','greatsword',null];
   I.prepare(custom);
-  assert.deepEqual(custom.raidBelt,['rapier','sword','greatsword',null])
+  assert.deepEqual(custom.raidBelt,[...I.fixedGroups,'greatsword','rapier']);
+  assert.equal(custom.raidExtra[0],'sword')
 });
 
 test('an empty pack can depart, return and reload without duplicating the stored starter sword',()=>{
@@ -822,19 +881,7 @@ test('an empty pack can depart, return and reload without duplicating the stored
   assert(!wh.count(h.own,'sword'));assert.equal(h.own.bag.sword,1);check(h)
 });
 
-function packPanel(g){
-  const listeners={};
-  require('../src/pack-ui.js');
-  global.addEventListener=()=>{};
-  const ui={classList:{contains:k=>k==='packing'},querySelector:q=>q==='[data-model]'?null:{style:{},classList:{add(){}}},
-    addEventListener:(k,fn)=>listeners[k]=fn};
-  const bar=PackUI(g,ui,{render(){},notice(){},ico:k=>'['+k+']',btn:t=>t,esc:t=>t});
-  delete global.addEventListener;
-  const click=(dataset,shiftKey=false)=>listeners.click({shiftKey,preventDefault(){},stopPropagation(){},
-    target:{closest:()=>({dataset,closest:()=>({dataset:{zone:'main'}})})}});
-  bar.reset();
-  return {bar,listeners,click}
-}
+const packPanel=require('./belt-fixture.cjs');
 
 test('home keys keep their positions and equipment has no global warehouse',()=>{
   const g=island(),{bar}=packPanel(g);
@@ -844,9 +891,9 @@ test('home keys keep their positions and equipment has no global warehouse',()=>
   for(const html of [bar.beltHTML(true),bar.beltHTML()]){
     const parts=[...html.matchAll(/<div class="bar-part bar-(\w+)"[^>]*>(.*?)<\/div>/gs)];
     assert.deepEqual(parts.map(m=>[m[1],[...m[2].matchAll(/<b>(.)<\/b>/g)].map(k=>k[1]).join('')]),
-      [['raid','1234'],['home','5678X']])
+      [['mounts','12'],['raid','34'],['home','5678X']])
   }
-  assert.equal([...view.matchAll(/data-belt="(.)"/g)].map(m=>m[1]).join(''),layout());
+  assert.equal([...view.matchAll(/data-belt="(.)"/g)].map(m=>m[1]).join(''),'345678X');
   assert.doesNotMatch(view,/pack-tabs/);
   assert.match(view,/data-go="skins"/);
   assert.match(view,/data-loadout="front"/);
@@ -855,7 +902,7 @@ test('home keys keep their positions and equipment has no global warehouse',()=>
   assert.doesNotMatch(bar.header(),/pack:stock/);
   bar.command('bags');assert.match(bar.header(),/pack:info/);
   bar.command('info');bar.command('turnHero');assert.match(bar.view(),/data-loadout="back"/);
-  g.own.raidBelt=[null,'med',null,'sword'];
+  g.own.raidBelt=[...I.fixedGroups,'med','sword'];
   assert.equal(layout(),'12345678X');
   bar.slot('4');assert.equal(g.own.weapon,'sword');
   for(const [key,tool] of [['5','pick'],['6','hoe'],['7','water'],['X','carry']]){
@@ -869,15 +916,16 @@ test('home keys keep their positions and equipment has no global warehouse',()=>
 
 test('remapped labels refresh the belt and hints without changing slot IDs or item counts',()=>{
   const g=island(),{bar,click}=packPanel(g),node={};
-  g.own.raidBelt[0]='seed';
+  g.own.raidBelt[2]='seed';
   bar.updateBelt(node);
   assert.match(node.innerHTML,/data-go="slot:1"[^>]*>\s*<b>1<\/b>/);
-  for(const [action,key] of [['Digit1','Numpad4'],['Digit8','KeyY'],['KeyR','KeyU'],['KeyF','KeyK']])
+  for(const [action,key] of [['Digit1','Numpad1'],['Digit3','Numpad4'],['Digit8','KeyY'],['KeyR','KeyU'],['KeyF','KeyK']])
     assert(g.bindings.bind(action,key).saved);
   bar.updateBelt(node);
-  assert.match(node.innerHTML,/wide-key[^>]*data-go="slot:1"[^>]*>\s*<b>小键盘4<\/b>/);
+  assert.match(node.innerHTML,/wide-key[^>]*data-go="slot:1"[^>]*>\s*<b>小键盘1<\/b>/);
+  assert.match(node.innerHTML,/wide-key[^>]*data-go="slot:3"[^>]*>\s*<b>小键盘4<\/b>/);
   assert.match(bar.view(),/data-belt="8"[^>]*>\s*<b>Y<\/b>/);
-  assert.match(bar.view(),/小键盘4、2、3、4 可绑定物品/);
+  assert.match(bar.view(),/小键盘4、4 可绑定物品/);
   bar.command('bags');
   assert.match(bar.view(),/按 Y 建造，靠近按 K 存取/);
   bar.command('info');
@@ -893,7 +941,7 @@ test('remapped labels refresh the belt and hints without changing slot IDs or it
 });
 
 test('the terrain gun adds 9 without disturbing custom home keys or expedition slots',()=>{
-  const g=island(),s=g.own,{bar,click}=packPanel(g);
+  const g=island(),s=g.own,{bar,click,drag}=packPanel(g);
   s.belt=['hammer','hoe','water','pick','carry'];
   const raid=[...s.raidBelt];
   assert.doesNotMatch(bar.beltHTML(true),/slot:9/);
@@ -902,6 +950,8 @@ test('the terrain gun adds 9 without disturbing custom home keys or expedition s
   assert.match(bar.beltHTML(true),/slot:9/);assert.match(bar.view(),/data-belt="9"/);
   bar.slot('9');assert.equal(g.tool,'terraform');
   click({belt:'9'});click({belt:'X'});
+  assert.equal(I.homeKey(s,'terraform'),'9');
+  drag('9','X');
   assert.equal(I.homeKey(s,'terraform'),'X');
   bar.slot('9');assert.equal(g.tool,'carry');
   assert.deepEqual(Game.decode(structuredClone(s)).belt,s.belt);
@@ -910,12 +960,12 @@ test('the terrain gun adds 9 without disturbing custom home keys or expedition s
 
 test('workshop tools preserve custom bindings in both unlock orders and stay off the expedition belt',()=>{
   for(const [first,second] of [['fishingRod','terraform'],['terraform','fishingRod']]){
-    const g=island(),s=g.own,{bar,click}=packPanel(g);
+    const g=island(),s=g.own,{bar,drag}=packPanel(g);
     s.belt=['hammer','hoe','water','pick','carry'];
     g.action('learn',first);
     assert.equal(I.homeKey(s,first),'9');
     assert.equal(I.homeKey(s,second),undefined);
-    click({belt:'9'});click({belt:'X'});
+    drag('9','X');
     const restored=Game.decode(structuredClone(s));
     assert.deepEqual(restored.belt,s.belt);
     g.action('learn',second);
@@ -924,7 +974,7 @@ test('workshop tools preserve custom bindings in both unlock orders and stay off
     assert.equal(I.homeKey(s,second),'0');
     assert.match(bar.beltHTML(true),/slot:0/);
     bar.slot('0');assert.equal(g.tool,second);
-    click({belt:'0'});click({belt:'5'});
+    drag('0','5');
     assert.equal(I.homeKey(s,second),'5');
     assert.equal(I.homeKey(s,'hammer'),'0');
     assert.deepEqual(Game.decode(structuredClone(s)).belt,s.belt);
@@ -936,10 +986,12 @@ test('workshop tools preserve custom bindings in both unlock orders and stay off
 test('retiring the seed tool upgrades default saves while preserving custom tools and seed bindings',()=>{
   const s=island().own;
   s.belt=['pick','hoe','hammer','seed','water','carry'];
-  s.raidBelt=['seed','spore','wireSeed',null];
+  s.raidBelt=[...I.fixedGroups,'seed','spore'];
+  s.raidExtra[0]='wireSeed';
   const restored=Game.decode(structuredClone(s));
   assert.deepEqual(restored.belt,['pick','hoe','water','hammer','carry']);
   assert.deepEqual(restored.raidBelt,s.raidBelt);
+  assert.deepEqual(restored.raidExtra,s.raidExtra);
   s.belt=['water','hoe','seed','carry','hammer','pick'];
   const custom=Game.decode(structuredClone(s));
   assert.deepEqual(custom.belt,['water','hoe','carry','hammer','pick']);
@@ -949,15 +1001,15 @@ test('retiring the seed tool upgrades default saves while preserving custom tool
 
 test('every bound seed selects its own crop and spends exactly once on contact at home',()=>{
   for(const [seed,crop] of Object.entries(World.crops)){
-    const g=island(),s=g.own,{bar,click}=packPanel(g);
+    const g=island(),s=g.own,{bar,drag}=packPanel(g);
     if(seed==='sulfurSeed')s.friends.push({id:World.herbalist,job:'idle'});
     if(!s.bag[seed])assert(g.award({[seed]:1}));
     const count=s.bag[seed];
-    click({object:item(g,seed).id});click({belt:'2'});
-    assert.equal(s.raidBelt[1],seed);
-    bar.slot('2');bar.slot('2');
+    drag(item(g,seed),'3');
+    assert.equal(s.raidBelt[2],seed);
+    bar.slot('3');bar.slot('3');
     assert.equal(g.tool,seed);assert.equal(g.seed,seed);
-    assert.match(bar.beltHTML(true),/class="active[^>]*data-go="slot:2" aria-pressed="true"/);
+    assert.match(bar.beltHTML(true),/class="active[^>]*data-go="slot:3" aria-pressed="true"/);
     assert.equal(s.bag[seed],count);
     const plot=s.plots['1,2']={x:1,z:2,y:0,plant:null,age:0,water:false};
     g.beginWork(plot);g.tick(.1,{});
@@ -972,9 +1024,9 @@ test('every bound seed selects its own crop and spends exactly once on contact a
 test('nearby planting remembers the selected seed, consumes carried stock first and stops on unbinding',()=>{
   const g=island(),s=g.own,{bar,click}=packPanel(g);
   assert(g.award({wireSeed:1}));
-  wh.seed(s,{wireSeed:2});s.raidBelt=['seed','wireSeed',null,null];
+  wh.seed(s,{wireSeed:2});s.raidBelt=[...I.fixedGroups,'seed','wireSeed'];
   assert.match(bar.beltHTML(true),/\[wireSeed\]<em>3<\/em>/);
-  bar.slot('2');bar.slot('6');
+  bar.slot('4');bar.slot('6');
   for(const [i,z] of [1,2].entries()){
     const plot={x:1,z,y:0,plant:null,age:0,water:false};
     s.plots={[World.key(1,z)]:plot};
@@ -984,40 +1036,36 @@ test('nearby planting remembers the selected seed, consumes carried stock first 
     g.useNearby();g.tick(.45,{});
     assert.equal(plot.plant,'softWire');assert(!s.bag.wireSeed);
     assert.equal(wh.count(s,'wireSeed'),2-i);
-    bar.slot('7');bar.slot('2');assert.equal(g.tool,'wireSeed')
+    bar.slot('7');bar.slot('4');assert.equal(g.tool,'wireSeed')
   }
-  click({belt:'2'});click({belt:'2'});
-  assert(!s.raidBelt[1]);assert.equal(g.tool,s.weapon);assert.equal(g.seed,'seed');
+  click({belt:'4'});click({belt:'4'});
+  assert(!s.raidBelt[3]);assert.equal(g.tool,s.weapon);assert.equal(g.seed,'seed');
   check(g)
 });
 
 test('expedition seed slots leave weapon, crops and inventory unchanged',()=>{
   const g=island(),s=g.own,{bar}=packPanel(g);
-  s.raidBelt=['sword','seed',null,null];
-  g.start(map);bar.slot('1');
+  s.raidBelt=[...I.fixedGroups,'sword','seed'];
+  g.start(map);bar.slot('3');
   const bag=structuredClone(g.pack()),plots=structuredClone(s.plots);
-  bar.slot('2');
+  bar.slot('4');
   assert.equal(g.tool,'sword');assert.deepEqual(g.pack(),bag);
   assert.deepEqual(s.plots,plots)
 });
 
-test('placing a selected stack releases it, including after splitting and merging',()=>{
+test('clicks only inspect or clear a selection, even with a split amount or a compatible stack',()=>{
   const g=island(),{bar,click}=packPanel(g);
-  const wood=item(g,'wood'),id=wood.id;
+  const {id}=item(g,'wood');
+  assert(g.bagOp({action:'move',id,k:'wood',x:0,y:4,rot:false,n:1}));
+  const before=I.copy(g.pack()),split=before.items.at(-1);
   click({object:id});assert.match(bar.view(),/item-popover/);
-  click({cell:'24'});
-  assert.equal(item(g,'wood').y,4);
+  assert.doesNotMatch(bar.view(),/>移动</);
+  bar.command('amount');click({cell:'30'});
   assert.doesNotMatch(bar.view(),/item-popover|class="pack-item [^"]*picked/);
-  click({cell:'30'});assert.equal(item(g,'wood').y,4);
-  click({object:id});bar.command('amount');bar.command('moveItem');
-  assert.doesNotMatch(bar.view(),/item-popover/);
-  click({cell:'30'});
-  const split=g.pack().items.find(i=>i.k==='wood'&&i.id!==id);
-  assert.equal(split.n,1);
-  click({cell:'32'});assert.equal(g.pack().items.find(i=>i.id===split.id).x,0);
   click({object:split.id});click({object:id});
-  assert.equal(item(g,'wood').n,wood.n);
-  assert.doesNotMatch(bar.view(),/item-popover/);check(g)
+  assert.match(bar.view(),/item-popover/);
+  click({object:item(g,'stone').id});click({cell:'30'});
+  assert.deepEqual(g.pack(),before);check(g)
 });
 
 test('prepared ingredients stack and survive a save split across the pack, warehouse and ground',()=>{
@@ -1027,7 +1075,7 @@ test('prepared ingredients stack and survive a save split across the pack, wareh
   for(const k of prepared){
     const g=island(),def=I.spec[k];
     assert.equal(World.db[k],Cooking.intermediates[k]);
-    assert.equal(def.group,'material');
+    assert(def.tags.includes('加工食材')&&def.tags.includes('食材')&&!def.randomDrop,k);
     assert.equal(def.quality,0);
     assert(Number.isInteger(def.g)&&def.g>0);
     assert.equal(def.max,I.spec.flour.max);
@@ -1061,6 +1109,8 @@ test('all tradable items show a description above the bid, prepared dishes show 
       click({object:item(g,k).id});
       const popup=bar.view().split('class="item-popover"')[1];
       assert(popup.includes(Cooking.name(dish))&&popup.includes(Cooking.describe(dish)));
+      assert(popup.includes(I.qualityLabel(k,item(g,k))));
+      assert(def.tags.every(tag=>popup.includes('<span>'+tag+'</span>')));
       assert.match(popup,/data-model="strawberryToast"/);
       assert.doesNotMatch(popup,/今日收购|undefined/);
       continue
@@ -1069,6 +1119,8 @@ test('all tradable items show a description above the bid, prepared dishes show 
     const id=item(g,k).id;
     click({object:id});
     const popup=bar.view().split('class="item-popover"')[1];
+    assert(popup.includes(I.qualityLabel(k,item(g,k))),k);
+    assert(def.tags.every(tag=>popup.includes('<span>'+tag+'</span>')),k);
     if(Object.hasOwn(Cooking.intermediates,k)){
       assert(!World.quote(g.own,k));
       assert(popup.includes(def.description));
@@ -1104,7 +1156,10 @@ test('the pack and warehouse consume only the selected matching diagram at home'
   assert.equal(s.bag.riflePlan,1);assert.deepEqual(s.learned,['rifle']);
   assert(wh.move(g,{k:'blastPlan'}));click({object:item(g,'blastPlan').id});assert.match(bar.view(),/钢铁是怎样炼成的/);
   bar.command('useDiagram');assert.equal(s.bag.blastPlan,1);assert(!World.knows(s,'blastFurnace'));
-  g.action('expand');g.action('learn','blastFurnace');assert.equal(s.bag.blastPlan,0);
+  s.level=3;
+  g.action('learn','blastFurnace');assert.equal(s.bag.blastPlan,1);
+  wh.seed(s,g.expandCost());expand(g,4);
+  g.action('learn','blastFurnace');assert.equal(s.bag.blastPlan,0);
   assert.equal(wh.count(s,'blastPlan'),0);
   assert.deepEqual(Game.create().own.learned,['rifle','blastFurnace']);check(g)
 });
@@ -1134,74 +1189,84 @@ test('spell scrolls can be used from the bag and storage without a station',()=>
 });
 
 test('a shortcut remembers the chosen copy and its color after switching and reloading',()=>{
-  const g=island(),{bar,click}=packPanel(g);
+  const g=island(),{bar,drag}=packPanel(g);
   assert(g.award({gun:1}));assert(g.award({gun:1},{},false,4));
   const [white,gold]=g.pack().items.filter(i=>i.k==='gun');
   g.bagOp({action:'equip',k:'gun',id:white.id});
-  click({object:gold.id});click({belt:'1'});
-  assert.match(bar.beltHTML(true),/data-quality="4"[^>]*data-go="slot:1"[^>]*传说/);
-  bar.slot('1');assert.equal(g.own.weaponId,gold.id);
+  drag(gold,'3');
+  assert.match(bar.beltHTML(true),/data-quality="4"[^>]*data-go="slot:3"[^>]*传说/);
+  bar.slot('3');assert.equal(g.own.weaponId,gold.id);
   g.bagOp({action:'equip',k:'unarmed'});
   const h=Game.create();
-  packPanel(h).bar.slot('1');assert.equal(h.own.weaponId,gold.id)
+  packPanel(h).bar.slot('3');assert.equal(h.own.weaponId,gold.id)
 });
 
 test('raid shortcuts accept exact weapons, materials, gear and potions and can all be cleared',()=>{
-  const g=island(),s=g.own,{bar,listeners,click}=packPanel(g);
+  const g=island(),s=g.own,{bar,listeners,click,drag}=packPanel(g);
   assert(loadout(g,'survey'));
   assert(g.award({gun:1,carbine:1,elixir:1,helmet:1,rapier:1,saber:1,dagger:1}));
-  const bind=(k,key)=>{click({object:item(g,k).id});click({belt:key})};
+  const bind=(k,key)=>drag(item(g,k),key);
   bar.command('toggleRaid');
   const before=structuredClone(g.pack());
-  assert.deepEqual([...s.raidBelt,...s.raidExtra],Array(12).fill(null));
+  const cleared=[...I.fixedGroups,...Array(10).fill(null)];
+  assert.deepEqual([...s.raidBelt,...s.raidExtra],cleared);
   assert.equal(s.weapon,'unarmed');
   const emptyHud=bar.beltHTML(true);
-  assert.equal(bar.beltHTML().match(/class="bar-part /g).length,1);
+  assert.equal(bar.beltHTML().match(/class="bar-part /g).length,2);
+  assert.match(bar.beltHTML(),/bar-part bar-mounts/);
   assert.match(bar.beltHTML(),/bar-part bar-raid/);
   assert.match(emptyHud,/bar-part bar-home/);
   assert.equal(emptyHud.match(/\[unarmed\]/g).length,1);
   assert.equal(emptyHud.match(/data-group="raidBelt"/g).length,4);
-  assert.equal([...bar.beltHTML().matchAll(/data-belt="(.)"/g)].map(m=>m[1]).join(''),'1234567890XZ');
-  bind('saber','1');bind('rapier','2');bind('dagger','3');
+  assert.equal([...bar.beltHTML().matchAll(/data-belt="(.)"/g)].map(m=>m[1]).join(''),'34567890XZ');
+  assert.match(emptyHud,/data-go="slot:3"[^>]*切换空手/);
+  bind('saber','3');
   assert.match(bar.beltHTML(true),/data-go="slot:4"[^>]*切换空手/);
-  assert.deepEqual(Game.create().own.raidBelt,['saber','rapier','dagger',null]);
-  for(const [key,k] of [['1','saber'],['2','rapier'],['3','dagger']]){
+  bind('rapier','4');
+  assert.deepEqual(Game.create().own.raidBelt,[...I.fixedGroups,'saber','rapier']);
+  for(const [key,k] of [['3','saber'],['4','rapier']]){
     bar.slot(key);bar.slot(key);assert.equal(s.weapon,k)
   }
-  bind('saber','2');bind('saber','3');
-  assert.deepEqual(s.raidBelt,[null,null,'saber',null]);
+  bind('dagger','4');bar.slot('4');assert.equal(s.weapon,'dagger');
+  bind('saber','4');bind('saber','3');
+  assert.deepEqual(s.raidBelt,[...I.fixedGroups,'saber',null]);
   bind('saber','Z');
-  assert(s.raidBelt.every(k=>k===null));assert.equal(s.raidExtra.at(-1),'saber');
+  assert.deepEqual(s.raidBelt,[...I.fixedGroups,null,null]);assert.equal(s.raidExtra.at(-1),'saber');
   bind('saber','3');assert.equal(s.raidExtra.at(-1),null);
   const duplicate=structuredClone(s);
-  duplicate.raidBelt[1]='saber';duplicate.raidExtra[0]='saber';
+  duplicate.raidBelt[3]='saber';duplicate.raidExtra[0]='saber';
   const restored=Game.decode(duplicate);
-  assert.deepEqual(restored.raidBelt,[null,'saber',null,null]);
+  assert.deepEqual(restored.raidBelt,[...I.fixedGroups,'saber',null]);
   assert(restored.raidExtra.every(k=>k===null));
   assert.deepEqual(g.pack(),before);
-  bind('carbine','1');bind('gun','2');bind('wood','3');bind('elixir','4');bind('saber','5');bind('helmet','Z');
+  bind('carbine','3');bind('gun','4');bind('wood','5');bind('elixir','6');bind('saber','7');bind('helmet','Z');
   assert.deepEqual(g.pack(),before);
-  bar.slot('1');assert.equal(s.weapon,'carbine');
-  bar.slot('2');bar.slot('2');assert.equal(s.weapon,'gun');
-  bar.slot('3');assert.deepEqual(g.pack(),before);
-  assert.deepEqual(Game.create().own.raidBelt,['carbine','gun','wood','elixir']);
+  bar.slot('3');assert.equal(s.weapon,'carbine');
+  bar.slot('4');bar.slot('4');assert.equal(s.weapon,'gun');
+  const reloaded=Game.create().own;
+  assert.deepEqual(reloaded.raidBelt,[...I.fixedGroups,'carbine','gun']);
+  assert.deepEqual(reloaded.raidExtra,s.raidExtra);
   g.start(map);g.p.hp=5;
-  assert.equal([...bar.beltHTML(true).matchAll(/data-go="slot:(.)"/g)].map(m=>m[1]).join(''),'12345Z');
-  bar.slot('4');assert.equal(g.p.hp,5);assert.equal(s.bag.elixir,0);
+  assert.equal([...bar.beltHTML(true).matchAll(/data-go="slot:(.)"/g)].map(m=>m[1]).join(''),'1234567Z');
+  bar.slot('5');assert.deepEqual(g.pack(),before);
+  bar.slot('6');assert.equal(g.p.hp,5);assert.equal(s.bag.elixir,0);
   waitForUse(g,4);assert.equal(g.p.hp,85);
   bar.slot('Z');assert.equal(g.pack().gear.head,'helmet');
-  click({belt:'1'});click({belt:'Z'});bar.slot('Z');assert.equal(s.weapon,'carbine');
+  click({belt:'3'});click({belt:'Z'});
+  assert.equal(s.raidBelt[2],'carbine');assert.equal(s.raidExtra.at(-1),'helmet');
+  click({object:item(g,'wood').id});click({belt:'3'});assert.equal(s.raidBelt[2],'carbine');
+  drag('3','Z');bar.slot('Z');assert.equal(s.weapon,'carbine');
   listeners.contextmenu({preventDefault(){},target:{closest:()=>({dataset:{belt:'Z'}})}});
   assert.equal(s.weapon,'unarmed');assert.equal(s.raidExtra.at(-1),null);
-  bar.slot('2');bar.slot('Z');assert.equal(s.weapon,'unarmed');
-  bar.slot('2');bar.command('clearRaid');
+  bar.slot('4');bar.slot('Z');assert.equal(s.weapon,'unarmed');
+  bar.slot('4');bar.command('clearRaid');
   assert.equal(s.weapon,'unarmed');
   assert.deepEqual(bar.beltHTML(true).match(/\[\w+\]/g),['[unarmed]']);
   g.tick(.02,{attack:true});assert.equal(g.weapon,'unarmed');
   g.finish(true,'test');
   const saved=Game.create().own;
-  assert.equal(saved.weapon,'unarmed');assert([...saved.raidBelt,...saved.raidExtra].every(k=>k===null));
-  bar.slot('2');assert.equal(s.weapon,'unarmed');
+  assert.equal(saved.weapon,'unarmed');assert.deepEqual([...saved.raidBelt,...saved.raidExtra],cleared);
+  bar.slot('3');assert.equal(s.weapon,'unarmed');
   assert.deepEqual(s.belt,I.home);check(g)
 });
 
@@ -1284,6 +1349,104 @@ test('quick loot is capped only by the taker’s remaining stack space and rejec
   assert.equal(g.container.goods.iron,7);assert.equal(g.run.loot.iron,2);
   assert.equal(I.totals(g.pack()).iron,15);
   assert(I.valid(g.coop.cargo,{}));assert(!g.coop.loot.iron);check(g)
+});
+
+function dragBetween(g,a,b,fields){
+  const {key,rev}=g.container;
+  return {key,rev,id:a.id,k:a.k,n:a.n,rot:a.rot,x:b.x,y:b.y,pocket:!!b.pocket,targetId:b.id,...fields}
+}
+test('chest swaps move both ownership records once and restore the original items on the return trip',()=>{
+  for(const remote of [false,true]){
+    const g=island();
+    if(remote){
+      g.peer=g.visitor();
+      g.coop={pack:I.copy(g.pack()),bag:I.totals(g.pack()),learned:[],weapon:'unarmed'}
+    }
+    g.start(map);
+    const box=chest(g,{med:1,iron:1});g.interact();
+    if(remote){
+      Object.assign(g.peer,{x:g.p.x,z:g.p.z,y:g.p.y});g.interact(null,true)
+    }
+    const owner=remote?g.coop:g.own,raid=remote?g.coop:g.run,pack=()=>remote?g.coop.cargo:g.pack();
+    const carried=k=>pack().items.find(i=>i.k===k);
+    const stored=k=>box.grid.items.find(i=>i.k===k);
+    const seed=carried('seed'),med=stored('med');
+    med.durability=17;
+    const sort=dragBetween(g,med,stored('iron'),{action:'sort'});
+    assert(g.takeLoot(sort,remote));
+    assert.equal(stored('med').x,sort.x);
+    const take=dragBetween(g,stored('med'),seed,{action:'take'});
+    const before=structuredClone([pack(),box.grid,owner.bag,raid.loot]);
+    assert(!g.takeLoot({...take,targetId:999},remote));
+    assert(!g.takeLoot(dragBetween(g,stored('med'),carried('sword'),{action:'take'}),remote));
+    assert.deepEqual([pack(),box.grid,owner.bag,raid.loot],before);
+    assert(g.takeLoot(take,remote));assert(!g.takeLoot(take,remote));
+    const found=pack().items.find(i=>i.shared&&i.k==='med');
+    assert.equal(found.durability,17);assert.equal(found.x,seed.x);
+    assert.equal(raid.loot.med,1);assert(!owner.bag.seed);
+    assert.equal(box.personal.seed,seed.n);assert.equal(stored('seed').x,sort.x);
+    assert.equal(g.takeLoot(dragBetween(g,found,stored('seed'),{action:'put'}),remote),1);
+    assert.equal(stored('med').durability,17);assert(!stored('med').shared);
+    assert(!raid.loot.med&&!box.personal.seed);assert.equal(owner.bag.seed,seed.n);
+    assert(I.valid(pack(),owner.bag));assert(I.valid(box.grid,{iron:1,med:1},true));check(g)
+  }
+});
+
+test('a two-cell chest exchange counts a split personal stack and a found stack only once each',()=>{
+  const g=island();g.start(map);
+  const box=chest(g,{iron:1});g.interact();
+  const iron=item(g,'iron'),wood=item(g,'wood'),original=I.totals(g.pack());
+  assert(g.takeLoot({...request(g,'iron',1,1,0),id:iron.id,action:'put'}));
+  assert.equal(box.personal.iron,1);
+  const put=dragBetween(g,wood,box.grid.items[0],{action:'put'});
+  assert.equal(g.takeLoot(put),wood.n);
+  assert.equal(g.run.loot.iron,1);
+  assert.equal(g.own.bag.iron,original.iron);
+  assert.equal(box.personal.wood,wood.n);
+  assert.equal(box.personal.iron,0);
+  assert(I.valid(box.grid,{wood:wood.n},true));check(g);
+  const take=dragBetween(g,box.grid.items[0],I.at(g.pack(),wood.x,wood.y),{action:'take'});
+  assert.equal(g.takeLoot(take),wood.n);
+  assert(!g.run.loot.iron&&!box.personal.wood);
+  assert.equal(box.personal.iron,1);
+  assert.equal(g.own.bag.wood,wood.n);
+  assert.equal(g.own.bag.iron,original.iron-1);
+  assert(I.valid(box.grid,{iron:2},true));check(g)
+});
+
+test('warehouse exchanges update both returned items and reject stale previews atomically',()=>{
+  const g=island(),s=g.own;
+  wh.seed(s,{iron:2,seed:1});const store=wh.open(g);
+  const [iron,seed]=store.grid.items,wood=item(g,'wood'),original=I.totals(s.pack);
+  const put=dragBetween(g,wood,iron,{from:-1,to:0,targetIds:[iron.id,seed.id]});
+  const before=structuredClone([s.pack,s.bag,store.grid]);
+  assert(!g.takeLoot({...put,targetIds:[iron.id]}));
+  assert.deepEqual([s.pack,s.bag,store.grid],before);
+  assert.equal(g.takeLoot(put),wood.n);
+  assert.equal(s.bag.iron,original.iron+2);assert.equal(s.bag.seed,original.seed+1);
+  assert.equal(wh.count(s,'wood'),wood.n);
+  assert(I.valid(store.grid,{wood:wood.n},true));check(g);
+  const take=dragBetween(g,store.grid.items[0],I.at(g.pack(),wood.x,wood.y),{from:0,to:-1});
+  assert.equal(g.takeLoot(take),wood.n);
+  assert.deepEqual(I.totals(g.pack()),original);
+  assert(I.valid(store.grid,{iron:2,seed:1},true));check(g)
+});
+
+test('warehouse drag swaps validate both footprints, amounts and carried weight before changing either grid',()=>{
+  const g=island(),s=g.own;
+  wh.seed(s,{wood:3,iron:2});const store=wh.open(g);
+  const wood=store.grid.items.find(i=>i.k==='wood'),stone=item(g,'stone');
+  const op=dragBetween(g,stone,wood,{from:-1,to:0}),before=structuredClone([s.pack,s.bag,store.grid]);
+  assert(!g.takeLoot({...op,n:1}));
+  assert(!g.takeLoot(dragBetween(g,wood,item(g,'seed'),{from:0,to:-1})));
+  assert.deepEqual([s.pack,s.bag,store.grid],before);
+  assert.equal(g.takeLoot(op),stone.n);
+  assert.equal(s.bag.wood,before[1].wood+3);assert(!s.bag.stone);
+  assert.equal(wh.count(s,'stone'),stone.n);assert.equal(wh.count(s,'wood'),0);check(g);
+  const full=I.insert(I.empty(),{stone:100,seed:1}).pack;
+  const heavy=I.insert(I.storeGrid(),{iron:15}).pack;
+  const overweight=dragBetween(g,heavy.items[0],full.items.at(-1),{from:0,to:-1});
+  assert.match(I.transfer(heavy,full,overweight).error,/负重/)
 });
 
 test('a chest remembers rotated and split stacks, returned supplies and empty cells',()=>{

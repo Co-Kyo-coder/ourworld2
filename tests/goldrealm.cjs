@@ -35,10 +35,12 @@ test('charts require safe extraction and submission to the lighthouse before dep
   const h=Game.create(undefined,{resume:true});
   assert(!h.own.bag.goldChart);assert(!World.routeLock(realm,h.own));
   h.start(realm);assert.equal(h.w.map.id,realm.id);
+  Combat.frostEye(h.run.c).goldCurse=20; // Legacy checkpoint
   h.p.goldCurse=12;assert(h.save());
   const j=Game.create(undefined,{resume:true});
   assert.equal(j.p.goldCurse,12);assert(j.run.c.goldrealm);
-  assert(j.run.c.enemies.every(e=>e.goldCurse>0&&e.goldCurse<=20));
+  assert.equal(Combat.frostEye(j.run.c).goldCurse,undefined);
+  assert(j.run.c.enemies.every(e=>e.kind==='goldLord'||e.goldCurse>0&&e.goldCurse<=20));
   j.finish(true);assert(!j.p.goldCurse);
   assert(j.own.cleared.includes('goldrealm'))
 });
@@ -75,7 +77,7 @@ test('two lighthouse charts allow the crew to reach the realm',()=>{
   assert.equal(h.w.map.id,realm.id);assert.equal(v.w.map.id,realm.id);
   h.peer.goldCurse=8;team.host(.2,{});team.flush();team.guest(.016,{});team.flush();
   assert.equal(v.p.goldCurse,8);
-  assert(v.run.c.goldrealm&&v.run.c.enemies.every(e=>e.goldCurse>0))
+  assert(v.run.c.goldrealm&&v.run.c.enemies.every(e=>e.kind==='goldLord'?!e.goldCurse:e.goldCurse>0))
 });
 
 test('a real combat kill leaves the cursed metal and a wearable trophy without granting the recipe',()=>{
@@ -84,9 +86,15 @@ test('a real combat kill leaves the cursed metal and a wearable trophy without g
   const boss=Combat.frostEye(g.run.c);
   Object.assign(g.p,{x:boss.x,z:boss.z+1,y:4,dz:-1,dx:0,inv:10});
   boss.hp=1;
+  const notices=[];
+  g.notice=text=>notices.push(text);
   for(let i=0;i<80;i++)g.tick(1/60,{attack:true,aim:{x:112,z:89}});
   const d=g.run.drops.find(o=>o.corpse?.kind==='goldLord');
   assert.equal(d.loot.goldElixir,1);assert.equal(d.loot.cursedGold,1);
+  const victories=()=>notices.filter(text=>text.includes('王冠碎裂')).length;
+  assert.equal(victories(),0);
+  for(let i=0;i<45;i++)g.tick(1/60,{});
+  assert.equal(victories(),1);
   Object.assign(g.p,{x:d.x,z:d.z,y:d.y});g.interact();
   const {key,rev,grid}=g.container,item=grid.items.find(i=>i.k===elixir);
   assert(Inventory.validAccessory(item));
@@ -96,8 +104,9 @@ test('a real combat kill leaves the cursed metal and a wearable trophy without g
   assert.deepEqual(home.pack().accessories.acc1.affixes,item.affixes);
   assert(!World.visibleSkill(home.own,elixir));
   assert(!World.stageGear.includes(elixir)&&!World.crateGear.includes(elixir));
-  assert.deepEqual(World.accessoryDrop({kind:'goldLord'},()=>.249),{goldElixirPlan:1});
-  assert.deepEqual(World.accessoryDrop({kind:'goldLord'},()=>.25),{})
+  assert.deepEqual(World.accessoryDrop({kind:'goldLord'},()=>.249,1),{});
+  assert.deepEqual(World.accessoryDrop({kind:'goldLord'},()=>.249,2),{goldElixirPlan:1});
+  assert.deepEqual(World.accessoryDrop({kind:'goldLord'},()=>.25,2),{})
 });
 
 test('gold substitutes are spent once, counted in stock, and refunded as the exact original materials',()=>{
@@ -105,7 +114,9 @@ test('gold substitutes are spent once, counted in stock, and refunded as the exa
   s.level=1;s.objects.push({kind:'accessoryBench',x:-2,z:1,y:0,built:true});
   s.learned.push('accessoryBench');g.applyDiagram('goldElixirPlan');
   assert.equal(World.quote(s,'cursedGold').unit,0);
-  assert(!World.shop.goldIngot&&!World.plans.goldIngot&&!World.expeditionLoot.has('goldIngot'));
+  assert.equal(World.shop.goldIngot.route,'goldrealm');
+  assert.equal(World.recipeStation('goldIngot'),'metallurgy');
+  assert(!World.expeditionLoot.has('goldIngot'));
   wh.seed(s,{cursedGold:10,goldIngot:6,magicCrystal:6,elixir:2});
   assert.equal(World.available(s,'goldIngot',World.materials(s)),16);
   assert(!World.afford(s,{goldIngot:16,cursedGold:1}));

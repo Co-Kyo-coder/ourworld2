@@ -35,7 +35,7 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
 @media(max-height:490px){.dock{padding:5px}.track{margin-bottom:4px}.status{margin-bottom:3px}
   header,footer{padding:4px 10px}#pick{flex-basis:140px}button,select{min-height:28px;padding:3px 6px}small{display:none}}
 </style>
-<canvas aria-label="王座大厅中的实时攻防演示"></canvas>
+<canvas aria-label="王座大厅、档案库和中央收容区的实时攻防演示"></canvas>
 <header>
   <div><small id="count"></small><h1 id="title"></h1></div>
   <div class="row">
@@ -72,18 +72,28 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
   g.start(Maps[0]);
   // Keep the sparring partner alive through a complete unarmoured combo.
   const player={...g.p,hp:900,maxHp:900},pack=Inventory.copy(g.pack());
+  const halls={palace:g.w};
   const king=Maps[0].enemies.find(e=>e.kind==='goldLord');
   // Stage the starting position and player input. The combat simulation
   // handles the enemy's turning, wind-up, contact and recovery.
   const takes=[
     ['warden','吊钩接重砸',4.45,3.05],['frostEye','冰震追击',2.12,3.45,0,'outer'],
-    ['goldLord','王拳三连',4.85,5.45,0,'fury'],['warden','过热冲撞',4.1,3.75,0,'charge'],
+    ['goldLord','日轮加冕',4.3,3.7,0,'transition'],['frostEye','核心过载',3.6,2.35,0,'transition'],
+    ['warden','装甲泄压',3.8,2.8,0,'transition'],
+    ['frostEye','召唤援军',4,4.8,0,'summon'],['warden','召唤援军',4,4.8,0,'summon'],
+    ['goldLord','召唤援军',4,4.8,0,'summon'],
+    ['goldLord','王冠碎裂',1.3,2.6,0,'defeat'],['frostEye','霜眼停机',1.3,2.1,0,'defeat'],
+    ['warden','收容终止',1.3,2.3,0,'defeat'],
+    ['goldLord','王拳三连',4.85,8.2,0,'fury'],['warden','过热冲撞',4.1,3.75,0,'charge'],
+    ['warden','液压重砸',1.72,2.55],['warden','高压排汽',2.1,2.55,2,'steam'],
+    ['warden','货箱坠落',5.8,2.65,2,'crate'],['frostEye','旋转齐射',6.5,4.8],
+    ['frostEye','落冰阵列',5.8,2.7,0,'hail'],
     ['guard','绕背与反向',1.4,5.5,0,'circle'],['goldLord','转身迎敌',2.4,4.5,0,'behind'],
     ['goldDigger','正反双斩',1.85,3.2],['guard','转肩直拳',1.56,2.1],
     ['crawler','张钳夹击',1.2,1.65],['bear','起身重砸',2.28,2.35,2],
     ['wolf','蓄力飞扑',3.4,2.3],['owl','俯冲抓击',4.4,2.45],
     ['sawbot','回身横锯',2.55,2.3],['goldLord','默认站姿',0,4.2],
-    ['goldLord','王拳突进',4.85,4.3],['goldLord','黄金横扫',2.35,4.3],
+    ['goldLord','王拳突进',4.85,9],['goldLord','左右四连拳',2.35,5.4],
     ['goldGuardian','挥爪',1.9,2.6],['goldRider','长枪突刺',3.1,2.65],
     ['goldRider','骑枪冲锋',4.75,3.1],['goldDigger','金箭齐射',4.5,2.9],
     ['stag','鹿角冲撞',4.6,2.5],['thornboar','獠牙重击',2,2.35],
@@ -109,7 +119,7 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
   function autoplay(on){cycle=on;flag('cycle',on)}
   function fit(){
     const [, ,range]=takes[index];
-    const scale=pose?1.52:actor.kind==='goldLord'?.94:Math.min(1.8,7.7/range);
+    const scale=pose?1.52:takes[index][5]==='summon'?.69:actor.kind==='goldLord'?.94:Math.min(1.8,7.7/range);
     const next=Math.max(.55,Math.min(scale,Math.min(innerWidth,innerHeight)/(range*40+142),377/(range*48+55)));
     g.view.zoom(next/zoom);zoom=next;dirty=true
   }
@@ -119,21 +129,34 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
     age=carry=0;duration=Math.round(span*60);pose=!range;
     g.s.minute=740;g.run.seconds=0;
     g.run.pack=Inventory.copy(pack);g.weapon=g.own.weapon='unarmed';
-    // Guests from other islands retain their native speed in the golden hall.
+    // Stage the two machines in their own rooms. Keep both ends of
+    // the action in the centre lane and discard drops on every replay.
+    const lab=kind==='warden'||kind==='frostEye';
+    const room=lab?Maps.find(m=>m.basement?.enemies.some(e=>e.kind===kind)).basement:Maps[0];
+    g.w=lab?(halls[kind]??=World.raid(room,false)):halls.palace;
+    g.run.below=lab;g.run.drops=[];
+    const centre=lab?room.enemies.find(e=>e.kind===kind):king;
+    const x=centre.x+(lab?range/2:0),z=centre.z;
     const royal=kind.startsWith('gold');
-    const arena={...Maps[0],id:royal?'goldrealm':'practice',stage:royal||secondStage.has(kind)?2:1,
-      enemies:[{kind,x:king.x-range,z:king.z}]};
+    const arena={...room,id:royal?'goldrealm':'practice',stage:royal||secondStage.has(kind)?2:1,
+      enemies:[{kind,x:x-range,z}]};
     const c=g.run.c=Combat.create(arena);
     actor=c.enemies[0];
     if(Combat.tideKinds.includes(kind))actor.fromTide=true;
     Object.assign(actor,{dx:scenario==='behind'?-1:1,dz:0,turn:turnIndex,cooldown:.38,alert:pose?0:4});
     if(kind==='goldLord'&&range===2.35)actor.lastSkill='goldRing';
-    if(scenario==='fury'||scenario==='charge'){
+    if(scenario==='hail')actor.lastSkill='barrage';
+    if(scenario==='crate')actor.lastSkill='hook';
+    if(scenario==='defeat')Object.assign(actor,{hp:1,enraged:true,cooldown:1});
+    if(scenario==='summon')Object.assign(actor,{hp:actor.maxHp*.7,cooldown:0});
+    if(scenario==='transition')actor.hp=actor.maxHp/2;
+    if(scenario==='fury'||scenario==='charge'||scenario==='steam'){
       actor.enraged=true;actor.hp=actor.maxHp/2;
-      if(scenario==='charge')actor.lastSkill='overheat'
+      if(scenario==='charge')actor.lastSkill='overheat';
+      if(scenario==='steam')actor.lastSkill='dash'
     }
     if(pose)[actor.dx,actor.dz]=Iso.movement(0,1);
-    g.p={...player,x:king.x,z:king.z,y:g.w.heightAt(king.x,king.z),dx:-1,dz:0};
+    g.p={...player,x,z,y:g.w.heightAt(x,z),dx:-1,dz:0};
     by('pick').value=index;by('title').textContent=name(index);
     by('count').textContent='动作图鉴　'+String(index+1).padStart(2,'0')+' / '+takes.length;
     fit();draw(1)
@@ -143,7 +166,13 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
     age++;
     if(pose){g.t+=1/60;g.run.c.clock+=1/60;return}
     const look={x:actor.x-g.p.x,z:actor.z-g.p.z};
-    if(takes[index][5]==='outer'){
+    if(takes[index][5]==='summon'){
+      // Leave the stage to the reinforcements once they arrive.
+      if(g.run.c.enemies.some(e=>e.calledBy===actor.id))actor.cooldown=10;
+      g.tick(1/60,{look})
+    }else if(takes[index][5]==='defeat'){
+      g.tick(1/60,{look,attack:age>=18&&actor.hp>0,aim:{x:actor.x,z:actor.z}})
+    }else if(takes[index][5]==='outer'){
       const out=actor.charge?.skill==='nova'&&actor.charge.left<.48;
       const back=actor.charge?.skill==='iceRing';
       g.tick(1/60,{x:out?1:back?-1:0,z:0,look})
@@ -157,7 +186,10 @@ button:focus-visible,select:focus-visible{outline:2px solid white;outline-offset
   function draw(dt){
     g.view.draw(g,dt,pose?58:0);
     const q=actor.charge;
-    const phase=pose?'待机':actor.rush?'冲锋':q?.pivot?'转身瞄准':q&&Machines.attackMotion(actor).strike>0?'出手':
+    const arrived=takes[index][5]==='summon'&&g.run.c.enemies.filter(e=>e.calledBy===actor.id).length;
+    const phase=q?.skill==='reinforce'?'集结中':arrived?arrived+' 只到场':
+      pose?'待机':!actor.hp?'倒地':actor.rush&&actor.kind==='goldLord'?(Combat.royalLeap(actor.rush)>0?'跃砸':'三影连拳'):
+      actor.rush?'冲锋':actor.salvo?'连射':q?.pivot?'转身瞄准':q&&Machines.attackMotion(actor).strike>0?'出手':
       q?.follow||q?.reverse?'反手蓄力':q?'蓄力':
       actor.attack>.76?'出手':actor.attack>0?'收招':actor.moving?'移步':takes[index][5]==='behind'&&actor.dx<.999?'转身':'对峙';
     by('phase').textContent=takes[index][1]+'　·　'+phase;

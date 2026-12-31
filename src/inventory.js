@@ -12,85 +12,94 @@ window.Inventory=(()=>{
    survey:{name:'科考背包',w:8,h:6,relief:5,icon:'surveyPack'}
  };
  const limit=30000;
- const spec={},item=(k,w,h,max,g,group)=>spec[k]={w,h,max,g,group};
+ const spec={},item=(k,w,h,max,g,group,stage=1)=>spec[k]={w,h,max,g,group,stage};
  item('sword',3,1,1,1150,'weapon');
- for(const [k,{size:[w,h,g]}] of Object.entries(World.armory))item(k,w,h,World.isKnife(k)?20:1,g,'weapon');
+ for(const [k,{size:[w,h,g],stage}] of Object.entries(World.armory))item(k,w,h,World.isKnife(k)?20:1,g,'weapon',stage);
  item('book',1,1,8,180,'material');
+ item('petEgg',1,1,1,120,'pet').quality=4;
  item('magicBook',2,2,1,560,'weapon');
  item('staff',3,1,1,950,'weapon');
  item('castingUnit',1,1,8,250,'material');
- item('castingCore',1,1,10,120,'rare');
- item('magicCrystal',1,1,12,100,'rare');
- for(const k of World.scrolls)item(k,1,1,5,40,'rare');
- for(const k of World.potions)item(k,1,1,5,180,'aid');
+ item('castingCore',1,1,10,120,'material');
+ item('magicCrystal',1,1,12,100,'material');
+ for(const k of World.scrolls)item(k,1,1,5,40,'scroll',World.skills[World.diagramTargets[k]].stage);
+ for(const k of World.potions)item(k,1,1,5,180,k==='poisonPotion'?'weapon':'aid');
  item('bread',1,1,8,180,'food');
  item('dish',1,1,1,250,'food').quality=0;
- for(const k of World.arrowOrder)if(k!=='blastArrow')item(k,1,1,36,World.arrows[k]===4?25:35,'supply');
- for(const k of World.diagrams)item(k,1,1,5,40,'rare');
+ for(const k of World.arrowOrder)if(k!=='blastArrow')item(k,1,1,36,World.arrows[k]===4?25:35,'ammo');
+ for(const k of World.diagrams)item(k,1,1,5,40,'plan');
  for(const k of World.accessoryPlans)spec[k].quality=World.accessories[World.diagramTargets[k]].boss?4:3;
- for(const [k,a] of Object.entries(World.accessories))item(k,1,1,1,80,'accessory').stage=a.stage||1;
- item('goldChart',1,1,5,40,'rare').quality=4;
- item('goldIngot',1,1,15,250,'material').quality=3;
- item('cursedGold',1,1,30,120,'material').quality=2;
- item('snakeSeed',1,1,20,10,'nature');
- item('snakeGrass',1,1,15,40,'nature');
- item('cottonSeed',1,1,20,10,'nature');
+ for(const [k,a] of Object.entries(World.accessories))item(k,1,1,1,80,'accessory',a.stage);
+ item('goldChart',1,1,5,40,'quest',2).quality=4;
+ item('goldIngot',1,1,15,250,'material',2).quality=3;
+ item('goldOre',1,1,15,320,'material',2).quality=2;
+ item('auricSteel',1,1,15,440,'material',2).quality=3;
+ item('heartwood',2,1,15,280,'material',2).quality=1;
+ item('flaxCord',1,1,20,90,'material',2).quality=1;
+ item('reefPearl',1,1,15,45,'material',2).quality=2;
+ item('cursedGold',1,1,30,120,'material',2).quality=2;
+ item('snakeSeed',1,1,20,10,'seed');
+ item('snakeGrass',1,1,15,40,'material');
+ item('cottonSeed',1,1,20,10,'seed');
  item('cotton',1,1,20,50,'material');
- item('wheatSeed',1,1,20,10,'nature');
- item('cabbageSeed',1,1,20,10,'nature');
- item('soybeanSeed',1,1,20,10,'nature');
- item('soybean',1,1,20,100,'nature');
- item('soyMilk',1,1,20,300,'material');
+ item('wheatSeed',1,1,20,10,'seed');
+ item('cabbageSeed',1,1,20,10,'seed');
+ item('soybeanSeed',1,1,20,10,'seed');
+ item('soybean',1,1,20,100,'ingredient');
+ item('soyMilk',1,1,20,300,'ingredient');
  item('soyMeal',1,1,20,75,'material');
- item('wheat',1,1,20,100,'nature');
- item('flour',1,1,20,100,'material');
- item('wireSeed',1,1,20,10,'nature');
- item('softWire',1,1,15,50,'nature');
+ item('wheat',1,1,20,100,'ingredient');
+ item('flour',1,1,20,100,'ingredient');
+ item('wireSeed',1,1,20,10,'seed');
+ item('softWire',1,1,15,50,'material');
  item('fiber',1,1,15,100,'material');
  item('charcoal',1,1,20,100,'material');
  item('steel',1,1,15,400,'material');
- item('collector',2,1,1,1200,'supply');
+ item('collector',2,1,1,1200,'tool');
  spec.collector.maxDurability=30;
- item('ammo',1,1,30,20,'supply');
- item('shell',1,1,20,40,'supply');
+ item('ammo',1,1,30,20,'ammo');
+ item('shell',1,1,20,40,'ammo');
+ item('giltRound',1,1,30,24,'ammo',2).quality=2;
+ item('giltShell',1,1,20,46,'ammo',2).quality=2;
  item('powder',1,1,20,80,'material');
- item('sulfurSeed',1,1,20,10,'nature');
+ item('sulfurSeed',1,1,20,10,'seed');
  item('sulfur',1,1,20,70,'material');
  item('med',1,1,1,150,'aid').maxDurability=World.salve.capacity;
  item('wood',2,1,20,220,'material');
  item('stone',2,1,20,350,'material');
  item('ironOre',1,1,15,250,'material');
  item('iron',1,1,15,250,'material');
- item('block',2,2,16,200,'nature');
- item('seed',1,1,20,10,'nature');
- for(const k of Object.keys(World.saplings))item(k,1,1,20,10,'nature').quality=1;
- item('spore',1,1,20,10,'nature');
- item('herb',1,1,10,60,'nature');
- item('turnip',1,1,8,220,'nature');
- item('core',1,1,1,500,'rare');
- item('brassKey',1,1,1,80,'rare');
- item('pass',1,1,1,40,'rare');
+ item('block',2,2,16,200,'material');
+ item('seed',1,1,20,10,'seed');
+ for(const k of Object.keys(World.saplings))item(k,1,1,20,10,'seed').quality=1;
+ item('spore',1,1,20,10,'seed');
+ item('herb',1,1,10,60,'material');
+ item('turnip',1,1,8,220,'ingredient');
+ item('core',1,1,1,500,'material');
+ item('brassKey',1,1,1,80,'quest');
+ item('pass',1,1,1,40,'quest');
  item('blueprint',2,1,1,100,'material');
  item('blastPlan',1,1,5,40,'material');
- item('lens',1,1,1,350,'rare');
- item('portLog',2,1,1,200,'rare');item('quarantineLog',2,1,1,250,'rare');
- item('weatherLog',2,1,1,250,'rare');
+ item('lens',1,1,1,350,'material');
+ item('portLog',2,1,1,200,'quest');item('quarantineLog',2,1,1,250,'quest');
+ item('weatherLog',2,1,1,250,'quest');
  for(const [k,g] of Object.entries({pelt:120,fang:120,plume:120,carapace:120,bearing:160,optic:85,sealRing:45,hawser:240}))item(k,1,1,20,g,'material');
- item('wolfBell',1,1,1,180,'rare');
- item('barometer',2,2,1,720,'rare');
- item('conch',2,1,1,320,'rare');
- item('portLamp',1,2,1,640,'rare');
- item('scrap',1,1,20,160,'junk');
- item('lacquer',1,1,20,40,'junk');
- item('wire',1,1,15,100,'junk');
+ item('wolfBell',1,1,1,180,'art');
+ item('barometer',2,2,1,720,'art');
+ item('conch',2,1,1,320,'art');
+ item('portLamp',1,2,1,640,'art');
+ item('scrap',1,1,20,160,'material');
+ item('lacquer',1,1,20,40,'material');
+ item('wire',1,1,15,100,'material');
  // The old fixed grade is only a fallback for copies without a stored roll.
- function gear(k,slot,g,defense,legacyQuality,maxDurability){
-   Object.assign(item(k,2,slot==='head'?2:3,1,g,'gear'),{slot,defense,quality:legacyQuality,maxDurability})
+ function gear(k,slot,g,defense,legacyQuality,maxDurability,stage){
+   Object.assign(item(k,2,slot==='head'?2:3,1,g,'gear',stage),{slot,defense,quality:legacyQuality,maxDurability})
  }
  gear('helmet','head',850,1,1,60);
  gear('armor','body',2600,2,2,90);
- const gearLifeCaps={ironHelmet:90,ironArmor:135,steelHelmet:120,steelArmor:180};
- for(const [k,piece] of Object.entries(World.forgedGear))gear(k,piece.slot,piece.g,piece.defense,piece.legacyQuality,gearLifeCaps[k]);
+ const gearLifeCaps={ironHelmet:90,ironArmor:135,steelHelmet:120,steelArmor:180,
+   reefHelmet:150,reefArmor:215,giltHelmet:185,giltArmor:260};
+ for(const [k,piece] of Object.entries(World.forgedGear))gear(k,piece.slot,piece.g,piece.defense,piece.legacyQuality,gearLifeCaps[k],piece.stage);
  for(const [type,h,g] of [['canvas',3,900],['trail',2,650],['survey',4,1200]]){
    const k=type+'Pack';
    packs[type].key=k;
@@ -101,9 +110,15 @@ window.Inventory=(()=>{
    wood:'刚锯开的松木还带着树脂香。能搭屋，也能烧成木炭。',
    stone:'结实的石料，砌墙打地基都用得上，也能磨成箭头。',
    block:'连着草根的整块泥土，可以铺地或垒出台阶。',
+   petEgg:'超级稀有。青色的蛋壳下传来轻轻的敲击声。可从远征保险柜和空投中找到，带回草窝孵化。不能用于烹饪。',
    ironOre:'岩石的断面泛着铁锈红。送进铁匠铺炼铁片，或留给高炉炼钢。',
    iron:'敲打成片的熟铁，适合锻造武器和加固建筑，也能在高炉中代替铁矿。',
-   goldIngot:'沉甸甸的纯金锭。制作时，巫诅之金可以等量代替金锭。',
+   goldIngot:'在冶金炉用金矿和木炭冶炼。开通黄金乡后也可购买。制作时，巫诅之金可以等量代替金锭。',
+   goldOre:'在第二阶段岛屿采集金矿石，黄金乡最丰富。用于研究、建造冶金炉和冶炼金锭。',
+   auricSteel:'在冶金炉中把金锭、具魔结晶与精钢熔在一起，制成鎏金弯刀、防具和二阶段枪械、弹药所需的钢材。',
+   heartwood:'取自树干中心，适合制作斧柄、弓身、枪杆和枪托。开通落叶林场后可在普通贸易站购买。',
+   flaxCord:'数股麻线紧搓成绳，可编连甲片、缠绕握柄，也用于制作鎏金霰弹。开通风车农庄后可在普通贸易站购买。',
+   reefPearl:'珠面浮着一道弯曲的蓝纹。用于破浪长枪、潮汐猎铳和潮纹防具，开通白沙渔村后可在普通贸易站购买。',
    cursedGold:'黄金诅咒留下的凝块，价值 0 金币。合成时优先用它代替金锭，1 块抵 1 锭。',
    charcoal:'木材烧成的黑炭。往高炉里添一份，就能配两份铁矿炼钢。',
    steel:'从高炉炼出的精钢，用来锻造刀剑、头盔和胸甲。',
@@ -113,7 +128,7 @@ window.Inventory=(()=>{
    pass:'印有港务处的旧章，凭它能打开青苔旧港的船坞南门。',
    blueprint:'军械库保管员留下的安全手册。在木屋科技树解锁枪械厂时消耗 1 本。',
    blastPlan:'书页边写满了炉温和配料笔记。在木屋科技树解锁高炉时消耗 1 本。',
-   lens:'船坞里找到的厚镜片，能把阳光聚在一起。在木屋科技树中用于解锁温室。',
+   lens:'青苔旧港维修船坞里的厚镜片，能把阳光聚成一个明亮的小点。',
    portLog:'典狱长封存的白鸥号航线图。带回家园，在灯塔与风暴档案拼合。',quarantineLog:'港务大楼的交班记录。最后七页已被撕去。病人离开海水后，疼痛明显减轻。但增生速度似乎更快了。',
    goldChart:'描着金色尖塔与进港时的潮位。带回家园，在灯塔的航线科技树提交一张，永久开通黄金乡。',
    weatherLog:'研究院封存的等压线图，标出了安全航道。带回家园，在灯塔与封存航线图拼合。',
@@ -131,7 +146,7 @@ window.Inventory=(()=>{
    soyMeal:'烤大豆榨油后留下的豆粕，可以在普通贸易站出售。',
    wheat:'一束晒干的金黄麦穗，饱满的麦粒带着淡淡的谷香。',
    flour:'用磨盘将小麦磨成的细粉。',
-   poisonPotion:'可在铁匠铺研究和制作淬毒飞刀、淬毒铁箭和淬毒石箭。饮用后自己'+World.poisonText,
+   poisonPotion:'装备后瞄准投掷，留下持续伤害敌人的毒水滩。把药瓶拖到近战冷兵器上，为接下来 '+World.poison.attacks+' 次攻击附毒。拖到飞刀或箭矢上可为整组附毒。饮用后自己'+World.poisonText,
    poisonKnife:'每次投出消耗 1 把。再次命中会刷新中毒时间，毒伤不叠加。',
    poisonStoneArrow:'弓弩通用，物理伤害 +4。命中使目标中毒，再次命中刷新时间。',
    poisonIronArrow:'弓弩通用，物理伤害 +10。命中使目标中毒，再次命中刷新时间。',
@@ -155,10 +170,13 @@ window.Inventory=(()=>{
    castingUnit:'封装在铁片里的施术核心，用来研究简易法杖。',
    magicCrystal:'偶尔在铁矿中发现，鸣灯水母和肉蕊花体内也有结晶。可用于制作入门法师印章、奢华吊坠等饰品。',
    stoneArrow:'用碎石磨出的箭头，弓弩通用。每支增加 4 点伤害。',
-   ironArrow:'铁制箭头能增加 10 点伤害。优先于普通石箭使用，排在高爆箭和淬毒箭之后。',
-   ammo:'左轮、卡宾枪和鹰眼步枪通用的弹药，每次射击消耗 1 发。',
-   shell:'短管霰弹枪专用弹药，每发能同时打出 5 颗弹丸。',
+   ironArrow:'弓弩通用，铁制箭头能增加 10 点伤害。优先于普通石箭使用。',
+   ammo:'手枪和步枪通用的基础弹药，每次射击消耗 1 发。',
+   shell:'短管霰弹枪和潮汐猎铳通用，每发同时打出 5 颗弹丸。',
+   giltRound:'手枪和步枪通用，每发伤害增加 '+World.roundBonus.giltRound+' 点。优先使用穿甲弹，再用鎏金弹，最后用简易弹丸。',
+   giltShell:'霰弹枪优先装填。每发射出 5 颗弹丸，每颗伤害增加 '+World.roundBonus.giltShell+' 点。用完后自动改用简易霰弹子弹。',
    sword:'短小轻便，适合贴身作战。每次出手向前挥砍一次。',
+   torch:'主手、副手都能举火照明，半径 '+World.armory.torch.lightRadius+' 格。照明每秒消耗 1 点耐久，收起即熄灭。',
    saber:'精钢锻成的长刀。连按或按住攻击，第三击会扫过身后。',
    dagger:'刃口弯如新月，能在贴身缠斗中快速变换攻击方向。',
    rapier:'剑身细长，连续刺击之后还能接上回斩。',
@@ -170,21 +188,28 @@ window.Inventory=(()=>{
    maul:'锤头分量十足，抡圆一圈可以击中周围的敌人。',
    mace:'棍头钉满铆钉，单手就能左右抡击。',
    greataxe:'两侧都开了刃，横砍后顺势转身劈落。',
+   timberAxe:'硬芯木长柄配上宽刃斧头，先回身横扫，再向前劈落。',
+   windBow:'农庄猎手用亚麻绳绞出的弓弦，收弦快。按住蓄力，松手射出一支箭。',
+   reefSpear:'枪尖两侧嵌着潮纹珠，长柄能从敌人的爪牙之外接连刺击。',
+   giltSaber:'金色弯刃贴着护手向外展，斜斩之后能迅速回刀再斩。',
    anchor:'一只卸下锚链的重锚。掷出后不会自动返回，记得在撤离前捡回。',
-   knife:'薄刃配上沉柄，适合远投。每次投出消耗 1 把，无法收回。',
+   knife:'每次投出 1 把。品质越高，击中敌人或墙壁后越不容易损坏。完好的飞刀可捡回，附毒效果会消失。',
    bow:'轻巧的猎弓，拉满弓弦后箭飞得更快。',
    crossbow:'弩臂托住箭身，按住攻击蓄力，松手直射。',
    wildCrossbow:'弦绷得格外紧，单发威力大，重新架弩需要一点时间。',
    longbow:'用紫杉木制成的长弓，适合从远处狙击目标。',
    fanbow:'弦上能同时搭三支箭，松手后呈扇形射出。少一支也无法齐射。',
-   gun:'一把单手就能操持的左轮，使用简易弹丸。',
+   gun:'轻便的单手左轮，射速快，适合在中近距离连续开火。',
    carbine:'短枪身便于抵肩连射。停火片刻，准星就能稳下来。',
    shotgun:'短枪管让弹丸迅速散开，适合贴近目标开火。',
    rifle:'枪管修长，射程远，适合瞄准后打出威力十足的一枪。',
-   magicBook:'记载法术的书。学会后自带星辉弹，按 T 切换已学法术。',
-   staff:'单手施法用的短杖，可以和魔法书分别装配法术。',
+   patrolRifle:'巡林员在硬芯木枪托上刻下了归途的路标。适合在中距离稳稳地逐发射击。',
+   reefShotgun:'枪身嵌着潮纹珠。相比短管霰弹枪，弹丸更集中，射程更远，贴身齐射的伤害略低。',
+   giltPistol:'握柄缠着亚麻绳。比左轮单发伤害高，但射击间隔更长，射程稍短。',
+   magicBook:'学会后自带星辉弹。每本可在背包里装配一个法术。',
+   staff:'单手施法用的短杖。每把可在背包里装配一个法术，双持时两把独立施法。',
    pelt:'用来包裹白蜡长枪、双刃战斧的握柄。',fang:'可制成野人弩的卡齿和月牙匕首的柄饰。',plume:'挑出笔直的翎羽，用于三羽短弓和紫杉长弓。',carapace:'打磨后可以加固三叉戟和浪潮阔剑。',
-   bearing:'转动时几乎听不见声音。用于弩和破岩重锤。',optic:'还能看清细小的刻线。用于卡宾枪和鹰眼步枪。',
+   bearing:'转动时几乎听不见声音。用于弩和破岩重锤。',optic:'还能看清细小的刻线。用于卡宾枪、鹰眼步枪和林巡步枪。',
    sealRing:'低温下依然柔韧。用于短管霰弹枪和双刃战斧。',hawser:'从起重装置上拆下的钢索。用于三叉戟和沉重船锚。',
    wolfBell:'铜铃里塞着一小团羊毛。拨开一点，响声就能传得很远。',
    barometer:'玻璃边缘泛着极光般的青色。表盘上有人用铅笔圈出了昨天的读数。',
@@ -200,6 +225,7 @@ window.Inventory=(()=>{
    surveyPack:'科考队的大背包，格子充裕，装满前记得看看负重。'
  };
  for(const [k,target] of Object.entries(World.diagramTargets)){
+   if(spec[target])spec[k].stage=spec[target].stage;
    descriptions[k]=World.scrolls.includes(k)?
      '回岛使用卷轴可直接学会'+World.db[target]+'。'+World.skills[target].effect:
      World.isAccessory(target)?'使用后学会制作'+World.db[target]+'，可在饰品装配桌制作并强化其配方。':
@@ -208,13 +234,13 @@ window.Inventory=(()=>{
  for(const [k,v] of Object.entries(World.accessories))descriptions[k]=v.description;
  for(const [k,kind] of Object.entries(World.saplings))descriptions[k]='种在空农田里并浇水，成熟后变成可采集的'+World.db[kind]+'，占用这格农田。';
  for(const [k,a] of Object.entries(World.tradeArt)){
-   item(k,a.w,a.h,1,a.g,'rare').quality=a.quality;
+   item(k,a.w,a.h,1,a.g,'art').quality=a.quality;
    descriptions[k]=a.description
  }
  for(const k of Object.keys(World.forgedGear))descriptions[k]=World.skills[k].effect;
  for(const k of World.collectibles)descriptions[k]+='可摆放或出售。';
  for(const [k,v] of Object.entries(World.foodGoods)){
-   item(k,1,1,20,v.g,'material').quality=0;
+   item(k,1,1,20,v.g,'ingredient').quality=0;
    descriptions[k]=v.text
  }
  for(const [k,f] of Object.entries(window.Fish?.species||{})){
@@ -282,17 +308,19 @@ window.Inventory=(()=>{
  }
  for(const k of Object.keys(window.Cooking?.intermediates||{})){
    const [g,text]=prepared[k];
-   item(k,1,1,20,g,'material').quality=0;
+   item(k,1,1,20,g,'ingredient').quality=0;
    descriptions[k]=text
  }
  for(const [k,v] of Object.entries(World.fieldGoods)){
-   const def=item(k,1,1,v.maxDurability?1:v.auto?36:5,v.g,v.auto?'supply':'aid');
+   const def=item(k,1,1,v.maxDurability?1:v.auto?36:5,v.g,v.auto?'ammo':v.repairSlot||['flare','beacon','balloon'].includes(k)?'tool':'aid');
    def.quality=v.rank;
    if(v.maxDurability)def.maxDurability=v.maxDurability;
    descriptions[k]=v.description
  }
+ for(const k of World.arrowOrder)if(World.canCoat(k))descriptions[k]+='命中敌人或墙壁后，未损坏的箭可捡回，附毒效果会消失。';
  for(const [k,def] of Object.entries(spec))def.description=World.partSources[k]?descriptions[k]+' 来源：'+World.partSources[k]+'。':descriptions[k];
- // Weapons, armour and accessories roll once per instance (one roll per knife batch).
+ // Equipment rolls once per instance, knives once per batch. Throwable
+ // bottles keep their fixed potion grade even when equipped.
  // Seconds spent scanning this stack and playing its reveal effect, respectively.
  const qualities=[
    {name:'普通',color:'#e2edf5',wait:.15,glow:.29,chance:55,damage:0,life:0},
@@ -319,18 +347,33 @@ window.Inventory=(()=>{
    const t=Math.max(0,Math.min(World.maxForgeLevel,level))/World.maxForgeLevel;
    return peakChances.map((peak,i)=>Math.round((startChances[i]*(1-t)+peak*t)*100)/100)
  }
- function rollQuality(random=Math.random,level){
+ function rollRank(chances,random){
    let n=random()*100;
-   for(const [rank,chance] of qualityChances(level).entries())if((n-=chance)<0)return rank;
-   return level===0?gold-1:gold
+   for(const [rank,chance] of chances.entries())if((n-=chance)<0)return rank;
+   return chances[gold]?gold:gold-1
  }
+ const rollQuality=(random=Math.random,level)=>rollRank(qualityChances(level),random);
+ // Shops start with the same stage gaps, but can be tuned separately from expeditions and forging.
+ const lootChances=[[55,27,12,5,1],[35,30,22,10,3],[18,27,30,19,6],[8,20,35,27,10]];
+ const marketChances=lootChances.map(row=>row.slice());
+ function stageQuality(chances,k,stage=1,random=Math.random){
+   if(!graded(k)||World.exclusiveWeapon(k))return rank(k);
+   return rollRank(chances[Math.min(chances.length-1,Math.max(0,stage-spec[k].stage))],random)
+ }
+ const lootQuality=(k,stage,random)=>stageQuality(lootChances,k,stage,random);
+ const marketQuality=(k,stage,random)=>stageQuality(marketChances,k,stage,random);
  // Accessories have grades too, but are forged with their own affixes.
- const rolledEquipment=k=>World.weapons.includes(k)||!!gearSlot(k);
- const graded=k=>!!(spec[k]?.stage||spec[k]?.slot);
+ const rolledEquipment=k=>World.weaponDesigns.includes(k)||!!gearSlot(k);
+ const graded=k=>rolledEquipment(k)||World.isAccessory(k);
  // Roasted beans are a uniform mill input. Cancelled orders refund them by quantity.
  const preparedFood=k=>k!=='roastedSoybeans'&&Object.hasOwn(prepared,k);
  const validQuality=(k,q)=>q===undefined||(preparedFood(k)?[0,1,2].includes(q):graded(k)&&
    (World.exclusiveWeapon(k)?q===red:Number.isInteger(q)&&q>=0&&q<=gold));
+ // A coating lasts for several melee swings, or for one use of every
+ // projectile in a stack. A spent coating is removed from the item.
+ const coatingLimit=k=>spec[k].max===1?World.poison.attacks:1;
+ const validCoating=(k,i)=>i?.coating===undefined||World.canCoat(k)&&
+   Number.isInteger(i.coating)&&i.coating>0&&i.coating<=coatingLimit(k);
  const validSheet=(k,i)=>i?.thickness===undefined||
    window.Cooking?.hasCrust(k)&&[1,2,3].includes(i.thickness)&&validQuality(k,i.quality);
  // These values describe separate steps. Omitted water is the standard
@@ -370,7 +413,7 @@ window.Inventory=(()=>{
    return {k,n:1,quality,affixes}
  }
  function validAccessory(i){
-   if(!i||typeof i.k!=='string'||!World.isAccessory(i.k)||i.n!==1||i.durability!==undefined||hasPreparation(i)||
+   if(!i||typeof i.k!=='string'||!World.isAccessory(i.k)||i.n!==1||i.durability!==undefined||i.coating!==undefined||hasPreparation(i)||
       !Number.isInteger(i.quality)||!validQuality(i.k,i.quality)||!Array.isArray(i.affixes)||
       i.affixes.length!==affixCount[i.quality])return false;
    const seen=new Set();
@@ -390,26 +433,28 @@ window.Inventory=(()=>{
  const validSource=(k,q)=>typeof q==='number'?validQuality(k,q):q?.k===k&&validAccessory(q);
  const rank=(k,i)=>k==='dish'?i?.dish?.quality??0:preparedFood(k)&&window.Cooking?.isSheet(k)?0:
    graded(k)||preparedFood(k)?(World.exclusiveWeapon(k)?red:i?.quality??spec[k].quality??0):spec[k]?.quality;
- const itemSource=i=>World.isAccessory(i.k)||i.k==='dish'||isFish(i.k)||hasPreparation(i)?i:rank(i.k,i);
+ const itemSource=i=>World.isAccessory(i.k)||i.k==='dish'||isFish(i.k)||hasPreparation(i)||i.coating!==undefined||i.spell!==undefined?i:rank(i.k,i);
  const quality=(k,i)=>qualities[rank(k,i)];
  function qualityLabel(k,i){
    const stage=spec[k]?.stage,name=quality(k,i)?.name;
-   if(spec[k]?.slot&&!i)return '随机品质';
-   return stage?'第 '+stage+' 阶段 · '+(i||World.exclusiveWeapon(k)?name:'随机品质'):name||''
+   if(!stage)return '';
+   const grade=!i&&graded(k)&&!World.exclusiveWeapon(k)?'随机品质':name;
+   return '第 '+stage+' 阶段 · '+grade
  }
  // Ignore obsolete rolling grades. A filled pastry still retains the
  // preparation of its filling separately from its wrapper thickness.
- const sameStack=(a,b)=>a.k===b.k&&samePreparation(a,b)&&rank(a.k,a)===rank(b.k,b);
+ const sameStack=(a,b)=>a.k===b.k&&a.coating===b.coating&&samePreparation(a,b)&&rank(a.k,a)===rank(b.k,b);
  function stackKey(i){
-   if(!World.isKnife(i.k)&&!preparedFood(i.k))return i.k;
-   let key=i.k+':'+rank(i.k,i);
+   let key=i.k;
+   if(World.isKnife(i.k)||preparedFood(i.k))key+=':'+rank(i.k,i);
    if(i.thickness)key+=':'+i.thickness;
    if(i.crumbQuality)key+=':c'+i.crumbQuality;
    if(i.waterLevel&&i.waterLevel!==100)key+=':w'+i.waterLevel;
-   return key
+   return i.coating?key+':p':key
  }
- const stackInfo=(k,q)=>({k,quality:typeof q==='number'?q:q?.quality,...preparation(q)});
- const stackError=(a,b)=>a.thickness!==b.thickness?'不同厚度无法堆叠':
+ const stackInfo=(k,q)=>({k,quality:typeof q==='number'?q:q?.quality,coating:q?.coating,...preparation(q)});
+ const stackError=(a,b)=>a.coating!==b.coating?'附毒状态不同，无法堆叠':
+   a.thickness!==b.thickness?'不同厚度无法堆叠':
    a.crumbQuality!==b.crumbQuality?'面包糠品质不同，无法堆叠':
    (a.waterLevel??100)!==(b.waterLevel??100)?'用水量不同，无法堆叠':
    preparedFood(a.k)?'加工状态不同，无法堆叠':'不同品质无法堆叠';
@@ -417,15 +462,15 @@ window.Inventory=(()=>{
    const max=spec[i?.k]?.maxDurability;
    return max&&Math.round(max*(100+(graded(i.k)?quality(i.k,i).life:0))/100)
  };
- const damageBonus=i=>spec[i?.k]?.group==='weapon'?quality(i.k,i).damage:0;
+ const damageBonus=i=>spec[i?.k]?.group==='weapon'&&graded(i.k)?quality(i.k,i).damage:0;
  // Base wear limits before the per-copy grade bonus.
- const weaponLife={sword:80,bow:100,dagger:100,mace:100,spear:100,gun:120,crossbow:120,saber:120,
+ const weaponLife={sword:80,torch:300,bow:100,dagger:100,mace:100,spear:100,gun:120,crossbow:120,saber:120,
    glaive:120,maul:120,greataxe:120,carbine:240,magicBook:150,staff:150,wildCrossbow:150,longbow:150,
-   fanbow:150,shotgun:150,rapier:150,trident:150,halberd:150,anchor:150,rifle:180,greatsword:180};
+   fanbow:150,shotgun:150,rapier:150,trident:150,halberd:150,anchor:150,rifle:180,greatsword:180,
+   timberAxe:185,windBow:170,reefSpear:165,giltSaber:210,
+   patrolRifle:175,reefShotgun:165,giltPistol:155};
  for(const k of World.weapons){
-   spec[k].stage=1;
-   spec[k].tags=World.weaponTags[k];
-   if(World.isKnife(k))continue;
+   if(World.throwable(k))continue;
    spec[k].maxDurability=weaponLife[k]??80
  }
  const durability=i=>spec[i?.k]?.maxDurability ? i.durability??maxLife(i) : undefined;
@@ -440,6 +485,15 @@ window.Inventory=(()=>{
    return {rate,amount,cost,duration:2+.06*cost}
  }
  function initCondition(i,q=rank(i.k,i)){
+   if(World.casters.includes(i.k)){
+     i.spell??=q?.spell??'pulse';
+     if(q&&typeof q==='object')q=rank(i.k,q)
+   }
+   if(q?.coating!==undefined){
+     i.coating=q.coating;
+     if(q.durability!==undefined)i.durability=q.durability;
+     q=rank(i.k,q)
+   }
    if(preparedFood(i.k)&&q&&typeof q==='object'){
      Object.assign(i,preparation(q));q=q.quality
    }
@@ -457,14 +511,34 @@ window.Inventory=(()=>{
    if(spec[i.k].maxDurability)i.durability??=maxLife(i);
    return i
  }
+ const mounts=['main','off','sling'];
+ const mounted=(p,mount)=>mounts.includes(mount)?p?.items.find(i=>i.mount===mount):undefined;
+ // Drawing an otherwise empty waist mount puts its lone weapon in the main hand.
+ const usesOffhand=(p,i)=>i?.mount==='off'&&!!mounted(p,'main');
+ const inBag=i=>!i.pocket&&!i.mount;
+ const twoHanded=i=>World.weaponTags[i?.k]?.[2]==='双手';
+ const accepts=(mount,i)=>mounts.includes(mount)&&spec[i?.k]?.group==='weapon'&&
+   (mount!=='off'||World.weaponTags[i.k][2]==='单手');
  function equipped(p,k,id){
-   return p?.items.find(i=>i.k===k&&i.id===id)||p?.items.find(i=>i.k===k)
+   return p?.items.find(i=>i.k===k&&i.id===id)||p?.items.find(i=>i.k===k&&!i.mount)||p?.items.find(i=>i.k===k)
+ }
+ function selectGroup(owner,p,group){
+   const item=group==='waist'?mounted(p,'main')||mounted(p,'off'):group==='sling'?mounted(p,'sling'):null;
+   setHands(owner,p,item)
  }
  function selectWeapon(owner,p,k,id){
    const item=equipped(p,k,id);
+   setHands(owner,p,item?.mount==='off'?mounted(p,'main')||item:item)
+ }
+ function setHands(owner,p,item){
    owner.weapon=item?.k||'unarmed';
    if(item)owner.weaponId=item.id;
-   else delete owner.weaponId
+   else delete owner.weaponId;
+   if(item?.mount)owner.weaponGroup=item.mount==='sling'?'sling':'waist';
+   else delete owner.weaponGroup;
+   const off=item?.mount==='main'&&mounted(p,'off');
+   if(off){owner.offhand=off.k;owner.offhandId=off.id}
+   else{delete owner.offhand;delete owner.offhandId}
  }
  function depositError(k,packKey){
    if(!packKey&&k==='sword')return '短剑只能在岛上入库';
@@ -473,9 +547,9 @@ window.Inventory=(()=>{
  }
  function depositItems(pack,owner,box){
    const held=equipped(pack,owner.weapon,owner.weaponId);
-   return pack.items.filter(i=>i!==held&&(box.warehouse||!depositError(i.k,box.packKey)))
+   return pack.items.filter(i=>!i.mount&&i!==held&&(box.warehouse||!depositError(i.k,box.packKey)))
  }
- const canStack=(p,k,item={k})=>spec[k].max>1&&p.items.some(i=>sameStack(i,item)&&i.n<spec[k].max);
+ const canStack=(p,k,item={k})=>spec[k].max>1&&p.items.some(i=>!i.mount&&sameStack(i,item)&&i.n<spec[k].max);
  const gearSlots={head:'helmet',body:'armor'}; // Default icons for empty slots.
  const gearSlot=k=>typeof k==='string'?spec[k]?.slot:undefined;
  // Preserve the string slot IDs used by rendering and pre-condition saves.
@@ -506,10 +580,13 @@ window.Inventory=(()=>{
      if(i.shared)(p.gearShared??={})[slot]=i.shared
    }
  }
- const validCondition=i=>i.durability===undefined||Number.isInteger(i.durability)&&validQuality(i.k,i.quality)&&
-   i.durability>=(gearSlot(i.k)?0:1)&&i.durability<=maxLife(i);
+ const validSpell=i=>i.spell===undefined||World.casters.includes(i.k)&&World.spells.includes(i.spell);
+ const validCondition=i=>validSpell(i)&&validCoating(i.k,i)&&(i.durability===undefined||Number.isInteger(i.durability)&&validQuality(i.k,i.quality)&&
+   i.durability>=(gearSlot(i.k)?0:1)&&i.durability<=maxLife(i));
+ const validCoatedSource=(k,q)=>q?.coating===undefined||validQuality(k,q.quality)&&validCondition({...q,k});
  const home=['pick','hoe','water','hammer','carry'];
  const keys={belt:['5','6','7','8','X'],raidBelt:['1','2','3','4'],raidExtra:['5','6','7','8','9','0','X','Z']};
+ const fixedGroups=Object.freeze(['waist','sling']);
  const expandedKeys={6:['5','6','7','8','9','X'],7:['5','6','7','8','9','0','X']};
  const keysFor=(s,group)=>group==='belt'&&expandedKeys[s.belt?.length]||keys[group];
  const homeKey=(s,tool)=>keysFor(s,'belt')[(s.belt||home).indexOf(tool)];
@@ -533,11 +610,20 @@ window.Inventory=(()=>{
    s.raidBelt=read('raidBelt',['sword','gun','bow','med']);
    s.raidExtra=read('raidExtra',['saber','maul','spear','staff','elixir','vigor','stoneSkin','manaPotion']);
    if(legacy&&s.weapon==='sword'&&!s.raidBelt.some(Boolean)&&!s.raidExtra.some(Boolean))s.weapon='unarmed';
+   // Group keys always mirror the actual mounts. Reuse free slots for old
+   // personal bindings without displacing a player's other shortcuts.
+   const displaced=s.raidBelt.splice(0,fixedGroups.length,...fixedGroups);
+   for(const k of displaced)if(k){
+     const slots=s.raidBelt.includes(null)?s.raidBelt:s.raidExtra;
+     const index=slots.indexOf(null);
+     if(index<0)assigned.delete(k);
+     else slots[index]=k
+   }
    if(s.raidCopies){
-     const selected=Object.entries(s.raidCopies).filter(([k,id])=>assigned.has(k)&&(graded(k)||k==='med'||k==='dish'||World.fieldGoods[k]?.repairSlot)&&Number.isSafeInteger(id)&&id>0);
+     const selected=Object.entries(s.raidCopies).filter(([k,id])=>assigned.has(k)&&(graded(k)||World.throwable(k)||k==='med'||k==='dish'||World.fieldGoods[k]?.repairSlot)&&Number.isSafeInteger(id)&&id>0);
      s.raidCopies=Object.fromEntries(selected)
    }
-   s.raidBeltVersion=1;
+   s.raidBeltVersion=2;
    delete s.raidAuto
  }
  const empty=(type='canvas')=>({type,next:1,items:[],gear:{}});
@@ -563,13 +649,13 @@ window.Inventory=(()=>{
  const grams=p=>p.items.reduce((n,i)=>n+mass(i),gearMass(p));
  // Only weight physically inside the equipped bag receives its reduction.
  const unitLoad=(p,k,small,i)=>unitMass(k,i)*(small?100:100-(packs[p.type]?.relief||0));
- const load=p=>p.items.reduce((n,i)=>n+i.n*unitLoad(p,i.k,i.pocket,i),gearMass(p)*100)/100;
+ const load=p=>p.items.reduce((n,i)=>n+i.n*unitLoad(p,i.k,!inBag(i),i),gearMass(p)*100)/100;
  const capacity=p=>limit+World.bonus(p,'load');
  const defenseBonus=[0,0,1,1,2];
  const pieceDefense=i=>gearSlot(i?.k)?spec[i.k].defense+defenseBonus[rank(i.k,i)]:0;
  const defenseAt=(p,slot)=>gearLife(p,slot)>0?pieceDefense(gearItem(p,slot)):0;
  const defense=(p,actor)=>defenseAt(p,'head')+defenseAt(p,'body')+(actor?.stoneSkin>0?World.stoneSkinDefense:0)+World.bonus(p,'defense');
- const cells=(p,small)=>p.items.reduce((n,i)=>n+(small==null||!!i.pocket===small?spec[i.k].w*spec[i.k].h:0),0);
+ const cells=(p,small)=>p.items.reduce((n,i)=>n+(!i.mount&&(small==null||!!i.pocket===small)?spec[i.k].w*spec[i.k].h:0),0);
  const kg=n=>String(Math.ceil(n/10)/100);
  function totals(p){
    const result={};
@@ -582,7 +668,7 @@ window.Inventory=(()=>{
    const {w,h}=shape(a),{x,y}=a,b=area(p,a.pocket);
    return Number.isInteger(x)&&Number.isInteger(y)&&x>=0&&y>=0&&x+w<=b.w&&y+h<=b.h&&
      !p.items.some(i=>{
-       if(i===except||!!i.pocket!==!!a.pocket)return false;
+       if(i.mount||i===except||!!i.pocket!==!!a.pocket)return false;
        const s=shape(i);
        return i.x<x+w&&x<i.x+s.w&&i.y<y+h&&y<i.y+s.h
      })
@@ -592,7 +678,7 @@ window.Inventory=(()=>{
    if(p?.warehouse&&(!container||p.packType!==undefined||p.warehouse!==true))return false;
    if(p?.packType!==undefined&&(!container||!Object.hasOwn(packs,p.packType)||!packs[p.packType].key))return false;
    if(!p||(container?p.type!=='box':!Object.hasOwn(packs,p.type))||!Array.isArray(p.items)||
-      p.items.length>(container?area(p).w*area(p).h:54)||!Number.isSafeInteger(p.next)||p.next<1||p.next>1e9)return false;
+      p.items.length>(container?area(p).w*area(p).h:54+mounts.length)||!Number.isSafeInteger(p.next)||p.next<1||p.next>1e9)return false;
    if(p.gear!=null&&(typeof p.gear!=='object'||Array.isArray(p.gear)||
      Object.entries(p.gear).some(([slot,k])=>container||gearSlot(k)!==slot)))return false;
    for(const field of ['gearQuality','gearDurability','gearShared']){
@@ -607,7 +693,7 @@ window.Inventory=(()=>{
        if(field==='gearDurability'&&!validCondition({k,quality:p.gearQuality?.[slot],durability:value}))return false
      }
    }
-   const seen=new Set();
+   const seen=new Set(),occupied=new Set();
    if(p.accessories!==undefined){
      if(container||!p.accessories||typeof p.accessories!=='object'||Array.isArray(p.accessories))return false;
      const worn=new Set();
@@ -625,11 +711,16 @@ window.Inventory=(()=>{
      if(i.k==='dish'?!World.validDish(i.dish):i.dish!==undefined)return false;
      if(World.isAccessory(i.k)?!validAccessory(i):i.affixes!==undefined)return false;
      if(!validCondition(i))return false;
+     if(i.mount!==undefined){
+       if(container||!accepts(i.mount,i)||occupied.has(i.mount)||i.pocket||i.x!==undefined||i.y!==undefined||i.rot)return false;
+       occupied.add(i.mount)
+     }
      // Only equipped packs and ground drops have an inventory.
      if(i.contents!==undefined)return false;
      seen.add(i.id)
    }
-   if(p.items.some(i=>!fits(p,i,i))||!container&&load(p)>capacity(p))return false;
+   if(occupied.has('off')&&twoHanded(mounted(p,'main')))return false;
+   if(p.items.some(i=>!i.mount&&!fits(p,i,i))||!container&&load(p)>capacity(p))return false;
    if(!counts)return true;
    const bag=totals(p);
    return Object.keys({...bag,...counts}).every(k=>(bag[k]||0)===(counts[k]||0))
@@ -639,7 +730,7 @@ window.Inventory=(()=>{
    i.pocket=small;
    for(let n=start;n<w*h;n++){
      i.x=n%w;i.y=Math.floor(n/w);
-     if(fits(p,i))return true
+     if(fits(p,i,i))return true
    }
    return false
  }
@@ -649,19 +740,157 @@ window.Inventory=(()=>{
    i.rot=!i.rot;
    return slot(p,i,small)
  }
- // Work on copies of the whole group. A shelf's item IDs are local to that
- // shelf, so allocate new ones only after a complete layout has succeeded.
- const groups=['weapon','gear','pack','accessory','supply','aid','food','fish','material','nature','rare','junk'];
+ // A two-handed replacement may need to return two weapons. Try both
+ // orientations and both grids before committing either, including load.
+ function stowWeapons(p,items,position){
+   let heavy=false;
+   function placeNext(j){
+     if(j===items.length){
+       if(load(p)<=capacity(p))return true;
+       heavy=true;
+       return false
+     }
+     const i=items[j],mount=i.mount;
+     delete i.mount;
+     if(position){
+       const {x,y,rot=false,pocket=false}=position;
+       return typeof rot==='boolean'&&typeof pocket==='boolean'&&
+         fits(p,Object.assign(i,{x,y,rot,pocket}),i)&&placeNext(j+1)
+     }
+     for(const small of [false,true]){
+       const {w}=area(p,small);
+       for(const rot of spec[i.k].w===spec[i.k].h?[false]:[false,true]){
+         i.rot=rot;
+         let start=0;
+         while(slot(p,i,small,start)){
+           if(placeNext(j+1))return true;
+           start=i.y*w+i.x+1
+         }
+       }
+     }
+     i.mount=mount;
+     return false
+   }
+   if(placeNext(0))return {pack:p};
+   return {error:heavy?'超出负重上限':position?'这里放不下':'背包和随身栏没有足够空间收回武器'}
+ }
+ function attach(i,mount){
+   delete i.x;delete i.y;delete i.pocket;
+   i.mount=mount;i.rot=false
+ }
+ function equipMount(p,i,mount){
+   if(!accepts(mount,i))return {error:mount==='off'?'副手只能装备单手武器':'无效武器位'};
+   if(mount==='off'&&twoHanded(mounted(p,'main')))return {error:'双手武器已占用副手'};
+   if(i.mount===mount)return {pack:p};
+   const source=i.mount,old=mounted(p,mount),pending=[];
+   attach(i,mount);
+   if(old){
+     if(accepts(source,old))attach(old,source);
+     else pending.push(old)
+   }
+   const main=mount==='main'?i:source==='main'?old:null,off=mounted(p,'off');
+   if(twoHanded(main)&&off)pending.push(off);
+   return stowWeapons(p,pending)
+ }
+ function mountWeapon(pack,id,mount,position){
+   if(pack.type==='box')return {error:'不能在容器中装备武器'};
+   const p=copy(pack),i=p.items.find(a=>a.id===id);
+   if(spec[i?.k]?.group!=='weapon')return {error:'请选择武器'};
+   if(mount===null&&!i.mount)return {error:'未装备该武器'};
+   const result=mount===null?stowWeapons(p,[i],position):equipMount(p,i,mount);
+   return result.error?result:{pack:p,id}
+ }
+ function mountFrom(pack,from,id,mount){
+   const source=from.items.find(i=>i.id===id);
+   if(pack.type==='box'||from.type!=='box'||spec[source?.k]?.group!=='weapon'||source.mount!==undefined||source.contents!==undefined||
+      !validAmount(source.k,source.n)||!validQuality(source.k,source.quality)||!validCondition(source))return {error:'武器已变化'};
+   const p=copy(pack),{k,n}=source;
+   // Ownership markers belong to the source grid. The host records the new
+   // owner's copy using the returned local ID after the entire move succeeds.
+   const item=initCondition({id:p.next++,k,n,rot:false},itemSource(source));
+   if(spec[k].maxDurability)item.durability=durability(source);
+   p.items.push(item);
+   const result=equipMount(p,item,mount);
+   if(result.error)return result;
+   const rest=copy(from);
+   take(rest,k,n,id);
+   return {pack:p,rest,id:item.id,n,mount}
+ }
+ // The legacy group drives pack sorting and actions. Tags are independent
+ // labels, including a copy of the combat catalogue's four weapon traits.
+ const groupNames={pet:'宠物',weapon:'武器',gear:'防具',pack:'背包',accessory:'饰品',ammo:'弹药',aid:'药品',tool:'工具',
+   material:'材料',seed:'种子',ingredient:'食材',fish:'渔获',food:'食物',art:'工艺品',plan:'图纸',scroll:'卷轴',quest:'任务物品'};
+ const groups=Object.keys(groupNames);
+ const extraTags={
+   研究书籍:['blueprint','blastPlan'],
+   矿石与金属:['goldIngot','goldOre','auricSteel','cursedGold','iron','steel','ironOre'],
+   机械材料:['core','bearing','optic','lens','sealRing','hawser','scrap','wire'],
+   生物材料:['herb','snakeGrass','cotton','pelt','fang','plume','carapace'],
+   医疗材料:['herb','snakeGrass','cotton'],
+   魔法材料:['book','castingUnit','castingCore','magicCrystal','reefPearl'],
+   基础材料:['wood','stone','block','charcoal','softWire','fiber','sulfur','powder','lacquer','soyMeal','heartwood','flaxCord'],
+   维修:Object.keys(World.fieldGoods).filter(k=>World.fieldGoods[k].repairSlot),
+   钥匙:['brassKey'],通行证:['pass'],调查档案:['quarantineLog'],航线资料:['goldChart','portLog','weatherLog']
+ };
+ function itemTags(k,d){
+   const labels=new Set([...(World.weaponTags[k]||[]),groupNames[d.group]]);
+   if(['weapon','gear','pack','accessory'].includes(d.group))labels.add('战斗用品');
+   if(['ammo','aid','tool'].includes(d.group))labels.add('战斗辅助');
+   if(k==='poisonPotion')for(const tag of ['战斗辅助','药品','特殊药品','药水'])labels.add(tag);
+   for(const [tag,items] of Object.entries(extraTags))if(items.includes(k))labels.add(tag);
+   switch(d.group){
+     case 'gear':labels.add(d.slot==='head'?'头盔':'护甲');break;
+     case 'ammo':labels.add(World.arrowOrder.includes(k)?'箭矢':'枪械弹药');break;
+     case 'aid':labels.add(['med','elixir','traumaKit','manaPotion'].includes(k)?'恢复药品':'增益药品');break;
+     case 'tool':if(!labels.has('维修'))labels.add(k==='collector'?'采集工具':'远征工具');break;
+     case 'seed':labels.add(World.saplings[k]?'树苗种子':'作物种子');break;
+     case 'ingredient':labels.add(window.Cooking?.spices.includes(k)?'调味料':
+       window.Cooking?.intermediates[k]||['soyMilk','flour'].includes(k)?'加工食材':'基础食材');break;
+     case 'food':labels.add(k==='dish'?'自制料理':'主食');break;
+     case 'fish':
+       labels.add('食材');
+       labels.add(['squid','octopus'].includes(k)?'头足类':['prawn','swimmingCrab','lobster'].includes(k)?'甲壳类':'鱼类');break;
+     case 'art':labels.add(World.tradeArt[k]?'收藏工艺品':'地方工艺品');break;
+     case 'plan':labels.add(World.accessoryPlans.includes(k)?'饰品图纸':k==='shellPlan'?'弹药图纸':World.buildingPlans[k]?'建筑解锁道具':'武器图纸');break;
+     case 'scroll':labels.add('法术卷轴');break
+   }
+   return [...labels]
+ }
+ // A reserved reward may be granted by its map or enemy script, but never
+ // by a generic roll. Boss diagrams can roll only in their matching pool.
+ const reserved={
+   petEgg:['safe','airdrop'],
+   blueprint:['哨长的保险柜'],lens:['灯塔维修台'],brassKey:['守桥人 · 阿岑','银行保管室','护林小屋 · 档案柜'],
+   pass:['哨长的保险柜','护士站 · 护理推车','货运办公室 · 货单柜'],
+   weatherLog:['风暴档案柜'],portLog:['航线图档案柜 · 封存航线图'],quarantineLog:['隔离记录柜 · 交班档案'],
+   goldChart:['索道值班室 · 档案柜','泵站图纸室 · 档案柜','海图室 · 档案柜'],
+   goldIngot:['market','metallurgy'],cursedGold:['goldLord','goldCurse'],sulfurSeed:['market'],bread:['oven'],dish:['kitchen']
+ };
+ for(const k of Object.keys(window.Cooking?.intermediates||{}))reserved[k]=['kitchen'];
+ for(const k of [...Object.keys(World.partSources),...World.collectibles.filter(k=>!World.tradeArt[k])])reserved[k]=['enemy'];
+ for(const [k,a] of Object.entries(World.accessories))if(a.exclusive)reserved[k]=[a.boss];
+ const tags={};
+ for(const [k,d] of Object.entries(spec)){
+   d.tags=itemTags(k,d);
+   for(const tag of d.tags)tags[tag]=tag;
+   const boss=World.accessories[World.diagramTargets[k]]?.boss;
+   d.sources=reserved[k]||(boss?[boss]:World.weaponPlans.includes(k)?['frostEye','warden']:[]);
+   d.randomDrop=World.uncoated(k)===k&&!Object.hasOwn(reserved,k)&&!World.exclusiveWeapon(k);
+   if(d.randomDrop)World.expeditionLoot.add(k)
+ }
+ Object.freeze(tags);
  const kindOrder=new Map(Object.keys(spec).map((k,j)=>[k,j]));
  const size=i=>spec[i.k].w*spec[i.k].h;
  const footprint=i=>spec[i.k].w+'x'+spec[i.k].h;
  const bySize=(a,b)=>size(b)-size(a);
  const byKind=(a,b)=>groups.indexOf(spec[a.k].group)-groups.indexOf(spec[b.k].group)||
    bySize(a,b)||kindOrder.get(a.k)-kindOrder.get(b.k)||rank(b.k,b)-rank(a.k,a)||b.n-a.n;
+ // Work on copies of the whole group. A shelf's item IDs are local to that
+ // shelf, so allocate new ones only after a complete layout has succeeded.
  function arrange(original,heldId,tracked){
    const grids=original.map(copy),source=new Map(),items=[],partial=new Map();
    grids.forEach((p,j)=>p.items.forEach((i,n)=>{
-     if(i.pocket)return;
+     if(!inBag(i))return;
      source.set(i,{j,old:original[j].items[n]});
      if(i.id===heldId)items.unshift(i);
      else items.push(i)
@@ -680,7 +909,7 @@ window.Inventory=(()=>{
    }).sort(byKind);
    function layout(){
      const first=new Map();
-     for(const p of grids)p.items=p.items.filter(i=>i.pocket);
+     for(const p of grids)p.items=p.items.filter(i=>!inBag(i));
      for(const i of cargo){
        // Occupied squares only increase during a pass. For each shape,
        // resume on the last shelf after its most recently used square.
@@ -708,8 +937,8 @@ window.Inventory=(()=>{
        // cells always suffice, even when every single square was occupied.
        const positions=new Map();
        grids.forEach((p,j)=>{
-         p.items=p.items.filter(i=>i.pocket);
-         for(const i of original[j].items.filter(i=>!i.pocket).sort((a,b)=>a.y-b.y||a.x-b.x)){
+         p.items=p.items.filter(i=>!inBag(i));
+         for(const i of original[j].items.filter(inBag).sort((a,b)=>a.y-b.y||a.x-b.x)){
            const key=footprint(i);
            if(!positions.has(key))positions.set(key,[]);
            positions.get(key).push({j,x:i.x,y:i.y,rot:i.rot})
@@ -724,7 +953,7 @@ window.Inventory=(()=>{
    let moved;
    grids.forEach((p,j)=>{
      for(const i of p.items){
-       if(i.pocket)continue;
+       if(!inBag(i))continue;
        const from=source.get(i);
        if(from.j!==j)i.id=p.next++;
        if(from.old===tracked)moved={j,id:i.id}
@@ -782,14 +1011,19 @@ window.Inventory=(()=>{
    if(!validAmount(k,n))return {error:'物品无效'};
    const p=copy(pack),box=p.type==='box',source=p.items.find(i=>i.id===sourceId);
    if(sourceId!=null&&(!source||source.k!==k||source.n<n||box))return {error:'物品已变化'};
+   if(source?.mount&&source.n===n){
+     const result=stowWeapons(p,[source]);
+     return result.error?result:{pack:p,id:source.id,n}
+   }
    if(source)q=itemSource(source)??0;
+   if(!validCoatedSource(k,q))return {error:'附毒状态无效'};
    if(!validPreparation(k,q))return {error:'食材加工数据无效'};
    if(!validCatch(k,q))return {error:'鱼获数据无效'};
    if(k==='dish'&&!World.validDish(q?.dish))return {error:'料理数据无效'};
    if(gearSlot(k)&&!validQuality(k,q))return {error:'防具品质无效'};
    if(World.isAccessory(k)&&!validSource(k,q))return {error:'饰品属性无效'};
-   const zones=source?[!source.pocket]:box?[false]:[false,true];
-   const origin=source?unitLoad(p,k,source.pocket,q):0;
+   const zones=source&&!source.mount?[!source.pocket]:box?[false]:[false,true];
+   const origin=source?unitLoad(p,k,!inBag(source),q):0;
    let free=box?Infinity:Math.round((capacity(p)-load(p))*100),left=n,heavy=false,target;
    function fill(i){
      const cost=unitLoad(p,k,i.pocket,q)-origin;
@@ -800,7 +1034,7 @@ window.Inventory=(()=>{
      i.n+=amount;left-=amount;free-=amount*cost
    }
    const profile=stackInfo(k,q);
-   for(const i of p.items)if(sameStack(i,profile)&&zones.includes(!!i.pocket))fill(i);
+   for(const i of p.items)if(!i.mount&&sameStack(i,profile)&&zones.includes(!!i.pocket))fill(i);
    for(const small of zones){
      if(!left||stackOnly)break;
      const i={k,n:0,rot:false};
@@ -825,20 +1059,27 @@ window.Inventory=(()=>{
      if(!Object.hasOwn(spec,k)||!Number.isSafeInteger(n)||n<0)return {error:'物品无效'};
      const {max}=spec[k];
      // Stackable knives share one roll. Durable weapons each roll separately.
-     const roll=graded(k)&&typeof q==='function'?q:null;
+     const roll=typeof q==='function'&&(graded(k)||isFish(k))?q:null;
      if(!validPreparation(k,q))return {error:'食材加工数据无效'};
-     if(!validCatch(k,q))return {error:'鱼获数据无效'};
-     const grade=roll&&max>1?roll():typeof q==='number'||preparedFood(k)&&typeof q==='object'?q:0;
+     if(!roll&&!validCatch(k,q))return {error:'鱼获数据无效'};
+     const grade=roll&&max>1?roll(k):typeof q==='number'||q?.coating!==undefined||q?.spell!==undefined||preparedFood(k)&&typeof q==='object'?q:0;
+     if(!validCoatedSource(k,grade))return {error:'附毒状态无效'};
      const profile=stackInfo(k,grade);
-     for(const i of p.items)if(sameStack(i,profile)&&i.n<max){
+     for(const i of p.items)if(!i.mount&&sameStack(i,profile)&&i.n<max){
        const take=Math.min(n,max-i.n);i.n+=take;n-=take;
        if(!n)break
      }
      while(n>0){
        const i={id:p.next++,k,n:Math.min(n,max),rot:false};
        if(!slot(p,i)&&(p.type==='box'||!slot(p,i,true)))return {error:'连续空格不足'};
-       const source=roll&&max===1?roll():World.isAccessory(k)||k==='dish'||isFish(k)?q:grade;
+       let source=roll&&max===1?roll(k):World.isAccessory(k)||k==='dish'||isFish(k)?q:grade;
+       if(roll&&isFish(k)){
+         // A grade-only callback requests a fresh catch. A saved copy already has measurements.
+         if(typeof source==='number')source=Fish.roll(Math.random,k);
+         if(!validCatch(k,source))return {error:'鱼获数据无效'}
+       }
        if(k==='dish'&&!World.validDish(source?.dish))return {error:'料理数据无效'};
+       if(roll&&max===1&&!validCoatedSource(k,source))return {error:'附毒状态无效'};
        if(gearSlot(k)&&!validQuality(k,source))return {error:'防具品质无效'};
        if(World.isAccessory(k)&&!validSource(k,source))return {error:'饰品属性无效'};
        p.items.push(initCondition(i,source));n-=i.n
@@ -850,6 +1091,7 @@ window.Inventory=(()=>{
    if(!validAmount(k,n)||typeof rot!=='boolean'||
       typeof small!=='boolean'||small&&pack.type==='box')return {error:'物品无效'};
    const p=copy(pack),i={id:p.next++,k,n,x,y,rot,pocket:small};
+   if(!validCoatedSource(k,q))return {error:'附毒状态无效'};
    if(!validPreparation(k,q))return {error:'食材加工数据无效'};
    if(!validCatch(k,q))return {error:'鱼获数据无效'};
    if(k==='dish'&&!World.validDish(q?.dish))return {error:'料理数据无效'};
@@ -862,12 +1104,13 @@ window.Inventory=(()=>{
  function at(pack,x,y,small=false,except){
    return pack.items.find(i=>{
      const {w,h}=shape(i);
-     return i.id!==except&&!!i.pocket===small&&x>=i.x&&x<i.x+w&&y>=i.y&&y<i.y+h
+     return !i.mount&&i.id!==except&&!!i.pocket===small&&x>=i.x&&x<i.x+w&&y>=i.y&&y<i.y+h
    })
  }
  function receive(pack,{k,n,x,y,rot,pocket:small=false},q=0){
    if(!validAmount(k,n)||
       !Number.isInteger(x)||!Number.isInteger(y)||typeof rot!=='boolean')return {error:'物品无效'};
+   if(!validCoatedSource(k,q))return {error:'附毒状态无效'};
    if(!validPreparation(k,q))return {error:'食材加工数据无效'};
    const hit=at(pack,x,y,small);
    if(!hit)return place(pack,k,n,x,y,rot,small,q);
@@ -890,28 +1133,48 @@ window.Inventory=(()=>{
    }
    return n===0
  }
+ function coatError(pack,bottleId,targetId){
+   if(!Object.hasOwn(packs,pack?.type))return '请先把物品放入随身栏或背包';
+   const bottle=pack.items.find(i=>i.id===bottleId&&i.k==='poisonPotion');
+   if(!bottle||!validAmount(bottle.k,bottle.n))return '剧毒药水已变化';
+   const target=pack.items.find(i=>i.id===targetId);
+   if(!target||!World.canCoat(target.k))return '只能给近战冷兵器、飞刀或箭矢附毒';
+   if(target.coating!==undefined)return '已经附毒，无需重复使用药水'
+ }
+ function coat(pack,bottleId,targetId){
+   const error=coatError(pack,bottleId,targetId);
+   if(error)return {error};
+   const p=copy(pack),target=p.items.find(i=>i.id===targetId);
+   take(p,'poisonPotion',1,bottleId);
+   target.coating=coatingLimit(target.k);
+   return {pack:p}
+ }
  function exchange(p,cost,goods,q=0){
    const next=copy(p);
    for(const [k,n] of Object.entries(cost))if(!take(next,k,n))return {error:'材料不足'};
    return insert(next,goods,q)
  }
- function move(pack,{id,x,y,rot,n,pocket:small=false,targetId}){
-   const p=copy(pack),i=p.items.find(a=>a.id===id);
-   if(!i||!Number.isInteger(n)||n<1||n>i.n||typeof rot!=='boolean'||typeof small!=='boolean'||
-      !Number.isInteger(x)||!Number.isInteger(y)||small&&p.type==='box')return {error:'物品已变动'};
-   const dest=at(p,x,y,small,id);
-   // Only an explicit drop on another carried item may displace it. A stale
-   // guest request or an incidental overlap while rotating must never swap.
+ // A drop covers a rectangle, even when the pointer is over its last cell.
+ // The client sends the visible IDs so a delayed drop can't move new occupants.
+ function covered(pack,{k,x,y,rot,pocket=false},except){
+   const {w,h}=shape({k,rot});
+   return pack.items.filter(item=>{
+     if(item.mount||item.id===except||!!item.pocket!==pocket)return false;
+     const size=shape(item);
+     return item.x<x+w&&item.x+size.w>x&&item.y<y+h&&item.y+size.h>y
+   }).sort((a,b)=>a.y-b.y||a.x-b.x)
+ }
+ function move(pack,op){
+   const {id,x,y,rot,n,pocket:small=false,targetId}=op;
+   const index=pack.items.findIndex(a=>a.id===id),source=pack.items[index];
+   if(!source||!Number.isInteger(n)||n<1||n>source.n||typeof rot!=='boolean'||typeof small!=='boolean'||
+      !Number.isInteger(x)||!Number.isInteger(y)||small&&pack.type==='box')return {error:'物品已变动'};
    if(targetId!==undefined){
-     if(p.type==='box'||!dest||dest.id!==targetId||dest.x!==x||dest.y!==y)return {error:'物品已变动'};
-     if(!sameStack(dest,i)||dest.n===spec[i.k].max){
-       if(n!==i.n)return {error:'换位时请选中整组物品'};
-       Object.assign(dest,{x:i.x,y:i.y,pocket:!!i.pocket});
-       Object.assign(i,{x,y,rot,pocket:small});
-       if(!fits(p,i,i)||!fits(p,dest,dest))return {error:'换位后空间不足'};
-       return checked(p,{id,n,swapped:dest})
-     }
+     const plan=swap(pack,pack,source,op);
+     if(plan)return plan
    }
+   const p=copy(pack),i=p.items[index];
+   const dest=at(p,x,y,small,id);
    if(dest&&dest.k===i.k&&spec[i.k].max>1){
      if(!sameStack(dest,i))return {error:stackError(dest,i)};
      const d=Math.min(n,spec[i.k].max-dest.n);
@@ -920,22 +1183,117 @@ window.Inventory=(()=>{
      return checked(p,{id:dest.id,n:d,stack:dest})
    }
    const next={...i,n,x,y,rot,pocket:small},whole=n===i.n;
+   delete next.mount;
    if(!fits(p,next,whole?i:null))return {error:'这里放不下'};
-   if(whole)Object.assign(i,next);
+   if(whole)p.items[index]=next;
    else{i.n-=n;next.id=p.next++;p.items.push(next)}
    return checked(p,{id:next.id,n})
+ }
+ // Only explicit item drops can swap. Plan both sides on copies, including
+ // the case where both zones belong to the same pack. A null plan merges.
+ function swap(from,to,i,{targetId,targetIds,n,x,y,rot,pocket=false}){
+   const local=from===to,changed={error:'物资已变化'};
+   if(!Number.isInteger(x)||!Number.isInteger(y)||typeof rot!=='boolean'||
+      typeof pocket!=='boolean'||pocket&&to.type==='box')return changed;
+   const landing={k:i.k,x,y,rot,pocket},size=shape(landing);
+   const targets=covered(to,landing,local?i.id:undefined);
+   const dest=targets.find(a=>a.id===targetId);
+   if(!dest)return changed;
+   if(targetIds===undefined){
+     if(dest.x!==x||dest.y!==y)return changed
+   }else if(!Array.isArray(targetIds)||targets.length!==targetIds.length||
+     targets.some((a,j)=>a.id!==targetIds[j]))return changed;
+   if(sameStack(dest,i)&&dest.n<spec[i.k].max)return dest.x===x&&dest.y===y?null:changed;
+   if(n!==i.n)return {error:'换位时请选中整组物品'};
+   const blocked={error:'换位后空间不足'};
+   if(targets.some(a=>a.contents!==undefined))return {error:emptyFirst};
+   if(!local){
+     for(const [grid,items] of [[from,targets],[to,[i]]]){
+       if(grid.type!=='box'||grid.warehouse)continue;
+       for(const a of items){
+         const error=depositError(a.k,grid.packType);
+         if(error)return {error}
+       }
+     }
+   }
+   const old=shape(i);
+   // Never move a partially covered neighbour as part of a group.
+   if(targets.length>1&&targets.some(t=>{
+     const {w,h}=shape(t);
+     return t.x<x||t.y<y||t.x+w>x+size.w||t.y+h>y+size.h
+   }))return blocked;
+   const pack=copy(to),rest=local?pack:copy(from);
+   const a=rest.items.findIndex(item=>item.id===i.id);
+   const incoming=Object.assign(rest.items[a],landing);
+   delete incoming.mount;
+   const swaps=targets.map(original=>({original,item:pack.items.find(t=>t.id===original.id)}));
+   if(!local){
+     // IDs and raid ownership markers are local to each grid.
+     for(const {item} of swaps){item.id=rest.next++;delete item.shared;delete item.personal}
+     incoming.id=pack.next++;delete incoming.shared;delete incoming.personal;
+     rest.items.splice(a,1,...swaps.map(s=>s.item));
+     const removed=new Set(swaps.map(s=>s.item));
+     const first=pack.items.findIndex(t=>removed.has(t));
+     pack.items=pack.items.filter(t=>!removed.has(t));
+     pack.items.splice(first,0,incoming)
+   }
+   if(i.mount){
+     if(swaps.length!==1||!accepts(i.mount,swaps[0].item))return {error:'只能与一件匹配武器位的武器换位'};
+     const result=equipMount(rest,swaps[0].item,i.mount);
+     if(result.error)return result;
+     if(!fits(pack,incoming,incoming))return blocked;
+     return checked(pack,{id:incoming.id,n,swaps,swapped:swaps[0].item,...(local?{}:{rest})})
+   }
+   for(const {original,item} of swaps){
+     const {w,h}=shape(original),dx=original.x-x,dy=original.y-y;
+     item.pocket=!!i.pocket;
+     item.x=i.x;item.y=i.y;
+     if(targets.length>1||rot!==i.rot&&w===size.w&&h===size.h){
+       if(rot===i.rot){item.x+=dx;item.y+=dy}
+       else{
+         // Map the landing cells back through the player's quarter turn.
+         item.x+=rot?dy:old.w-dy-h;
+         item.y+=rot?old.h-dx-w:dx;
+         if(w!==h)item.rot=!item.rot
+       }
+     }
+   }
+   // A short move can overlap the original footprint. Return small items
+   // to the cells actually vacated, never to unrelated free space.
+   for(const {item} of swaps){
+     if(fits(rest,item,item))continue;
+     const {w,h}=shape(item);
+     if(w!==1||h!==1)return blocked;
+     let placed=false;
+     for(let j=0;j<old.w*old.h&&!placed;j++){
+       item.x=i.x+j%old.w;item.y=i.y+Math.floor(j/old.w);
+       placed=fits(rest,item,item)
+     }
+     if(!placed)return blocked
+   }
+   if(!fits(pack,incoming,incoming))return blocked;
+   if(!local){
+     const source=checked(rest);
+     if(source.error)return source
+   }
+   return checked(pack,{id:incoming.id,n,swaps,swapped:swaps[0].item,...(local?{}:{rest})})
  }
  // Both copies are prepared before either side or the raid totals change.
  function transfer(from,to,op){
    const i=from.items.find(a=>a.id===op.id);
    if(!i||i.k!==op.k||op.n>i.n)return {error:'物资已变化'};
    if(i.contents!==undefined)return {error:emptyFirst};
+   if(op.targetId!==undefined){
+     if(op.quick||op.action==='wear')return {error:'物资已变化'};
+     const plan=swap(from,to,i,op);
+     if(plan)return plan
+   }
    if(op.action==='wear'){
      if(World.isAccessory(i.k)){
        if(to.type==='box'||from.type!=='box'||!validAccessory(i))return {error:'饰品不匹配'};
        const slot=op.slot??accessorySlot(to,i.k);
        if(!slot)return {error:'饰品位已满'};
-       if(!accessorySlots.includes(slot)||to.accessories?.[slot]||World.hasAccessory(to,i.k))return {error:'已佩戴同名饰品或该槽已占用'};
+       if(!accessorySlots.includes(slot)||to.accessories?.[slot]||World.wearing(to,i.k))return {error:'已佩戴同名饰品或该槽已占用'};
        const next=copy(to),rest=copy(from);
        const id=next.next++;
        (next.accessories??={})[slot]=wornAccessory(i,id);
@@ -972,9 +1330,9 @@ window.Inventory=(()=>{
    if(!Object.hasOwn(packs,type))return {error:'背包无效'};
    const p=copy(pack);p.type=type;
    if(load(p)>capacity(p))return {error:'换包后会超重'};
-   if(p.items.every(i=>fits(p,i,i)))return {pack:p};
-   const order=p.items.filter(i=>!i.pocket).sort((a,b)=>spec[b.k].w*spec[b.k].h-spec[a.k].w*spec[a.k].h);
-   p.items=p.items.filter(i=>i.pocket);
+   if(p.items.every(i=>i.mount||fits(p,i,i)))return {pack:p};
+   const order=p.items.filter(inBag).sort(bySize);
+   p.items=p.items.filter(i=>!inBag(i));
    for(const i of order){
      if(!autoSlot(p,i))return {error:'新背包装不下'};
      p.items.push(i)
@@ -997,6 +1355,7 @@ window.Inventory=(()=>{
    if(incoming){
      const ids=new Map();
      for(const i of incoming.items){
+       if(i.mount!==undefined)return {error:'背包内不能存放已装备的武器'};
        ids.set(i.id,p.next);
        p.items.push({...i,id:p.next++})
      }
@@ -1006,7 +1365,7 @@ window.Inventory=(()=>{
        const partial=new Map();
        p.items=p.items.filter(i=>{
          const cap=spec[i.k].max;
-         if(i.pocket||cap===1)return true;
+       if(!inBag(i)||cap===1)return true;
          const stack=partial.get(stackKey(i));
          if(stack){
            const n=Math.min(cap-stack.n,i.n);
@@ -1029,9 +1388,9 @@ window.Inventory=(()=>{
    // Unequipping without a replacement places the loaded bag on the ground.
    if(outgoing){
      outgoing.next=p.next;
-     outgoing.items=p.items.filter(i=>!i.pocket)
+     outgoing.items=p.items.filter(inBag)
    }
-   p.items=p.items.filter(i=>i.pocket);
+   p.items=p.items.filter(i=>!inBag(i));
    p.type='none';
    return checked(p,{outgoing})
  }
@@ -1067,7 +1426,7 @@ window.Inventory=(()=>{
    if(id!=null){
      const i=p.items.find(a=>a.id===id);
      if(!validAccessory(i))return {error:'请选择饰品'};
-     if(old?.k!==i.k&&World.hasAccessory(pack,i.k))return {error:'同名饰品只能佩戴一件'};
+     if(old?.k!==i.k&&World.wearing(pack,i.k))return {error:'同名饰品只能佩戴一件'};
      worn[slot]=wornAccessory(i,id);
      if(i.shared)worn[slot].shared=i.shared;
      if(old)p.items[p.items.indexOf(i)]={...old,x:i.x,y:i.y,pocket:i.pocket};
@@ -1115,12 +1474,45 @@ window.Inventory=(()=>{
    // Insert new tools on 9 then 0, preserving all bindings including X.
    for(const k of unlocked)if(!s.belt.includes(k))s.belt.splice(-1,0,k)
  }
+ // Early saves could pair a long blade with another weapon. Move the
+ // original copies on load only. Live network packets must pass valid().
+ function upgradeBladeGrip(p,island){
+   if(!Array.isArray(p?.items)||!p.items.some(i=>i?.mount==='off'))return;
+   const main=mounted(p,'main'),off=mounted(p,'off');
+   if(![main,off].some(i=>World.weaponTags[i?.k]?.[3]==='长刀'))return;
+   const sling=mounted(p,'sling'),counts=totals(p);
+   const moves=[];
+   if(!main)moves.push([off,'main']);
+   if(!sling)moves.push([off,'sling']);
+   moves.push([off,null]);
+   if(main&&!twoHanded(off))moves.push([main,'sling'],[main,null]);
+   if(sling)moves.push([off,'sling']);
+   for(const [item,slot] of moves){
+     const plan=mountWeapon(p,item.id,slot);
+     if(valid(plan.pack,counts)){p.items=plan.pack.items;return}
+   }
+   // A full early loadout can have three weapons that all require both
+   // hands. Deliver the surplus like any other item that won't fit at home.
+   if(island&&accepts('main',off)&&validCondition(off)&&validQuality(off.k,off.quality)&&validAmount(off.k,off.n)){
+     const keep={...p,items:p.items.filter(i=>i!==off)};
+     if(!valid(keep)||island.bag[off.k]!==counts[off.k])return;
+     island.drops.push({x:0,z:1,y:World.home(island).floor(0,1),manual:true,delivery:true,
+       loot:{[off.k]:off.n},quality:off.quality,durability:off.durability,...(off.coating?{coating:off.coating}:{}),...(off.spell?{spell:off.spell}:{})});
+     island.bag[off.k]-=off.n;
+     p.items=keep.items
+   }
+ }
  function prepare(s){
    prepareBelt(s);
    raidSlots(s);
+   const trip=s.expedition;
+   upgradeBladeGrip(s.pack,trip?null:s);
+   if(trip)for(const p of [trip.run?.pack,trip.coop?.pack,trip.coop?.cargo])upgradeBladeGrip(p);
    const first=!s.pack;
    if(first&&!s.bag.sword)s.bag.sword=1;
    if(!valid(s.pack,s.bag)){
+     if(s.pack?.items?.some(i=>i&&!validSpell(i)))throw Error('法器装配存档无效');
+     if(s.pack?.items?.some(i=>i?.coating!==undefined))throw Error('附毒物品存档无效');
      if(Object.keys(s.bag).some(k=>s.bag[k]&&isFish(k))||s.pack?.items?.some(i=>isFish(i?.k)||!validCatch(i?.k,i)))throw Error('鱼获存档无效');
      if(s.pack?.items?.some(i=>hasPreparation(i)||!validPreparation(i?.k,i)))throw Error('食材加工存档无效');
      if(s.bag.dish||s.pack?.items?.some(i=>i?.dish!==undefined||i?.k==='dish'))throw Error('料理存档无效');
@@ -1150,13 +1542,23 @@ window.Inventory=(()=>{
    }
    s.pack.gear??={};
    for(const [slot,k] of Object.entries(s.pack.gear))(s.pack.gearQuality??={})[slot]??=rank(k);
+   // Carry the old per-kind choice onto each copy, including paused expeditions.
+   function restoreSpells(p,owner){
+     for(const i of p?.items||[])if(World.casters.includes(i.k))i.spell??=World.itemSpell(owner,i)
+   }
+   restoreSpells(s.pack,s);
+   if(trip){
+     restoreSpells(trip.run?.pack,s);
+     restoreSpells(trip.coop?.pack,trip.coop);
+     restoreSpells(trip.coop?.cargo,trip.coop)
+   }
    for(const i of s.pack.items)initCondition(i);
    selectWeapon(s,s.pack,s.weapon,s.weaponId);
    return s
  }
- return {accessorySlots,accessorySlot,affixCount,corrosionChance,rollAccessory,validAccessory,capacity,isFish,validCatch,uniqueItem,itemSource,
-   graded,preparedFood,rolledEquipment,pieceDefense,gearLife,setGearLife,gearItem,validCondition,validSheet,
+ return {tags,lootChances,lootQuality,marketChances,marketQuality,accessorySlots,accessorySlot,affixCount,corrosionChance,rollAccessory,validAccessory,capacity,isFish,validCatch,uniqueItem,itemSource,
+   graded,preparedFood,rolledEquipment,pieceDefense,gearLife,setGearLife,gearItem,validCondition,validCoating,coatError,coat,validSheet,
    hasPreparation,validPreparation,preparation,samePreparation,legacyStacks,unpackSupply,
-   organize,organizeStores,
-   packs,pocket,box,warehouse,storeGrid,nearbyGrid,spec,qualities,gold,red,qualityChances,quality,qualityLabel,rank,validQuality,rollQuality,damageBonus,maxLife,sameStack,stackKey,durability,repairPlan,equipped,selectWeapon,depositError,depositItems,canStack,gearSlots,gearSlot,limit,home,homeKey,keys,keysFor,prepareBelt,empty,copy,shape,area,mass,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,bagGrid,swapBag,collectBag,wear,prepare};
+   fixedGroups,organize,organizeStores,at,covered,mounted,usesOffhand,mountWeapon,mountFrom,selectGroup,
+   packs,pocket,box,warehouse,storeGrid,nearbyGrid,spec,groupNames,qualities,gold,red,qualityChances,quality,qualityLabel,rank,validQuality,rollQuality,damageBonus,maxLife,sameStack,stackKey,durability,repairPlan,equipped,selectWeapon,depositError,depositItems,canStack,gearSlots,gearSlot,limit,home,homeKey,keys,keysFor,prepareBelt,empty,copy,shape,area,mass,grams,load,defense,cells,kg,totals,valid,insert,quickInsert,place,receive,exchange,take,move,transfer,change,bagGrid,swapBag,collectBag,wear,prepare};
 })();

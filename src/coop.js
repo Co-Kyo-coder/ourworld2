@@ -1,6 +1,6 @@
 // Only actions travel upstream. The host resolves movement, encounters and extraction.
 window.Coop=(g,net=Net)=>{
- const protocol=24; // Expedition cargo and secured deliveries belong to the player carrying them.
+ const protocol=28; // Older hosts cannot target a spell change by weapon ID.
  const trace=g.trace=window.CoopTrace?.();
  const {own}=g,notify=(t,cue={people:null},brief)=>g.notice(t,cue,brief);
  let role=g.resumeRole||'',generation=0,party=[],pending=new Set();
@@ -132,6 +132,7 @@ window.Coop=(g,net=Net)=>{
    if(g.run||m.id!==visitSeq+1||!g.visitorBusy)return;
    if(m.pack){
      if(!Inventory.valid(m.pack))return;
+     g.bindNewMounts(own.pack,m.pack);
      own.pack=m.pack;own.bag=Inventory.totals(own.pack);
      Inventory.selectWeapon(own,own.pack,m.weapon,m.weaponId);
      g.tool=own.weapon;g.changed();Sound.play('loot')
@@ -155,7 +156,10 @@ window.Coop=(g,net=Net)=>{
    if(!role||g.run)return;
    if(role==='guest'){
      const {weapon,weaponId,learned,gymLevels,blueprints,spell,bookSpell,pack}=own;
-     send('ready',{protocol,visitSeq,skin:g.mySkin,hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),breadBuff:World.hasBread(own),dishBuff:own.dishBuff,weapon,weaponId,learned,gymLevels,
+     // Keep home frames flowing during the ferry ride, but don't let the
+     // host depart with a pack the visitor is still deciding whether to ship.
+     const choosingDelivery=!!(g.returnCargo&&(g.crossing?.returning||g.paused));
+     send('ready',{protocol,visitSeq,choosingDelivery,skin:g.mySkin,petKind:Pets.follower(own),hidden:sync.hiddenGear(),hasHerbalist:World.hasHerbalist(own),breadBuff:World.hasBread(own),dishBuff:own.dishBuff,weapon,weaponId,learned,gymLevels,
        routes:World.routeItems.filter(id=>World.charted(own,id)),diagrams:blueprints.filter(id=>Object.hasOwn(World.diagramTargets,id)),spell,bookSpell,pack})
    }else if(g.coop){
      shareModel('owner',g.mySkin);
@@ -165,7 +169,8 @@ window.Coop=(g,net=Net)=>{
  }
  // Build protocol payloads here so the simulation only reports the event.
  function sendEvent(type,data={},includeBase=true){
-   const {run,coop}=g;
+   if(g.awayGuest&&type!=='end')return false;
+   const {run}=g,coop=g.coop||g.awayGuest?.coop;
    if(type==='pack'&&run&&g.guest&&rearranges(data.op))return requestMove(data.op);
    if(!run&&type==='contents')return send('visitBox',data);
    // Freeze the forecast at boarding, even if a front arrived after the last frame.
@@ -177,21 +182,29 @@ window.Coop=(g,net=Net)=>{
      if(data.includeKey)shareModel(World.herbalist,g.skin(World.herbalist))
    }
    if(!['loadout','contents','resume','end'].includes(type))return send(type,data);
-   const payload={...data,seed:run.seed,pack:coop.cargo,...snapshotLoot()};
+   const payload={...data,seed:run.seed,pack:coop.cargo,...snapshotLoot(coop)};
    if(packAck)payload.packAck=packAck;
    if(includeBase||type==='end'||type==='resume')payload.base=coop.pack;
    if(type==='resume')payload.protocol=protocol;
-   if(type==='end'||type==='resume')Object.assign(payload,snapshotSupplies());
+   if(type==='end'||type==='resume')Object.assign(payload,snapshotSupplies(coop));
    else Object.assign(payload,{gear:coop.weapon,weaponId:coop.weaponId});
    const sent=send(type,payload);
    if(sent!==false&&(type==='loadout'||type==='contents'))sync.loadoutSent(payload);
    return sent
  }
  function suspend(local,remaining=Game.reconnectMs){
-   if(!role||!g.peer)return;
-   const until=Date.now()+remaining;
+   if(!role||!g.peer&&!g.awayGuest)return;
+   const until=Math.min(Date.now()+remaining,g.reconnect?.until??Infinity,g.awayGuest?.until??Infinity);
+   if(role==='host'&&!local){
+     g.reconnect=null;
+     if(g.awayGuest){g.awayGuest.until=until;return}
+     trace?.status('disconnect');
+     reset();g.parkGuest(until);g.save();
+     notify('访客掉线，你可以继续游戏。对方可在 3 分钟内重连。',{people:null},'访客掉线，可继续游戏');
+     return
+   }
    if(g.reconnect){
-     g.reconnect.until=Math.min(g.reconnect.until,until);
+     g.reconnect.until=until;
      g.reconnect.local=local;
      return
    }
@@ -203,9 +216,13 @@ window.Coop=(g,net=Net)=>{
  function resumeParty(){
    trace?.status('reconnect');
    g.reconnect=null;g.resumeRole='';
+   if(g.awayGuest){
+     g.peer=g.run?g.awayGuest.peer:g.visitor();
+     g.coop=g.run?g.awayGuest.coop:null;
+     g.awayGuest=null
+   }
    reset();g.remote={cancelAttack:true};
    if(g.run&&role==='host'&&g.coop){
-     g.closeSearch();
      sendEvent('resume',{...g.raidInfo(),diagrams:g.coop.blueprints})
    }else if(!g.run){
      resumingItem=g.guest&&g.visitorBusy;
@@ -213,27 +230,38 @@ window.Coop=(g,net=Net)=>{
    }
    g.save();notify('已重新连接，继续行动')
  }
+ // A new solo voyage must not inherit an old room or a guest's cargo.
+ g.endVisit=()=>{
+   g.expiredRoom=g.roomKey;
+   net.act('leave');
+   state({room:null,requests:[],visits:[]})
+ };
  function state(n){
    if(n.takenOver){
      g.profile?.stop();
      if(role){g.restoring=true;suspend(true)}
      return
    }
-   if(n.online===false&&role){suspend(true);return}
+   if(n.online===false&&role){
+     // Net.start publishes an empty state before checking the saved room.
+     // A parked guest's expired seat must not forfeit the host's own trip.
+     if(!g.awayGuest||n.id!=='')suspend(true);
+     return
+   }
    let next=n.room?.role||'';
    if(next&&((g.expiredRoom&&n.room.key===g.expiredRoom)||(role&&g.roomKey&&n.room.key!==g.roomKey))){net.act('leave');next=''}
-   const expired=g.reconnect?.until<=Date.now();
+   const expired=(g.reconnect||g.awayGuest)?.until<=Date.now();
    // A background tab can receive a late channel-open event before its next tick.
-   if(expired&&next&&(g.reconnect.local||n.room.mode==='p2p')){net.act('leave');next=''}
+   if(expired&&next&&(g.awayGuest||g.reconnect?.local||n.room.mode==='p2p')){net.act('leave');next=''}
    // Membership is established before WebRTC. Do not spawn a visitor,
    // exchange packs or resume the simulation until both ends are ready.
    if(next&&n.room.mode==='p2p'&&n.room.link!=='open'){
-     if(role&&g.peer)suspend(false,n.room.away?n.room.remaining:undefined);
+     if(role&&(g.peer||g.awayGuest))suspend(false,n.room.away?n.room.remaining:undefined);
      else if(g.run)net.act('leave');
      else g.menu('net');
      g.dirty(true);return
    }
-   const returning=next&&role===next&&(g.reconnect||generation!==(n.room.generation||0));
+   const returning=next&&role===next&&(g.reconnect||g.awayGuest||generation!==(n.room.generation||0));
    if(next){
      g.roomKey=n.room.key;generation=n.room.generation||0;
      myName=n.name?.trim()||'岛民';peerName=n.room.peer.name||'队友'
@@ -246,7 +274,7 @@ window.Coop=(g,net=Net)=>{
      if(!next){
        const local=g.reconnect?.local;
        if(expired)g.expiredRoom=g.roomKey;
-       g.reconnect=null;g.roomKey=null;g.resumeRole='';
+       g.reconnect=g.awayGuest=null;g.roomKey=null;g.resumeRole='';
        if(g.run&&(g.guest||local))g.settle(false,expired||local?'断线超时，已放弃行动':'联机中断，行动结束',g.run.loot);
        if(g.guest){
          g.closeSearch();
@@ -282,13 +310,13 @@ window.Coop=(g,net=Net)=>{
    }
    g.dirty(true)
  }
- function snapshotLoot(){
-   const {loot={},knifeLoot={},recovered=[]}=g.coop;
+ function snapshotLoot(coop=g.coop){
+   const {loot={},knifeLoot={},recovered=[]}=coop;
    return {loot,knifeLoot,recovered}
  }
- function snapshotSupplies(){
-   const {weapon,weaponId,spell,bookSpell,bag}=g.coop;
-   return {gear:weapon,weaponId,spell,bookSpell,breadBuff:World.hasBread(g.coop),dishBuff:g.coop.dishBuff??null,
+ function snapshotSupplies(coop=g.coop){
+   const {weapon,weaponId,spell,bookSpell,bag}=coop;
+   return {gear:weapon,weaponId,spell,bookSpell,breadBuff:World.hasBread(coop),dishBuff:coop.dishBuff??null,
      ...Object.fromEntries(World.supplies.map(k=>[k,bag[k]||0]))}
  }
  function applySupplies(data){
@@ -316,12 +344,13 @@ window.Coop=(g,net=Net)=>{
    // The host may have finished a merge just before the link went down.
    if(m.type==='resume')g.rebindOrganizedPack(g.run.pack,m.pack);
    g.run.recovered=Array.isArray(m.recovered)?m.recovered:[];
+   g.bindNewMounts(g.run.pack,m.pack);
    g.run.pack=m.pack;g.run.loot=m.loot||{};g.run.knifeLoot=m.knifeLoot||{};
    if(base){
      own.pack=base;own.bag=Inventory.totals(base);
      applySupplies(m);
      if(m.type!=='end')g.save()
-   }
+   }else applySupplies(m);
    if(m.type==='end'){
      acknowledgeMoves(m.packAck,m.pack);
      resetPack();return
@@ -346,6 +375,14 @@ window.Coop=(g,net=Net)=>{
    if(m.type==='resync')return sync.resync();
    if(m.type==='visitItem')return visitItem(m);
    if(m.type==='visitAck'&&reply&&m.id===reply.id){reply=null;g.visitorBusy=false;return}
+   // Visitors own their pack on the island. Mirror a lit torch's wear
+   // without resending the whole pack and custom character every second.
+   if(m.type==='wear'&&!g.run&&g.coop&&!g.visitorBusy&&m.k==='torch'){
+     const item=g.coop.pack.items.find(i=>i.k===m.k&&i.id===m.id);
+     if(item&&(item.id===g.coop.weaponId||item.id===g.coop.offhandId)&&m.left>0&&
+        (m.left===Inventory.durability(item)-1||m.left===Inventory.durability(item)-2))item.durability=m.left;
+     return
+   }
    if(m.type==='ready'&&!g.run){
      if(reply&&m.visitSeq===reply.id-1)return send('visitResult',{...reply,rejoin:true});
      if(m.visitSeq!==visitSeq)return;
@@ -358,13 +395,16 @@ window.Coop=(g,net=Net)=>{
      sync.receiveVisibility(m.hidden);
      const blueprints=Array.isArray(m.diagrams)?m.diagrams.filter(id=>Object.hasOwn(World.diagramTargets,id)):[];
      if(Array.isArray(m.routes))blueprints.push(...World.routeItems.filter(id=>m.routes.includes(id)));
-     g.coop={searchKey:g.coop?.searchKey,weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(m.learned,blueprints)?m.learned:[],blueprints,bag:{}};
+     const learned=Array.isArray(m.learned)?World.migrateSkills(m.learned):[];
+     g.coop={searchKey:g.coop?.searchKey,weapon:World.isCombatTool(m.weapon)?m.weapon:'unarmed',learned:World.validSkills(learned,blueprints)?learned:[],blueprints,bag:{}};
      if(World.validGymLevels(g.coop,m.gymLevels))g.coop.gymLevels=m.gymLevels;
      for(const tool of World.casters){
        const slot=World.spellSlot(tool);
        g.coop[slot]=World.canCast(g.coop,m[slot])?m[slot]:'pulse'
      }
      g.coop.hasHerbalist=m.hasHerbalist===true;
+     if(Pets.known(m.petKind))g.coop.petKind=m.petKind;
+     g.coop.choosingDelivery=m.choosingDelivery===true;
      World.setFood(g.coop,World.activeFood(m));
      g.coop.pack=Inventory.copy(m.pack);
      delete g.coop.pack.gearShared;
@@ -393,7 +433,9 @@ window.Coop=(g,net=Net)=>{
        // Even a rejection must acknowledge the request so its preview ends.
        packAck=m.id
      }
-     g.bagOp(m.op,true)
+     // The next input can cast before a regular frame. Confirm the spell
+     // on the actual weapon so prediction uses the same copy as the host.
+     if(g.bagOp(m.op,true)&&m.op.action==='spell')sendEvent('loadout',snapshotSupplies())
    }
    if(m.type==='takeLoot'&&g.run)g.takeLoot(m.op,true);
    if(m.type==='closeBox'&&g.coop)g.coop.searchKey=null;
@@ -466,9 +508,15 @@ window.Coop=(g,net=Net)=>{
      return
    }
    // Only equipment brought from home needs wear mirrored to the base pack.
-   if(m.type==='wear'&&g.run&&Number.isInteger(m.left)&&m.left>=0){
+   if(m.type==='wear'&&g.run){
      const item=own.pack.items.find(i=>i.id===m.id&&i.k===m.k);
-     if(World.isKnife(item?.k)&&m.left===item.n-1){
+     if(item?.coating&&m.coating===item.coating-1&&!World.recoverable(item.k)){
+       if(m.coating)item.coating=m.coating;
+       else delete item.coating;
+       return
+     }
+     if(!Number.isInteger(m.left)||m.left<0)return;
+     if((World.recoverable(item?.k)||item?.k==='poisonPotion')&&m.left===item.n-1){
        Inventory.take(own.pack,item.k,1,item.id);own.bag[item.k]--
      }else if(item&&Inventory.spec[item.k].maxDurability&&
        (m.left===Inventory.durability(item)-1||World.weapons.includes(item.k)&&m.left===Inventory.durability(item)-2)){
@@ -498,14 +546,16 @@ window.Coop=(g,net=Net)=>{
    }
  }
  function tick(dt,input,defer=false){
-   if(!role||!g.peer)return;
-   if(g.reconnect){
-     if(!g.restoring&&g.reconnect.until<=Date.now()){
-       if(net.state?.online&&(g.reconnect.local||net.state.room?.mode==='p2p'))net.act('leave');
+   if(!role)return;
+   const waiting=g.reconnect||g.awayGuest;
+   if(waiting){
+     if(!g.restoring&&waiting.until<=Date.now()){
+       if(net.state?.online&&(waiting.local||net.state.room?.mode==='p2p'))net.act('leave');
        state({room:null,requests:[],visits:[]})
      }
      return
    }
+   if(!g.peer)return;
    const busy=net.backlogged;
    if(!trace?.active)return sync.tick(dt,input,defer||busy);
    const t=performance.now();

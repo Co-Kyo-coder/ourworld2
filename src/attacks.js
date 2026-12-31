@@ -33,6 +33,7 @@ window.AttackAnimations=(()=>{
     carbine:{...rifle,steps:[{name:'抵肩连射'}],settle:.56,strength:.52,raise:2.9}
   };
   const types={
+    火把:melee(arc('挥火横扫',1.25,-2.55,.22,-.46,14)),
     匕首:melee(arc('反手上挑',.94,-1.98,-.44,1.25,10),arc('斜切',-1.14,2.2,.64,-.92,10),
       arc('回划',1.2,-2.43,.12,-.26,10),thrust('突刺',.26,10,.5)),
     细剑:melee(thrust('弓步直刺',.19,21,1.5),thrust('低刺',.21,21,-2),
@@ -46,7 +47,7 @@ window.AttackAnimations=(()=>{
     重锤:melee(arc('蓄力旋锤',-.94,Math.PI*2,-.12,.26,16)),
     战棍:melee(arc('侧身抡击',1.47,-2.68,.28,-.66,16),arc('反手抡击',-1.31,2.7,-.22,.52,16)),
     战斧:melee(arc('转腰大回砍',-2.36,4.86,.36,-.61,21),slam('劈落',.68,21,.08)),
-    弓:bow,弩:crossbow,霰弹枪:{...rifle,steps:[{name:'腰射散弹'}],strength:1.1,raise:-1.4,pump:3}
+    投掷物:toss,弓:bow,弩:crossbow,霰弹枪:{...rifle,steps:[{name:'腰射散弹'}],strength:1.1,raise:-1.4,pump:3}
   };
   const defaults={
     '近战/冷兵器/单手':melee(sweep), '近战/冷兵器/双手':overhead,

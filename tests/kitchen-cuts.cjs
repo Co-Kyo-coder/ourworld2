@@ -199,7 +199,7 @@ test('the spacing of individual cuts determines width and quality independently'
     const g=kitchen({[raw]:1});
     assert.equal(slice(g,raw,cuts),result);
     const held=item(Game.create(),result);
-    assert.equal(Inventory.qualityLabel(result,held),grade);
+    assert.equal(Inventory.qualityLabel(result,held),'第 1 阶段 · '+grade);
     assert.equal(held.n,1)
   }
 });

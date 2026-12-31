@@ -25,4 +25,12 @@ function install({modules=core,persist=false}={}){
   }
   return {saves,island}
 }
-module.exports={core,environment,install};
+// Set up later-game scenarios without moving the crop, crafting or raid clocks.
+function expand(g,level=g.own.level+1){
+  g.action('expand',level);
+  if(!g.own.expansionEnd)throw Error('Could not start expansion to level '+level);
+  g.own.expansionEnd=1;
+  g.action('confirmExpand',level);
+  if(g.own.level!==level)throw Error('Could not confirm expansion to level '+level)
+}
+module.exports={core,environment,install,expand};

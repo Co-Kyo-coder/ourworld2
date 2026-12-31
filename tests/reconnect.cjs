@@ -217,7 +217,7 @@ test('death clears pockets, worn armour, equipped bag and finds exactly once',()
 });
 test('reloading a raid restores both floors, loot and equipped weapon, with no second claim',()=>{
   const {g,ctx,storage}=client();
-  ctx.Inventory.rollQuality=()=>4;
+  ctx.Inventory.lootQuality=()=>4;
   g.start(maps[0]);const crate=loot(g);
   const id=g.own.weaponId;
   g.w.objects.find(o=>o.kind==='door').open=true;
@@ -255,8 +255,13 @@ for(const disconnected of ['host','guest'])test(disconnected+' reconnects to the
   const before=h.run.seconds;
   a.net.state(disconnected==='host'?offline:state('host',true));
   b.net.state(disconnected==='guest'?offline:state('guest',true));
-  assert(h.reconnect&&v.reconnect);
-  host(.1,{});guest(.1,{});h.tick(1,{attack:true});assert.equal(h.run.seconds,before);
+  assert(v.reconnect);
+  assert.equal(!!h.reconnect,disconnected==='host');
+  host(.1,{});guest(.1,{});h.tick(.1,{x:1});
+  if(disconnected==='guest'){
+    assert(h.awayGuest&&!h.peer);
+    assert(h.run.seconds>before)
+  }else assert.equal(h.run.seconds,before);
   a.net.state(state('host',false,1));b.net.state(state('guest',false,1));flush();
   host(.1,{});flush();guest(.1,{});flush();
   assert(!h.reconnect&&!v.reconnect);assert.equal(v.p.hp,53);assert.equal(h.p.hp,42);
@@ -285,6 +290,88 @@ for(const role of ['host','guest'])test(role+' reload during a co-op raid keeps 
   checkOwnership(a.g,b.g);
   a.g.finish(true,'安全撤离');flush();
   checkReturned(a.g,b.g)
+});
+
+test('an absent visitor cannot block island movement, menus or a new solo departure',()=>{
+  const a=client(),b=client(),{host}=link(a,b),h=a.g;
+  const room=state('host',true);
+  Object.assign(room.room,{mode:'p2p',key:'old',link:'connecting'});
+  h.roomKey='old';
+  const menus=a.menus.length,x=h.p.x;
+  a.net.state(room);
+  assert.equal(a.menus.length,menus);
+  assert(!h.reconnect&&!h.peer&&!h.coop);
+  host(.03,{});h.tick(.03,{x:1});
+  assert(h.p.x>x);
+  const actions=[];
+  a.net.act=action=>actions.push(action);
+  h.start(maps[0]);
+  assert(h.run&&!h.peer&&!h.coop&&!h.awayGuest);
+  assert.deepEqual(actions,['leave']);
+  a.net.state({...room,room:{...room.room,link:'open',away:false}});
+  assert(h.run&&!h.peer&&!h.reconnect)
+});
+
+test('the host keeps a search open and can take the lift during a guest outage',()=>{
+  const a=client(),b=client(),{host,guest,flush}=link(a,b),h=a.g;
+  h.start(maps[0]);flush();loot(h,b.g,flush);
+  const panel=h.container;
+  assert(panel);
+  a.net.state(state('host',true));b.net.state(offline);
+  assert.equal(h.container,panel);
+  assert(!h.reconnect&&!h.peer);
+  h.closeSearch();
+  const hatch=h.w.hatch;
+  Object.assign(h.p,{x:hatch.x,z:hatch.z,y:h.w.heightAt(hatch.x,hatch.z)});
+  h.interact(hatch);
+  assert(h.run.below);
+  a.net.state(state('host',false,1));b.net.state(state('guest',false,1));flush();
+  host(.1,{});flush();guest(.1,{});flush();
+  assert(b.g.run.below);
+  assert(Math.hypot(h.peer.x-h.p.x,h.peer.z-h.p.z)<1);
+  checkOwnership(h,b.g)
+});
+
+test('a host checkpoint preserves an offline visitor without pausing or resetting the timer',()=>{
+  const a=client(),b=client(),{flush}=link(a,b);
+  a.g.start(maps[0]);flush();loot(a.g,b.g,flush);
+  a.net.state(state('host',true));b.net.state(offline);
+  const until=a.g.awayGuest.until;
+  a.g.tick(.1,{});a.g.save();
+  const resumed=client(a.storage),h=resumed.g;
+  assert(!h.reconnect&&!h.peer);
+  assert.equal(h.awayGuest.until,until);
+  const next=link(resumed,b);
+  next.host(.1,{});next.flush();
+  checkOwnership(h,b.g)
+});
+
+test('checking a saved room after the visitor timed out does not forfeit the host trip',()=>{
+  const a=client(),b=client(),{flush}=link(a,b);
+  a.g.start(maps[0]);flush();loot(a.g,b.g,flush);
+  a.net.state(state('host',true));
+  a.g.awayGuest.until=Date.now()-1;
+  a.g.save();
+  const resumed=client(a.storage),h=resumed.g;
+  resumed.ctx.Coop(h);
+  resumed.net.state({...offline,id:''});
+  assert(h.run&&!h.reconnect);
+  resumed.net.state(state(null));
+  assert(h.run&&!h.awayGuest&&!h.peer);
+  assert.equal(h.run.loot.gun,1);
+  assert.equal(h.own.log.length,0)
+});
+
+test('an expired guest cannot stop the host or reconnect with a stale room',()=>{
+  const a=client(),b=client(),{host,flush}=link(a,b);
+  const h=a.g,room=state('host',true);
+  room.room.key='disconnected';
+  h.start(maps[0]);flush();a.net.state(room);
+  h.awayGuest.until=Date.now()-1;
+  host(.01,{});
+  a.net.state({...room,room:{...room.room,away:false}});
+  assert(!h.peer&&!h.reconnect&&!h.awayGuest&&h.run);
+  assert.equal(h.own.log.length,0)
 });
 
 test('a team wipe blocks a new raid until both empty inventories have synced',()=>{
@@ -331,14 +418,14 @@ test('a P2P retry cannot extend the deadline or revive an expired guest before t
   assert.equal(b.g.own.log.length,1);
   assert.equal(b.g.pack().type,'none')
 });
-test('when both lose connection the first one back waits for the other',()=>{
+test('when both lose connection the host can resume first without extending the guest deadline',()=>{
   const a=client(),b=client(),{flush}=link(a,b);
   a.g.start(maps[0]);flush();
   a.net.state(offline);b.net.state(offline);
   const wait=state('host',true,1);wait.room.remaining=54000;
   a.net.state(wait);
-  assert(a.g.reconnect.until<=Date.now()+54000);
-  assert.equal(a.g.reconnect.local,false);
+  assert(a.g.awayGuest.until<=Date.now()+54000);
+  assert(!a.g.reconnect);
   a.net.state(state('host',false,2));b.net.state(state('guest',false,2));flush();
   for(const {g} of [a,b])assert(g.run&&g.peer&&!g.reconnect);
   a.g.finish(false,'主动放弃');flush();

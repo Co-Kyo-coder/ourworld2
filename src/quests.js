@@ -38,7 +38,7 @@ window.Quests=(()=>{
     const settle=add('settle','第二章','屋檐下的灯','house',50,'让小岛运转起来。给伙伴安排工作，收获作物，给新居民留出空间。',[
       step('job','安排一位岛民工作','回到自己的岛，按 V 打开「安排工作」，为任意岛民选择岗位。',q.worked),
       step('crop','收获一格作物','靠近农田按 F 播种、浇水。成熟后再按 F 收获，岛民代收也算。',s.crops),
-      step('expand','将小岛扩建到 1 级','备好 6 木材和 4 石材，在木屋的科技树中扩建。',s.level)
+      step('expand','将小岛扩建到 1 级','在木屋科技树中支付 6 木材和 4 石材，等待 5 秒，再点「确认扩建」。',s.level)
     ],first);
     add('crossing','第三章','两岸航图','map',80,'把第一阶段的两条航线都走一遍。看到熟悉的水道和灯塔，才算真正认识这片海。',[
       step('snowpost','从雪松哨站撤离','选择雪松哨站，找到地表的绿色撤离区并安全返航。',s.cleared.includes('snowpost')),
@@ -69,7 +69,7 @@ window.Quests=(()=>{
     ]);
     return result
   }
-  const surfaceId=w=>({isobar:'snowpost',quarantine:'tideport'})[w.map.id]||w.map.id;
+  const surfaceId=w=>({isobar:'snowpost',quarantine:'tideport',nursery:'timberland',millvale:'windfarm'})[w.map.id]||w.map.id;
   function objective(g,item){
     if(!item||item.done||item.locked)return;
     if(item.id==='first'&&g.run)return item.steps.find(t=>t.id==='return'&&!t.done)||item.next;
@@ -104,10 +104,10 @@ window.Quests=(()=>{
         label=point?.name||label
       }
     }else if(run.below){
-      point=w.objects.find(o=>o.kind==='lift');label='返回地表'
+      point=w.objects.find(o=>o.kind==='lift');label=w.map.id==='millvale'?'返回西岭磨坊':run.c.grove?'返回鹿鸣岭':'返回地表'
     }else if(step.id==='rescue'&&w.map.id==='snowpost'&&!run.allies.some(a=>a.characterId===World.herbalist)){
       point=w.objects.find(o=>o.keyNpc&&!o.taken);label=g.own.characters[World.herbalist].name
-    }else if(step.id==='cave'&&run.found){
+    }else if(step.id==='cave'&&run.found&&!w.hatch?.deerGate&&!w.hatch?.millGate){
       point=w.hatch;label='地下入口'
     }else if(step.id==='cargo'&&count(run.loot)<3){
       // Only guide players to supplies they can already see.

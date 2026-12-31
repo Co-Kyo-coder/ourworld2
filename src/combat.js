@@ -1,4 +1,4 @@
-// 潮汐小岛 · 遗迹守卫。所有碰撞、寻路和弹道均在地图的 x/z 平面计算。
+// 潮汐小岛 · 遗迹守卫。寻路在地图的 x/z 平面计算，枪弹、箭矢和飞刀另计飞行高度。
 (function () {
   'use strict';
   const { hypot, abs, round, sin, cos, atan2, min, max, PI } = Math;
@@ -6,16 +6,16 @@
   const Damage=WeaponDamage;
   const {magic,spellCost,wears,factor,attackSpec}=Damage;
   const goldLimit=20;
-  const goldSpeed=a=>1-.02*min(goldLimit,max(0,a.goldCurse||0));
+  const goldSpeed=a=>a.kind==='goldLord'?1:1-.02*min(goldLimit,max(0,a.goldCurse||0));
   function gild(c,a){
-    if(a.goldCurse>=goldLimit)return;
+    if(a.kind==='goldLord'||a.goldCurse>=goldLimit)return;
     a.goldCurse=(a.goldCurse||0)+1;
     effect(c,'goldDust',a,.45,{})
   }
   const TYPES = {
-    crawler: { hp: 44, radius: .27, speed: 3.2, sight: 6, reach: 1.27, tell: .32, delay: 1.05, damage: 10, skill:'claw' },
-    drone:   { hp: 48, radius: .28, speed: 2.7, sight: 8, reach: 6.5, tell: .56, delay: 1.5, damage: 12, skill:'bolt' },
-    guard:   { hp: 134,radius: .34, speed: 2.6, sight: 7, reach: 1.72, tell: .51, delay: 1.45, damage: 22, skill:'claw' },
+    crawler: { name:'机械蟹',hp: 44, radius: .27, speed: 3.2, sight: 6, reach: 1.27, tell: .32, delay: 1.05, damage: 10, skill:'claw' },
+    drone:   { name:'无人机',hp: 48, radius: .28, speed: 2.7, sight: 8, reach: 6.5, tell: .56, delay: 1.5, damage: 12, skill:'bolt' },
+    guard:   { name:'重装守卫',hp: 134,radius: .34, speed: 2.6, sight: 7, reach: 1.72, tell: .51, delay: 1.45, damage: 22, skill:'claw' },
     frostEye:{ name:'霜眼', hp: 1440,radius: .69, speed: 1.72, sight: 14, damage: 32 }
   };
   // Stats in map cells and seconds. The host owns all movement, damage and faction targeting.
@@ -45,6 +45,8 @@
     medic:['医疗处置机',97,3.15,8,6.5,.58,2.3,12,'dart'],
     rockcrab:['岩壳巨蟹',145,2.75,7,4.5,.63,2,22,'dash'],
     warden:['典狱长',1500,2.06,14,11,.66,1.12,38,'lockdown'],
+    quixote:['堂吉诃德',1560,0,36,12,1.4,1.1,25,'wing'],
+    seven:['七号',1500,5.6,32,3,.75,1.15,26,'plow'],
     stag:['枝角鹿',65,4.55,8.3,5.1,.53,1.62,15,'dash'],
     sawbot:['伐木机',152,3.15,8.4,2.86,.65,1.95,26,'sweep'],
     thornboar:['棘背野猪',84,3.95,7.8,4.55,.6,1.85,17,'dash'],
@@ -58,22 +60,22 @@
     tideBloom:['肉蕊花',51,1.95,10,6.3,.81,2.48,12,'barrage'],
     tideGiant:['抱臂巨躯',138,2.66,10,2.42,.91,2.24,26,'maul'],
     goldGuardian:['金爪守卫兽',104,4.85,8.6,5.2,.42,1.25,17,'dash'],
-    goldDigger:['掘金者',82,3.8,8.6,6.5,.48,1.36,12,'goldFan'],
+    goldDigger:['掘金尸鬼',82,3.8,8.6,6.5,.48,1.36,12,'goldFan'],
     goldRider:['亡灵骑士',164,4.65,9.5,7,.56,1.56,24,'dash'],
-    goldLord:['黄金卿',1540,2.18,15,15,.67,.94,31,'goldFan']
+    goldLord:['黄金卿 埃尔德里奇',1540,2.18,15,15,.67,.94,31,'goldFan']
   };
   const coastalTide=['tideRay','tideBell','tideMaw'];
   const tideKinds=['tideHound','tideBloom','tideGiant',...coastalTide];
-  const wild=new Set(['wolf','boar','bear','owl','alpha','deer','hare','gull','rockcrab','hermit','stag','thornboar','tern','reefcrab',...tideKinds]);
+  const wild=new Set(['seven','wolf','boar','bear','owl','alpha','deer','hare','gull','rockcrab','hermit','stag','thornboar','tern','reefcrab',...tideKinds]);
   const trophies=k=>k==='owl'||k==='gull'?{plume:2}:k==='rockcrab'||k==='hermit'?{carapace:k==='rockcrab'?4:1}:
     k==='stag'?{pelt:3}:k==='thornboar'?{pelt:2,fang:2}:k==='tern'?{plume:3}:k==='reefcrab'?{carapace:5}:
     k==='tideRay'?{pelt:1,fang:1}:k==='tideBell'?{magicCrystal:1}:k==='tideMaw'?{carapace:2}:
     k==='tideHound'?{pelt:2,fang:2}:k==='tideBloom'?{magicCrystal:1,herb:2}:k==='tideGiant'?{carapace:3,fang:2}:
     k==='alpha'||k==='bear'?{pelt:4,fang:2}:k==='wolf'||k==='boar'?{pelt:1,fang:1}:{pelt:1};
-  const isBoss=k=>k==='frostEye'||k==='warden'||k==='goldLord';
+  const isBoss=k=>k==='quixote'||k==='seven'||k==='frostEye'||k==='warden'||k==='goldLord';
   const elite=k=>TYPES[k]?.hp>=120||k==='medic';
   for(const [kind,[name,hp,speed,sight,reach,tell,delay,damage,skill]] of Object.entries(roster))
-    TYPES[kind]={name,hp,speed,sight,reach,tell,delay,damage,skill,radius:isBoss(kind)?.7:kind==='goldRider'?.5:hp>=120?.4:.29};
+    TYPES[kind]={name,hp,speed,sight,reach,tell,delay,damage,skill,radius:kind==='quixote'?2.28:isBoss(kind)?.7:kind==='goldRider'?.5:hp>=120?.4:.29};
   const frostEye = c => c.enemies.find(e => isBoss(e.kind) && e.hp>0);
 
   const dist = (a, b) => hypot(a.x - b.x, a.z - b.z);
@@ -87,7 +89,7 @@
   const navigation = new WeakMap();
   const swingSound=(kind,weapon)=>weapon==='unarmed'?'punch':kind==='sweep'?'slash':kind;
   const attackState = () => ({ cooldown: 0, combo: 0, saved:0, lastSwing: -10, warned: false,
-    down:false, buffered:null, swing:null,kick:0,drift:0 });
+    down:false, altDown:false, side:0, buffered:null, swing:null,kick:0,drift:0 });
   function resetHands(c){c.hands=[attackState(),attackState()]}
   // Animation and collision share one clock. Sweep the interval between
   // physics ticks so a fast tip doesn't skip a target on a slow frame.
@@ -103,8 +105,8 @@
     return {kind,wind,cut,recover,motion,tip:motion?.tip??profile.tip,step:combo,chain:!!from,link:from?wind:0,
       previous:from&&profile.steps[combo-1],fromCut:from?.cut??0,fromRecover:from?.recover??0,fromTurn:from?.turn??0}
   }
-  function drawPose(charge,elapsed){
-    return {level:elapsed+1e-8>=charge.seconds?1:elapsed/charge.seconds,fullAge:max(0,elapsed-charge.seconds)}
+  function drawPose(seconds,elapsed){
+    return {seconds,level:elapsed+1e-8>=seconds?1:elapsed/seconds,fullAge:max(0,elapsed-seconds)}
   }
   function preview(t,weapon='sword'){
     const profile=World.attacks[weapon],spec=attackSpec(weapon);
@@ -118,7 +120,7 @@
     if(profile.mode!=='melee'){
       const duration=min(.64,delay),hold=charge?charge.seconds+.32:0;
       t%=hold+duration+.56;
-      if(t<hold)return {charge:drawPose(charge,t),attack:0};
+      if(t<hold)return {charge:drawPose(charge.seconds,t),attack:0};
       t-=hold;
       return {attack:max(0,1-t/duration),kick:(spec?.kick||0)*Math.exp(-12*t)}
     }
@@ -146,11 +148,14 @@
   const stageStats=(stage=1)=>({hp:1.3**(stage-1),damage:1.2**(stage-1)});
   const enemyDamage=(c,base)=>round(base*stageStats(c.stage).damage);
   function create(map, paired = false) {
-    const c = { w: map.w, h: map.h, stage:map.stage??1, expedition:!!map.id,snow:map.theme==='snow', enemies: [], shots: [], fx: [], summons:[], clock: 0, serial: 0,
+    const c = { w: map.w, h: map.h, stage:map.stage??1, expedition:!!map.id,snow:map.theme==='snow', enemies: [], shots: [], fx: [], summons:[], pools:[], clock: 0, serial: 0,
       weapon: 'unarmed', weapon2: 'unarmed', hands: [attackState(), attackState()] };
+    if(map.id==='windfarm'&&map.mill)c.mill={x:map.mill[0],z:map.mill[1],released:false};
+    if(map.id==='nursery')c.grove=Seven.create(map);
     if(map.id==='goldrealm')c.goldrealm=true;
     for (const e of map.enemies || []) {
       const enemy = spawn(c, e.x, e.z, e.kind);
+      if(e.kind==='seven'){enemy.dx=-.35;enemy.dz=.937}
       if(e.patrol)enemy.patrol={x:e.x,z:e.z};
       if (paired && isBoss(e.kind)) enemy.hp = enemy.maxHp = enemy.hp * 1.5;
     }
@@ -163,7 +168,7 @@
     if (isBoss(kind)) Object.assign(e, { anchor: {x,z}, enraged:false, lastSkill:'' });
     // Count the gold at the spawn point only. Chasing a player to the beach
     // must not clear stacks, and reinforcements follow the same rule.
-    if(c.goldrealm)e.goldCurse=min(goldLimit,max(1,round(24-hypot(x-112,z-92)/4)));
+    if(c.goldrealm&&kind!=='goldLord')e.goldCurse=min(goldLimit,max(1,round(24-hypot(x-112,z-92)/4)));
     c.enemies.push(e);
     return e;
   }
@@ -253,10 +258,14 @@
         && !solid(x - r, z + r) && !solid(x + r, z + r);
   }
   function clear(a, b, solid, radius = 0) {
+    // The three-by-three foundation is the target itself. Preserve
+    // intervening cover and the height check outside the masonry.
+    const tower=a.kind==='quixote'?a:b.kind==='quixote'?b:null;
     const n = Math.ceil(dist(a, b) * 7);
     let u=a.x,v=a.z;
     for (let i = 1; i <= n; i++) {
       const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n;
+      if(tower&&max(abs(x-tower.x),abs(z-tower.z))<1.5+radius){u=x;v=z;continue}
       if (radius ? !free(solid, x, z, radius) : solid(x, z)) return false;
       if(solid.connected&&!solid.connected(u,v,x,z))return false;
       u=x;v=z;
@@ -335,7 +344,7 @@
   const landings=new WeakMap();
   function onDeck(w,a){
     if(!w||!a.y)return false;
-    const h=w.houseAt(a.x,a.z);
+    const h=w.houseAt?.(a.x,a.z);
     return !!(h?.loft||h?.decks)
   }
   function escort(c,f,p,env,dt){
@@ -427,7 +436,7 @@
   }
   function hitFeedback(c,env,e,damage,before,impact){
     const {kind,slot=0,melee=false,weapon=kind,volley=c.clock}=impact,dead=!e.hp;
-    const hand=c.hands[slot],spell=magic[kind];
+    const hand=c.hands[slot],spell=magic[kind],pupil=kind==='frostPupil';
     let [dx,dz]=unit(impact.dx,impact.dz);
     const sameVolley=f=>f.target===e.id&&f.slot===slot&&f.kind===kind&&f.volley===volley&&f.age<.13;
     const number=c.fx.find(f=>f.type==='number'&&sameVolley(f));
@@ -439,7 +448,7 @@
     const total=damage+(number?.damage||0);
     const light=!!spell?.life||total<22||weapon==='dagger';
     const heavy=!light&&(total>=54||kind==='spin'||kind==='fireball'||World.armory[weapon]?.branch==='重武器');
-    const sound=kind==='punch'?'punchHit':spell?'magicHit':heavy?'heavyHit':melee?'meleeHit':'rangedHit';
+    const sound=kind==='punch'?'punchHit':spell||pupil?'magicHit':heavy?'heavyHit':melee?'meleeHit':'rangedHit';
     const hold=light ? .012 : heavy ? .09 : kind==='cleave' ? .058 : .045;
     const power=min(1.5,(light ? .52 : heavy?1.06:.78)+total*.005+(melee ? .095 : 0)+(dead ? .18 : 0));
     const travel=power*(light ? .15 : heavy ? .48 : kind==='cleave' ? .35 : .265);
@@ -462,7 +471,8 @@
       if(melee&&!hand.swing?.stop)env.sound(sound)
     }
     if(dead&&(melee||number?.age>0))env.sound('killHit');
-    if(spell?.life)return; // Autonomous summons should not kick the player's camera.
+    // An autonomous hit must never freeze the wielder's current swing.
+    if(spell?.life||pupil||impact.echo)return;
     const prev=hand.impact;
     if(melee&&hand.swing){
       if(hand.swing.stop&&prev?.volley!==volley)return;
@@ -478,63 +488,50 @@
   }
   // Timed item effects live on the wearer, not the inventory or one dungeon
   // floor. Changing a slot or taking the lift must not reset a cooldown.
-  function triggerHeater(p,pack,before){
-    if(p.hp<=0||p.heaterCd>0||before<p.maxHp*.3||p.hp>=p.maxHp*.3||!wears(pack,'pocketHeater'))return;
-    p.heaterCd=60;
-    p.heater={left:5,next:1,total:round(30*factor(pack,'healing'))}
-  }
   function tickAccessories(c,env,dt){
     const {player:p,pack}=env;
-    if(p.clipTime>0)p.clipTime=max(0,p.clipTime-dt);
     if(p.cuffsCd>0)p.cuffsCd=max(0,p.cuffsCd-dt);
-    if(p.heaterCd>0)p.heaterCd=max(0,p.heaterCd-dt);
-    const h=p.heater;
-    if(!h)return;
-    if(p.hp<=0||!wears(pack,'pocketHeater')){delete p.heater;return}
-    h.next-=dt;
-    while(h.left&&h.next<=1e-8){
-      // Distribute whole HP across five ticks without losing small bonuses.
-      const heal=round(h.total/h.left);
-      h.next++;h.left--;h.total-=heal;
-      p.hp=min(p.maxHp,p.hp+heal);
-      if(c)effect(c,'aura',p,.4,{kind:'mend'})
+    if(p.pupilCd>0)p.pupilCd=max(0,p.pupilCd-dt);
+    if(p.hp<=0||p.hp>=p.maxHp||!wears(pack,'pocketHeater')){
+      delete p.warmth;
+      return
     }
-    if(!h.left)delete p.heater
+    p.warmth=(p.warmth||0)+dt;
+    if(p.warmth>=2-1e-8){
+      const heal=Math.floor((p.warmth+1e-8)/2);
+      p.hp=min(p.maxHp,p.hp+heal);
+      p.warmth=p.hp===p.maxHp?0:max(0,p.warmth-2*heal)
+    }
   }
   function cuffsHit(c,env,slot){
     const p=env.player;
-    if(p.cuffsCd>0||!wears(env.pack,'brokenCuffs'))return;
-    p.resentment=(p.resentment||0)+1;
-    if(p.resentment<3)return;
-    p.resentment=0;p.cuffsCd=12;
+    if(p.cuffsCd>1e-8||!wears(env.pack,'brokenCuffs'))return;
+    p.cuffsCd=5;
+    const damage=World.scaledDamage(20,World.bonus(env.pack,'physical')+World.foodBonus(env.profile).damage);
     effect(c,'blast',p,.4,{radius:3});env.sound('heavyHit');
     for(const e of c.enemies){
       if(e.hp<=0||dist(e,p)>3||!clear(p,e,env.solid))continue;
       const [dx,dz]=unit(e.x-p.x,e.z-p.z);
-      if(!strike(c,env,e,60,false,{kind:'brokenCuffs',slot,dx,dz,volley:c.clock}))continue;
+      if(!strike(c,env,e,damage,false,{kind:'brokenCuffs',slot,dx,dz,volley:c.clock}))continue;
       stagger(e,dx,dz,.09,.94,c.clock,slot)
     }
   }
-  function directHit(c,env,actor,damage,impact){
-    const {player:p,pack}=env;
-    if(!pack||magic[impact.kind]?.life)return damage;
+  function outgoingDamage(c,env,actor,damage,impact){
+    const {pack}=env;
+    if(!pack)return damage;
+    const direct=!impact.echo&&!magic[impact.kind]?.life&&impact.kind!=='frostPupil'&&impact.kind!=='brokenCuffs';
     // One roll per target and attack. Pellets sharing a volley also share
     // the damage number created by hitFeedback on the first impact.
-    if(wears(pack,'goldElixir')&&(actor.goldCurse||0)<goldLimit&&
+    if(direct&&actor.kind!=='goldLord'&&wears(pack,'goldElixir')&&(actor.goldCurse||0)<goldLimit&&
        !c.fx.some(f=>f.type==='number'&&f.target===actor.id&&f.slot===impact.slot&&f.volley===impact.volley)&&
-       Math.random()<.25)gild(c,actor);
-    if(p.clipTime>0&&p.hp>0&&!p.dash&&wears(pack,'climbClip')){
-      p.energy=min(World.maxEnergy(pack,env.profile),p.energy+12);
-      p.clipTime=0;
-      effect(c,'aura',p,.3,{kind:'haste'})
-    }
-    if(impact.melee&&wears(pack,'captainTassel')){
+       Math.random()<.5)gild(c,actor);
+    if(direct&&impact.melee&&wears(pack,'captainTassel')){
       const hand=c.hands[impact.slot];
       const stacks=hand.tasselUntil>=c.clock?hand.tassel:0;
       damage*=1+stacks*Damage.tasselBonus;
       hand.tassel=min(Damage.tasselCap,stacks+1);hand.tasselUntil=c.clock+2
     }
-    if(actor.poisonTicks&&Damage.vulnerable(pack,impact.weapon))damage*=1+Damage.poisonBonus;
+    if(actor.poisonTicks)damage*=1+Damage.poisonBonus(pack,impact.weapon);
     return round(damage)
   }
   // Refresh the remaining ticks without postponing the next one on rapid hits.
@@ -552,7 +549,7 @@
     if(slot!=null)actor.poisonSlot=slot;
     actor.poisonNext??=1
   }
-  const spreadsPoison=pack=>wears(pack,'sampleVial')||wears(pack,'lethalBelt');
+  const spreadsPoison=pack=>wears(pack,'sampleVial');
   function spreadPoison(c,env,actor,slot){
     if(!env)return;
     // A teammate landing the finishing blow must not suppress the poisoner's
@@ -567,6 +564,36 @@
       effect(c,'aura',e,.38,{kind:'slime'})
     }
   }
+  // Periodic hits share kill attribution and do not stagger or proc on-hit effects.
+  function periodicDamage(actor,tick,c,env,source,kind='poisonPotion'){
+    const damage=min(tick,c?actor.hp:max(0,actor.hp-1));
+    if(!damage)return;
+    actor.hp-=damage;
+    if(c)effect(c,'number',actor,.7,{damage,damageType:Damage.typeOf(kind),hostile:!env,y:env?2.2:1.75,
+      ...(kind==='burn'?{kind,slot:source.slot,target:actor.id,lane:-1}:{poison:true})});
+    if(env&&!actor.hp){
+      actor.hitReact={dx:0,dz:0,power:0,hold:0,age:0,at:c.clock,before:damage};
+      const slot=source?.slot??actor.poisonSlot??0;
+      if(actor.poisonTicks!=null)spreadPoison(c,slot===1?env.partner:env,actor,slot);
+      defeat(c,source?.slot===1&&env.partner?env.partner:env,actor)
+    }
+  }
+  function ignite(c,e,slot,total){
+    // Keep the next tick and rounding remainder through rapid strikes. Only
+    // the newest torch supplies the damage and receives credit for the kill.
+    const burn=e.burn??={next:c.clock+1,carry:0};
+    burn.slot=slot;burn.total=total;burn.ticks=World.armory.torch.burnSeconds
+  }
+  function tickBurn(c,env,e){
+    const burn=e.burn,seconds=World.armory.torch.burnSeconds;
+    while(e.hp>0&&burn.ticks&&burn.next<=c.clock+1e-8){
+      burn.next++;burn.ticks--;
+      const due=burn.total+burn.carry,tick=round(due/seconds);
+      burn.carry=due-tick*seconds;
+      periodicDamage(e,tick,c,env,burn,'burn')
+    }
+    if(!e.hp||!burn.ticks)delete e.burn
+  }
   function tickPoison(actor,dt,c,env,pack,immune=false){
     if(!actor.poisonTicks)return;
     actor.poisonNext-=dt;
@@ -580,22 +607,76 @@
         tick=round(due/World.poison.seconds);
         actor.poisonCarry=due-tick*World.poison.seconds
       }
-      const damage=min(tick,c?actor.hp:max(0,actor.hp-1));
-      if(!damage)continue;
-      actor.hp-=damage;
-      if(!env)triggerHeater(actor,pack,actor.hp+damage);
-      if(c)effect(c,'number',actor,.7,{damage,damageType:World.poison.type,poison:true,hostile:!env,y:env?2.2:1.75});
-      if(env&&!actor.hp){
-        actor.hitReact={dx:0,dz:0,power:0,hold:0,age:0,at:c.clock,before:damage};
-        spreadPoison(c,actor.poisonSlot===1?env.partner:env,actor,actor.poisonSlot??0);
-        defeat(c,env,actor)
-      }
+      periodicDamage(actor,tick,c,env)
     }
     if(!actor.hp||!actor.poisonTicks){
       delete actor.poisonTicks;
       delete actor.poisonNext;
       delete actor.poisonSlot;delete actor.poisonTotal;delete actor.poisonCarry
     }
+  }
+  function practiceSolid(w,p){
+    return (x,z)=>{
+      const floor=w.floor(x,z,p.y);
+      if(floor==null||floor>p.y)return true;
+      const o=w.obstacle(x,z,0);
+      return !!o&&o.y<=p.y+1
+    }
+  }
+  // An explicit click names a patch of ground. Without one, choose an enemy
+  // as other ranged weapons do, or throw straight ahead if none is in sight.
+  function poisonArc(c,env,aim){
+    const {player:p,solid,building}=env;
+    if(p.hp<=0||onDeck(building,p)||aim&&(!Number.isFinite(aim.x)||!Number.isFinite(aim.z)))return;
+    const {range,radius}=World.poison;
+    if(!aim&&c)aim=facing(c,{...env,aim:null},false,range)[2];
+    const [dx,dz]=aim?unit(aim.x-p.x,aim.z-p.z):unit(p.dx,p.dz);
+    const reach=aim?min(range,dist(p,aim)):range,steps=Math.ceil(reach*10);
+    let {x,z}=p;
+    for(let i=1;i<=steps;i++){
+      const u=p.x+dx*reach*i/steps,v=p.z+dz*reach*i/steps;
+      if(solid(u,v)||solid.connected&&!solid.connected(x,z,u,v))break;
+      x=u;z=v
+    }
+    const duration=.29+hypot(x-p.x,z-p.z)*.067;
+    const y=building?.heightAt?.(x,z)??p.y??0;
+    const flight={x:p.x,z:p.z,y:(p.y??building?.heightAt?.(p.x,p.z)??0)+1.05,duration};
+    return {x,z,y,radius,flight}
+  }
+  // The landing time also drives the guest's animation, so neither the
+  // bottle nor the pool needs a per-frame packet.
+  function throwPoison(c,env,slot,hand,side,weaponId,aim){
+    const arc=poisonArc(c,env,aim);
+    if(!arc)return;
+    if(!env.poseOnly&&!env.practice){
+      if(env.spendAmmo){
+        if(!env.spendAmmo('poisonPotion',weaponId))return
+      }else env.bag.poisonPotion--
+    }
+    commitSide(hand,side);
+    const p=env.player;
+    if(dist(p,arc)>.01)[p.dx,p.dz]=unit(arc.x-p.x,arc.z-p.z);
+    p.attack=1;
+    hand.cycle=hand.cooldown=World.poison.delay;
+    attackSound(c,hand,env,'fishCast');
+    if(!env.poseOnly)(c.pools??=[]).push({...arc,slot,at:c.clock+arc.flight.duration,
+      life:World.poison.poolSeconds,damage:Damage.poolDamage(env.pack)})
+  }
+  function tickPools(c,dt,env){
+    const heightAt=env.building?.heightAt;
+    for(const f of c.pools){
+      const age=c.clock-f.at+1e-8;
+      if(age<0)continue;
+      if(age<dt)env.sound('pawSplash');
+      // Count whole seconds crossed, including the final one on expiration.
+      const ticks=Math.floor(min(f.life,age))-Math.floor(max(0,age-dt));
+      if(ticks<=0)continue;
+      for(const e of c.enemies){
+        if(e.hp<=0||dist(f,e)>f.radius||abs((e.y??heightAt?.(e.x,e.z)??0)-f.y)>.65||!clear(f,e,env.solid))continue;
+        periodicDamage(e,f.damage*ticks,c,env,f)
+      }
+    }
+    c.pools=c.pools.filter(f=>c.clock+1e-8<f.at+f.life)
   }
   // Flat armour applies once per hit after stage and weapon modifiers.
   // A shield can absorb the last point. Negative affixes increase the hit.
@@ -605,10 +686,17 @@
       e.charge?.skill!=='overload'&&e.charge?.skill!=='overheat'
   }
   function strike(c, env, actor, damage, hostile, impact) {
-    if (actor.hp <= 0 || actor.inv > 0) return;
+    if(hostile&&actor.dash>0&&impact?.melee&&!actor.tagDodge){
+      const owner=actor===env.player?env:actor===env.partner?.player?env.partner:null;
+      if(owner&&wears(owner.pack,'sevenTag')){
+        actor.tagDodge=true;
+        actor.energy=min(World.maxEnergy(owner.pack,owner.profile),actor.energy+6)
+      }
+    }
+    if (actor.hp <= 0 || actor.inv > 0 || actor.kind==='seven'&&actor.air>1.7&&impact?.melee) return;
     if(hostile&&env.godMode&&actor===env.player)return;
+    if(!hostile&&impact)damage=outgoingDamage(c,env,actor,damage,impact);
     if(!hostile&&impact&&impact.kind!=='brokenCuffs'){
-      damage=directHit(c,env,actor,damage,impact);
       const face=impact.dx*actor.dx+impact.dz*actor.dz;
       if(face<-.4*hypot(impact.dx,impact.dz)){
         if((actor.kind==='riot'||actor.kind==='rockcrab')&&!actor.attack)damage=afterArmor(damage,16);
@@ -626,6 +714,8 @@
     if(hostile){
       damage=enemyDamage(c,damage);
       if(actor.defense)damage=afterArmor(damage,actor.defense);
+      if(!owner&&env.allies?.includes(actor)&&[env,env.partner].some(member=>
+          member?.player.hp>0&&wears(member.pack,'rescueWhistle')))damage=round(damage/2);
       // A guarded hit still breaks concentration. Invulnerability and
       // dodge frames already returned above, before the attack connected.
       if(owner){owner.onHit?.();cuffsHit(c,owner,owner===env?0:1)}
@@ -644,7 +734,6 @@
     actor.hurt = 1;
     if (hostile) {
       if(c.goldrealm)gild(c,actor);
-      if(owner)triggerHeater(actor,owner.pack,before);
       actor.inv = .62;
       env.sound('hurt');
       effect(c,'number',actor,.68,{damage,hostile:true,y:1.75});
@@ -679,8 +768,13 @@
       const boss=isBoss(actor.kind);
       if (boss) {
         for (const s of c.shots) if (s.owner === actor.id) s.done = true;
-        if(actor.kind==='goldLord')effect(c,'goldBloom',actor,.93,{radius:2.8,skill:'fall'});
-        else effect(c,actor.kind==='warden'?'blast':'iceBurst', actor, .75, {radius:2.8});
+        if(actor.kind==='quixote'){
+          env.sound('wreckHeavy');
+          if(c.mill)c.mill.fall={at:c.clock,pose:Mill.pose(actor,c.clock)}
+        }else if(actor.kind==='seven')env.sound('hoofKnock');
+        else if(actor.kind==='goldLord')effect(c,'goldBloom',actor,1.42,{radius:2.8,skill:'fall'});
+        else if(actor.kind==='warden')effect(c,'vent',actor,1.12,{warden:'overheat',dx:actor.dx,dz:actor.dz});
+        else effect(c,'iceBurst',actor,.91,{radius:2.8});
       }
       const loot = boss ? { core: 3, castingCore: 2, magicCrystal: 2, med: 1 }
         : actor.kind==='goldGuardian'?{pelt:2,fang:2}
@@ -689,16 +783,46 @@
         : wild.has(actor.kind) ? trophies(actor.kind) : elite(actor.kind) ? { core: 1, iron: 2, med: 1 }
         : actor.kind === 'drone' ? { iron: 1, ammo: 5 }
         : actor.id % 3 === 0 ? { stone: 2, med: 1 } : { iron: 1, stone: 1 };
-      if(actor.kind==='goldLord')loot.goldElixir=1;
-      dropEnemy(env,actor,loot)
+      if(actor.kind==='goldLord'){
+        loot.goldElixir=1;
+        // Keep the throne's original trophy independent of curse immunity.
+        if(c.goldrealm)loot.cursedGold=1
+      }
+      if(actor.kind==='quixote'){
+        Object.assign(loot,{bearing:4,wireSeed:3,spore:3});
+        if(c.mill)actor.z=c.mill.z+2
+      }
+      if(actor.kind==='seven'){
+        Seven.dropTree(c,actor,env,[env.player,env.partner?.player,...(env.allies||[])].filter(Boolean));
+        Object.assign(loot,{sevenTag:1,heartwood:4,pelt:3});
+        if(!free(env.solid,actor.x,actor.z,.18))Object.assign(actor,Seven.land(env,actor,actor.anchor))
+      }
+      dropEnemy(c,env,actor,loot)
   }
-  function dropEnemy(env,actor,loot){
-    if(actor.goldCurse>0)loot.cursedGold=1;
+  function dropEnemy(c,env,actor,loot){
+    if(actor.kind!=='goldLord'&&actor.goldCurse>0)loot.cursedGold=1;
     const {x,z,kind,dx,dz,id}=actor;
-    env.drop(x,z,loot,{kind,dx,dz},id)
+    const corpse={kind,dx,dz};
+    if(kind==='seven')corpse.enraged=actor.enraged;
+    env.drop(x,z,c.expedition?World.newLoot(loot,c.stage):loot,corpse,id)
   }
-  function shoot(c, pos, kind, dx, dz, speed, range, damage, slot = 0,weapon=kind) {
+  // Lock the vertical aim with the horizontal aim. Free fire stays level.
+  // Travel is horizontal distance, including when a guest interpolates a shot.
+  const muzzleHeight=.64;
+  function bulletRise(env,pos,target){
+    const heightAt=env.building?.heightAt;
+    if(!heightAt||!target)return 0;
+    const distance=dist(pos,target);
+    return distance?(heightAt(target.x,target.z)-heightAt(pos.x,pos.z))/distance:0
+  }
+  const bulletY=(s,d=s.travel)=>s.flight.startY+s.flight.rise*d;
+  function shoot(c, pos, kind, dx, dz, speed, range, damage, {slot=0,weapon=kind,env,rise=0}) {
     const shot = { kind, x: pos.x, z: pos.z, dx, dz, speed, range, damage, travel: 0, slot };
+    if(kind==='shot'||kind==='zap'||kind==='bow'||kind==='knife'){
+      // A shooter can be pushed along a ramp during a wind-up or burst.
+      const base=env.building?.heightAt?.(pos.x,pos.z)??pos.y??0;
+      shot.flight={startY:base+muzzleHeight,rise}
+    }
     if(kind!=='zap'){shot.weapon=weapon;shot.volley=c.clock}
     if (isBoss(pos.kind)) shot.owner = pos.id;
     if(pos.fromTide){
@@ -706,7 +830,13 @@
       if(pos.kind==='tideBloom')shot.spore=true
     }
     c.shots.push(shot);
-    if(pos.kind!=='goldLord'&&kind!=='sentinel')effect(c, 'flash', { x: pos.x + dx * .78, z: pos.z + dz * .78 }, .12, { dx,dz,kind,hostile: kind === 'zap' });
+    if(!isBoss(pos.kind)&&!magic[kind]?.life&&kind!=='frostPupil'){
+      const flash={dx,dz,kind,hostile:kind==='zap'};
+      if(shot.flight)flash.worldY=bulletY(shot,.78);
+      // Keep projectile physics centred. Only the flash follows the firing wrist.
+      const hand=c.hands[slot],offset=kind==='shot'&&hand?.offhand?(hand.side ? .28 : -.28):0;
+      effect(c,'flash',{x:pos.x+dx*.78+dz*offset,z:pos.z+dz*.78-dx*offset},.12,flash)
+    }
     return shot
   }
   function impact(c,env,s,victim){
@@ -719,14 +849,8 @@
     if(landed&&s.bind)victim.slow=max(victim.slow||0,s.bind);
     if(landed&&s.poison&&victim.hp>0)poison(victim,s.slot,s.kind==='zap'?undefined:s.poisonTotal);
     if(s.kind==='frost'&&victim.hp>0)victim.frozen=max(victim.frozen||0,isBoss(victim.kind) ? .2 : 1);
-    // Charge is consumed on a confirmed hit, never by a wall or a missed shot.
-    if(landed&&s.frostReady&&env.player.frostMana>=40&&wears(env.pack,'frostPupil')){
-      env.player.frostMana-=40;
-      effect(c,'iceBurst',victim,.55,{radius:3});env.sound('iceCrack');
-      for(const e of c.enemies)if(e.hp>0&&dist(victim,e)<=3&&clear(victim,e,env.solid)){
-        e.frozen=max(e.frozen||0,isBoss(e.kind) ? .3 : 1.5)
-      }
-    }
+    if(landed&&s.kind==='frostPupil'&&victim.hp>0&&!isBoss(victim.kind))
+      victim.frozen=max(victim.frozen||0,1);
     if(s.kind==='fireball'||s.explosive){
       effect(c,'blast',victim,.32,{});
       if(c.expedition)soundAlarm(c,victim,10);
@@ -752,36 +876,45 @@
       }
     }
   }
-  function projectileTarget(s,targets,solid,hostile,anchor){
+  function projectileTarget(s,targets,solid,hostile,anchor,heightAt){
     const padding=anchor ? .32 : .07,limit=hostile ? .34 : maxEnemyRadius+padding;
     for(const a of targets){
       if(!inBox(s,a,limit)||!alive(a)||(s.passed!=null&&s.passed===a.id))continue;
       const radius=hostile?limit:TYPES[a.kind].radius+padding;
-      if(dist(s,a)<=radius&&clear(s,a,solid))return a
+      if(dist(s,a)>radius)continue;
+      if(s.flight&&heightAt&&abs(bulletY(s)-heightAt(a.x,a.z)-muzzleHeight)>muzzleHeight)continue;
+      if(clear(s,a,solid))return a
     }
   }
   function projectiles(c, env, dt, party) {
     if(!c.shots.length)return;
-    const first=c.fx.length;
+    const first=c.fx.length,heightAt=env.building?.heightAt;
     for (const s of c.shots) {
       if (s.done) continue;
+      const owner=s.slot===1&&env.partner?env.partner:env;
       const hostile = s.kind === 'zap', travel = min(s.range - s.travel, s.speed * dt);
       const count = Math.ceil(travel / .1),anchor=s.kind==='anchor';
       for (let i = 0; i < count; i++) {
         const x=s.x+s.dx*travel/count,z=s.z+s.dz*travel/count;
-        if (env.solid(x,z)||env.solid.connected&&!env.solid.connected(s.x,s.z,x,z)||anchor&&!free(env.solid,x,z,.18)) {
+        if (env.solid(x,z)||env.solid.connected&&!env.solid.connected(s.x,s.z,x,z)||anchor&&!free(env.solid,x,z,.18)||
+            s.flight&&heightAt&&bulletY(s,s.travel+travel/count)<=heightAt(x,z)) {
           s.done = true;
-          effect(c, 'spark', s, .16, { hostile,dx:-s.dx,dz:-s.dz,kind:s.kind });
+          const spark={hostile,dx:-s.dx,dz:-s.dz,kind:s.kind};
+          if(s.flight)spark.worldY=bulletY(s);
+          effect(c,'spark',s,.16,spark);
           break;
         }
         s.x=x;s.z=z;s.travel+=travel/count;
-        const victim=projectileTarget(s,hostile?party:c.enemies,env.solid,hostile,anchor);
+        // The pattern opens at the muzzle, outside the caster's core.
+        if((s.frost||s.gilded&&s.owner)&&s.travel<.78)continue;
+        const victim=projectileTarget(s,hostile?party:c.enemies,env.solid,hostile,anchor,heightAt);
         if (victim) {
-          impact(c,s.slot===1&&env.partner?env.partner:env,s,victim);
+          impact(c,owner,s,victim);
+          // A legacy shot already in flight may still carry a piercing head.
+          // New full draws only change damage and velocity at launch.
           if(s.through&&s.passed==null){
             s.passed=victim.id;
-            s.damage=round(s.damage*Damage.throughPower);
-            // One explosive head only detonates once, even on a piercing arrow.
+            s.damage=round(s.damage*.7);
             if(s.explosive)s.explosive=false;
             continue
           }
@@ -789,7 +922,14 @@
           break;
         }
       }
-      if(s.kind==='anchor'&&(s.done||s.travel>=s.range-.00001))env.landAnchor?.(s)
+      if(s.done||s.travel>=s.range-.00001){
+        if(anchor)env.landAnchor?.(s);
+        // A wall leaves the tip at the last clear sample. A miss reaching
+        // full range lands intact, with no extra damage or breakage roll.
+        if(s.ammo&&owner.recoverAmmo&&(!s.done||Math.random()>=World.breakChance(s.ammo.k,s.ammo.quality))){
+          owner.recoverAmmo(s.ammo,{x:s.x,z:s.z,y:heightAt?.(s.x,s.z)??0})
+        }
+      }
     }
     // Choose a single hit sound from the combined damage of this frame's
     // pellets. Later hits in the same burst may still score a kill.
@@ -821,7 +961,14 @@
       if (score < best && clear(p, e, solid)) { best = score; target = e; }
     }
     if (target) [dx, dz] = unit(target.x - p.x, target.z - p.z);
-    return [dx, dz];
+    return [dx, dz, target];
+  }
+  // One charge buys the entire stroke, including a miss, all its contacts
+  // and a spinning anchor's final throw. Charge the copy in this hand.
+  function coatSwing(env,s){
+    if(!env.poseOnly&&s.weapon!=='unarmed'&&env.useCoating?.(s.weapon,s.weaponId)){
+      s.poisonTotal=Damage.poisonTotal(env.pack,s.weapon)
+    }
   }
   function advanceSwing(c,env,hand,slot){
     const s=hand.swing,p=env.player,move=World.attacks[s.weapon].steps[hand.combo];
@@ -836,11 +983,28 @@
     if(!pose)hand.swing=null
   }
   function sweepHit(c,env,hand,slot,move,prev,q){
-    const s=hand.swing,p=env.player;
+    const s=hand.swing,p=s.echo?s:env.player;
     s.cut=q;
     const m=move.motion,vertical=move.kind==='cleave',spin=move.kind==='spin';
     const contact=m?.type==='thrust' ? .68 : .62;
     if(vertical&&(prev>=contact||q<contact))return;
+    // Record one active stroke per swing (or anchor turn), even on a miss.
+    // Store only the endpoints. Stopping mid-stroke must not grant a full sweep.
+    if(!s.echo&&!env.poseOnly&&wears(env.pack,'slowWatch')){
+      const end=vertical?1:q-Math.floor(prev);
+      if(vertical||Number.isInteger(prev)){
+        effect(c,'afterimage',p,1.25,{slot,y:p.y,weapon:s.weapon,side:s.side||0,combo:hand.combo,dx:s.dx,dz:s.dz,
+          range:s.range,damage:round(s.damage*.35),poisonTotal:s.poisonTotal,burnTotal:s.burnTotal,at:s.at,first:end,end,span:0,cut:0,hit:[]})
+      }else{
+        const f=c.fx.findLast(f=>f.type==='afterimage'&&f.slot===slot&&f.at===s.at);
+        if(f){
+          // The last frame can overshoot the arc. Use the previous rate to
+          // recover its true end time, rather than slowing down the replay.
+          f.span=end===1&&f.span?min(f.age,f.span*(end-f.first)/(f.end-f.first)):f.age;
+          f.end=end;f.life=1.25+f.span
+        }
+      }
+    }
     const arc=m?.turn??(spin?TAU:2.8),mid=(m?.start??(spin?-.94:-1.4))+arc*(prev+q)*.5;
     for(const e of c.enemies){
       if(!inBox(p,e,s.range+maxEnemyRadius*.5))continue;
@@ -848,7 +1012,7 @@
       if(e.hp<=0||d>s.range+radius*.5)continue;
       if(s.rotating?q+1e-8<(s.nextHit[e.id]??0):s.hit.includes(e.id))continue;
       const x=e.x-p.x,z=e.z-p.z;
-      const front=x*s.dx+z*s.dz,side=x*s.dz-z*s.dx;
+      const front=x*s.dx+z*s.dz,side=(x*s.dz-z*s.dx)*(s.side?-1:1);
       if(vertical){
         if(front<0||abs(side-front*(m?.tilt||0))>(m?.width??.29)+radius)continue
       }else{
@@ -858,10 +1022,13 @@
       }
       if(!clear(p,e,env.solid,.035))continue;
       const kind=s.weapon==='unarmed'?'punch':m?.type==='thrust'?'thrust':move.kind;
-      if(!strike(c,env,e,s.damage,false,{kind,slot,melee:true,weapon:s.weapon,volley:s.at,dx:d?x:s.dx,dz:d?z:s.dz}))continue;
+      if(!strike(c,env,e,s.damage,false,{kind,slot,melee:true,echo:s.echo,weapon:s.weapon,volley:s.at,dx:d?x:s.dx,dz:d?z:s.dz}))continue;
+      if(s.poisonTotal&&e.hp>0)poison(e,slot,s.poisonTotal);
+      if(s.burnTotal&&e.hp>0)ignite(c,e,slot,s.burnTotal);
       // Count a full turn from contact, even when the arc straddles the starting angle.
       if(s.rotating){s.nextHit[e.id]=q+1;continue}
       s.hit.push(e.id);
+      if(s.echo)continue;
       // One swing wears the blade only once, even when it catches a crowd.
       if(s.hit.length===1&&s.weapon!=='unarmed'&&env.wearWeapon?.(s.weapon,s.weaponId)===true)s.broken=true
     }
@@ -877,6 +1044,7 @@
       const hit=Damage.anchor(env.weapon,env.damageBonus?.(env.weapon,env.weaponId),env.pack,env.profile);
       s=hand.swing={weapon:env.weapon,weaponId:env.weaponId,at:c.clock,rotating:true,
         dx,dz,cut:0,nextHit:{},range:spec.reach,damage:hit.spin,throwDamage:hit.thrown};
+      coatSwing(env,s);
       hand.combo=0;
       attackSound(c,hand,env,'spin')
     }
@@ -886,7 +1054,7 @@
       if(s.spent)return;
       const elapsed=min(dt,p.energy/drain);
       if(!env.godMode)p.energy=max(0,p.energy-elapsed*drain);
-      const end=s.cut+elapsed*factor(env.pack,'haste')*goldSpeed(p)/period;
+      const end=s.cut+elapsed*(factor(env.pack,'haste')+Damage.meleeHaste(env.pack,p.trailTime))*goldSpeed(p)/period;
       while(s.cut<end){
         const next=Math.floor(s.cut)+1;
         sweepHit(c,env,hand,slot,profile.steps[0],s.cut,min(next,end));
@@ -906,7 +1074,7 @@
     const cargo=!broken&&env.throwAnchor?.(s.weaponId);
     if(!broken&&env.throwAnchor&&!cargo)return;
     c.shots.push({kind:'anchor',weapon:s.weapon,slot,x:p.x,z:p.z,dx,dz,range,speed,travel:0,
-      damage:s.throwDamage,volley:c.clock,cargo});
+      damage:s.throwDamage,volley:c.clock,cargo,poison:!!s.poisonTotal,poisonTotal:s.poisonTotal});
     c[slot?'weapon2':'weapon']=env.weapon;
     attackSound(c,hand,env,'slash')
   }
@@ -914,8 +1082,9 @@
     hand.attackSound={at:c.clock,sound};
     env.sound(sound)
   }
-  function cast(c,env,slot,hand,party,dx,dz,press,bonus){
-    const {player:p,spell:k}=env,spell=magic[k];
+  function cast(c,env,slot,hand,party,dx,dz,press,bonus,side){
+    const p=env.player,k=side?env.altSpell:env.spell,spell=magic[k];
+    const weapon=side?env.offhand:env.weapon,weaponId=side?env.offhandId:env.weaponId;
     p.attack=0;
     if(!spell||(!spell.speed||spell.life)&&!press)return;
     const cost=env.godMode?0:spellCost(k,env.pack);
@@ -929,6 +1098,7 @@
       c.summons=c.summons.filter(a=>a.slot!==slot);
       const summon={x:p.x,z:p.z,slot,kind:k,life:spell.life,cooldown:0,damage:power(spell.damage)};
       if(k==='sentinel')summon.y=p.y;
+      else {summon.dx=dx;summon.dz=dz}
       if(k==='slime'){
         for(const offset of [.75,-.75]){
           const side={x:p.x-offset*dz,z:p.z+offset*dx};
@@ -940,6 +1110,17 @@
       if(p.haste>0){env.notify('神行术仍在生效',{haste:null});return}
       p.haste=spell.duration;
       effect(c,'aura',p,.6,{kind:k})
+    }else if(k==='refresh'){
+      let restored=false;
+      for(const a of party){
+        if(!Number.isFinite(a.energy)||dist(p,a)>4||!clear(p,a,env.solid))continue;
+        const cap=a===p?World.maxEnergy(env.pack,env.profile):World.maxEnergy(env.otherPack,env.otherProfile);
+        if(a.energy>=cap)continue;
+        a.energy=min(cap,a.energy+spell.energy);
+        restored=true;
+        effect(c,'aura',a,.6,{kind:k})
+      }
+      if(!restored){env.notify('范围内体力已满',{[k]:null});return}
     }else if(k==='mend'||k==='barrier'){
       const heal=k==='mend';
       const targets=party.filter(a=>a.hp>0&&dist(p,a)<=4&&clear(p,a,env.solid)&&
@@ -951,22 +1132,87 @@
         effect(c,'aura',a,.6,{kind:k})
       }
     }else{
-      const shot=shoot(c,p,k,dx,dz,spell.speed,8.5,power(spell.damage),slot,env.weapon);
-      if(spell.splash)shot.splash=power(spell.splash);
-      if(p.frostMana>=40&&wears(env.pack,'frostPupil'))shot.frostReady=true
+      const count=spell.blades??1,damage=power(spell.damage);
+      for(let i=0;i<count;i++){
+        const angle=(i-(count-1)/2)*(spell.spread??0);
+        const vx=dx*cos(angle)-dz*sin(angle),vz=dz*cos(angle)+dx*sin(angle);
+        const shot=shoot(c,p,k,vx,vz,spell.speed,spell.range??8.5,damage,{slot,weapon});
+        if(spell.splash)shot.splash=power(spell.splash);
+      }
     }
-    if(wears(env.pack,'frostPupil'))p.frostMana=round(((p.frostMana||0)+cost)*10)/10;
+    // A cast can fire several blades or affect multiple allies. Award one
+    // ward only after all checks succeed, alongside the single mana payment.
+    const ward=Damage.castWard(env.pack);
+    if(ward&&!env.poseOnly)World.addWard(p,'tideWard',ward);
+    commitSide(hand,side);
     hand.exhausted=false;p.attack=1;p.mana=max(0,p.mana-cost);hand.cooldown=spell.delay;
-    env.wearWeapon?.(env.weapon,env.weaponId);
-    attackSound(c,hand,env,k==='lightning'?'zap':k==='mend'?'heal':'cast')
+    env.wearWeapon?.(weapon,weaponId);
+    attackSound(c,hand,env,k==='lightning'?'zap':k==='mend'||k==='refresh'?'heal':'cast')
+  }
+  // World-space patrol shared by the island and expeditions. As the wearer
+  // accelerates the jets bank and the orbit contracts into a trailing position.
+  function pupilPose(p,slot,time){
+    const angle=time*1.12+slot*PI,ax=p.leanX||0,az=p.leanZ||0;
+    const speed=min(1,hypot(ax,az)),r=.55-.29*speed;
+    const heading=atan2(p.dx||0,p.dz??1)+.62*sin(angle*1.43)*(1-speed);
+    return {slot,x:p.x+r*cos(angle)-ax*.16,z:p.z+r*sin(angle)-az*.16,y:p.y||0,
+      // Leave room for the jets even on the near side of the orbit.
+      h:3+.11*sin(time*3.7+slot*PI)+.9*(p.lift||0),dx:sin(heading),dz:cos(heading),
+      pitch:.06+.09*cos(angle*2)-.21*speed,bank:.12*sin(angle)+.27*(ax*cos(heading)-az*sin(heading))}
+  }
+  // The host owns tracking and the firing clock. No summon slot is consumed.
+  function frostPupil(c,env,slot,dt,previous){
+    const p=env.player;
+    if(p.hp<=0||!wears(env.pack,'frostPupil')||onDeck(env.building,p))return;
+    const eye=pupilPose(p,slot,c.clock),old=previous?.find(a=>a.slot===slot);
+    if(!clear(p,eye,env.solid)){eye.x=p.x;eye.z=p.z}
+    (c.pupils??=[]).push(eye);
+    let target,range=6;
+    for(const e of c.enemies){
+      if(e.hp<=0||e.opacity===0||!inBox(p,e,range)||TYPES[e.kind].skill==='flee')continue;
+      const d=dist(p,e);
+      if(d>range||env.visible&&!env.visible(e)||!clear(p,e,env.solid))continue;
+      range=d;target=e
+    }
+    if(target){
+      // Retract over the wearer if the barrel would point through a corner.
+      if(!clear(eye,target,env.solid)){eye.x=p.x;eye.z=p.z}
+      [eye.dx,eye.dz]=unit(target.x-eye.x,target.z-eye.z);
+      const floor=env.building?.heightAt?.(target.x,target.z)??target.y??0;
+      eye.pitch=atan2(floor+muzzleHeight-eye.y-eye.h,max(.55,dist(eye,target)));
+      eye.charge=max(0,1-(p.pupilCd||0)/.55)
+    }
+    // Traverse the short arc between bearings. Converge exactly on the
+    // firing frame, including a new target entering range with no cooldown.
+    if(!target||p.pupilCd>1e-8){
+      if(old?.lastShot!=null&&c.clock-old.lastShot<.45)eye.lastShot=old.lastShot;
+      if(old?.dx!=null){
+        const turn=atan2(eye.dx*old.dz-eye.dz*old.dx,eye.dx*old.dx+eye.dz*old.dz);
+        const amount=1-Math.exp(-dt*(target?17:6)),a=atan2(old.dx,old.dz)+turn*amount;
+        eye.dx=sin(a);eye.dz=cos(a);eye.pitch=old.pitch+(eye.pitch-old.pitch)*amount
+      }
+      return
+    }
+    const {dx,dz,pitch}=eye;
+    eye.lastShot=c.clock;eye.charge=0;
+    // The extended rails end half a cell forward. Never skip a point-blank
+    // victim or lengthen the original travel budget by the barrel length.
+    const reach=min(.5*cos(pitch),dist(eye,target)*.5);
+    const muzzle={x:eye.x+dx*reach,z:eye.z+dz*reach};
+    const damage=Damage.spellDamage(18,0,env.pack,env.profile);
+    const shot=shoot(c,muzzle,'frostPupil',dx,dz,magic.frost.speed,6.55-reach,damage,{slot});
+    shot.launch={y:eye.y+eye.h+reach*Math.tan(pitch),slope:Math.tan(pitch),span:dist(muzzle,target)};
+    p.pupilCd=3
   }
   function summons(c,env,dt){
     c.summons=c.summons.filter(a=>{
       const owner=a.slot?env.partner:env,spell=magic[a.kind];
       if(!owner||owner.player.hp<=0||(a.life-=dt)<=0)return false;
       if(a.kind==='slime'){
-        // Follow the caster around walls using the same ground navigation as an escort.
-        escort(c,a,owner.player,env,dt)
+        // Let the feet keep following while the body finishes its recoil.
+        const {dx,dz}=a;
+        escort(c,a,owner.player,env,dt);
+        if(a.lastShot!=null&&c.clock-a.lastShot<.24){a.dx=dx;a.dz=dz}
       }else if(a.kind==='wisp'){
         const {x,z}=owner.player,angle=c.clock*2.8;
         a.x=x+.62*cos(angle);a.z=z+.62*sin(angle);
@@ -980,11 +1226,34 @@
       }
       if(target){
         const [dx,dz]=unit(target.x-a.x,target.z-a.z);
-        shoot(c,a,a.kind,dx,dz,spell.speed,8,a.damage??spell.damage,a.slot)
+        const shot=shoot(c,a,a.kind,dx,dz,spell.speed,8,a.damage??spell.damage,{slot:a.slot});
+        if(a.kind!=='sentinel'){
+          a.dx=dx;a.dz=dz;a.lastShot=c.clock;
+          // Visual launch only. The wisp orbits at the caster's elevation.
+          const wisp=a.kind==='wisp',base=wisp?owner.player:a;
+          const floor=env.building?.heightAt;
+          const y=(base.y??floor?.(base.x,base.z)??owner.player.y??0)+(wisp?1.2:.33);
+          const hitY=(floor?.(target.x,target.z)??target.y??0)+muzzleHeight;
+          shot.launch={y,slope:(hitY-y)/max(.01,range),span:range}
+        }
       }
       a.cooldown=target?spell.interval:.15;
       return true
     })
+  }
+  // A player owns one attack clock, recoil and accessory state. Only the
+  // combo cursor belongs to each weapon. Pause the other cursor while busy.
+  function commitSide(hand,side){
+    if(!hand.offhand)return;
+    hand.started=true;
+    if(hand.side===side)return;
+    const other=hand.otherCombo;
+    hand.otherCombo=hand.lastSwing>=0?{combo:hand.combo,lastSwing:hand.lastSwing,saved:hand.saved}:null;
+    hand.combo=other?.combo??0;
+    hand.saved=other?.saved??0;
+    hand.lastSwing=other?other.lastSwing+hand.otherPause:-10;
+    hand.otherPause=0;
+    hand.side=side
   }
   function attack(c, env, slot, dt, party) {
     const { player: p, bag } = env;
@@ -993,76 +1262,103 @@
     if(hand.impact&&c.clock-hand.impact.at>.22)hand.impact=null;
     if(hand.received&&c.clock-hand.received.at>.24)delete hand.received;
     if(hand.attackSound&&c.clock-hand.attackSound.at>.22)delete hand.attackSound;
-    const haste=factor(env.pack,'haste')*goldSpeed(p);
+    // A switch must not turn the bracer into a faster gun reload.
+    const previous=c[slot?'weapon2':'weapon'],timed=hand.recovering??hand.swing?.weapon??(hand.side?hand.offhand:previous);
+    const bracer=timed!=='unarmed'&&World.attacks[timed]?.mode==='melee'?Damage.meleeHaste(env.pack,p.trailTime):0;
+    const haste=(factor(env.pack,'haste')+bracer)*goldSpeed(p);
     const attackDt=dt*haste*(p.adrenaline>0?1.3:1);
+    if(hand.otherCombo&&hand.cooldown>0)hand.otherPause+=attackDt>hand.cooldown?dt*hand.cooldown/attackDt:dt;
     hand.cooldown -= attackDt;
+    if(hand.cooldown<=1e-8)delete hand.recovering;
+    // Guest snapshots clamp negative cooldowns to zero. Expire the pair on
+    // the host so a fresh simultaneous press still starts with the main hand.
+    if(hand.started&&hand.cooldown<-.4)hand.started=false;
     p.hurt = max(0, (p.hurt || 0) - dt * 4.2);
     hand.kick*=Math.exp(-dt*12);
     hand.drift*=Math.exp(-dt*3.7);
-    // Keep the last shot's recoil visible until the gun is ready again.
-    const previous=c[slot?'weapon2':'weapon'];
-    const stock=k=>env.stock?env.stock(k):bag[k]||0;
-    const ammo=Damage.ammoFor(env.weapon,stock);
-    const empty = ammo && !stock(ammo) && (hand.cooldown<=1e-8||previous!==env.weapon);
     // Breaking removes the item immediately. Keep its current swing (and
     // visible model) through recovery so the rest of its arc still connects.
     const finishing=hand.swing?.broken&&hand.cooldown>1e-8;
-    const weapon = finishing ? hand.swing.weapon : empty ? (stock('sword')?'sword':'unarmed') : (env.weapon || 'unarmed');
-    const weaponId=empty?undefined:env.weaponId??undefined;
-    const spec=attackSpec(weapon),profile=World.attacks[weapon];
+    const paired=env.offhand&&World.weaponTags[env.weapon]?.[2]==='单手'&&World.weaponTags[env.offhand]?.[2]==='单手'&&
+      (env.weaponId==null||env.weaponId!==env.offhandId);
+    const offhand=finishing?hand.offhand??null:paired?env.offhand:null;
+    const offhandId=finishing?hand.offhandId??null:offhand?env.offhandId??null:null;
+    const stock=(k,id)=>env.stock?env.stock(k,id):bag[k]||0;
+    // A single gun can fall back to a blade. Paired weapons stay in place so
+    // running dry never swings a blade or borrows the other hand's copy.
+    const singleAmmo=!offhand&&Damage.ammoFor(env.weapon,stock);
+    const empty=singleAmmo&&!stock(singleAmmo,World.throwable(singleAmmo)?env.weaponId:undefined)&&
+      (hand.cooldown<=1e-8||previous!==env.weapon);
+    const main=finishing?previous:empty?(stock('sword')?'sword':'unarmed'):env.weapon||'unarmed';
+    const mainId=finishing?hand.equippedId:empty?null:env.weaponId??null;
     // Switching copies during wind-up cancels that swing. Once it has landed,
     // changing to a spare of the same kind must not charge it for the follow-through.
-    if(previous!==weapon||hand.equippedId!==(weaponId??null)){
-      if(previous!==weapon||hand.swing?.rotating||!hand.swing?.hit.length){hand.swing=null;p.attack=0}
-      hand.equippedId=weaponId??null;
-      hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false;
-      delete hand.watchUntil;
+    // Pre-dual-wield saves have only the original hand and may be mid-swing.
+    hand.side??=0;
+    if(previous!==main||hand.equippedId!==mainId||(hand.offhand??null)!==offhand||(hand.offhandId??null)!==offhandId){
+      if(hand.cooldown>1e-8)hand.recovering=timed;
+      if(previous!==main||hand.side||hand.swing?.rotating||!hand.swing?.hit.length){hand.swing=null;p.attack=0}
+      hand.equippedId=mainId;hand.offhand=offhand;hand.offhandId=offhandId;
+      hand.side=0;hand.started=false;hand.otherCombo=null;hand.otherPause=0;
+      hand.buffered=null;hand.lastSwing=-10;hand.exhausted=false;hand.warned=false;
       hand.charge=null
     }
-    c[slot ? 'weapon2' : 'weapon'] = weapon;
-    if (!env.attack||previous!==weapon||(!empty&&spec?.branch!=='弓弩')) hand.warned=false;
+    c[slot ? 'weapon2' : 'weapon'] = main;
+    if(!env.attack&&!env.altAttack)hand.warned=false;
     if(p.hp<=0||onDeck(env.building,p)){
-      if(hand.swing||hand.buffered||hand.down||hand.charge||hand.lastSwing>=0)c.hands[slot]=attackState();
+      if(hand.swing||hand.buffered||hand.down||hand.altDown||hand.charge||hand.lastSwing>=0||hand.started)c.hands[slot]=attackState();
       p.attack=0;
       return
     }
-    const melee=profile?.mode==='melee',charge=profile?.charge;
-    const reset=melee?(profile.reset??(spec.delay+.4))/min(1,haste):0;
-    const linked=melee&&hand.lastSwing>=0&&(c.clock-hand.lastSwing<reset||
-      hand.watchUntil>=c.clock&&wears(env.pack,'slowWatch'));
-    // Rolling always cancels the hit arc. A watch only keeps a live combo,
-    // never a stale step from a different weapon or an earlier fight.
     if(p.dash>0){
-      if(linked&&wears(env.pack,'slowWatch'))hand.watchUntil=c.clock+p.dash+1;
-      else hand.lastSwing=-10;
-      hand.swing=null;hand.charge=null;hand.down=false;p.attack=0;
+      hand.lastSwing=-10;hand.otherCombo=null;hand.started=false;
+      hand.swing=null;hand.charge=null;hand.down=hand.altDown=false;p.attack=0;
       if(p.dash>.09)hand.buffered=null;
-      else if(env.tap)hand.buffered=[{aim:env.aim&&{...env.aim}}];
+      else if(env.tap||offhand&&env.altTap)hand.buffered=[{aim:env.aim&&{...env.aim},side:env.tap?0:1}];
       return
     }
     if(env.cancelAttack){
-      hand.charge=null;hand.buffered=null;hand.down=false
+      hand.charge=null;hand.buffered=null;hand.down=hand.altDown=false
     }
-    // Buffer separate presses only, up to the remaining steps in a chain.
-    const press=env.tap||env.attack&&!hand.down;
-    hand.down=!!env.attack;
-    if(profile?.spinThrow)return spinThrow(c,env,slot,hand,dt,profile,spec,press);
-    if(!melee){hand.swing=null;hand.lastSwing=-10}
+    const primary=!env.cancelAttack&&(env.tap||env.attack&&!hand.down);
+    const secondary=!env.cancelAttack&&offhand&&(env.altTap||env.altAttack&&!hand.altDown);
+    hand.down=!env.cancelAttack&&!!env.attack;
+    hand.altDown=!env.cancelAttack&&!!(offhand&&env.altAttack);
+    const press=primary||secondary;
+    const mainProfile=World.attacks[main],mode=mainProfile.mode;
+    if(mainProfile.spinThrow)return spinThrow(c,env,slot,hand,dt,mainProfile,attackSpec(main),press);
+    const alternating=hand.down&&hand.altDown&&(mode==='melee'||mode==='pistol')&&World.attacks[offhand].mode===mode;
+    const wantsOffhand=!primary&&(secondary||hand.altDown&&!hand.down);
+    const requested=alternating?(hand.started?1-hand.side:0):wantsOffhand?1:0;
+    // Finish the previous gesture before looking at the next input. Pressing
+    // the other button during wind-up must not redirect or cancel a hit.
+    const active=hand.side?offhand:main,activeSpec=attackSpec(active),activeProfile=World.attacks[active];
+    if(activeProfile.mode!=='melee'){hand.swing=null;hand.lastSwing=-10}
     if(hand.swing)advanceSwing(c,env,hand,slot);
-    else p.attack=max(0,(p.attack||0)-attackDt/(spec?.speed?min(.64,hand.cycle||spec.delay):.28));
-    const remaining=melee&&hand.swing&&!hand.swing.broken&&hand.lastSwing>=0?profile.steps.length-1-hand.combo:0;
-    const link=remaining>0&&profile.link&&hand.cooldown<=profile.link+1e-8;
+    else p.attack=max(0,(p.attack||0)-attackDt/(activeSpec?.speed||active==='poisonPotion'?min(.64,hand.cycle||activeSpec.delay):.28));
+    const remaining=hand.swing&&!hand.swing.broken&&hand.lastSwing>=0?activeProfile.steps.length-1-hand.combo:0;
+    // Only the same blade can start its next wind-up early.
+    const link=(hand.buffered?.[0]?.side??requested)===hand.side&&remaining>0&&activeProfile.link&&hand.cooldown<=activeProfile.link+1e-8;
     if(hand.cooldown>1e-8){
-      if(press&&(melee||hand.cooldown<=.09)){
+      if(press&&(activeProfile.mode==='melee'||hand.cooldown<=.09)){
         const limit=max(1,remaining);
         hand.buffered??=[];
-        if(hand.buffered.length<limit)hand.buffered.push({aim:env.aim?{x:env.aim.x,z:env.aim.z}:null})
+        if(hand.buffered.length<limit)hand.buffered.push({side:requested,aim:env.aim?{x:env.aim.x,z:env.aim.z}:null})
       }
       if(!link)return
     }
     const queued=hand.buffered?.shift();
     if(!hand.buffered?.length)hand.buffered=null;
-    if (!env.attack && !press && !queued && !hand.charge) return;
+    if(!hand.down&&!hand.altDown&&!press&&!queued&&!hand.charge)return;
+    const side=queued?.side??requested,weapon=side?offhand:main,weaponId=(side?offhandId:mainId)??undefined;
+    const spec=attackSpec(weapon),profile=World.attacks[weapon],melee=profile.mode==='melee',charge=profile.charge;
+    const tempo=alternating&&hand.started&&side!==hand.side?1.1:1;
+    const ammo=offhand?Damage.ammoFor(weapon,stock):singleAmmo;
+    if(offhand&&ammo&&!stock(ammo,World.throwable(ammo)?weaponId:undefined)){
+      if(!hand.warned)env.notify(World.db[ammo]+'耗尽',{[ammo]:0});
+      hand.warned=true;
+      return
+    }
     if (empty && !hand.warned) {
       hand.warned=true;
       env.notify(World.db[ammo]+'耗尽，改用'+World.db[weapon],{[ammo]:0,[weapon]:null})
@@ -1077,15 +1373,15 @@
       hand.warned=true;
       return
     }
-    let aim=queued&&(!env.attack||hand.buffered)?queued.aim:env.aim;
-    let velocity=1,through=false;
+    let aim=queued&&(!(side?hand.altDown:hand.down)||hand.buffered)?queued.aim:env.aim;
+    if(weapon==='poisonPotion')return throwPoison(c,env,slot,hand,side,weaponId,aim);
+    let velocity=1,charged=false;
     if(charge){
       const draw=hand.charge;
       aim=aim||draw?.aim;
-      // Slow the draw while the bow is being pulled. The hunter ring's
-      // 0.3-second window after the bow is fully drawn stays in real time.
+      // A full draw retains its bonus for as long as the archer holds it.
       const start=draw?draw.start+(draw.level<1?dt*(1-goldSpeed(p)):0):c.clock;
-      const pose=drawPose(charge,c.clock-start);
+      const pose=drawPose(Damage.drawTime(charge,env.pack),c.clock-start);
       // A new press can arrive in the same network packet as the release.
       if(env.attack&&!(draw&&env.tap)){
         hand.charge={start,...pose,aim:aim?{x:aim.x,z:aim.z}:null};
@@ -1094,25 +1390,29 @@
         return
       }
       hand.charge=null;
-      through=pose.level===1&&pose.fullAge<=.3+1e-8&&wears(env.pack,'hunterRing');
+      charged=pose.level===1&&wears(env.pack,'hunterRing');
       velocity+=pose.level*(charge.maxSpeed-1)
     }
     // Look up the firing copy once per attack, before it can be consumed.
     const bonus=env.damageBonus?.(weapon,weaponId)||0;
+    const spent=arrows||World.isKnife(weapon)?[]:null;
     if(arrows||!empty&&ammo){
       for(let i=0;i<(arrows||1);i++){
         const item=ammo||volley[i];
-        if(env.spendAmmo){
-          if(!env.spendAmmo(item))return
-        }else bag[item]--
+        const info=env.spendAmmo?env.spendAmmo(item,World.isKnife(item)?weaponId:undefined):bag[item]--;
+        if(!info)return;
+        if(spent)spent.push(typeof info==='object'?info:{k:item})
       }
       hand.warned=false
     }
-    const [dx,dz]=facing(c,aim===env.aim?env:{...env,aim},melee,weapon==='sword'?undefined:spec?.reach);
+    const [dx,dz,target]=facing(c,aim===env.aim?env:{...env,aim},melee,weapon==='sword'?undefined:spec?.reach);
     p.dx = dx;
     p.dz = dz;
-    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued,bonus);
+    if(World.casters.includes(weapon))return cast(c,env,slot,hand,party,dx,dz,press||!!queued,bonus,side);
+    commitSide(hand,side);
     if (melee) {
+      const reset=(profile.reset??(spec.delay+.4))/min(1,haste);
+      const linked=hand.lastSwing>=0&&c.clock-hand.lastSwing<reset;
       let from;
       if(link){
         // Start on the outgoing blade pose (including any contact hold).
@@ -1123,41 +1423,46 @@
       }
       const {steps}=profile;
       hand.combo=linked?(hand.combo+1)%steps.length:0;
-      delete hand.watchUntil;
       if(!hand.combo)hand.saved=0;
       if(link)hand.saved+=hand.cooldown;
       hand.lastSwing=c.clock;
       const move=steps[hand.combo];
       const range=spec.reach+(move.reach??0);
-      const damage=Damage.melee(weapon,bonus,env.pack,env.meleeBonus,move,env.profile);
-      hand.cooldown=(move.duration??spec.delay)+(hand.combo===steps.length-1?hand.saved:0);
-      hand.swing={weapon,at:c.clock,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
+      const damage=Damage.melee(weapon,bonus,env.pack,move,env.profile);
+      hand.cooldown=(move.duration??spec.delay)/tempo+(hand.combo===steps.length-1?hand.saved:0);
+      hand.swing={weapon,side,at:c.clock,dx,dz,range,damage,duration:hand.cooldown,cut:0,hit:[]};
+      if(weapon==='torch')hand.swing.burnTotal=Damage.burnTotal(bonus,env.pack,env.profile);
       if(from)hand.swing.from=from;
       if(weaponId!=null)hand.swing.weaponId=weaponId;
+      coatSwing(env,hand.swing);
       p.attack=1;
     } else if(spec?.speed){
       p.attack=1;
       const {kick,speed,reach}=spec;
       // Use the previous shot's residual drift after aim assist. A rested first shot is exact.
       const rested=kick&&(hand.lastShot==null||c.clock-hand.lastShot>=Damage.lensDelay-1e-8)&&wears(env.pack,'beaconLens');
-      const aim=kick&&!rested?hand.drift:0;
-      const shot=Damage.ranged(weapon,bonus,env.pack,rested,env.profile);
-      const {knife,toxin,pellets,spread}=shot;
-      hand.cycle=hand.cooldown=shot.delay;
+      const steady=kick&&wears(env.pack,'patrolSling');
+      const aim=kick&&!rested&&!steady?hand.drift:0;
+      const shot=Damage.ranged(weapon,bonus,env.pack,rested||charged,env.profile);
+      const {knife,toxin,pellets,spread,side:extraKnives}=shot;
+      const rise=bulletRise(env,p,target);
+      hand.cycle=hand.cooldown=shot.delay/tempo;
       attackSound(c,hand,env,kick?'shot':'bow');
       // Put the highest-priority arrow in the middle of a three-shot volley.
-      if(arrows===3)[volley[0],volley[1]]=[volley[1],volley[0]];
       for(let i=0;!env.poseOnly&&i<pellets;i++){
         const a=aim+(i-(pellets-1)/2)*spread;
-        const arrow=volley?.[i];
-        const fired=toxin&&Math.random()<Damage.poisonChance?'poisonKnife':weapon;
-        const projectile=shoot(c,p,knife?'knife':kick?'shot':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,Damage.projectile(shot,arrow),slot,fired);
-        if(through)projectile.through=true;
+        const index=knife?0:arrows===3&&i<2?1-i:i;
+        const info=spent?.[index],arrow=volley?.[index];
+        const sideKnife=extraKnives&&(i===0||i===pellets-1);
+        const fired=toxin&&!info?.coating&&Math.random()<toxin?'poisonKnife':weapon;
+        const damage=Damage.projectile(shot,arrow??ammo,sideKnife);
+        const projectile=shoot(c,p,knife?'knife':kick?'shot':'bow',dx*cos(a)-dz*sin(a),dz*cos(a)+dx*sin(a),speed*velocity,reach,damage,{slot,weapon:fired,env,rise});
+        if(info&&!sideKnife&&env.recoverAmmo)projectile.ammo=info;
         if(ammo==='armorRound')projectile.piercing=true;
         if(arrow==='blastArrow'){projectile.explosive=true;projectile.splash=Damage.arrowSplash(shot)}
-        if(World.armory[fired]?.poison||Damage.toxicArrow(arrow)){
+        if(info?.coating>0||World.armory[fired]?.poison||Damage.toxicArrow(arrow)){
           projectile.poison=true;
-          projectile.poisonTotal=Damage.poisonTotal(env.pack)
+          projectile.poisonTotal=Damage.poisonTotal(env.pack,fired)
         }
       }
       if(!knife)env.wearWeapon?.(weapon,weaponId);
@@ -1165,8 +1470,8 @@
         hand.lastShot=c.clock;
         if(c.expedition)soundAlarm(c,p,9);
         hand.kick=min(1.5,hand.kick+kick);
-        hand.drift=rested?0:min(.21,hand.drift+kick*.16);
-        env.recoil?.(-dx*kick,-dz*kick)
+        hand.drift=rested||steady?0:min(.21,hand.drift+kick*.16);
+        if(!steady)env.recoil?.(-dx*kick,-dz*kick)
       }
     }
   }
@@ -1176,7 +1481,10 @@
   // inventory callbacks, sound or random rolls run on the visitor.
   function predictHand(c,player,dt,env){
     c.clock+=dt;
-    attack(c,{...env,player,poseOnly:true,notify:()=>{},sound:()=>{}},1,dt,[player]);
+    const party=[player],host=env.teammate;
+    // A full-energy guest can cast for the host. Keep the snapshot immutable.
+    if((env.spell==='refresh'||env.altSpell==='refresh')&&host?.hp>0&&!onDeck(env.building,host))party.push({...host});
+    attack(c,{...env,player,poseOnly:true,notify:()=>{},sound:()=>{}},1,dt,party);
     c.fx.length=c.shots.length=c.summons.length=0
   }
   function pursue(c, e, target, solid, dt, lead) {
@@ -1227,17 +1535,133 @@
   }
   // The rays and locked floor marks are also used by the guest renderer.
   // No live actor references or client-side aiming during a charge.
-  function volley(e, fire) {
+  function volley(e, fire, wave=0) {
     const mid = atan2(e.dz, e.dx);
-    const count=e.kind==='goldDigger'?1:e.kind==='goldLord'?(e.enraged?4:3):e.enraged?3:2;
+    if(e.kind==='frostEye'||e.kind==='goldLord'){
+      // Ice leaves a fixed refuge behind the eye for a roll through the
+      // caster. The crown's opening rotates with the entire wheel.
+      const king=e.kind==='goldLord',arms=e.enraged?6:5;
+      const step=king?TAU/arms:.85;
+      const spin=king?.21:e.enraged?-.08:-.18;
+      for(let i=0;i<arms;i++){
+        const a=mid+(king?i:i+4-arms)*step+spin*wave;
+        fire(cos(a),sin(a))
+      }
+      return
+    }
+    const count=e.kind==='goldDigger'?1:e.enraged?3:2;
     for (let i = -count; i <= count; i++) {
-      const a = mid + i * (e.kind==='goldLord'?.26:.32);
+      const a = mid + i * .32;
       fire(cos(a), sin(a));
     }
+  }
+  function salvoStep(c,e,env,dt){
+    const s=e.salvo,king=e.kind==='goldLord',speed=king?(e.enraged?7.5:6.6):(e.enraged?6.8:5.8);
+    s.wait-=dt;
+    while(s.wait<=0){
+      volley(e,(dx,dz)=>{
+        const shot=shoot(c,e,'zap',dx,dz,speed,TYPES[e.kind].sight,s.damage,{env,rise:s.rise});
+        if(king)shot.gilded=true;
+        else shot.frost=true
+      },s.wave);
+      if(++s.wave===s.count){e.salvo=null;break}
+      s.wait+=s.interval
+    }
+  }
+  function startSalvo(c,e,env,rise,damage){
+    const count=e.enraged?12:10,interval=e.enraged?.175:.2;
+    // Less than one tile between consecutive tips reads as a solid beam.
+    // Keep the stance and aim fixed for the entire rotating cast.
+    e.salvo={wave:0,wait:0,count,interval,rise,damage};
+    salvoStep(c,e,env,0)
+  }
+  const markedPlayers=(e,env,party)=>party.filter(a=>a.hp>0&&!env.allies?.includes(a)&&
+    dist(e,a)<=TYPES[e.kind].sight&&clear(e,a,env.solid,.035));
+  // Underground rooms and the trial hall inherit the boss's home roster.
+  const reinforcements={
+    frostEye:['sled','sniper','plow'],
+    warden:['sweeper','fork','medic'],
+    goldLord:['goldGuardian','goldDigger','goldRider']
+  };
+  function callSlots(c,e,env){
+    let open=3;
+    for(const a of c.enemies)if(a.calledBy===e.id&&a.hp>0)open--;
+    return min(open,(env.enemyLimit??Infinity)-c.enemies.length)
+  }
+  function callSiteOpen(c,e,env,party,p){
+    const w=env.building;
+    if(p.x<.5||p.z<.5||p.x>c.w-1.5||p.z>c.h-1.5)return false;
+    if(w?.roomAt&&w.roomAt(p.x,p.z)!==w.roomAt(e.x,e.z))return false;
+    if(w?.heightAt&&abs(w.heightAt(p.x,p.z)-w.heightAt(e.x,e.z))>.5)return false;
+    return !party.some(a=>dist(a,p)<2.1)&&!c.enemies.some(a=>a.hp>0&&dist(a,p)<1.36)&&
+      !env.solid(p.x,p.z)&&clear(e,p,env.solid,.48)
+  }
+  function callGuards(c,e,env,party){
+    const phase=e.enraged?2:1;
+    if(e.calledPhase===phase||e.hp>e.maxHp*(e.enraged?.3:.75)&&!(e.callTime>=12))return false;
+    const open=callSlots(c,e,env);
+    if(open<2)return false;
+    const count=min(open,Math.random()<.5?2:3),pool=reinforcements[e.kind].slice();
+    const seed=Math.floor(Math.random()*0x1000000),sites=[];
+    for(let i=0;i<96&&sites.length<count;i++){
+      const a=TAU*Iso.hash(i,4,seed),r=2.6+2.35*Iso.hash(i,9,seed);
+      const p={x:e.x+r*cos(a),z:e.z+r*sin(a)};
+      if(sites.some(other=>dist(p,other)<2.3)||!callSiteOpen(c,e,env,party,p))continue;
+      p.kind=pool.splice(Math.floor(Math.random()*pool.length),1)[0];
+      sites.push(p)
+    }
+    if(sites.length<2)return false;
+    windUp(e,'reinforce',1.25,{sites});
+    env.sound('alarm');
+    return true
+  }
+  function releaseGuards(c,e,env,party){
+    // An explorer can move onto a sign or shut a door during the tell.
+    // Never relocate to an unmarked square or spend the call on one guard.
+    const open=callSlots(c,e,env);
+    const sites=e.charge.sites.filter(p=>callSiteOpen(c,e,env,party,p)).slice(0,max(0,open));
+    e.charge=null;e.lastSkill='reinforce';e.attack=1;
+    e.recovery=e.returnSpan;e.cooldown=1.1;
+    if(sites.length<2)return;
+    e.calledPhase=e.enraged?2:1;
+    const targets=markedPlayers(e,env,party);
+    for(const p of sites){
+      const a=spawn(c,p.x,p.z,p.kind);
+      a.calledBy=e.id;a.emerging=c.clock;a.alert=5;a.cooldown=.72;
+      const goal=targets.reduce((near,o)=>!near||dist(o,p)<dist(near,p)?o:near,null);
+      if(goal)[a.dx,a.dz]=unit(goal.x-a.x,goal.z-a.z);
+      effect(c,'arrival',p,.56,{boss:e.kind,source:e.id,at:c.clock,cue:p===sites[0]?'reinforce':undefined})
+    }
+    env.sound('reinforce')
+  }
+  // Roll once on the host. The charge holds actual coordinates, so a
+  // warning, a resumed save and the eventual hit all use the same points.
+  function scatterMarks(e,solid,targets,radius,budget){
+    const marks=[];
+    for(const {x,z} of targets)if(!marks.some(p=>p.x===x&&p.z===z))marks.push({x,z});
+    const fixed=marks.length;
+    if(!fixed)return marks;
+    const seed=Math.floor(Math.random()*0x1000000),limit=TYPES[e.kind].sight+1;
+    const extent=(e.enraged?12.9:9.7)+max(0,radius-1.25);
+    const count=fixed+(e.enraged?Math.ceil(budget*1.7):budget);
+    // Bounded rejection sampling around all visible players. Keep extra
+    // room around each original mark to allow a sidestep in any direction.
+    for(let i=0;marks.length<count&&i<40*budget;i++){
+      const centre=marks[i%fixed],angle=TAU*Iso.hash(i,1,seed);
+      const r=radius*2.7+(extent-radius*2.7)*Iso.hash(i,2,seed);
+      const p={x:centre.x+r*cos(angle),z:centre.z+r*sin(angle)};
+      if(dist(e,p)>limit||solid(p.x,p.z))continue;
+      if(marks.some((m,j)=>dist(m,p)<radius*(j<fixed?2.7:2.15)))continue;
+      if(clear(e,p,solid,.04))marks.push(p)
+    }
+    return marks
   }
   const turningStrikes=new Set(['claw','bite','sweep','rake','twinCut']);
   function windUp(e, skill, total, props = {}) {
     const q=e.charge={skill,total,left:total,...props};
+    // Contact is frame 14 (10 anticipation + 4 delivery). The return
+    // stroke occupies the next ten frames, including on chained attacks.
+    if(isBoss(e.kind))e.returnSpan=skill==='overload'?.24:skill==='coronation'?.23:skill==='overheat'?.48:total*10/14;
     // The first part of a melee wind-up is footwork. Commit before drawing
     // the red arc, keeping at least 240 ms to dodge the final direction.
     if(turningStrikes.has(skill)&&total>.24&&!q.rival&&e.track?.slot!=null){
@@ -1256,31 +1680,31 @@
     if((pivot.left-=dt)<=1e-8||q.left-dt<.24+dt)delete q.pivot
   }
   function releaseEye(c, e, env, party) {
-    const {skill, marks, radius,inner=0} = e.charge;
+    const {skill, marks, radius,inner=0,rise} = e.charge;
     e.lastSkill = skill;
     e.attack = 1;
     e.charge = null;
     e.cooldown = e.enraged ? .64 : .91;
-    e.recovery=.36;
+    e.recovery=e.returnSpan||.36;
     if (skill === 'overload') {
       e.recovery=.24;
-      effect(c, 'iceBurst', e, .5, {radius:1.8});
+      effect(c, 'iceBurst', e, .5, {radius:1.8,skill,source:e.id});
       e.cooldown = .25;
     } else if (skill === 'barrage') {
-      volley(e, (dx,dz) => shoot(c,e,'zap',dx,dz,e.enraged ? 6.8 : 5.8,TYPES.frostEye.sight,TYPES.frostEye.damage));
+      startSalvo(c,e,env,rise,22);
       // A short reset between the fan and falling ice leaves time to
       // change direction. The second tell still samples a visible target.
       e.cooldown=e.enraged?.39:.55;
       env.sound('zap');
     } else {
       if(skill==='nova'){
-        e.followUp='iceRing';e.recovery=.32
+        e.followUp='iceRing'
       }else if(skill==='iceRing'){
         e.recovery=.78;e.cooldown=e.enraged?1.05:1.35
       }
       for (const point of marks) {
         if(!clear(e,point,env.solid,.035))continue;
-        effect(c, 'iceBurst', point, .46, {radius,inner});
+        effect(c, 'iceBurst', point, .46, {radius,inner,skill,source:e.id});
         for (const a of party) {
           const d=dist(a,point);
           if (d <= radius && d>=inner && clear(point,a,env.solid,.035))
@@ -1294,7 +1718,7 @@
     const stats = TYPES.frostEye;
     if (!e.enraged && e.hp <= e.maxHp / 2) {
       // Interrupt the old tell. Overload is a safe window to punish the boss.
-      e.enraged = true;e.recovery=0;e.followUp='';e.attack=0;
+      e.enraged = true;e.recovery=0;e.followUp='';e.attack=0;e.salvo=null;
       windUp(e,'overload',1.2);
       env.sound('overload');
     }
@@ -1303,8 +1727,7 @@
       return;
     }
     // Track living explorers. An escort can take damage but is never targeted.
-    const targets = party.filter(a => a.hp > 0 && !env.allies?.includes(a) &&
-      dist(e,a) <= stats.sight && clear(e,a,env.solid,.035));
+    const targets=markedPlayers(e,env,party);
     if(e.recovery>0){
       e.recovery=max(0,e.recovery-dt);
       if(e.recovery>0)return
@@ -1316,7 +1739,7 @@
       const radius=e.enraged?5.45:4.9,inner=2.3;
       if(targets.some(a=>dist(a,e)>=inner&&dist(a,e)<=radius+.55)){
         windUp(e,'iceRing',e.enraged?.58:.73,{marks:[{x:e.x,z:e.z}],radius,inner,chain:true});
-        env.sound('alarm')
+        env.sound('frostDraw')
       }else e.recovery=.48;
       return
     }
@@ -1338,24 +1761,18 @@
       return;
     }
     const fast = e.enraged;
+    if(e.lastSkill!=='barrage'&&e.lastSkill!=='overload'&&callGuards(c,e,env,party))return;
     if (e.lastSkill === 'barrage' || e.lastSkill === 'overload') {
-      const marks = targets.map(a => {
-        const {x,z}=a===goal?intercept(e,a,env.solid,fast?.7:.82):a;
-        return {x,z}
-      });
-      if (fast) for (const side of [-1,1]) {
-        const spot = {x:goal.x+e.dz*side*2.5, z:goal.z-e.dx*side*2.5};
-        if (clear(e,spot,env.solid) && marks.every(p => dist(p,spot)>1.6)) marks.push(spot);
-      }
-      windUp(e,'hail',fast ? .87 : 1.04,{marks,radius:fast ? 1.35 : 1.15});
+      const radius=fast?1.35:1.15;
+      windUp(e,'hail',fast ? .87 : 1.04,{marks:scatterMarks(e,env.solid,targets,radius,15),radius});
     } else if (d <= 2.45 && e.lastSkill !== 'nova' && e.lastSkill !== 'iceRing') {
       windUp(e,'nova',fast ? .86 : 1.02,{marks:[{x:e.x,z:e.z}],radius:fast ? 2.8 : 2.55});
     } else {
       const at=intercept(e,goal,env.solid,fast?.76:.97,fast?6.8:5.8);
       [e.dx,e.dz]=unit(at.x-e.x,at.z-e.z);
-      windUp(e,'barrage',fast ? .76 : .97);
+      windUp(e,'barrage',fast ? .76 : .97,{rise:bulletRise(env,e,at)});
     }
-    env.sound('alarm');
+    env.sound(e.charge.skill==='nova'?'frostDraw':'alarm');
   }
   // Noise and a glimpse have different lifetimes. Remember positions, never a
   // live player reference. An alarm cannot recursively wake the entire island.
@@ -1507,7 +1924,7 @@
       a.hp=max(0,a.hp-enemyDamage(c,damage));a.hurt=1;
       if(!a.hp){
         if(a.poisonTicks)spreadPoison(c,a.poisonSlot===1?env.partner:env,a,a.poisonSlot??0);
-        dropEnemy(env,a,wild.has(a.kind)?trophies(a.kind):{scrap:1})
+        dropEnemy(c,env,a,wild.has(a.kind)?trophies(a.kind):{scrap:1})
       }
     }
   }
@@ -1521,7 +1938,10 @@
     const d=e.rush,go=min(d.left,dt*d.speed),r=TYPES[e.kind].radius*.69;
     const stop=()=>{
       e.rush=null;e.attack=1;e.cooldown=max(e.cooldown,1.1);
-      if(e.kind==='warden'){e.recovery=.9;e.cooldown=1.3}
+      if(e.kind==='warden'){
+        e.recovery=.9;e.cooldown=1.3;
+        effect(c,'brake',e,.39,{warden:'brake',dx:e.dx,dz:e.dz})
+      }
       effect(c,'spark',e,.28,{dx:-e.dx,dz:-e.dz,big:true,hostile:true})
     };
     for(let n=0;n<go;n+=.1){
@@ -1541,22 +1961,26 @@
     d.left-=go;
     if(d.left<.001){
       e.rush=null;e.attack=1;
-      if(e.kind==='warden'){e.recovery=.88;e.cooldown=1.2}
+      if(e.kind==='warden'){
+        e.recovery=.88;e.cooldown=1.2;
+        effect(c,'brake',e,.39,{warden:'brake',dx:e.dx,dz:e.dz})
+      }
     }
   }
   // Commit to an aim before the warning. Decisions use only visible
   // positions and the previous cast, never controls, invulnerability or HP use.
-  const royalArena=9,driveWidth=.9;
+  const royalArena=9,driveWidth=1,slamRadius=4.6;
   function royalRest(e,rest,steps,follow=''){
-    e.recovery=rest;e.cooldown=rest+steps;e.followUp=follow;
+    e.recovery=max(rest,e.attack&&e.returnSpan||0);e.cooldown=e.recovery+steps;e.followUp=follow;
     e.orbit=-(e.orbit||1)
   }
   function royalAdvance(e,solid,x,z){
     if(dist(e.anchor,{x,z})>royalArena||!free(solid,x,z,TYPES.goldLord.radius*.69))return false;
     return !solid.connected||solid.connected(e.x,e.z,x,z)
   }
-  function driveRange(e,d,solid){
-    const limit=min(8.5,d-.58),r=TYPES.goldLord.radius*.69;
+  // The king must land inside his arena, independently of the echoes.
+  function driveRange(e,solid,limit){
+    const r=TYPES.goldLord.radius*.69;
     let length=0,x=e.x,z=e.z;
     while(length<limit){
       const next=min(limit,length+.12),u=e.x+e.dx*next,v=e.z+e.dz*next;
@@ -1565,31 +1989,252 @@
     }
     return length
   }
+  // Echoes are poses. Replicate each aim and the shared clock so a guest
+  // never has to guess where the host saw the player.
+  const bounded=t=>max(0,min(1,t));
+  function drivePoint(e,q,d){
+    return {x:q.x+e.dx*d,z:q.z+e.dz*d}
+  }
+  const echoes=[
+    {start:0,flight:.62,linger:.4,share:.3},
+    {start:.76,flight:.62,linger:.4,share:.3},
+    {start:1.54,flight:.76,linger:.46,share:.4}
+  ];
+  const echoSpan=2.76,echoLock=.38;
+  function echoFrame(q,time,i){
+    const beat=echoes[i];
+    // Finish an old save already in flight on its original clock.
+    const age=q.echoes?time*2*echoSpan-beat.start:time-i*.13;
+    const flight=q.echoes?beat.flight:.18,linger=q.echoes?beat.linger:.06;
+    return {age,flight,linger,t:bounded(age/flight)**1.24}
+  }
+  function echoTarget(e,env,party){
+    const a=e.royalTarget===1?env.partner?.player:env.player;
+    if(a?.hp>0&&party.includes(a)&&dist(e,a)<=TYPES.goldLord.sight&&clear(e,a,env.solid,.04))return a
+  }
+  const echoAim=({x,z})=>({x,z,tx:x,tz:z});
+  function aimEcho(e,q,i,env,party,dt){
+    const a=echoTarget(e,env,party);
+    const aim=q.echoes[i];
+    if(!aim){
+      const prev=q.echoes[i-1];
+      q.echoes[i]=echoAim(a||{x:prev.tx,z:prev.tz});
+    }else if(a){
+      // Track ordinary running but don't snap a flying echo across a dash.
+      const x=a.x-aim.tx,z=a.z-aim.tz,k=min(1,8.5*dt/(hypot(x,z)||1));
+      aim.tx+=k*x;aim.tz+=k*z
+    }
+  }
+  function echoPose(e,q,i,t){
+    const origin=q.x==null?e:q,reach=2.35,aim=q.echoes?.[i];
+    const d=aim?dist(origin,aim):q.echoDistance??q.distance+.58;
+    const [ux,uz]=aim&&d>.01?unit(aim.x-origin.x,aim.z-origin.z):[e.dx,e.dz];
+    // Bend out to opposite flanks, then come over the top on the last
+    // punch. The last tangent of the quadratic points at the locked mark.
+    const flank=i===0?-.76:i===1?.86:-.43,front=Math.sqrt(1-flank*flank);
+    const end=d-front*reach,bow=min(3.6,max(1.15,end*.76/front));
+    const sweep=2*t*(1-t);
+    const along=end*t*t+max(0,end-front*bow)*sweep;
+    const side=flank*(reach*t*t+(reach+bow)*sweep);
+    // Bend only the untravelled part of the curve. The launch segment is
+    // invariant while tracking, including the fist sweep and its wake.
+    const swing=bounded((t-echoLock)/(1-echoLock)),progress=swing*swing*(3-2*swing);
+    const x=origin.x+along*ux+side*uz+(aim?progress*(aim.tx-aim.x):0);
+    const z=origin.z+along*uz-side*ux+(aim?progress*(aim.tz-aim.z):0);
+    const goal=aim?{x:aim.tx,z:aim.tz}:drivePoint(e,origin,d),[dx,dz]=unit(goal.x-x,goal.z-z);
+    const fist={x:x+dx*reach*progress,z:z+dz*reach*progress};
+    const rise=sin(PI*bounded(t/.93));
+    return {x,z,dx,dz,fist,progress,travel:t,lift:.08+(i===0?.71:i===1?1.18:2.14)*rise*rise}
+  }
+  // Sample the body and the striking arm together. A wall across the bow
+  // must stop that punch even if a straight ray to the target is clear.
+  function traceEcho(e,q,i,solid,until,visit){
+    const end=min(until,q.echoEnds?.[i]??1);
+    let a=echoPose(e,q,i,0);
+    for(let j=1;a.travel<end;j++){
+      const b=echoPose(e,q,i,min(j/24,end));
+      if(!clear(a,b,solid,.035)||!clear(a.fist,b.fist,solid,.035)||!clear(b,b.fist,solid,.035))break;
+      visit?.(a,b);
+      a=b
+    }
+    return a
+  }
+  // The first half of the replicated clock still belongs to the echoes.
+  // Map the second half linearly to seconds so saves, co-op interpolation
+  // and the shrinking seal all use the same single countdown.
+  const ascent=.4,hover=.48,descent=.26,airSpan=ascent+hover+descent;
+  const airProgress=q=>q?.distance?bounded(1-2*q.left/q.total):0;
+  // Follow the same visible target from the third punch into the overhead
+  // wind-up. The last .52s remain committed so a late roll can escape.
+  const steerUntil=airSpan-.52,steerSpeed=10;
+  const royalLocked=q=>airProgress(q)*airSpan>=steerUntil-1e-8;
+  function guideLanding(e,q,env,party,seconds){
+    const target=echoTarget(e,env,party);
+    if(!target)return;
+    // Preserve the gap for the follow-up punch. Project the current target
+    // back inside the throne arena before rate-limiting the steering mark.
+    const u=target.x-.58*e.dx-e.anchor.x,v=target.z-.58*e.dz-e.anchor.z;
+    const scale=min(1,(royalArena-.001)/(hypot(u,v)||1));
+    const dx=e.anchor.x+u*scale-q.landing.x,dz=e.anchor.z+v*scale-q.landing.z;
+    const length=hypot(dx,dz);
+    if(length<1e-6)return;
+    const f=min(1,steerSpeed*seconds/length);
+    const next={x:q.landing.x+dx*f,z:q.landing.z+dz*f};
+    if(dist(e.anchor,next)<=royalArena&&clear(e,next,env.solid,TYPES.goldLord.radius*.69))
+      q.landing=next
+  }
+  function leap(q){
+    const time=airProgress(q)*airSpan;
+    if(time<ascent)return .44*time/ascent;
+    if(time<ascent+hover)return .44+.21*(time-ascent)/hover;
+    return 1-.35*(airSpan-time)/descent
+  }
+  function drawBack(t){
+    const lift=bounded((t-.38)/.24),drop=bounded((t-.62)/.16);
+    return lift*lift*(3-2*lift)*(1-drop*drop*(3-2*drop))
+  }
+  // The third echo masks the crouch. Reach the seal at the apex, hold
+  // there while drawing both fists back, then strike straight down.
+  function royalJump(q,groundY){
+    const t=leap(q),wind=bounded(1-(q.left-q.total/2)/(q.echoes?.29:q.total*.12));
+    const rise=bounded(t/.44),cross=bounded((t-.08)/.36);
+    // Keep the mask, raised fists and sun in frame. Screen clearance
+    // only limits the rendered height, never the world-space trajectory.
+    const peak=groundY==null?5.1:min(5.1,max(0,(groundY-163)/Iso.Y));
+    const fall=bounded((t-.65)/.35);
+    const height=peak*(rise*(2-rise)-fall*fall);
+    return {t,height,overhead:drawBack(t),advance:cross*cross*(3-2*cross),
+      crouch:wind*wind*(3-2*wind)*(1-bounded(t/.15))**2,fall}
+  }
+  function royalEchoes(e,solid,draw){
+    const q=e.rush;
+    if(!q?.distance||q.left<=0)return;
+    const time=1-q.left/q.total;
+    for(let i=0;i<3;i++){
+      const {age,flight,linger,t}=echoFrame(q,time,i);
+      if(age<0||(q.echoes?!q.echoes[i]:age>=flight+linger))continue;
+      const end=q.echoEnds?.[i]??1,clipped=t>end;
+      const cutoff=clipped?bounded((age-flight*end**(1/1.24))/.38):0;
+      if(cutoff>=1||end===0)continue;
+      // Once a punch has landed, hold that exact pose at its own mark.
+      // The caster is moving now. Never resweep a finished attack.
+      const pose=clipped?echoPose(e,q,i,end):t===1?echoPose(e,q,i,1):traceEcho(e,q,i,solid,t);
+      if(!clipped&&pose.travel<t)continue;
+      const settle=bounded(((age-flight)/linger-.3)/.7);
+      const echoRecoil=q.echoes?.2*settle:settle;
+      const fade=settle*settle*(3-2*settle);
+      // Fade in launch order, fully transparent at touchdown. Derive it
+      // from the shared jump clock so a replay or guest sees the same fade.
+      const delay=.12*i;
+      const out=max(cutoff,q.echoes?bounded((airProgress(q)-delay)/(1-delay)):0);
+      const dissolve=out*out*(3-2*out);
+      const opacity=(.7+i*.05)*bounded(age/(flight*.12))*(1-fade*(q.echoes?.56:1))*(1-dissolve);
+      draw({...e,...pose,echo:i+1,echoRecoil,dissolve,clipped,hurt:0,hitReact:null,opacity,moving:false})
+    }
+  }
+  function crystalFront(f){
+    return 1.55+(f.radius-1.55)*bounded(f.age/f.spread)
+  }
+  function crystalHit(c,e,env,party,f){
+    const edge=crystalFront(f);
+    for(const a of party){
+      const slot=targetSlot(env,a),d=dist(f,a);
+      if(d>edge||d<f.previous||f.hit.includes(slot)||!clear(f,a,env.solid,.035))continue;
+      f.hit.push(slot);
+      enemyHit(c,env,e,a,f.damage,f)
+    }
+    f.previous=edge
+  }
   function royalDrive(c,e,env,party,dt){
     const q=e.rush;
-    // A sidestep / roll through the fist counts as evading this entire pass.
-    for(let go=min(q.left,dt*q.speed);go>0;){
-      const step=min(go,.09),x=e.x+step*e.dx,z=e.z+step*e.dz;
-      if(!royalAdvance(e,env.solid,x,z)){q.left=0;break}
-      e.x=x;e.z=z;e.moving=true;e.stride+=step*2;
-      q.left-=step;go-=step;
-      for(const a of party){
-        const slot=targetSlot(env,a);
-        if(q.hit.includes(slot)||dist(e,a)>q.radius||!clear(e,a,env.solid,.035))continue;
-        q.hit.push(slot);enemyHit(c,env,e,a,q.damage)
+    if(!q.distance){e.rush=null;royalRest(e,.5,0);return} // old single-pass save
+    const before=1-q.left/q.total;
+    // Split a tick crossing takeoff so no frame is lost at the seam.
+    const half=q.total/2,ground=min(dt,max(0,q.left-half));
+    const trackStart=half*echoes[2].start/echoSpan;
+    const trackGround=min(ground,max(0,q.total-q.left+ground-trackStart));
+    const trackAir=min(dt-ground,max(0,steerUntil-airProgress(q)*airSpan));
+    q.left=max(0,q.left-ground-(dt-ground)*half/airSpan);
+    if(q.left<1e-9)q.left=0;
+    const now=1-q.left/q.total;
+    for(let i=0;i<3;i++){
+      const {t:from}=echoFrame(q,before,i),{age,t:to}=echoFrame(q,now,i);
+      if(q.echoes&&age>=0&&from<echoLock)aimEcho(e,q,i,env,party,dt);
+      if(to===from)continue;
+      // Clip the first chord to the previous frame, then sweep every
+      // intervening chord. A long tick cannot cut across a curved path.
+      const tip=traceEcho(e,q,i,env.solid,to,(a,b)=>{
+        if(b.travel<=from)return;
+        const p=a.travel<from?echoPose(e,q,i,from).fist:a.fist;
+        const dx=b.fist.x-p.x,dz=b.fist.z-p.z,len=hypot(dx,dz)||1;
+        for(const target of party){
+          const slot=targetSlot(env,target);
+          if(q.hit[i].includes(slot))continue;
+          // The full width is lateral. Keep the front close to the
+          // knuckles until they reach the round impact mark.
+          const along=((target.x-p.x)*dx+(target.z-p.z)*dz)/len;
+          if(b.travel<1&&along>len+.2)continue;
+          const t=bounded(along/len);
+          const hit={x:p.x+t*dx,z:p.z+t*dz};
+          if(dist(hit,target)>q.radius||!clear(hit,target,env.solid,.035))continue;
+          // Spaced punches can all connect outside the invulnerability
+          // window. Share the former single-hit damage across the combo.
+          const damage=q.echoes?Math.round(q.damage*echoes[i].share):q.damage;
+          q.hit[i].push(slot);enemyHit(c,env,e,target,damage,b)
+        }
+      });
+      if(tip.travel<to){
+        (q.echoEnds??=[1,1,1])[i]=tip.travel
+      }else if(to===1){
+        effect(c,'goldBloom',tip.fist,.42,{skill:'goldDrive',echo:i+1,dx:tip.dx,dz:tip.dz,radius:1.55,
+          cue:'royalImpact',source:e.id,at:c.clock});
+        env.sound('royalImpact')
       }
     }
-    if(q.left>.001)return;
-    e.rush=null;
-    effect(c,'goldBloom',e,.27,{skill:'goldDrive',dx:e.dx,dz:e.dz,radius:q.radius});
-    royalRest(e,.2,0,'sweep')
+    if(q.landing&&trackGround+trackAir>1e-8)guideLanding(e,q,env,party,trackGround+trackAir);
+    const mark=q.landing||drivePoint(e,q,q.distance),advance=royalJump(q).advance;
+    const startX=e.x,startZ=e.z;
+    const dx=q.x+(mark.x-q.x)*advance-startX,dz=q.z+(mark.z-q.z)*advance-startZ;
+    const steps=Math.ceil(hypot(dx,dz)/.1);
+    for(let j=1;j<=steps;j++){
+      const x=startX+dx*j/steps,z=startZ+dz*j/steps;
+      if(!royalAdvance(e,env.solid,x,z)){
+        if(advance===1)q.landing={x:e.x,z:e.z};
+        break
+      }
+      e.x=x;e.z=z
+    }
+    if(q.left>0)return;
+    e.rush=null;e.attack=1;
+    const f={type:'goldBloom',skill:'goldSlam',x:e.x,z:e.z,age:0,life:1.16,
+      source:e.id,at:c.clock,cue:'royalRing',radius:slamRadius,spread:.62,previous:0,damage:46,hit:[]};
+    c.fx.push(f);crystalHit(c,e,env,party,f);
+    env.sound('royalRing');
+    royalRest(e,.8,0,'sweep')
   }
-  function royalSweep(e,env,reverse=false,chain=false){
-    // The return blow hangs in the air. Both arcs stay fixed through release.
-    const fast=e.enraged;
-    windUp(e,'goldSweep',reverse?(fast?.49:.58):(fast?.32:.39),{
-      radius:reverse?3.55:3.15,halfAngle:reverse?1.55:1.22,damage:reverse?44:31,reverse,chain
+  // The second blow hangs, the third snaps back, then a committed finisher.
+  // Leave enough time after every contact for the player's hit immunity.
+  const punches=[
+    {wind:32,rage:27,step:.32,damage:23,radius:3.15,halfAngle:1.22},
+    {wind:62,rage:52,step:.26,damage:31,radius:3.55,halfAngle:1.55},
+    {wind:28,rage:27,step:.16,damage:17,radius:3.05,halfAngle:1.16},
+    {wind:56,rage:47,step:.24,damage:36,radius:3.55,halfAngle:1.55}
+  ];
+  const punchLink=.2;
+  function royalSweep(e,env,index=0,chain=false){
+    const {wind,rage,step,damage,radius,halfAngle}=punches[index];
+    const a=e.royalTarget===1?env.partner?.player:env.player;
+    const room=a?max(0,dist(e,a)-1.16):0;
+    const stride=driveRange(e,env.solid,min(room,step));
+    // A landing or inner-ring counter already starts with another attack.
+    // Give those a two-punch finish. Standalone combinations get all four.
+    const count=index?e.boxing?.count||2:chain?2:punches.length;
+    e.boxing={index,count,stride,previous:index?e.boxing?.stride||0:0,reach:a?dist(e,a)-stride:2.35};
+    windUp(e,'goldSweep',(e.enraged?rage:wind)/60,{
+      radius,halfAngle,damage,reverse:!!(index%2),chain,
+      plant:{x:e.x,z:e.z,dx:e.dx,dz:e.dz}
     });
+    e.returnSpan=index+1===count?.87:.67;
     env.sound('alarm')
   }
   function inArc(e,a,radius,halfAngle){
@@ -1598,14 +2243,15 @@
   }
   function royalFollow(e,env,party){
     const a=e.royalTarget===1?env.partner?.player:env.player;
-    const reverse=e.followUp==='reverse';
+    const index=e.followUp==='sweep'?0:(e.boxing?.index??0)+1;
+    const next=punches[index];
     // No blind pivot on a sidestep, ally swap or roll through the king.
-    if(!a||!party.includes(a)||a.hp<=0||!inArc(e,a,reverse?3.38:3.03,1.22)||!clear(e,a,env.solid,.04)){
+    if(!next||!a||!party.includes(a)||a.hp<=0||!inArc(e,a,next.radius-.12,min(1.22,next.halfAngle))||!clear(e,a,env.solid,.04)){
       royalRest(e,.54,.39);
       return
     }
     e.followUp='';
-    royalSweep(e,env,reverse,true)
+    royalSweep(e,env,index,true)
   }
   function royalTell(e,env,party,goal,d){
     const fast=e.enraged,last=e.lastSkill;
@@ -1626,35 +2272,25 @@
       // Chase a retreat, intercept a mid-range opponent, or close after
       // sustained ranged pressure. A blocked lane falls back to a cast.
       const press=drift>1.05||d<5.55&&last!=='goldFan'||e.rangedCount>=2||last==='goldSpire'&&d<7.8;
-      const distance=press&&!(e.driveLock>0)?driveRange(e,d,env.solid):0;
+      const distance=press&&!(e.driveLock>0)?driveRange(e,env.solid,min(8.5,d-.58)):0;
       if(distance>=2.4&&distance>=min(6,d-1)){
-        windUp(e,'goldDrive',fast?.42:.51,{distance,radius:driveWidth,damage:35});
+        windUp(e,'goldDrive',fast?.77:.98,{distance,echoDistance:d,radius:driveWidth,damage:20});
+        e.charge.echoes=[echoAim(goal)];
         env.sound('alarm');return
       }
       skill=last==='goldFan'||last==='goldRing'&&flank>1?'goldSpire':'goldFan'
     }
     if(skill==='goldSweep')return royalSweep(e,env);
     if(skill==='goldSpire'){
-      const marks=[];
-      for(const a of party){
-        if(!a.hp||env.allies?.includes(a)||dist(e,a)>TYPES.goldLord.sight||!clear(e,a,env.solid,.04))continue;
-        marks.push({x:a.x,z:a.z});
-        if(fast){
-          const [dx,dz]=unit(a.x-e.x,a.z-e.z);
-          for(const side of [-1,1]){
-            const at={x:a.x+side*dz*2.35,z:a.z-side*dx*2.35};
-            if(clear(e,at,env.solid,.04))marks.push(at)
-          }
-        }
-      }
-      windUp(e,skill,fast?.55:.68,{marks,radius:1.24,damage:39})
+      const marks=scatterMarks(e,env.solid,markedPlayers(e,env,party),1.24,18);
+      windUp(e,skill,fast?.82:1.02,{marks,radius:1.24,damage:39})
     }else if(skill==='goldRing'){
       windUp(e,skill,fast?.54:.69,{
         marks:[{x:e.x,z:e.z}],radius:fast?4.1:3.6,inner:1.05,damage:48
       })
     }else{
       const s=TYPES.goldLord;
-      windUp(e,skill,fast?.45:s.tell,{distance:s.sight,damage:s.damage})
+      windUp(e,skill,fast?.84:1.05,{distance:s.sight,damage:24,rise:bulletRise(env,e,goal)})
     }
     env.sound('alarm')
   }
@@ -1663,25 +2299,31 @@
   function releaseRoyal(c,e,env,party,q){
     const king=e.kind==='goldLord';
     e.lastSkill=q.skill;
-    env.sound(king?royalSounds[q.skill]:'zap');
+    env.sound(king?q.skill==='goldSweep'&&q.reverse?'royalHook':royalSounds[q.skill]:'zap');
     if(king){
       const fast=e.enraged;
       e.lastReverse=!!q.reverse;
       e.rangedCount=q.skill==='goldFan'||q.skill==='goldSpire'?(e.rangedCount||0)+1:0;
       if(q.skill==='coronation'){
-        effect(c,'goldBloom',e,.66,{radius:2.7,skill:q.skill});
+        effect(c,'goldBloom',e,.66,{radius:2.7,skill:q.skill,seed:q.seed});
         royalRest(e,.23,0);return
       }
       if(q.skill==='goldDrive'){
-        e.rush={left:q.distance,total:q.distance,radius:q.radius,speed:fast?20:17,damage:q.damage,hit:[]};
-        e.driveLock=2.5;return
+        const total=2*echoSpan*(fast?.9:1);
+        const echoes=q.echoes||[echoAim(drivePoint(e,e,q.echoDistance??q.distance+.58))];
+        e.rush={left:total,total,x:e.x,z:e.z,distance:q.distance,echoDistance:q.echoDistance??q.distance+.58,echoes,
+          landing:drivePoint(e,e,q.distance),
+          radius:q.radius,damage:q.damage,hit:[[],[],[]]};
+        e.driveLock=total/2+airSpan+2.5;return
       }
       if(q.skill==='goldSweep'){
-        const {radius,halfAngle,reverse}=q;
-        effect(c,'goldBloom',e,.32,{skill:q.skill,dx:e.dx,dz:e.dz,radius,halfAngle,reverse});
-        for(const a of party)if(inArc(e,a,radius,halfAngle)&&clear(e,a,env.solid,.035))enemyHit(c,env,e,a,q.damage);
-        if(!reverse&&(!q.chain||fast))royalRest(e,.21,0,'reverse');
-        else royalRest(e,reverse?.65:.53,fast?.32:.46);
+        const {radius,halfAngle,reverse}=q,origin=q.plant||e;
+        effect(c,'goldBloom',origin,.32,{skill:q.skill,dx:e.dx,dz:e.dz,radius,halfAngle,reverse});
+        for(const a of party)if(inArc(origin,a,radius,halfAngle)&&clear(origin,a,env.solid,.035))enemyHit(c,env,e,a,q.damage);
+        if(e.boxing&&e.boxing.index+1<e.boxing.count){
+          // The follow-through becomes the wind-up for the other shoulder.
+          e.recovery=e.cooldown=punchLink;e.followUp=reverse?'jab':'reverse'
+        }else royalRest(e,.87,fast?.32:.46);
         return
       }
       // In phase two the safe centre invites a *frontal* follow-up.
@@ -1696,11 +2338,12 @@
       else royalRest(e,fast?.23:.31,fast?.34:.49)
     }
     if(q.skill==='goldFan'){
-      volley(e,(dx,dz)=>{
-        const shot=shoot(c,e,'zap',dx,dz,king?(e.enraged?7.5:6.6):shotSpeed(q.skill),q.distance,q.damage);
-        shot.gilded=true
+      if(king){
+        startSalvo(c,e,env,q.rise,q.damage);
+        effect(c,'goldBloom',e,.28,{skill:q.skill,radius:1.6,dx:e.dx,dz:e.dz})
+      }else volley(e,(dx,dz)=>{
+        shoot(c,e,'zap',dx,dz,shotSpeed(q.skill),q.distance,q.damage,{env,rise:q.rise}).gilded=true
       });
-      if(e.kind==='goldLord')effect(c,'goldBloom',e,.28,{skill:q.skill,radius:1.6,dx:e.dx,dz:e.dz});
       return
     }
     for(const point of q.marks){
@@ -1717,22 +2360,35 @@
     e.strafe=0;e.retreat=false;
     e.driveLock=max(0,(e.driveLock||0)-dt);
     if(!e.enraged&&e.hp<=e.maxHp*.5){
-      e.enraged=true;e.rush=null;e.attack=0;e.followUp='';e.recovery=0;
-      windUp(e,'coronation',.92);env.sound('royalCrown');return
+      e.enraged=true;e.rush=null;e.attack=0;e.followUp='';e.recovery=0;e.salvo=null;delete e.boxing;
+      // One pattern per coronation, shared by both players and the release.
+      windUp(e,'coronation',2.2,{seed:Math.floor(Math.random()*0x1000000)});
+      env.sound('royalCrown');return
     }
     if(e.rush)return royalDrive(c,e,env,party,dt);
     if(e.charge){
       const q=e.charge;
-      if((q.left-=dt)>0)return;
+      q.left-=dt;
+      if(q.echoes){
+        const a=echoTarget(e,env,party);
+        if(a)q.echoes[0]=echoAim(a)
+      }
+      if(q.plant&&e.boxing){
+        const p=q.plant,t=bounded((.184-q.left)/.183),d=e.boxing.stride*t*t*(3-2*t);
+        const x=p.x+p.dx*d,z=p.z+p.dz*d;
+        if(royalAdvance(e,solid,x,z)){e.x=x;e.z=z}
+      }
+      if(q.left>1e-8)return;
       e.charge=null;e.attack=1;
       return releaseRoyal(c,e,env,party,q)
     }
     if(e.recovery>0){
       e.recovery=max(0,e.recovery-dt);
-      if(e.recovery>0)return
+      if(e.recovery>1e-8)return
     }
     if(e.followUp)return royalFollow(e,env,party);
     if(e.attack>.1)return;
+    if(e.boxing)delete e.boxing;
     // Keep the current opponent through small distance changes in co-op.
     let goal,score=Infinity;
     for(const a of party){
@@ -1750,12 +2406,11 @@
     }
     e.alert=3;
     const d=dist(e,goal),[x,z]=d>.001?unit(goal.x-e.x,goal.z-e.z):[e.dx,e.dz];
-    // The throne curse still slows attacks, footwork and recovery. Free
-    // turning uses real time so it can keep up with close circling.
+    // Face the target before committing to a lane or arc.
     const error=turnToward(e,goal,(e.enraged?10.5:8.6)*elapsed);
     if(error>.65)return;
     if(e.cooldown<=0){
-      if(!error)royalTell(e,env,party,goal,d);
+      if(!error&&(e.lastSkill==='coronation'||!callGuards(c,e,env,party)))royalTell(e,env,party,goal,d);
       return
     }
     // Face the player while circling. Hold the opening distance on the
@@ -1785,27 +2440,28 @@
     }
     windUp(e,'slam',chain?(e.enraged?.55:.69):(e.enraged?.75:.96),
       {marks:[mark],radius:1.71,damage:49,chain});
-    env.sound('alarm')
+    env.sound('hydraulic')
   }
-  const nearbyRepair=(c,e,solid)=>c.enemies.some(a=>a.kind==='repair'&&a.hp>0&&dist(e,a)<6&&clear(e,a,solid));
-  function wardenTell(c,e,env,goal,d,i){
+  function wardenTell(c,e,env,goal,d,i,party){
     const fast=e.enraged,last=e.lastSkill,s=TYPES.warden;
-    const close=d<=3,deploy=!fast&&i%4===1&&!nearbyRepair(c,e,env.solid);
+    const close=d<=3;
     let skill;
-    if(deploy)skill='deploy';
-    else if(fast&&(last==='overheat'||i%4===0)&&d<7.5)skill='dash';
+    if(fast&&(last==='overheat'||i%4===0)&&d<7.5)skill='dash';
     else if(!close)skill=last==='hook'||last==='dash'?'crate':'hook';
     else if(d>=1.85&&i%4===0)skill='hook';
     else if(fast&&d<2.65&&(last==='dash'||last==='sweep'))skill='steam';
     else if(last==='sweep'||last==='steam'||!last&&!i)return wardenSlam(e,env);
     else skill='sweep';
 
-    const tells={hook:s.tell,deploy:.9,dash:.61,crate:.84,sweep:fast?.44:.57,steam:.74};
+    const tells={hook:s.tell,dash:.61,crate:.84,sweep:fast?.44:.57,steam:.74};
     const props={distance:s.reach,damage:s.damage};
-    if(skill==='hook'||skill==='crate'||skill==='dash'){
+    if(skill==='crate'){
+      const marks=scatterMarks(e,env.solid,markedPlayers(e,env,party),1.7,12);
+      Object.assign(props,{marks,radius:1.7})
+    }
+    if(skill==='hook'||skill==='dash'){
       const at=intercept(e,goal,env.solid,tells[skill],skill==='dash'?dashSpeed(e.kind):0,1.05);
       if(at!==goal)turnToward(e,at,PI);
-      if(skill==='crate')Object.assign(props,{marks:[{x:at.x,z:at.z}],radius:1.7});
       if(skill==='dash'){
         // Preview only the pass the chassis can make, including its leash.
         let length=0;
@@ -1822,20 +2478,21 @@
       }
     }
     if(skill==='steam')Object.assign(props,{marks:[{x:e.x,z:e.z}],radius:2.65,damage:17});
+    if(skill==='hook')props.spool=min(d,props.distance);
     windUp(e,skill,tells[skill],props);
-    env.sound('alarm')
+    env.sound(skill==='hook'?'ratchet':'alarm')
   }
   function fieldAI(c,e,env,party,dt,elapsed){
     const k=e.kind,s=TYPES[k],boss=isBoss(k),solid=env.solid;
     if(k==='goldLord')return royalAI(c,e,env,party,dt,elapsed);
     if(boss&&!e.enraged&&e.hp<=e.maxHp*.5){
       e.enraged=true;e.rush=null;e.followUp='';e.recovery=0;e.attack=0;
-      windUp(e,'overheat',1.35);env.sound('overload');return
+      windUp(e,'overheat',1.35);env.sound('pressureDump');return
     }
     if(e.rush)return dashStep(c,e,env,party,dt);
     if(e.burst&&(e.burst.wait-=dt)<=0){
       const a=e.burst.left*.08-.12;
-      shoot(c,e,'zap',e.dx*cos(a)-e.dz*sin(a),e.dz*cos(a)+e.dx*sin(a),shotSpeed('burst'),s.reach+2.5,8);
+      shoot(c,e,'zap',e.dx*cos(a)-e.dz*sin(a),e.dz*cos(a)+e.dx*sin(a),shotSpeed('burst'),s.reach+2.5,8,{env,rise:e.burst.rise});
       e.attack=1;
       if(--e.burst.left<=0)e.burst=null;else e.burst.wait=.16
     }
@@ -1850,8 +2507,11 @@
       e.charge=null;e.attack=1;e.cooldown=e.enraged?.92:s.delay;
       if(skill==='goldFan')return releaseRoyal(c,e,env,party,q);
       if(boss){
-        e.recovery=skill==='slam'?.83:skill==='hook'?.72:skill==='sweep'?.56:.48;
-        if(skill==='overheat'){e.cooldown=.48;return}
+        e.recovery=max(e.returnSpan||0,skill==='slam'?.83:skill==='hook'?.72:skill==='sweep'?.56:.48);
+        if(skill==='overheat'){
+          effect(c,'vent',e,.76,{warden:skill,dx:e.dx,dz:e.dz});
+          e.cooldown=.48;return
+        }
       }
       if(skill==='repair'){
         const ally=c.enemies.find(a=>a.id===q.ally&&a.hp>0);
@@ -1864,11 +2524,6 @@
       if(skill==='alert'||skill==='howl'){
         soundAlarm(c,e,11,skill==='howl');env.sound('alarm');
         effect(c,'blast',e,.32,{});return
-      }
-      if(skill==='deploy'){
-        if(!nearbyRepair(c,e,solid)&&free(solid,e.x-1,e.z,.3)&&clear(e,{x:e.x-1,z:e.z},solid,.3))
-          spawn(c,e.x-1,e.z,'repair');
-        return
       }
       if(skill==='dash'){
         e.rush={left:q.distance,total:q.distance,speed:dashSpeed(k),damage,rival:q.rival??null};
@@ -1886,17 +2541,17 @@
         env.sound('slash');return
       }
       if(skill==='hook'){
-        env.sound('piston');
+        env.sound('winch');
         let hooked=false;
         for(const a of party){
           const x=a.x-e.x,z=a.z-e.z,along=x*e.dx+z*e.dz;
           if(along<=0||along>q.distance||abs(x*e.dz-z*e.dx)>.57||!clear(e,a,solid)||a.inv>0)continue;
           hooked=true;
-          effect(c,'hook',e,.3,{toX:a.x,toZ:a.z});
+          effect(c,'hook',e,.32,{toX:a.x,toZ:a.z,dx:e.dx,dz:e.dz,warden:skill,caught:true});
           if(enemyHit(c,env,e,a,24)){
             a.pushX=-e.dx*max(0,along-1);a.pushZ=-e.dz*max(0,along-1);
             if(!env.allies?.includes(a)&&!e.followUp){
-              e.hooked=targetSlot(env,a);e.followUp='slam';e.recovery=.3
+              e.hooked=targetSlot(env,a);e.followUp='slam';e.recovery=e.returnSpan||.3
             }
           }
         }
@@ -1907,36 +2562,37 @@
             if(solid(u,v)||solid.connected&&!solid.connected(x,z,u,v))break;
             x=u;z=v
           }
-          effect(c,'hook',e,.31,{toX:x,toZ:z})
+          effect(c,'hook',e,.31,{toX:x,toZ:z,dx:e.dx,dz:e.dz,warden:skill})
         }
         return
       }
       if(skill==='barrage'){
-        volley(e,(dx,dz)=>shoot(c,e,'zap',dx,dz,shotSpeed(skill),q.distance,damage));
+        volley(e,(dx,dz)=>shoot(c,e,'zap',dx,dz,shotSpeed(skill),q.distance,damage,{env,rise:q.rise}));
         env.sound('zap');return
       }
       if(['bolt','burst','snipe','net','dart'].includes(skill)){
         if(target){if(clear(e,target,solid))contact(c,env,e,target,damage,party);return}
-        const shot=shoot(c,e,'zap',e.dx,e.dz,shotSpeed(skill),max(q.distance||0,s.reach+1),damage);
+        const shot=shoot(c,e,'zap',e.dx,e.dz,shotSpeed(skill),max(q.distance||0,s.reach+1),damage,{env,rise:q.rise});
         if(skill==='net'||skill==='dart')shot.bind=skill==='net'?2:1.1;
-        if(skill==='burst')e.burst={left:k==='suppressor'?4:2,wait:.16};
+        if(skill==='burst')e.burst={left:k==='suppressor'?4:2,wait:.16,rise:q.rise??0};
         env.sound('zap');return
       }
       if(marks){
         for(const point of marks){
           if(boss&&!clear(e,point,solid,.035))continue;
           if(['mine','steam','spray'].includes(skill)){
-            effect(c,'hazard',point,skill==='mine'?5:2.4,{radius,damage,arm:.4,mine:skill==='mine'});continue
+            effect(c,'hazard',point,skill==='mine'?5:2.4,{radius,damage,arm:.4,mine:skill==='mine',
+              ...boss&&{warden:skill,dx:e.dx,dz:e.dz}});continue
           }
           const pound=skill==='slam'||skill==='maul'||skill==='crate';
-          effect(c,'blast',point,pound?.42:.3,{radius,pound});
+          effect(c,'blast',point,pound?.42:.3,{radius,pound,...boss&&{warden:skill,dx:e.dx,dz:e.dz}});
           for(const a of target?[...party,target]:party)if(dist(point,a)<=radius&&clear(point,a,solid))contact(c,env,e,a,damage,party)
         }
-        env.sound('heavyHit');return
+        env.sound(boss&&skill==='slam'?'pressHit':'heavyHit');return
       }
       const range=skill==='claw'?s.reach+.34:skill==='sweep'?3.1:skill==='twinCut'||skill==='rake'?q.distance:1.65;
       const cue=k==='warden'?'heavyHit':k==='guard'?'piston':skill==='sweep'||skill==='twinCut'?'sawSweep':skill==='bite'?'pounce':'pincer';
-      swingEffect(c,env,e,'slash',.23,cue,{range,hostile:true,reverse:!!q.follow,claws:skill==='rake'});
+      swingEffect(c,env,e,'slash',.23,cue,{range,hostile:true,reverse:!!q.follow,claws:skill==='rake',...boss&&{warden:skill}});
       if(skill==='twinCut'&&!q.follow)windUp(e,'twinCut',.66,{damage,distance:range,follow:true});
       for(const a of target?[...party,target]:party)if(dist(e,a)<range&&(a.x-e.x)*e.dx+(a.z-e.z)*e.dz>-.05&&clear(e,a,solid))contact(c,env,e,a,damage,party);
       return
@@ -1989,6 +2645,7 @@
     }
     const d=dist(e,goal),foe=!ally&&!party.includes(goal),watching=!ally&&!foe;
     if(boss&&e.lastSkill&&turnToward(e,goal,elapsed*10))return;
+    if(boss&&watching&&e.cooldown<=0&&e.lastSkill!=='overheat'&&callGuards(c,e,env,party))return;
     if(k==='hermit')e.uncovered=true;
     const reach=ally?2.6:k==='repair'?1.2:s.reach;
     const charging=s.skill==='dash'||k==='bear';
@@ -2027,7 +2684,7 @@
     if(k==='suppressor'&&i%2)skill='burst';
     if(k==='medic'&&!ally&&i%3===2)skill='spray';
     if(k==='carrier'&&d<2.3)skill='maul';
-    if(boss)return wardenTell(c,e,env,goal,d,i);
+    if(boss)return wardenTell(c,e,env,goal,d,i,party);
     const tell=skill==='howl'?.55:k==='bear'&&skill==='bite'?.36:k==='stag'&&skill==='bite'?.4:s.tell;
     const dash=skill==='dash',shot=gunner.has(skill)&&!['alert','mine','rocket','crate'].includes(skill);
     const speed=dash?dashSpeed(k)*goldSpeed(e):shot?shotSpeed(skill):0;
@@ -2037,6 +2694,7 @@
     if(at!==goal)[e.dx,e.dz]=unit(at.x-e.x,at.z-e.z);
     const distance=dash?min(reach+2.25,dist(e,at)+1.3):shot?reach+2.5:reach;
     const props={distance,damage:s.damage};
+    if(shot)props.rise=bulletRise(env,e,at);
     if(foe)props.rival=goal.id;
     if(ally)props.ally=ally.id;
     if(skill==='pincer'){
@@ -2058,6 +2716,7 @@
   // Normalized return stroke. The AI, the live rig and the guest all use
   // the same clock. Ranged bursts can re-kick without resuming locomotion.
   function returnTime(e){
+    if(e.returnSpan)return e.returnSpan;
     if(!e.lastSkill)return .25; // old snapshots
     if(e.kind==='goldLord')return e.lastReverse?.54:.42;
     if(e.kind==='warden')return e.lastSkill==='slam'?.58:.45;
@@ -2068,6 +2727,11 @@
   function think(c, e, env, party, dt) {
     const {solid}=env;
     e.moving = false;
+    if(e.emerging!=null){
+      e.opacity=min(1,.23+2.2*(c.clock-e.emerging));
+      if(e.opacity<1)return;
+      delete e.emerging;delete e.opacity
+    }
     if(e.hitReact){
       e.hitReact.age=c.clock-e.hitReact.at;
       if(e.hitReact.age>=.22)e.hitReact=null
@@ -2082,6 +2746,23 @@
     // freeze, hit reactions and poison retain their real-time durations.
     const elapsed=dt;
     dt*=goldSpeed(e);
+    if(e.kind==='quixote')return Mill.step(c,e,env,party,dt,(p,damage,origin)=>enemyHit(c,env,e,p,damage,origin),clear);
+    if(e.kind==='seven')return Seven.step(c,e,env,party,dt,(p,damage,origin)=>enemyHit(c,env,e,p,damage,origin),clear);
+    if(isBoss(e.kind)){
+      // Phase changes always interrupt a call. Resume legacy warden
+      // deployments by selecting fresh sites before showing the new tell.
+      if(e.charge?.skill==='deploy'){e.charge=null;e.callTime=12}
+      if(!e.enraged&&e.hp<=e.maxHp*.5)e.callTime=0;
+      else if(e.charge?.skill==='reinforce'){
+        if((e.charge.left-=dt)<=1e-8)releaseGuards(c,e,env,party);
+        return
+      }else if(e.alert>0&&e.calledPhase!==(e.enraged?2:1))e.callTime=min(12,(e.callTime||0)+elapsed)
+    }
+    if(e.salvo&&!e.enraged&&e.hp<=e.maxHp*.5)e.salvo=null;
+    if(e.salvo){
+      salvoStep(c,e,env,dt);
+      return
+    }
     // Keep a single attack edge for co-op audio through the entire charge.
     if(e.attack&&!e.rush)e.attack=max(0,e.attack-dt/returnTime(e));
     e.cooldown -= dt;
@@ -2105,8 +2786,12 @@
   }
   function step(c, dt, env) {
     const { player: p, allies=[], partner } = env;
-    if(partner){env.otherPack=partner.pack;partner.otherPack=env.pack}
+    if(partner){
+      env.otherPack=partner.pack;partner.otherPack=env.pack;
+      env.otherProfile=partner.profile;partner.otherProfile=env.profile
+    }
     c.clock += dt;
+    if(c.grove)Seven.sync(c,env.building);
     if(c.fx.length)c.fx = c.fx.filter(fx => {
       // In co-op the clock keeps running behind both search panels.
       if (fx.type === 'dismantle' && (fx.key === env.searchKey || fx.key === partner?.searchKey)) return true;
@@ -2123,8 +2808,28 @@
     // The encounter simulation occupies the ground floor. No projectiles,
     // melee attacks or area damage can pass through a ceiling.
     const party=env.building?living.filter(a=>!onDeck(env.building,a)):living;
+    for(const f of c.fx)if(f.skill==='goldSlam'&&f.previous<f.radius){
+      const owner=c.enemies.find(e=>e.id===f.source&&e.hp>0);
+      if(owner)crystalHit(c,owner,env,party,f)
+    }
+    // Settle existing flames before a simultaneous swing refreshes their duration.
+    for(const e of c.enemies)if(e.burn)tickBurn(c,env,e);
     attack(c, env, 0, dt,party);
     if (partner) attack(c, partner, 1, dt,party);
+    const previous=c.pupils;
+    if(previous?.length)c.pupils=[];
+    frostPupil(c,env,0,dt,previous);
+    if(partner)frostPupil(c,partner,1,dt,previous);
+    for(const f of c.fx)if(f.type==='afterimage'&&f.cut<f.end&&f.age+1e-8>=1){
+      const owner=f.slot?partner:env;
+      if(!owner||owner.player.hp<=0)continue;
+      const move=World.attacks[f.weapon].steps[f.combo];
+      const elapsed=max(0,f.age-1);
+      const q=elapsed+1e-8>=f.span?f.end:f.first+(f.end-f.first)*elapsed/f.span;
+      if(q<=f.cut)continue;
+      sweepHit(c,owner,{swing:{...f,echo:true}},f.slot,move,f.cut,q);
+      f.cut=q
+    }
     if(c.summons.length)summons(c,env,dt);
     for(const f of c.fx)if(f.type==='hazard'&&f.age>=(f.arm||0)&&f.age<f.life){
       for(const a of party)if(a.hp>0&&dist(a,f)<=f.radius&&clear(f,a,env.solid)){
@@ -2133,6 +2838,7 @@
       }
     }
     for(const e of c.enemies)if(e.poisonTicks)tickPoison(e,dt,c,env);
+    if(c.pools?.length)tickPools(c,dt,env);
     projectiles(c, env, dt, party);
     // Defeated actors must stop blocking movement before the first AI tick.
     // Rival attacks can then kill actors that already took their turn.
@@ -2145,9 +2851,10 @@
   }
 
   const OUT = '#192638', GLOW = '#fff5b7';
-  function drawEnemy(ctx, e, x, y, time, occlude,reduceFlash=false) {
-    if(e.kind==='goldLord')royalSun(ctx,e,x,y,time,reduceFlash);
-    const body = Machines.draw(ctx,e,x,y,time,occlude,reduceFlash);
+  function drawEnemy(ctx, e, x, y, time, occlude,reduceFlash=false,still=false) {
+    if(e.kind==='goldLord'&&!e.echo)royalSun(ctx,e,x,y,time,reduceFlash);
+    const body = Machines.draw(ctx,e,x,y,time,occlude,reduceFlash,null,still);
+    if(e.echo)return;
     if ((!e.charge && e.hp >= e.maxHp && !(e.goldCurse&&e.alert)) || !body.height) return;
     const charge = e.charge ? 1 - e.charge.left / e.charge.total : 0;
     x=round(x); y=round(y)-body.height-5;
@@ -2162,7 +2869,7 @@
         ctx.fillStyle=age<.07?'#fff6d2':'#ffb75c';
         ctx.fillRect(left+hp,y,min(w-hp,round(lost*lag)),3)
       }
-      ctx.fillStyle=e.poisonTicks?'#a4ef61':e.frozen>0?'#74efff':'#ef6650';ctx.fillRect(left,y,hp,3);
+      ctx.fillStyle=e.poisonTicks?'#a4ef61':e.burn?'#ff9b32':e.frozen>0?'#74efff':'#ef6650';ctx.fillRect(left,y,hp,3);
       if(e.goldCurse){
         const count=String(e.goldCurse),x0=left+w+3;
         ctx.fillStyle=OUT;ctx.fillRect(x0-1,y-2,7+4*count.length,7);
@@ -2175,7 +2882,11 @@
       }
       y-=5;
     }
-    if (e.charge) {
+    if(e.charge?.skill==='overload'||e.charge?.skill==='overheat'){
+      ctx.fillStyle=OUT;ctx.fillRect(x-5,y-8,11,8);
+      ctx.fillStyle='#83ffdb';
+      for(let i=0;i<4;i++)ctx.fillRect(x-4+i,y-7+i,9-i*2,1);
+    }else if (e.charge) {
       ctx.fillStyle=OUT; ctx.fillRect(x-2,y-7,5,8);
       ctx.fillStyle=charge>.7?'#fff7c4':'#ff9d41'; ctx.fillRect(x-1,y-6,3,3);
       ctx.fillRect(x,y-3,1,1); ctx.fillRect(x,y-1,1,1);
@@ -2208,7 +2919,7 @@
       const sweep=f.kind==='sweep'||f.kind==='spin';
       const [u,v]=sweep?Iso.project(f.dz,-f.dx):Iso.project(f.dx||0,f.dz||0);
       const axis=down?PI/2:atan2(v,u);
-      const ink=f.guarded?'#91bcde':magic[f.kind]?.color||(f.hostile?'#ff503e':f.kind==='cleave'?'#6caaff':
+      const ink=f.guarded?'#91bcde':f.kind==='frostPupil'?magic.frost.color:magic[f.kind]?.color||(f.hostile?'#ff503e':f.kind==='cleave'?'#6caaff':
         f.kind==='bow'||f.kind==='sweep'?'#2adacf':'#ff9d29');
       const power=f.power||1;
       const radius=flash?12:f.big?32:down?26:19+6*(power-1);
@@ -2280,13 +2991,19 @@
   // paint over the shooter's back as they step forward. A release flash stays
   // at the bow. Impact sparks and damage numbers remain above the target.
   const arrowFlash=f=>f.type==='flash'&&f.kind==='bow';
+  const projectEffect=(f,project)=>f.worldY==null?project(f.x,f.z,f.y||.6):project(f.x,f.z,f.worldY,true);
   function eachArrow(c,stamp){
     for(const s of c.shots)if(s.kind==='bow'||s.kind==='anchor')stamp(s);
     for(const f of c.fx)if(arrowFlash(f))stamp(f)
   }
   function trajectory(s,project){
     // The bolt leaves the floating crystal, then levels out at hit height.
-    const pos=n=>project(s.x-s.dx*n,s.z-s.dz*n,.64+(s.kind==='sentinel'?1.34*max(0,1-(s.travel-n)/2):0));
+    const pos=n=>{
+      const x=s.x-s.dx*n,z=s.z-s.dz*n;
+      if(s.flight)return project(x,z,bulletY(s,s.travel-n),true);
+      if(s.launch)return project(x,z,s.launch.y+s.launch.slope*min(s.launch.span,s.travel-n),true);
+      return project(x,z,muzzleHeight+(s.kind==='sentinel'||s.kind==='frostPupil'?1.34*max(0,1-(s.travel-n)/2):0))
+    };
     const [x,y]=pos(0),from=pos(min(s.travel,.58)),tail=pos(min(s.travel,1.35));
     const [dx,dy]=unit(x-from[0],y-from[1]);
     return {x,y,from,tail,dx,dy}
@@ -2315,7 +3032,7 @@
     }else if(arrowFlash(s)){
       const q=s.age/s.life;
       ctx.globalAlpha=min(1,(1-q)*3.4);
-      burst(s,...project(s.x,s.z,s.y||.6),q,1-(1-q)**2)
+      burst(s,...projectEffect(s,project),q,1-(1-q)**2)
     }else{
       const {x,y,from,tail,dx,dy}=trajectory(s,project);
       line(tail,from,s.poison?'#a4ef61bb':'#54ffce88',3);line(from,[x,y],OUT,3);line(from,[x,y],'#e7bd68');
@@ -2398,12 +3115,26 @@
       const [cx,cy]=project(f.x,f.z,.08);
       const rise=min(1,.28+q*6)*(1-max(0,(q-.27)/.73)**1.3);
       ctx.globalAlpha=alpha;
-      if((pillar||dying)&&!reduceFlash){
+      if(dying){
+        // The crown breaks into individual rays around the kneeling body.
+        // Keep the face and the space in front of the hands clear.
+        for(let i=0;i<16;i++){
+          const a=i*TAU/16,d=(1.45+t*1.53),x=f.x+d*cos(a),z=f.z+d*sin(a);
+          if(!visible({x,z})||!clear(f,{x,z},solid,.035))continue;
+          const v=bounded((q-.025*(i%5))/.83);
+          const h=.08+(3.5+(i%3)*.46)*(1-v*v);
+          const p=project(x,z,h),b=project(x,z,h+(1-v)*.61);
+          line(p,b,enamel,4);line(p,b,i%2?sun:'#ffb128',2);
+          if(!reduceFlash&&i%4===0)glint(...p,4*(1-v))
+        }
+        return
+      }
+      if(pillar&&!reduceFlash){
         radiance(ctx,cx,cy-8,43,'#ffedacfb','#ff7546ac');
         radiance(ctx,cx,cy-round(rise*56),34,'#fff7b693','#ff476950')
       }
       const n=ring?16:pillar?6:fan?9:20;
-      const r=ring?inner+(radius-inner)*min(1,.14+t*1.38):radius*(.34+.62*t);
+      const r=skill==='goldSlam'?crystalFront(f):ring?inner+(radius-inner)*min(1,.14+t*1.38):radius*(.34+.62*t);
       const mid=fan?atan2(f.dz,f.dx):0;
       for(let i=0;i<n;i++){
         const a=fan?mid+(i-4)*.23:i*TAU/n,dx=cos(a),dz=sin(a);
@@ -2446,42 +3177,238 @@
     }
     return {glint,royalTellFX,goldBloom}
   }
-  const royalGroundHit=f=>f.type==='goldBloom'&&(f.skill==='goldSpire'||f.skill==='goldRing');
+  const royalGroundHit=f=>f.type==='goldBloom'&&(f.skill==='goldSpire'||f.skill==='goldRing'||f.skill==='goldSlam');
+
+  // Stress fractures sit underneath the actors and the depth-tested
+  // crystals. The outer ice ring never crosses its safe inner boundary.
+  function frostFloor(f,q,line,project,solid,visible){
+    const hail=f.skill==='hail',hot=f.skill==='overload',inner=f.inner||0;
+    // The entire band cracks on the hit tick. Only the debris has travel.
+    const edge=f.radius;
+    const count=hail?24:96,rays=hail?6:12;
+    const rim='#2d99ef',core='#c9ffff';
+    function at(a,r){
+      const p={x:f.x+r*cos(a),z:f.z+r*sin(a)};
+      if(visible(p)&&clear(f,p,solid,.035))return project(p.x,p.z,.08)
+    }
+    if(hot){
+      for(let j=0;j<6;j++){
+        const a=j*TAU/6,p=at(a,1.2),b=at(a+.32,1.42);
+        if(p&&b)line(p,b,'#99e6ff',2)
+      }
+      return
+    }
+    let last;
+    for(let i=0;i<=count;i++){
+      const p=at(i*TAU/count,edge);
+      if(last&&p){
+        line(last,p,'#193d69',3);
+        line(last,p,q<.19||!(i%4)?core:rim,2)
+      }
+      last=p
+    }
+    for(let j=0;j<rays;j++){
+      const a=j*TAU/rays+sin(f.x*3+f.z)*.39;
+      let prev=at(a,inner);
+      for(let i=1;i<=4;i++){
+        const p=at(a+((i+j)%2?.072:-.062),inner+(edge-inner)*i/4);
+        if(p&&prev){
+          line(prev,p,'#285597',3);
+          line(prev,p,core)
+        }
+        prev=p
+      }
+    }
+  }
 
   // The seal is painted on the floor, under characters. Use the same positions,
   // sight lines and radii as the host; a turning camera never changes the aim.
+  const callColors={frostEye:['#24418f','#6fe8ff'],warden:['#7b271a','#ffa143'],goldLord:['#722253','#ffdb57']};
+  // Distinct from a red damage radius. A frost seal, striped landing
+  // pad or gilt star fills inward at each committed arrival site.
+  function callSeal(p,kind,k,brush,project,solid,visible,quiet){
+    if(!visible(p)||solid(p.x,p.z))return;
+    const [edge,color]=callColors[kind],{line,dot}=brush;
+    const guard=kind==='warden',n=guard?4:kind==='frostEye'?6:8;
+    const spin=guard?PI/4:quiet?0:k*.8;
+    const at=(a,r)=>{
+      const x=p.x+cos(a)*r,z=p.z+sin(a)*r;
+      if(visible({x,z})&&clear(p,{x,z},solid,.035))return project(x,z,.07)
+    };
+    function draw(a,b,light){
+      if(!a||!b)return;
+      line(a,b,edge,4);line(a,b,light?'#fffee2':color,2)
+    }
+    for(let j=0;j<n;j++){
+      const a=spin+j*TAU/n,b=a+TAU/n;
+      const tip=at(a,.96);
+      if(guard){
+        draw(tip,at(b,.96),false);
+        for(let l=0;l<3;l++){
+          const t=a+(.19+.29*l)*PI/2;
+          draw(at(t,.67),at(t+.14,.46),k*3>l)
+        }
+      }else{
+        const mid=at((a+b)/2,kind==='goldLord'?.59:.78);
+        draw(tip,mid,false);draw(mid,at(b,.96),false);
+        draw(at(a,.70),at(a,.56-.4*k),j<n*k);
+        if(kind==='frostEye')for(const sign of [-1,1])draw(at(a,.47),at(a+sign*.29,.67),false)
+      }
+    }
+    dot(...project(p.x,p.z,.10),quiet?color:'#fffdeb',2+round(4*k))
+  }
+  // The liquid sits below feet. Clip each radial sample to the same walls,
+  // cliffs and height limits used for damage, including doors that reopen.
+  function drawPoisonFloor(ctx,c,project,solid,visible,quiet,heightAt,preview){
+    const {dot,line}=fxBrush(ctx,quiet),pools=c?.pools||[];
+    for(const f of preview?[...pools,preview]:pools){
+      const aiming=f===preview,age=aiming?1:c.clock-f.at;
+      if(!aiming&&(age<0||age>=f.life)||!visible(f))continue;
+      const [cx,cy]=project(f.x,f.z,.04);
+      if(ctx.canvas&&(cx< -56||cx>ctx.canvas.width+56||cy< -48||cy>ctx.canvas.height+48))continue;
+      ctx.save();
+      const size=f.radius*(1-.86*(1-min(1,age/.24))**3);
+      const fade=aiming?1:min(1,(f.life-age)/.8),time=quiet?0:age,edge=[];
+      for(let i=0;i<48;i++){
+        const a=i*TAU/48,r=aiming?size:size*(.96+.024*cos(7*a+time)+.016*sin(11*a-time));
+        const dx=r*cos(a)/13,dz=r*sin(a)/13;
+        let x=f.x,z=f.z;
+        for(let j=0;j<13;j++){
+          const u=x+dx,v=z+dz;
+          if(solid(u,v)||solid.connected&&!solid.connected(x,z,u,v)||heightAt&&abs(heightAt(u,v)-f.y)>.65)break;
+          x=u;z=v
+        }
+        edge.push({x:x-f.x,z:z-f.z})
+      }
+      const point=(d,r=1,h=.04)=>project(f.x+d.x*r,f.z+d.z*r,h);
+      function wash(r,ink,opacity){
+        ctx.globalAlpha=fade*opacity;
+        ctx.beginPath();
+        for(const d of edge)ctx.lineTo(...point(d,r));
+        ctx.closePath();ctx.fillStyle=ink;ctx.fill()
+      }
+      if(aiming){
+        wash(1,'#b2ff58',.28);
+        ctx.globalAlpha=1;
+        for(let i=0;i<edge.length;i+=2){
+          const a=point(edge[i]),b=point(edge[i+1]);
+          line(a,b,'#184033',3);line(a,b,'#ddff93')
+        }
+        dot(cx,cy,OUT,7);dot(cx,cy,'#c4ff51',5);dot(cx,cy,'#ffffff',2);
+        ctx.restore();
+        continue
+      }
+      wash(1,'#1c403d',.72);
+      wash(.96,'#beff76',.92);
+      wash(.91,'#388b50',.88);
+      wash(.73+.035*sin(time*4),'#70c93f',.72);
+      ctx.globalAlpha=fade;
+      for(let i=0;i<12;i++){
+        const d=edge[i*4];
+        if(hypot(d.x,d.z)<.28)continue;
+        const q=(time*.9+i*.37)%1;
+        const [x,y]=point(d,.31+.49*Iso.hash(i,3),.04+q*.16);
+        dot(x,y,'#2e6a44',q<.72?4:2);
+        dot(x,y-1,'#dcff9e',q<.72?2:1);
+        if(!quiet&&age<.36){
+          const s=age/.36,h=(.62+.42*Iso.hash(i,2))*4*s*(1-s);
+          line(point(d,s*.9,h),point(d,s*.9,h+.13),'#c1ff66',3);
+          dot(...point(d,s*.9,h+.13),'#edffd2',2)
+        }
+      }
+      ctx.restore()
+    }
+  }
+  function drawPoisonFlight(c,project,illuminate,{line,dot}){
+    for(const f of c.pools){
+      const a=f.flight,q=1+(c.clock-f.at)/a.duration;
+      if(q<0||q>=1)continue;
+      const dx=f.x-a.x,dz=f.z-a.z;
+      if(!illuminate({x:a.x+q*dx,z:a.z+q*dz}))continue;
+      const arc=.6+.15*hypot(dx,dz);
+      const at=u=>project(a.x+u*dx,a.z+u*dz,a.y+(f.y-a.y)*u+arc*4*u*(1-u),true);
+      const [x,y]=at(q),angle=q*TAU,cs=cos(angle),sn=sin(angle);
+      const neck=d=>[x+sn*d,y-cs*d];
+      line(at(max(0,q-.17)),[x,y],'#b9ff7955',3);
+      line(neck(0),neck(8),OUT,6);
+      line(neck(0),neck(6),'#c7ffe4',4);
+      dot(...neck(8),'#e6a35e',4);
+      dot(x,y,OUT,10);dot(x,y,'#b2ffdf',8);
+      dot(x,y+1,'#56a332',6);dot(x-1,y,'#bdff56',4);
+      dot(x-2,y-2,'#ffffff',2)
+    }
+  }
   function drawRoyalFloor(ctx,c,project,solid,visible,quiet){
     // Only the scorched floor and warnings live here. The displaced rock
     // and weapons are rendered with actor and terrain depth in RoyalMesh.
-    function fracture(p,r,t){
+    function fracture(p,r,t,deep=false){
       const {line}=fxBrush(ctx,quiet);
-      for(let i=0;i<8;i++){
-        const a=i*TAU/8+sin(p.x*3+p.z+i)*.22;
+      const rays=deep?14:8;
+      for(let i=0;i<rays;i++){
+        const a=i*TAU/rays+sin(p.x*3+p.z+i)*.22;
         let prev=project(p.x,p.z,.04);
         for(let j=1;j<=4;j++){
           const d=r*t*j*.25,k=a+(j%2?.16:-.12);
           const x=p.x+d*cos(k),z=p.z+d*sin(k);
           if(!visible({x,z})||!clear(p,{x,z},solid,.035))break;
           const pt=project(x,z,.04);
-          line(prev,pt,'#361736',6-j);
+          line(prev,pt,'#361736',(deep?9:6)-j);
+          if(deep)line(prev,pt,'#ffac39',3);
           if(j<4)line(prev,pt,quiet?'#f4904c':'#ff5391');
           prev=pt
         }
       }
     }
-    let art;
+    let art,floorBrush;
+    for(const f of c.fx)if(f.type==='iceBurst'&&f.skill&&visible(f)){
+      floorBrush??=fxBrush(ctx,quiet);
+      ctx.save();
+      ctx.globalAlpha=min(1,(1-f.age/f.life)*3.4);
+      frostFloor(f,f.age/f.life,floorBrush.line,project,solid,visible);
+      ctx.restore()
+    }
     for(const f of c.fx)if(royalGroundHit(f)&&visible(f)){
       art??=royalEffects(ctx,project,solid,visible,quiet,null,fxBrush(ctx,quiet));
       const q=f.age/f.life;
       ctx.save();
       ctx.globalAlpha=min(1,(1-q)*3.4);
       art.goldBloom(f,q,1-(1-q)**2);
+      if(f.skill==='goldSlam')fracture(f,crystalFront(f),1,true);
       if(f.skill==='goldSpire')fracture(f,f.radius*1.48,min(1,.52+q*4));
       ctx.restore()
     }
-    const e=frostEye(c);
-    if(e?.kind!=='goldLord'||!e.charge&&!e.rush)return;
-    const {skill,left,total,marks,radius,inner=0,distance}=e.charge||{skill:'goldDrive',left:0,total:1,radius:e.rush.radius,distance:e.rush.left};
+    for(const e of c.enemies){
+      if(e.charge?.skill==='reinforce'){
+        const q=e.charge;
+        floorBrush??=fxBrush(ctx,quiet);
+        for(const p of q.sites)callSeal(p,e.kind,1-q.left/q.total,floorBrush,project,solid,visible,quiet);
+        continue
+      }
+      if(e.kind==='goldLord'&&e.hp>0&&(e.charge||e.rush))
+        drawRoyalTell(ctx,e,project,solid,visible,quiet,fracture)
+      const q=e.charge;
+      if(e.kind==='frostEye'&&(q?.skill==='nova'||q?.skill==='iceRing')&&visible(e)){
+        floorBrush??=fxBrush(ctx,quiet);
+        const k=bounded(1-q.left/q.total),inner=q.inner||0;
+        // Feathers form on the dangerous side only. The hollow eye of
+        // the second cast stays clear even after a camera turn.
+        for(let i=0;i<12;i++){
+          const a=i*TAU/12;
+          let prev;
+          for(let j=0;j<=5;j++){
+            const r=q.radius-(q.radius-inner)*(.05+.86*k*j/5);
+            const b=a+(j%2?.045:-.045)*k,p={x:e.x+r*cos(b),z:e.z+r*sin(b)};
+            if(!visible(p)||!clear(e,p,solid,.035))break;
+            const pt=project(p.x,p.z,.05);
+            if(prev)floorBrush.line(prev,pt,j===5?'#e5ffff':'#80dfffaa',j===5?2:1);
+            prev=pt
+          }
+        }
+      }
+    }
+  }
+  function drawRoyalTell(ctx,e,project,solid,visible,quiet,fracture){
+    const {skill,left,total,marks,radius,inner=0,distance}=e.charge||{skill:'goldDrive',...e.rush,distance:e.rush.distance??e.rush.left};
     const k=min(1,max(0,1-left/total)),{dot,line}=fxBrush(ctx,quiet);
     const gold=quiet?'#ffdc85':'#fff8be',ink='#4b123a',hot=k>.77?'#fffadd':'#ff8c36';
     ctx.save();
@@ -2489,8 +3416,9 @@
     // static, and let the inner line advance until it meets the hit edge.
     if(skill==='goldDrive'||skill==='goldSweep'){
       const at=(along,side)=>{
-        const x=e.x+along*e.dx-side*e.dz,z=e.z+along*e.dz+side*e.dx;
-        if(!visible({x,z})||!clear(e,{x,z},solid,.035))return;
+        const origin=e.charge?.plant||e;
+        const x=origin.x+along*e.dx-side*e.dz,z=origin.z+along*e.dz+side*e.dx;
+        if(!visible({x,z})||!clear(origin,{x,z},solid,.035))return;
         return project(x,z,.06)
       };
       function segment(a,b,thin=false){
@@ -2510,26 +3438,51 @@
           if(!i||i===40)segment(at(0,0),edge);
           prev=edge;inner=tick
         }
-      }else{
-        for(const side of [-1,1]){
-          let prev;
-          const n=Math.ceil(distance*4);
-          for(let i=0;i<=n;i++){
-            const edge=at(distance*i/n,side*radius);
-            segment(prev,edge);prev=edge
+        ctx.restore();return
+      }
+      // Follow the same curved knuckle paths as the damage sweep. Each
+      // path clears behind its own punch, leaving the landing seal alone.
+      const q=e.charge||e.rush;
+      if(!q.distance){ctx.restore();return}
+      const floor=(p,u,v)=>{
+        const x=p.x+u,z=p.z+v;
+        if(visible({x,z})&&clear(p,{x,z},solid,.035))return project(x,z,.06)
+      };
+      let mark;
+      for(let i=0;i<3;i++){
+        const {t,age}=echoFrame(q,k,i),start=e.rush?t:0;
+        if(start===1||q.echoes&&(!q.echoes[i]||e.rush&&age<0))continue;
+        const active=e.rush&&start>=echoLock;
+        let edges=[];
+        const end=traceEcho(e,q,i,solid,1,(a,b)=>{
+          if(b.travel<=start)return;
+          const p=a.travel<start?echoPose(e,q,i,start).fist:a.fist,r=b.fist;
+          if(!visible(p)||!visible(r)){edges=[];return}
+          const dx=r.x-p.x,dz=r.z-p.z,len=hypot(dx,dz)||1;
+          const u=dz/len,v=-dx/len;
+          const x=project(p.x,p.z,.06),y=project(r.x,r.z,.06);
+          line(x,y,ink,3);line(x,y,active?gold:'#ff8c36');
+          for(const side of [-1,1]){
+            const h=side*radius;
+            const l=edges[side+1]??floor(p,h*u,h*v),m=floor(r,h*u,h*v);
+            edges[side+1]=m;
+            if(l&&m)line(l,m,active?'#ffda86':'#ed4144');
+            if(b.travel===.5||b.travel===.75){
+              const wing=floor(p,side*.24*u+.32*v,side*.24*v-.32*u);
+              segment(wing,y,true)
+            }
           }
-          segment(at(distance*k-.5,side*radius*.79),at(distance*k,0),true)
-        }
-        for(const end of [-1,1]){
-          const origin=end>0?distance:0;
-          let prev=at(origin,radius);
-          for(let i=1;i<=16;i++){
-            const a=PI*i/16,edge=at(origin+end*radius*sin(a),radius*cos(a));
-            segment(prev,edge);prev=edge
-          }
+        });
+        if(end.travel===1)mark=end.fist
+      }
+      if(mark){
+        let prev;
+        for(let i=0;i<=24;i++){
+          const a=TAU*i/24,p=floor(mark,radius*cos(a),radius*sin(a));
+          segment(prev,p);prev=p
         }
       }
-      ctx.restore();return
+      if(!e.rush||echoFrame(q,k,2).t<1){ctx.restore();return}
     }
     if(skill==='goldFan'){
       // Stream a row of arrowheads along each actual lane, stopping at a wall.
@@ -2555,6 +3508,7 @@
       })
     }
     const seal=(o,r,hole,warning)=>{
+      const slam=skill==='goldDrive',countdown=slam?airProgress(e.rush):k;
       const large=r>2,n=large?96:48,step=TAU/n,spin=quiet?0:k*.36;
       // Cache visibility along spokes for concentric arcs. If a wall cuts the
       // outer edge, the countdown can still be visible on this side of it.
@@ -2569,7 +3523,7 @@
         };
         points.push(at);
         edge.push(at(r));rune.push(at(r*.78));
-        timer.push(at(hole+(r-hole)*(1-k)));
+        timer.push(at(hole+(r-hole)*(1-countdown)));
         if(hole)safe.push(at(hole))
       }
       function trace(arr,col,size=1){
@@ -2584,7 +3538,7 @@
       trace(edge,warning?hot:gold);
       trace(rune,'#6e214d',3);trace(rune,'#ffd779');
       if(warning){
-        trace(timer,'#862338',2);trace(timer,gold);
+        if(!slam){trace(timer,'#862338',2);trace(timer,gold)}
         if(hole){
           trace(safe,'#113944',4);trace(safe,'#4ffddd',2)
         }
@@ -2610,8 +3564,27 @@
         if(!a||!b)continue;
         line(a,b,'#651a4399',2);line(a,b,'#ffe8a9')
       }
+      // The king is above the viewport at the apex. Give the entire leap
+      // to this shrinking circle while the outer danger line stays fixed.
+      if(slam){
+        trace(timer,ink,5);trace(timer,'#ff8343',3);trace(timer,gold);
+        for(let i=0;i<n;i+=n/4){
+          const p=timer[i];
+          if(!p)continue;
+          for(const side of [-1,1]){
+            const wing=points[(i+side*4+n)%n](min(r,r*(1-countdown)+.45));
+            if(wing){line(wing,p,ink,4);line(wing,p,gold,2)}
+          }
+        }
+      }
     };
-    if(marks){
+    if(skill==='goldDrive'){
+      const p=e.rush.landing||drivePoint(e,e.rush,e.rush.distance);
+      if(visible(p)&&clear(e,p,solid,.035)){
+        seal(p,slamRadius,0,true);
+        fracture(p,1.55,leap(e.rush))
+      }
+    }else if(marks){
       for(const p of marks)if(visible(p)){
         if(skill==='goldSpire'&&k>.45)fracture(p,radius,(k-.45)*1.4);
         seal(p,radius,inner,true)
@@ -2624,22 +3597,30 @@
   // shorter facets. It stays upright at every viewing angle.
   function royalSun(ctx,e,x,y,clock,quiet){
     const charge=e.charge,ascending=charge?.skill==='coronation';
-    if(!charge&&!e.enraged)return;
+    const flight=leap(e.rush);
+    if(!charge&&!e.enraged&&!flight)return;
     const p=charge?min(1,max(0,1-charge.left/charge.total)):0;
     const {line,dot,flare}=fxBrush(ctx,quiet);
-    const r=ascending?40+28*p:e.enraged?48+5*p:35+11*p;
-    const spin=quiet?0:clock*.23;
-    const at=(a,d)=>[x+cos(a)*d,y-69+sin(a)*d*.92];
+    const open=ascending?bounded((p-.27)/.55):1;
+    const halo=flight?bounded(flight*3)*bounded((1-flight)*3):0;
+    const snap=bounded((flight-.60)/.065)*bounded((.80-flight)/.10);
+    const r=flight?36+17*halo+11*drawBack(flight)-13*snap:
+      ascending?20+47*open:e.enraged?48+5*p:35+11*p;
+    const spin=quiet?0:clock*.23+(ascending?open*PI*.5:0);
+    const centre=y-(flight?64:69);
+    const at=(a,d)=>[x+cos(a)*d,centre+sin(a)*d*.92];
     const edge='#4b1239',light=quiet?'#ffde87':'#fff8bc';
     ctx.save();
+    const alpha=flight?halo:ascending?.15+.85*open:charge?.95:.8;
+    ctx.globalAlpha=alpha;
     if(!quiet){
-      radiance(ctx,x,y-69,r+28,'#77153ffc','#8f1532d6');
+      radiance(ctx,x,centre,r+28,'#77153ffc','#8f1532d6');
       for(let i=0;i<12;i++){
         const [u,v]=at(i*TAU/12+spin,r);
         radiance(ctx,u,v,ascending?29:18,'#fff9aef5','#ffac2d91')
       }
     }
-    ctx.globalAlpha=ascending?1:charge?.95:.8;
+    ctx.globalAlpha=alpha;
     for(let i=0;i<64;i++){
       const a=i*TAU/64,b=a+TAU/64;
       line(at(a,r),at(b,r),edge,5);
@@ -2663,9 +3644,9 @@
     if(!quiet){
       for(let i=0;i<36;i++){
         const a=i*2.4,t=(clock*.72+i*.38)%1;
-        const [u,v]=at(a,r+6+(ascending?30:16)*t);
+        const [u,v]=at(a,r+6+(ascending?54*(1-t):16*t));
         const size=sin(t*PI);
-        ctx.globalAlpha=size;
+        ctx.globalAlpha=size*alpha;
         if(i%6===0)flare(u,v,0,3+size*5,'#ffb728');
         else dot(u,v,i%2?light:'#ffc743',i%3?2:3)
       }
@@ -2673,10 +3654,146 @@
     ctx.restore()
   }
 
+  // The warden's machinery shares the host's attack and effect clocks.
+  // Local X runs across the treads, local Z follows the locked aim.
+  function wardenFX(f,skill,q,{line,dot},project,solid,visible,quiet){
+    const amber=quiet?'#ffc05b':'#ffdf74',hot=quiet?'#fb8344':'#fff1aa',steel='#abc6d1';
+    const at=(x,z,y)=>{
+      const p={x:f.x+x*f.dz+z*f.dx,z:f.z+z*f.dz-x*f.dx};
+      if(visible(p)&&clear(f,p,solid,.035))return project(p.x,p.z,y)
+    };
+    function bar(a,b,ink,width=2){
+      if(!a||!b)return;
+      line(a,b,OUT,width+2);line(a,b,ink,width)
+    }
+    if(skill==='hook'&&(!f.charge||q>.71)){
+      // The last part of the tell pays out cable along the locked lane.
+      // A caught claw follows the same exponential pull as Game.knockback.
+      const launch=!!f.charge,spool=f.charge?.spool||2;
+      const x=launch?f.dx*spool:f.toX-f.x,z=launch?f.dz*spool:f.toZ-f.z,length=hypot(x,z);
+      const reach=launch?.92*bounded((q-.71)/.29)**2:f.caught?
+        (1+max(0,length-1)*Math.exp(-19*f.age))/max(1,length)*(1-bounded((q-.66)/.34)):
+        1-bounded((q-.1)/.88)**1.6;
+      const n=Math.ceil(length*reach*6);
+      let prev,tip;
+      if(!n)return;
+      for(let i=0;i<=n;i++){
+        const t=i/n*reach,p={x:f.x+x*t,z:f.z+z*t};
+        if(!visible(p)||!clear(f,p,solid,.035))break;
+        const point=project(p.x,p.z,.94-.16*t-(f.caught?0:.21)*sin(PI*i/n)*q);
+        if(prev){
+          bar(prev,point,i%3?steel:amber,i%2?2:4);
+          tip=[prev,point]
+        }
+        prev=point
+      }
+      if(!tip)return;
+      const [a,b]=tip,[dx,dy]=unit(b[0]-a[0],b[1]-a[1]);
+      for(const side of [-1,1]){
+        const span=f.caught?8-5*bounded(q*6):8;
+        const elbow=[b[0]-5*dx-span*dy*side,b[1]-5*dy+span*dx*side];
+        bar(b,elbow,amber,4);
+        bar(elbow,[b[0]-12*dx-(span-4)*dy*side,b[1]-12*dy+(span-4)*dx*side],steel,3)
+      }
+      dot(...b,hot,4);return
+    }
+    if(skill==='slam'||skill==='crate'){
+      if(skill==='crate'&&f.charge)return;
+      const mark=f.charge?.marks?.[0];
+      const r=f.charge?.radius||f.radius;
+      if(!r)return;
+      const center=mark?dist(f,mark):0,slam=skill==='slam';
+      const t=f.charge?1:1-(1-q)**5;
+      if(slam&&f.charge)for(const side of [-1,1]){
+        const pressure=bounded(q/.7);
+        for(let i=0;i<5;i++){
+          const z=-.75+i*.26;
+          bar(at(side*.86,z,.08),at(side*1.09,z,.08),pressure*5>i?hot:steel)
+        }
+      }
+      // Black and yellow die teeth close around the marked circle.
+      for(let j=0;j<(slam?16:8);j++){
+        const a=j*TAU/(slam?16:8),x=cos(a),z=sin(a);
+        const point=(d,h=.1)=>at(x*r*d,center+z*r*d,h);
+        if(f.charge||!slam){
+          bar(point(t),point(t*(f.charge?.94-.17*q:.76)),j%2?'#ec6a35':amber);
+          continue
+        }
+        if(quiet&&j%2)continue;
+        // Short trails of incandescent metal peel away from the die.
+        const h=.1+q*(1-q)*(4.8+2.6*(j%4));
+        const p=point(t*(.8+.06*(j%4)),h),tail=point(t*.65,h*(.46+q));
+        if(p&&tail){
+          line(tail,p,'#f0651b99',3);
+          line(tail,p,hot);dot(...p,amber,2)
+        }
+      }
+      return
+    }
+    if(skill==='sweep'){
+      let prev;
+      const radius=f.charge?3.1:f.range;
+      for(let i=0;i<=56;i++){
+        const t=i/56,a=PI*(t-.5);
+        if(!f.charge&&(t>.53+q*2||t<q*1.4-.22))continue;
+        const p=at(radius*sin(a),radius*cos(a),f.charge?.08:1-.42*t);
+        if(prev&&p){
+          if(f.charge)bar(prev,p,i%6<3?amber:'#ee5433',1);
+          else{
+            line(prev,p,'#a43627',6);line(prev,p,amber,3);line(prev,p,hot)
+          }
+        }
+        prev=p
+      }
+      return
+    }
+    if(skill==='steam'||skill==='overheat'){
+      const steam=skill==='steam',jets=steam&&!f.charge?10:2;
+      for(let i=0;i<jets;i++){
+        const a=TAU*i/jets;
+        for(let j=0;j<(quiet?4:8);j++){
+          const age=(q*(steam&&!f.charge?5:1)+j/8+i*.37)%1;
+          const pressure=f.charge?q:1-q*.5;
+          const r=jets===2?.51+.59*age:f.radius*(.34+.62*age);
+          const p=at(r*cos(a),jets===2?-.41:r*sin(a),jets===2?1.38+2.6*pressure*age:.16+age*.95);
+          if(!p)continue;
+          const size=round((quiet?5:10)*pressure*sin(PI*age))+2;
+          dot(...p,'#7a8a9d88',size+2);
+          dot(p[0]-1,p[1]-1,age<.24?'#ff9941c0':'#d8f1f3b8',size)
+        }
+      }
+      return
+    }
+    if(skill==='brake'||skill==='dash'||skill==='hook'){
+      for(const side of [-1,1]){
+        if(f.charge){
+          const r=skill==='hook'?.57:TYPES.warden.radius*.69+.45;
+          for(let d=1;d<=f.charge.distance;d+=1.2){
+            const z=d+(q*3%1)*.74;
+            if(z>f.charge.distance)break;
+            bar(at(r*side*.81,z-.43,.08),at(0,z,.08),amber,1)
+          }
+        }else for(let i=0;i<(quiet?4:9);i++){
+          const t=skill==='dash'?(q*4+i/9)%1:q;
+          const x=side*(.7+t*(.28+.19*(i%4))),z=(skill==='dash'?-1:1)*t*(.77+.31*(i%5));
+          const h=.08+t*(1-t)*(1.1+i%3);
+          bar(at(x,z,h),at(x*1.13,z*1.21,h+.09),i%2?hot:'#ff8b31',1)
+        }
+      }
+    }
+  }
+  function drawPupil(ctx,x,y,time,eye,occlude,reduceFlash,steady){
+    const age=time-eye.lastShot;
+    return Machines.drawPupil(ctx,x,y,eye,age>=0?age:Infinity,steady?0:time,occlude,reduceFlash,steady)
+  }
   function drawFX(ctx, c, project, time, illuminate = () => true, solid = () => false, visible = () => true, reduceFlash=false, sortedArrows=false) {
     ctx.save();
-    if(!sortedArrows)drawRoyalFloor(ctx,c,project,solid,visible,reduceFlash);
+    if(!sortedArrows)drawRoyalFloor(ctx,c,project,solid,p=>visible(p)&&illuminate(p,undefined,undefined,true),reduceFlash);
     const brush=fxBrush(ctx,reduceFlash),{dot,line,flare,burst}=brush;
+    if(c.pools?.length){
+      if(!sortedArrows)drawPoisonFloor(ctx,c,project,solid,visible,reduceFlash);
+      drawPoisonFlight(c,project,illuminate,brush)
+    }
     let art;
     const royal=()=>art??=royalEffects(ctx,project,solid,visible,reduceFlash,illuminate,brush);
     // Keep the outer danger boundary fixed. The inner ring counts down to
@@ -2707,6 +3824,40 @@
             if (clear(p,tick,solid) && visible(tick)) dot(...project(tick.x,tick.z,.05),'#ffcca1',2);
           }
           if(inner)continue;
+          if(skill==='crate'||skill==='hail'){
+            // The suspended objects drop during the same four frames
+            // as the caster's arms. Keep the ground brackets visible.
+            const fall=bounded((k*14-10)/4)**3;
+            const [x,y]=project(p.x,p.z,.18+(1-fall)*((skill==='hail'?3.6:2.9)+.45*cos(p.x+p.z)));
+            const tip=[x,y],top=[x,y-22];
+            if(skill==='hail'){
+              // A blue refraction plane and a narrow white ridge keep the
+              // suspended tip visible against snow and pale flooring.
+              const w=2+round(4*bounded(k*2));
+              for(let j=0;j<=22;j++){
+                const r=round(w*min(j/17,(22-j)/5));
+                ctx.fillStyle='#172d59';ctx.fillRect(round(x)-r-1,round(y)-j,r*2+3,1);
+                ctx.fillStyle='#3276cd';ctx.fillRect(round(x),round(y)-j,r+1,1);
+                ctx.fillStyle='#7ee2ff';ctx.fillRect(round(x)-r,round(y)-j,r,1)
+              }
+              line(top,tip,'#f2ffff');
+              if(!reduceFlash)for(const s of [-1,1]){
+                const a=[x+s*w,y-17];
+                line(a,[x+s*w,y-20-32*fall],'#72e9ff94',2);
+                dot(...a,'#e2ffff',3)
+              }
+            }else{
+              for(let j=0;j<21;j++){
+                const dy=j<5?j:5;
+                line([x-2*dy,y-24+j],[x+2*dy,y-24+j],j<5?'#ffcf75':'#773f35',3)
+              }
+              for(const s of [-1,1]){
+                line([x+s*10,y-18],[x+s*10,y-3],OUT,4);
+                line([x+s*8,y-18],[x-s*8,y-4],'#ffb954',3)
+              }
+              line([x-10,y-3],[x+10,y-3],OUT,3)
+            }
+          }
           for(let i=0;i<4;i++){
             const a=PI*i/2, dx=cos(a), dz=sin(a);
             const mark=r=>project(p.x+dx*r,p.z+dz*r,.07);
@@ -2733,7 +3884,78 @@
         }
       }
     }
+    // Draw the vortex in world space. All spokes, wisps and warning
+    // fragments respect the same occluders as the hit that follows.
+    function frostPoint(o,a,r,h){
+      const p={x:o.x+r*cos(a),z:o.z+r*sin(a)};
+      if(visible(p)&&clear(o,p,solid,.035))return project(p.x,p.z,h)
+    }
+    function frostFocus(e){
+      const s=e.salvo,charge=e.charge;
+      const k=charge?bounded(1-charge.left/charge.total):1;
+      const overload=charge?.skill==='overload',ring=charge?.skill==='iceRing';
+      const wave=s?s.wave-s.wait/s.interval:0;
+      const swell=s?sin(PI*(1-s.wait/s.interval))**2:bounded(k*1.4);
+      const spin=reduceFlash?0:s?-wave*.18:k*k*(overload?5.4:2.3);
+      const h=s?2.24+.18*swell:1.48+k*(overload?2.12:1.34);
+      const [x,y]=project(e.x,e.z,h);
+      const rim=overload?'#ff5e32':'#4fcaff',core=overload?'#fff4a8':'#eaffff';
+      const size=3+round(6*swell);
+      if(overload){
+        // An exposed lens and falling scales signal a safe opening.
+        const [u,v]=project(e.x+e.dx*.64,e.z+e.dz*.64,1.16);
+        if(!reduceFlash)radiance(ctx,u,v,23,'#ffda89cf','#f7592480');
+        dot(u,v,OUT,13);dot(u,v,rim,10);dot(u,v,core,5);
+        for(let i=0;i<(reduceFlash?6:16);i++){
+          const t=bounded((k-(i%5)*.09)/.62),a=i*2.4;
+          const pt=frostPoint(e,a,.6+t*.99,1.85*(1-t*t)+.08);
+          if(pt&&t>0&&t<1)dot(...pt,i%2?'#7ad8fa':'#edffff',2+round(3*(1-t)))
+        }
+        return
+      }
+      if(!reduceFlash)radiance(ctx,x,y,size*2.6,core+'af',rim+'56');
+      // Six strands close around a bright aperture. During the sustained
+      // attack the rotating streams peel out towards the firing lanes.
+      for(let j=0;j<6;j++){
+        const a=j*PI/3+spin;
+        let last;
+        const length=reduceFlash?3:9;
+        for(let n=0;n<=length;n++){
+          const u=n/length;
+          const r=.18+u*(s?1.32:ring?1.7:2.27-k);
+          const p=frostPoint(e,a+u*(s?-.91:1.18),r,h-u*(h-.22));
+          if(p&&last)line(last,p,u<.34?core:rim+'92',n===1?2:1);
+          last=p
+        }
+        if(last)dot(...last,core,2)
+      }
+      if(!reduceFlash)flare(x,y,spin,size*1.7,rim);
+      dot(x,y,rim,size);dot(x,y,core,max(2,size-3));
+    }
+    function frostImpact(f,q){
+      if(reduceFlash)return;
+      const hail=f.skill==='hail',hot=f.skill==='overload';
+      const inner=f.inner||0,r=f.radius,grow=1-(1-bounded(q*2.4))**3;
+      const edge=inner+(r-inner)*grow;
+      const rays=hail?6:12,core=hot?'#fff6bf':'#c9ffff';
+      for(let j=0;j<rays;j++){
+        const a=j*TAU/rays+sin(f.x*3+f.z)*.39;
+        // Ground mist fans out below the crystal tips, while chips
+        // accelerate upward then arc back down. No per-frame randomness.
+        const size=1+round(3*sin(q*PI)),v=sin(j*7+f.x);
+        const d=inner+(edge-inner)*(.71+.18*v+.11*q);
+        const p=frostPoint(f,a+.16*q,d,.16+.36*q);
+        if(p){
+          const [x,y]=p;
+          line([x-size,y],[x+size,y-1],hot?'#ffc48c70':'#a2ebff87',size+1);
+          dot(x+size,y-2,core,size)
+        }
+        const chip=frostPoint(f,a-.18*q,d,.17+q*(1-q)*(hail?3:6+v*2.5));
+        if(chip)dot(...chip,core,j%2?2:3)
+      }
+    }
     function iceBurst(f,q,t) {
+      if(f.skill)return frostImpact(f,q);
       for (let i=0;i<80;i++) {
         const inner=f.inner||0;
         const a=TAU*i/80, r=inner+(f.radius-inner)*t;
@@ -2754,6 +3976,26 @@
       }
     }
     for (const e of c.enemies) {
+      if(e.charge?.skill==='reinforce')continue;
+      if(e.kind==='frostEye'&&(e.charge||e.salvo)&&visible(e)&&illuminate(e,undefined,undefined,true))frostFocus(e);
+      if(e.salvo&&illuminate(e)){
+        const s=e.salvo,king=e.kind==='goldLord';
+        // Follow the next set of firing lanes continuously between waves.
+        volley(e,(dx,dz)=>{
+          for(let j=0;j<4;j++){
+            const d=1.1+j*.23,p={x:e.x+d*dx,z:e.z+d*dz};
+            if(!visible(p)||!clear(e,p,solid,.035))break;
+            const pos=project(p.x,p.z,.65);
+            dot(...pos,king?'#852535':'#192d63',4);
+            dot(...pos,j===3?'#fffddd':king?'#ffb033':'#67edff',2)
+          }
+        },s.wave-s.wait/s.interval)
+      }
+      if(e.kind==='warden'&&(e.charge||e.rush)&&visible(e)&&illuminate(e)){
+        const q=e.charge||e.rush;
+        ctx.globalAlpha=1;
+        wardenFX(e,q.skill||'dash',1-q.left/q.total,brush,project,solid,visible,reduceFlash)
+      }
       if(e.rush&&e.kind!=='goldLord'&&illuminate(e)){
         // Use the actual travelled segment. A creature stopped on a wall
         // cannot paint a trail through it, even at low frame rates.
@@ -2771,7 +4013,8 @@
       if (!e.charge||e.charge.pivot) continue;
       const k = 1-e.charge.left/e.charge.total;
       if(e.kind==='goldLord'){royal().royalTellFX(e,k);continue}
-      if (e.kind==='frostEye'||e.charge.marks||['overheat','barrage','goldFan'].includes(e.charge.skill)) { warning(e,k); continue; }
+      if(e.charge.skill==='overheat'||e.charge.skill==='overload')continue;
+      if (e.kind==='frostEye'||e.charge.marks||['barrage','goldFan'].includes(e.charge.skill)) { warning(e,k); continue; }
       if (!illuminate(e)) continue;
       ctx.globalAlpha = .45+k*.5;
       const skill=e.charge.skill;
@@ -2813,26 +4056,6 @@
       }
     }
     ctx.globalAlpha = 1;
-    for(const a of c.summons){
-      if(a.kind==='sentinel'||!illuminate(a))continue;
-      const color=magic[a.kind].color;
-      if(a.kind==='slime'){
-        const hop=abs(sin(time*(a.moving?7:4))),[x,y]=project(a.x,a.z,.1+hop*(a.moving ? .38 : .12));
-        const height=round(9+hop*3),width=round(8-hop);
-        for(let i=0;i<height;i++){
-          const r=round(width*Math.sqrt(1-((i-height*.25)/(height*.78))**2));
-          line([x-r-1,y-i],[x+r+1,y-i],OUT);
-          if(i&&i<height-1)line([x-r,y-i],[x+r,y-i],i<3?'#53b76c':color)
-        }
-        for(const side of [-1,1])line([x+side*3,y-4],[x+side*3,y-6],OUT,2);
-        dot(x-3,y-height+2,'#f2ffd2',3);dot(x,y-3,'#328950',2);
-        continue
-      }
-      const [x,y]=project(a.x,a.z,1.2+.17*sin(time*6));
-      dot(x,y,OUT,11);dot(x,y,color,9);dot(x,y,'#fffdf5',5);
-      flare(x,y,time*2,10,color);
-      for(const side of [-1,1])dot(x+side*8,y+sin(time*8)*3,color,3)
-    }
     for (const s of c.shots) {
       if(s.kind==='bow'||s.kind==='anchor'){
         if(!sortedArrows&&illuminate(s))drawArrow(ctx,s,project,reduceFlash);
@@ -2848,6 +4071,14 @@
           line(tail,bend,ink,size);line(bend,from,ink,size);line(from,[x,y],ink,size)
         }
         dot(x,y,magic.sentinel.color,6);dot(x,y,'#fffdf3',4)
+      }else if(s.kind==='gust'){
+        const color=magic.gust.color;
+        line(from,[x,y],color+'66',3);
+        for(const side of [-1,1]){
+          const wing=[x-dx*2-dy*side*6,y-dy*2+dx*side*6];
+          const tip=[x-dx*7-dy*side*10,y-dy*7+dx*side*10];
+          line([x,y],wing,color,4);line(wing,tip,color,2);line([x,y],wing,'#efffff',2)
+        }
       }else if(magic[s.kind]){
         const color=magic[s.kind].color;
         line(tail,from,color+'77',3);line(from,[x,y],color,4);
@@ -2868,6 +4099,14 @@
         }
         dot(x,y,sun,3);
         if(s.owner&&!reduceFlash)royal().glint(x-dx*6,y-dy*6,4+sin(s.travel*4));
+      } else if (s.frost||s.kind==='frostPupil') {
+        line(tail,from,'#43b9ffc4',3);
+        line(from,[x,y],'#162953',7);
+        for(const side of [-1,1]){
+          const barb=[x-dx*8-dy*side*3,y-dy*8+dx*side*3];
+          line(barb,[x,y],side>0?'#71eaff':'#339bff',3)
+        }
+        line(from,[x,y],'#eeffff',2)
       } else if (s.spore) {
         line(tail,from,'#ba23568c',4);
         line(from,[x,y],'#fc7968',3);
@@ -2896,14 +4135,31 @@
       }
     }
     for (const f of c.fx) {
-      if (f.type === 'dismantle') continue; // Drawn at ground depth with the drops.
+      if (f.type === 'dismantle'||f.type==='afterimage'||f.type==='hoof') continue; // Sorted in the world renderer.
       if (sortedArrows && arrowFlash(f)) continue;
       if (royalGroundHit(f)) continue;
       if (!illuminate(f,undefined,undefined,f.type==='goldBloom')) continue;
       const q = f.age/f.life, t = 1-(1-q)**2;
-      const [x,y] = project(f.x,f.z,f.y||.6);
+      const [x,y] = projectEffect(f,project);
       ctx.globalAlpha = min(1,(1-q)*3.4);
-      if(f.type==='takeoff'){
+      if(f.warden){
+        if(!visible(f))continue;
+        wardenFX(f,f.warden,q,brush,project,solid,visible,reduceFlash);
+        if(f.warden==='slam'||f.type==='hook'||f.type==='slash'||f.type==='vent'||f.type==='brake')continue
+      }
+      if(f.type==='arrival'){
+        if(!visible(f))continue;
+        const [edge,color]=callColors[f.boss],n=reduceFlash?4:10;
+        for(let i=0;i<n;i++){
+          const a=TAU*i/n+t*.55,r=.47+.61*t;
+          const p={x:f.x+r*cos(a),z:f.z+r*sin(a)};
+          if(!visible(p)||!clear(f,p,solid,.035))continue;
+          const h=(.9+1.7*Iso.hash(i,7,f.source))*(reduceFlash?.52:1);
+          const tip=project(p.x,p.z,.07+h*t),base=project(p.x,p.z,.07+h*q*q);
+          line(base,tip,edge,4);line(base,tip,color,2);
+          if(!reduceFlash)dot(...tip,'#fffbe7',3)
+        }
+      }else if(f.type==='takeoff'){
         for(let i=0;i<(f.heavy?12:7);i++){
           const side=(i%2?1:-1)*(.18+t*(.16+.14*(i%3)));
           const back=t*(.34+.14*(i%5));
@@ -2987,7 +4243,7 @@
         const size=f.hostile?1:pop&&f.big?3:2;
         const left=x-str.length*2*size+(f.lane||0)*(8+7*t);
         const top=y-t*(f.hostile?13:23)+q*q*4-(size-1)*4-(pop?2:0);
-        const color=f.poison?'#a4ef61':f.guarded?'#97bcdf':f.hostile?'#ff8365':f.damageType==='spell'?'#ceb0ff':f.big?'#ffbb48':pop?'#fffef7':GLOW;
+        const color=f.poison?'#a4ef61':f.kind==='burn'?'#ffad42':f.guarded?'#97bcdf':f.hostile?'#ff8365':f.damageType==='spell'?'#ceb0ff':f.big?'#ffbb48':pop?'#fffef7':GLOW;
         for(const outline of [true,false]){
           for(let i=0;i<str.length;i++){
             const mask=digits[str[i]];
@@ -3025,5 +4281,5 @@
     }
     ctx.restore();
   }
-  window.Combat = { braced,volley,royalReach:(a,b,solid)=>clear(a,b,solid,.035),goldSpeed,poison,tickPoison,tickAccessories,soundAlarm,types:TYPES,elite,wild,isBoss,magic,spellCost,stageStats,tideKinds,tideWave,create, spawn, step, drawEnemy, eachArrow, drawArrow, drawFX, drawRoyalFloor, royalSounds, stroke, attackPose, preview, predictHand, resetHands, frostEye, eyeInView };
+  window.Combat = { echoPose,royalEchoes,royalJump,royalLocked,royalLeap:leap,braced,volley,bulletY,royalReach:(a,b,solid)=>clear(a,b,solid,.035),goldSpeed,poison,tickPoison,practiceSolid,poisonArc,drawPoisonFloor,tickAccessories,soundAlarm,types:TYPES,elite,wild,isBoss,magic,spellCost,stageStats,tideKinds,tideWave,create, spawn, step, drawEnemy, eachArrow, drawArrow, pupilPose, drawPupil, drawFX, drawRoyalFloor, royalSounds, stroke, attackPose, preview, predictHand, resetHands, frostEye, eyeInView };
 })();

@@ -10,14 +10,14 @@ const scripts = [
   ['maps', 'maps'],
   ['core', 'attacks cooking fish world inventory damage fishing'],
   ['scene', 'item-models'],
-  ['core', 'vision'],
-  ['scene', 'carry lighting ground atmosphere impact reefs fishing-view royal-mesh render machines'],
+  ['core', 'vision seven mill'],
+  ['scene', 'carry lighting ground atmosphere impact reefs fishing-view royal-mesh seven-view mill-view render machines summons pet-models'],
   ['core', 'combat coop-poses'],
   ['client', 'minimap'],
   ['audio', 'audio'],
   ['client', 'peer-link network cloud coop-trace'],
-  ['core', 'characters quests tutorial phone island-save kitchen keybinds game'],
-  ['client', 'coop-sync coop chat-ui pack-ui story-ui quest-ui phone-ui ../skin-kit/actions roster kitchen-food kitchen-hands kitchen-view kitchen-ui ui ferry main']
+  ['core', 'characters quests tutorial phone pets island-save kitchen keybinds loadout casino game'],
+  ['client', 'coop-sync coop chat-ui pack-ui story-ui quest-ui phone-ui ../skin-kit/actions roster kitchen-food kitchen-hands kitchen-view kitchen-ui loadout-ui casino-view casino-ui ui ferry main']
 ];
 function profile(...groups) {
   return scripts.flatMap(([group, names]) =>

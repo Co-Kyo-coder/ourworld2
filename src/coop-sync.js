@@ -81,14 +81,15 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
  const sentJobs=new WeakSet();
  function sendIsland(){
    if(g.t<retryIslandAt)return;
-   const {own}=g,{level,plots,day,minute,friends,drops,displays}=own;
+   const {own}=g,{level,plots,day,minute,friends,displays}=own;
+   const drops=own.drops.filter(d=>!d.parcel);
    for(const d of drops)g.identifySource(d);
    // Visitors only need the footprint. Taking water or salt does not alter the shared layout.
-   const objects=own.objects.map(o=>o.kind==='warehouse'||o.kind==='waterPurifier'||World.isWorksite(o.kind)?
+   const objects=own.objects.map(o=>o.kind==='warehouse'||o.kind==='waterPurifier'||World.isWorksite(o.kind)||World.isCasino(o.kind)?
      {kind:o.kind,x:o.x,z:o.z,y:o.y,turn:o.turn,built:true,...(o.site?{site:o.site}:{})}:o);
    const residents=[...friends.map(f=>f.id),World.herbalist,own.queue[0]];
    const characters=Object.fromEntries(residents.filter(id=>own.characters[id]).map(id=>[id,{name:own.characters[id].name}]));
-   const {keys,delta}=changes({level,objects,drops,displays,characters,
+   const {keys,delta}=changes({level,objects,drops,displays,characters,pets:own.pets||[],petFollower:own.petFollower||0,
      crafting:World.craftHeads(own),smithyLit:World.knows(own,'furnace'),
      friends:friends.map(({id,job,stall,site})=>({id,job,stall,site}))},islandKeys);
    // The shared clock advances crop ages between corrections. Only a real
@@ -162,11 +163,10 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    const dt=Math.round(Math.max(0,now-prior)*5e5)/1e6;
    cropClock=ages||now<prior?now:prior+dt*2;
    if(!ages&&!dt)return;
-   const rate=g.s.objects.some(o=>o.kind==='greenhouse')?World.greenhouseRate:1;
    let i=0;
    for(const p of Object.values(g.s.plots)){
      if(ages?.[i]!=null)p.age=ages[i];
-     else if(p.plant&&p.water)p.age=Math.min(World.cropTime,p.age+dt*rate);
+     else if(p.plant&&p.water)p.age=Math.min(World.cropTime,p.age+dt);
      i++
    }
  }
@@ -206,7 +206,9 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    const learned=lit===true?['furnace']:[];
    // World.home and the view both read finishes from this island object.
    // Keep it live across deltas, but never merge host data into a local save.
-   g.s=Object.assign(m.full?{}:g.s,{level,objects,edits,finishes,shapes,plots,day,minute,friends,characters,crafting,learned,
+   g.s=Object.assign(m.full?{}:g.s,{level,objects:m.objects?objects.filter(o=>o.kind!=='greenhouse'):objects,
+     pets:Array.isArray(layout.pets)?layout.pets:[],petFollower:layout.petFollower,
+     edits,finishes,shapes,plots,day,minute,friends,characters,crafting,learned,
      drops:Array.isArray(drops)?drops:[],displays:Array.isArray(displays)?displays:[]});
    // Recompute paths only when the layout changes, keeping residents in place.
    if(m.objects||m.edits||m.shapes||m.cells?.edits||m.cells?.shapes||m.level!==undefined){
@@ -238,16 +240,21 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    if(input.jump)buttons.jump=true;
    input.jump=input.dash=false;
    if(input.cancelAttack)buttons={dash:buttons.dash,jump:buttons.jump,cancelAttack:true};
+   // A completed heal or closed panel can be followed by a new attack
+   // before the next send. The earlier cancellation must not eat this press.
+   else if(input.tap||input.attack||input.altTap||input.altAttack)delete buttons.cancelAttack;
    if(input.tap)buttons.tap=true;
+   if(input.altTap)buttons.altTap=true;
    if(input.aim)buttons.aim=input.aim
  }
  function sendInput(input){
    const data={scene:g.w.map?.id||'home',x:input.x||0,z:input.z||0,look:input.look||null,
      attack:!!input.attack,hidden:hiddenGear(),...buttons};
+   if(input.altAttack)data.altAttack=true;
    if(input.repairing)data.repairing=true;
    const key=JSON.stringify(data);
    // Even steady movement carries new, unconsumed simulation time.
-   if(!moves.length&&key===lastControls&&silence<repeat&&!buttons.jump&&!buttons.dash&&!buttons.tap)return;
+   if(!moves.length&&key===lastControls&&silence<repeat&&!buttons.jump&&!buttons.dash&&!buttons.tap&&!buttons.altTap)return;
    const packet=sync?{...data,id:nextId,warp:sync.warp,span,moves:moves.length?moves:undefined}:data;
    if(send('input',packet)===false)return;
    if(sync)nextId++;
@@ -259,7 +266,8 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
  function urgent(input){
    if(!sync)return false;
    const x=input.x||0,z=input.z||0;
-   return buttons.jump||buttons.dash||buttons.tap||!!input.attack!==!!sent?.attack||!!input.repairing!==!!sent?.repairing||
+   return buttons.jump||buttons.dash||buttons.tap||buttons.altTap||!!input.altAttack!==!!sent?.altAttack||
+     !!input.attack!==!!sent?.attack||!!input.repairing!==!!sent?.repairing||
      !!(x||z)!==!!(sent?.x||sent?.z)||Math.hypot(x-(sent?.x||0),z-(sent?.z||0))>.5
  }
  const cap=(n,b=1)=>Math.max(-b,Math.min(b,Number.isFinite(n)?n:0));
@@ -349,9 +357,10 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    if(g.peer.hp<=0)return;
    if(remote&&g.remote!==remote)resetPeer();
    const control={...direction(m.x||0,m.z||0),look:m.look?direction(m.look.x,m.look.z):null,
-     cancelAttack:!!(m.cancelAttack||!m.tap&&!m.attack&&g.remote?.cancelAttack),
+     cancelAttack:!!(m.cancelAttack||!m.tap&&!m.attack&&!m.altTap&&!m.altAttack&&g.remote?.cancelAttack),
+     altTap:!!(m.altTap||!m.cancelAttack&&g.remote?.altTap),altAttack:!!m.altAttack,
      tap:!!(m.tap||!m.cancelAttack&&g.remote?.tap),attack:!!m.attack,dash:!!(m.dash||g.remote?.dash),jump:!!(m.jump||g.remote?.jump),
-     aim:m.aim?{x:cap(m.aim.x,(g.w.map?.w||0)+64),z:cap(m.aim.z,(g.w.map?.h||0)+64)}:g.remote?.tap?g.remote.aim:null}
+     aim:m.aim?{x:cap(m.aim.x,(g.w.map?.w||0)+64),z:cap(m.aim.z,(g.w.map?.h||0)+64)}:g.remote?.tap||g.remote?.altTap?g.remote.aim:null}
    if(!g.run&&m.repairing===true)control.repairing=true;
    if(g.peer.itemUse||control.repairing)g.limitUseInput(control);
    if(m.id!=null){
@@ -382,20 +391,22 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    return actor
  }
 
- const flagBits=o=>(o.taken?1:0)|(o.used?2:0)|(o.open?4:0)|(o.searched?8:0)|(o.gone?16:0)|(o.rareCache?32:0);
+ const flagBits=o=>(o.taken?1:0)|(o.used?2:0)|(o.open?4:0)|(o.searched?8:0)|(o.gone?16:0);
  function handPose(h,i){
    const {combo,swing,kick,charge,impact,received,attackSound,tassel,tasselUntil,cycle}=h;
    const pose={combo,swing,kick,charge,impact,received,attackSound,tassel,tasselUntil,cycle};
+   if(h.offhand||h.side)Object.assign(pose,{side:h.side,offhand:h.offhand,offhandId:h.offhandId,altDown:h.altDown});
+   if(i===1&&h.offhand)Object.assign(pose,{started:h.started,otherCombo:h.otherCombo,otherPause:h.otherPause});
    if(i===1)Object.assign(pose,{cooldown:Math.max(0,h.cooldown),lastSwing:h.lastSwing,
-     saved:h.saved,down:h.down,equippedId:h.equippedId,buffered:h.buffered,watchUntil:h.watchUntil});
+     saved:h.saved,down:h.down,equippedId:h.equippedId,buffered:h.buffered,recovering:h.recovering});
    return pose
  }
  // A stationary tower should not dirty the combat snapshot every tick.
  // Only the guest's own raid HUD displays the remaining whole seconds.
  function summonPoses(list){
    if(!isDirect()||!list?.length)return list;
-   return list.map(({kind,slot,x,y,z,moving,life})=>{
-     const pose={kind,slot,x,y,z,moving};
+   return list.map(({kind,slot,x,y,z,moving,dx,dz,lastShot,life})=>{
+     const pose={kind,slot,x,y,z,moving,dx,dz,lastShot};
      if(g.run&&slot===1)pose.life=Math.ceil(life);
      return pose
    })
@@ -405,6 +416,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
  function snapshot(full){
    const {own,peer,coop}=g;
    const frame={a:g.p,b:peer,hand:g.hand(),worn:g.playerGear(),day:own.day,minute:own.minute};
+   if(g.run)frame.hostPet=Pets.follower(own);
    if(!g.run){
      if(frame.hand?.job){
        const {progress,swing,...job}=frame.hand.job;
@@ -412,8 +424,8 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      }
      if(full)frame.plants=Object.values(own.plots).map(p=>p.age);
      if(!g.practice)return {...frame,practice:null};
-     const {clock,weapon,weapon2,summons,shots,fx,hands}=g.practice;
-     return {...frame,practice:{weapon,weapon2,summons:summonPoses(summons)},clock,shots,fx,
+     const {clock,weapon,weapon2,summons,pupils,pools,shots,fx,hands}=g.practice;
+     return {...frame,practice:{weapon,weapon2,pupils,pools,summons:summonPoses(summons)},clock,shots,fx,
        hands:isDirect()?hands.map(handPose):hands}
    }
    const {c,pack,drops,seconds,...run}=g.run;
@@ -526,10 +538,11 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    for(const i of g.w.flags)if(!next.has(i)&&flagBits(g.w.objects[i]))next.set(i,0);
    for(const [i,bits] of next){
      const o=g.w.objects[i];if(!o)continue;
-     o.taken=bits&1;o.used=bits&2;o.open=bits&4;o.searched=bits&8;o.rareCache=!!(bits&32);
+     o.taken=bits&1;o.used=bits&2;o.open=bits&4;o.searched=bits&8;
      if(bits&16&&!o.gone&&World.gatherable(o.kind)){o.gone=true;g.rev++;g.view.invalidate()}
    }
  }
+ const royalContact=f=>f.cue==='royalImpact'||f.skill==='goldSlam'&&f.cue==='royalRing';
  function playEffects(m,c){
    const attack=c.hands[1].attackSound;
    if(attack&&attack.at!==g.run.c.hands[1].attackSound?.at)Sound.play(attack.sound);
@@ -540,22 +553,24 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      if(contact.dead)Sound.play('killHit')
    }
    for(const f of c.fx){
+     if(poses&&royalContact(f))continue;
      if(!f.cue||Math.hypot(f.x-m.b.x,f.z-m.b.z)>=12)continue;
      if(!g.run.c.fx.some(prev=>prev.source===f.source&&prev.at===f.at&&prev.cue===f.cue))Sound.play(f.cue)
    }
-   if(m.run.below||c.goldrealm){
-     const eye=Combat.frostEye(c),prev=Combat.frostEye(g.run.c);
-     if(eye && Combat.eyeInView(eye,m.b,g.sight())){
-       if(eye.charge && eye.charge.skill!==prev?.charge?.skill)
-         Sound.play(eye.charge.skill==='coronation'?'royalCrown':eye.enraged&&!prev?.enraged?'overload':'alarm');
-       if(eye.attack>(prev?.attack||0) && eye.lastSkill!=='overload'){
-         // The sweep and dash already carry positional cues on the effect.
-         const skill=eye.lastSkill;
-         const sound=eye.kind==='goldLord'?Combat.royalSounds[skill]:eye.kind==='warden'?
-           {hook:'piston',slam:'heavyHit',crate:'heavyHit',steam:'heavyHit'}[skill]:
-           skill==='barrage'?'zap':'iceCrack';
-         if(sound)Sound.play(sound)
-       }
+   for(const eye of c.enemies){
+     if(!Combat.isBoss(eye.kind)||eye.hp<=0||!Combat.eyeInView(eye,m.b,g.sight()))continue;
+     const prev=g.run.c.enemies.find(e=>e.id===eye.id);
+     if(eye.charge && eye.charge.skill!==prev?.charge?.skill)
+       Sound.play({coronation:'royalCrown',overload:'overload',overheat:'pressureDump',
+         slam:'hydraulic',hook:'ratchet',nova:'frostDraw',iceRing:'frostDraw'}[eye.charge.skill]||'alarm');
+     if(eye.attack>(prev?.attack||0) && eye.lastSkill!=='overload'){
+       // The sweep and dash already carry positional cues on the effect.
+       const skill=eye.lastSkill;
+       if(skill==='reinforce'||skill==='goldDrive'&&!eye.rush)continue;
+       const sound=eye.kind==='goldLord'?(skill==='goldSweep'&&eye.lastReverse?'royalHook':Combat.royalSounds[skill]):eye.kind==='warden'?
+         {hook:'winch',slam:'pressHit',crate:'heavyHit',steam:'heavyHit'}[skill]:
+         skill==='barrage'?'zap':'iceCrack';
+       if(sound)Sound.play(sound)
      }
    }
  }
@@ -592,6 +607,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      m.hands=sync.hands.map((h,i)=>applyActor(h,packet.handUpdates[i]))
    }
    if(!!g.run!==!!m.run||!m.a||!m.b)return;
+   if(g.run)g.hostPet=Pets.known(m.hostPet)?m.hostPet:null;
    const follow=sync&&packet.seq===sync.seq+1&&(!g.run||!!m.run.below===g.run.below);
    // A new home frame also releases guests when the host skips the return.
    if(!m.run&&g.crossing?.returning)g.crossing.finish();
@@ -615,12 +631,21 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
          m.enemies[i]=replace?enemy:applyActor(m.enemies[i],enemy)
        }
      }
+     // Older hosts may still include the throne's initial twenty stacks.
+     // Remove them on a copy so delta baselines remain immutable.
+     const cursed=m.enemies.findIndex(e=>e.kind==='goldLord'&&e.goldCurse!=null);
+     if(cursed>=0){
+       m.enemies=m.enemies.slice();
+       m.enemies[cursed]={...m.enemies[cursed]};
+       delete m.enemies[cursed].goldCurse
+     }
      if(!!m.run.below!==g.run.below){
        if(m.run.below&&!g.w.map.basement)return;
        const boarding=!m.run.below&&m.run.exiting;
        g.changeFloor(!!m.run.below,boarding?[m.a.x,m.a.z]:undefined);
      }
      const c={...m.combat,clock:m.clock,hands:m.hands,enemies:m.enemies,shots:m.shots,fx:m.fx};
+     if(c.grove)Seven.sync(c,g.w);
      g.weapon=c.weapon2;g.peerWeapon=c.weapon;
      if(packet.flags)applyFlags(packet.flags);
      playEffects(m,c);
@@ -633,7 +658,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      }
      Object.assign(g.run,packet.run,{c,drops:m.drops,seconds:m.seconds});
      const hasPack=packet.pack&&Inventory.valid(packet.pack);
-     if(hasPack)g.run.pack=packet.pack;
+     if(hasPack){g.bindNewMounts(g.run.pack,packet.pack);g.run.pack=packet.pack}
      if(packet.supplies||hasPack)applySupplies(m.supplies);
      if(hasPack)syncPack(packet.packAck);
      else if(packet.supplies)g.dirty()
@@ -648,6 +673,14 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
    if(packet.full||packet.hand)receiveHand(m.hand,m.time);
    if(packet.worn){
      g.remoteGear=Object.fromEntries(Object.entries(m.worn).filter(([slot,k])=>Inventory.gearSlot(k)===slot));
+     if(m.worn.frostPupil===true)g.remoteGear.frostPupil=true;
+     if(m.worn.mounts){
+       const {main,off,sling,active}=m.worn.mounts;
+       const valid=k=>World.weapons.includes(k)?k:undefined;
+       g.remoteGear.mounts={main:valid(main),off:valid(off),sling:valid(sling),
+         active:active==='waist'||active==='sling'?active:undefined,
+         offhand:active==='waist'&&main?valid(off):undefined}
+     }
      if(Object.hasOwn(Inventory.packs,m.worn.back))g.remoteGear.back=m.worn.back
    }
    if(!follow||m.warp!==sync.warp||!!(m.b.hp>0)!==!!(sync.b.hp>0)){
@@ -732,7 +765,14 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      pose.x=a.x+(b.x-a.x)*t;pose.z=a.z+(b.z-a.z)*t;
      if(Number.isFinite(a.stride)&&Number.isFinite(b.stride))pose.stride=a.stride+(b.stride-a.stride)*t;
      if(poses&&t<1&&(a!==b||a!==latest)){
-       const rig=poses.enemy(pose,a,b,t,clock);
+       // Touchdown can fall between two snapshots. End the descent and
+       // all three held echoes on the same frame as the impact wave.
+       let phase=t;
+       if(a.kind==='goldLord'&&a.rush&&!b.rush){
+         const impact=to.fx?.find(f=>f.skill==='goldSlam'&&f.source===a.id);
+         if(impact&&impact.at>from.clock)phase=(clock-from.clock)/(impact.at-from.clock)
+       }
+       const rig=phase>=1?{...b}:poses.enemy(pose,a,b,phase,clock);
        if(rig!==pose)(view.enemies??=display.slice())[i]=rig
      }
    }
@@ -750,7 +790,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
        const cut=sync.held-first.start;
        if(cut>1e-7){
          first.start+=cut;first.dt-=cut;
-         first.input={...first.input,jump:false,dash:false,tap:false,cancelAttack:false}
+         first.input={...first.input,jump:false,dash:false,tap:false,altTap:false,cancelAttack:false}
        }
        break
      }
@@ -822,9 +862,15 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      if(!q.itemUse&&(p!==g.p||g.run))delete p.itemUse;
      if(!q.poisonTicks){delete p.poisonTicks;delete p.poisonNext}
      Object.assign(p,q);
-     if(p===g.p&&input.look&&!input.attack&&p.hp>0){p.dx=input.look.x;p.dz=input.look.z}
+     if(p===g.p&&input.look&&!input.attack&&!input.altAttack&&p.hp>0){p.dx=input.look.x;p.dz=input.look.z}
    }
-   poses?.tick(dt,input,nextId,renderTime,view,replay)
+   // Play each fist or landing on the first displayed frame of its wave.
+   const lastFX=g.coopView?.fx;
+   poses?.tick(dt,input,nextId,renderTime,view,replay);
+   if(g.run&&poses&&g.coopView)for(const f of g.coopView.fx){
+     if(!royalContact(f)||Math.hypot(f.x-g.p.x,f.z-g.p.z)>=12)continue;
+     if(!lastFX?.some(prev=>prev.source===f.source&&prev.at===f.at&&prev.echo===f.echo))Sound.play(f.cue)
+   }
  }
  function tick(dt,input,backlogged){
    if(g.guest){
@@ -840,7 +886,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
      const job=g.remoteHand?.job;
      if(job?.duration>0)Game.workPose(job,Math.min(job.hit?1:job.impact,job.progress+dt/job.duration));
      latch(input)
-   }else if(g.t-lastInput>.55&&(remote||g.remote?.x||g.remote?.z||g.remote?.attack)){
+   }else if(g.t-lastInput>.55&&(remote||g.remote?.x||g.remote?.z||g.remote?.attack||g.remote?.altAttack)){
      interrupt()
    }
    const {interval}=timing();
@@ -875,7 +921,7 @@ window.CoopSync=(g,{send,snapshotSupplies,snapshotLoot,applySupplies,isDirect=()
 window.CoopSync.advance=(g,network,elapsed,input)=>{
  const dt=Math.min(.15,elapsed),steps=Math.ceil(dt/.05),step=dt/steps;
  for(let i=0;i<steps;i++){
-   if(i)input={...input,tap:false,jump:false,dash:false,cancelAttack:false};
+   if(i)input={...input,tap:false,altTap:false,jump:false,dash:false,cancelAttack:false};
    // Predict every slice, but publish only once per rendered frame. The
    // host's snapshot includes the input it just consumed.
    if(g.guest)network(step,input,i+1<steps);

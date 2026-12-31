@@ -8,12 +8,13 @@
   const furniture = [...equipment,'bunk','bedfoot','heater','shelf'];
   const objects = new Set([...sites,'pine', 'apple', 'rock', 'ore', 'bush', 'lamp', 'container', 'sign', 'npc', 'radio', 'friend', 'door', 'radar', 'fan', 'tank', 'hatch', 'console','prop','stairs','exit']);
   const enemies = new Set(['crawler', 'drone', 'guard', 'frostEye',...'security repair wolf boar owl hound sled sniper bear plow suppressor alpha hare deer sweeper scanner fork hermit gull fisher riot carrier medic rockcrab warden'.split(' '),
-    'stag','sawbot','thornboar','reaper','tern','reefcrab','goldGuardian','goldDigger','goldRider','goldLord']);
+    'seven','stag','sawbot','thornboar','reaper','tern','reefcrab','goldGuardian','goldDigger','goldRider','goldLord']);
   for(const kind of ['station','lift',...furniture])objects.add(kind);
   const items = window.MapRewards = new Set(['wood', 'stone', 'iron', 'core', 'brassKey', 'pass', 'blueprint', 'lens', 'seed', 'spore', 'med', 'ammo', 'herb', 'weatherLog','portLog','quarantineLog','scrap','lacquer','wire','watch','turnip',
     'ironOre','stoneArrow','wireSeed','longbow','slimeScroll','hasteScroll','castingCore','magicCrystal','rifle','shell','blastPlan','wildCrossbow','fanbow','rapier','greatsword',
     'dagger','spear','glaive','trident','halberd','maul','mace','greataxe','anchor',
-    'frostScroll','lightningScroll','wispScroll','sentinelScroll','mendScroll','barrierScroll','goldChart']);
+    'patrolRifle','reefShotgun','giltPistol','giltRound','giltShell',
+    'frostScroll','lightningScroll','wispScroll','sentinelScroll','mendScroll','barrierScroll','gustScroll','refreshScroll','goldChart']);
   const ids = new Set();
   const source = window.MAP_DATA;
   if (!Array.isArray(source) || !source.length) throw Error('缺少地图数据，请重新打包。');
@@ -29,7 +30,7 @@
     map.stage??=surface?.stage??1;
     check(Number.isSafeInteger(map.stage)&&map.stage>=1&&(!underground||map.stage===surface.stage),'地图阶段必须是正整数且地上地下须一致');
     check(['name', 'hint', 'subtitle'].every(k => typeof map[k] === 'string' && map[k].trim()), '请填写地图名称、简介和提示');
-    check(underground ? theme === 'lab' : theme === 'snow' || theme === 'forest', '未知地貌');
+    check(underground ? theme === (id==='nursery'||id==='millvale'?'forest':'lab') : theme === 'snow' || theme === 'forest', '未知地貌');
     check(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && Array.isArray(grid) && grid.length === h, '地图尺寸无效');
     grid.forEach((row, z) => check(typeof row === 'string' && row.length === w && /^[.:=~#Hi^fFm]+$/.test(row), `第 ${z + 1} 行地形或长度错误`));
     if(map.liner){
@@ -168,6 +169,8 @@
     for (const o of map.objects) {
       const {kind, x, z, loot} = o;
       check(objects.has(kind), `未知物件 ${kind}`);
+      if(o.gold!==undefined)check(kind==='ore'&&o.gold===true&&o.name==='金矿石'&&map.stage>=2&&!underground,
+        '金矿石必须是第二阶段及以上的地表矿石 '+[x,z]);
       if(o.cover)check((kind==='tank'||kind==='prop'&&['engine','barracks','pier'].includes(o.model))&&
         !o.storey&&!o.loot,'战场掩体必须是固定的实体模型');
       if(kind==='exit')check(window.onShore(map,x,z),'撤离点必须紧邻外海 '+[x,z]);
@@ -243,6 +246,7 @@
     let boss = false;
     for (const {kind, x, z} of map.enemies) {
       check(enemies.has(kind), `未知敌人 ${kind}`);
+      if(kind==='seven'){check(id==='nursery'&&underground&&!boss,'七号只能在林间育幼场出现一次');boss=true}
       if(kind==='warden'){check(id==='quarantine'&&underground&&!boss,'典狱长只能放置在隔离中心');boss=true}
       if(kind==='goldLord'){
         check(id==='goldrealm'&&!underground&&!boss&&inPalace({x,z}),'黄金卿只能在黄金城堡中放置一次');
@@ -270,13 +274,30 @@
       }
     }
     const count=kind=>map.objects.filter(o=>o.kind===kind).length;
+    const devices=map.objects.filter(o=>o.summoner);
+    if(map.trial||devices.length){
+      check(map.trial===true&&!underground&&map.houses?.length===1&&!map.enemies.length&&
+        devices.length===1&&devices[0].kind==='radio'&&grid[devices[0].z][devices[0].x]==='i',
+        '试玩地图需要一个空大厅和一台室内召唤器')
+    }
     if(id==='goldrealm'){
       const thrones=map.objects.filter(o=>o.kind==='prop'&&o.model==='goldThrone');
       check(map.stage===2&&!underground&&boss&&thrones.length===1&&inPalace(thrones[0]),'黄金乡需要第二阶段城堡、王座和黄金卿')
     }
     check(count('friend')===(id==='snowpost'?1:0),'雪松哨站需要且只能有一个芽芽救援点');
     check(count('hatch')===(map.basement?1:0),'检修井与地下区域必须配对');
-    if(underground)check(!map.basement&&count('console')===2&&count('door')===1,'研究院需要两台仪器和一扇联锁门');
+    if(id==='nursery'){
+      check(surface?.id==='timberland'&&boss&&map.enemies.length===1&&!map.basement&&map.timber?.length===3&&map.perches?.length>=3,'育幼场需要七号、三棵老树和秋狩岩石');
+      check(map.clearing?.length===h&&map.clearing.every(row=>row.length===w&&/^[.#]+$/.test(row)),'育幼场林缘数据无效');
+      for(const p of [...map.timber,...map.perches,map.spawn,map.exit])check(map.clearing[p[1]]?.[p[0]]==='.', '育幼场位置在密林外 '+p);
+      for(const p of map.timber)mark(p,'老树');
+      check(map.perches.every(([x,z])=>map.objects.some(o=>o.kind==='rock'&&o.x===x&&o.z===z)),'踏脚岩与石块位置不符')
+    }
+    else if(id==='millvale'){
+      check(surface?.id==='windfarm'&&!map.basement&&!map.enemies.length&&map.objects.filter(o=>o.millBrake&&o.kind==='radio').length===1,'风车谷需要一座停机的旧磨和制动闸');
+      check(surface.mill?.length===2&&surface.objects.some(o=>o.quixote&&o.model==='windmill'&&o.x===surface.mill[0]&&o.z===surface.mill[1]),'传动间需要连接地表旧磨')
+    }
+    else if(underground)check(!map.basement&&count('console')===2&&count('door')===1,'研究院需要两台仪器和一扇联锁门');
     else{
       check(!count('console'),'仪器只能放在研究院内');
       if(map.basement){mark(map.returnAt,'升降机返回点');validate(map.basement,index,map)}

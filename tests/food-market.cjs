@@ -8,7 +8,7 @@ const ingredients=['flour','waterJug','milk','egg','butter','strawberry','bluebe
 
 test('research, build and staff a food stall, then buy its full ingredients list',()=>{
   const g=island(),s=g.own;
-  s.level=1;
+  s.level=2;
   assert(World.buildGroups.设施.includes('foodMarket'));
   assert.match(World.missingSkill(s,'foodMarket'),/贸易站/);
   g.action('learn','market');g.action('learn','foodMarket');
@@ -30,7 +30,7 @@ test('research, build and staff a food stall, then buy its full ingredients list
   assert.equal(lots.find(o=>o.k==='porkChop').price,8);
   assert.equal(World.sell.porkChop,3.2);
   assert.equal(Inventory.spec.porkChop.g,260);
-  assert.equal(Inventory.spec.porkChop.group,'material');
+  assert(Inventory.spec.porkChop.tags.includes('食材'));
   for(const k of ['dish',...Cooking.ids,...Object.keys(Cooking.intermediates)]){
     g.action('buy',k,null,a);
     assert(!s.bag[k]&&!World.shop[k]&&!World.foodGoods[k],k)

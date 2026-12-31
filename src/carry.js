@@ -35,16 +35,18 @@ window.Carry=(()=>{
     }
     return '';
   }
+  const target=(g,tile)=>tile.o||g.s.displays?.find(d=>
+    overlaps(tile.x,tile.z,'block',d)&&(tile.y==null||tile.y===d.y));
   function take(g,tile){
     const err=access(g);
     if(err)return err;
     if(g.carry)return '请先放下手中的物件';
     if(!tile)return '请选中物件或地表方块';
-    const o=tile.o||g.s.displays?.find(d=>d.x===tile.x&&d.z===tile.z&&(tile.y==null||tile.y===d.y));
+    const o=target(g,tile);
     const c=o?{kind:o.kind,x:o.x,z:o.z,y:o.y,o}:{kind:'block',x:tile.x,z:tile.z,y:tile.y};
     const invalid=sourceError(g,c);
     if(invalid)return invalid;
-    if(dist(g.p,c)>(o?5.25:3.3))return '请靠近要搬运的物件';
+    if((c.kind==='display'?World.displayDistance(o,g.p):dist(g.p,c))>(o?5.25:3.3))return '请靠近要搬运的物件';
     if(o?.turn!=null)c.turn=o.turn;
     g.carry=c;
     return '';
@@ -135,5 +137,5 @@ window.Carry=(()=>{
     return '';
   }
   function cancel(g){g.carry=null}
-  return {take,check,place,cancel,canTake,destination};
+  return {take,check,place,cancel,canTake,destination,target};
 })();

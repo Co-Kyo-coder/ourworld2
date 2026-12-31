@@ -2,7 +2,7 @@
 window.IslandSave=(()=>{
  'use strict';
  const {max,min}=Math;
- const {db,key,weapons,plans}=World;
+ const {db,key,weaponDesigns,plans}=World;
  const SAVE='tidehaven.island.v2';
  // Remove the retired item before validating counts and grids. Keep surviving
  // stack IDs and coordinates intact, including those in a paused expedition.
@@ -75,6 +75,7 @@ window.IslandSave=(()=>{
      if(!island)continue;
      for(const o of island.objects)if(o.kind==='warehouse')spillSupplies(island.drops,k,split(o.grid));
      for(const d of island.drops.slice()){
+       if(d.parcel)continue;
        if(d.packKey)spillSupplies(island.drops,k,split(d.grid),d);
        else if(d.loot?.[k]>1&&d.loot[k]<=5&&Number.isInteger(d.loot[k])&&d.durability===undefined){
          spillSupplies(island.drops,k,d.loot[k]-1,d);d.loot[k]=1
@@ -137,9 +138,16 @@ window.IslandSave=(()=>{
        assert(typeof owner.loot==='object'&&!Array.isArray(owner.loot)&&validLoot(owner.loot));
        owner.knifeLoot??={};
        assert(typeof owner.knifeLoot==='object'&&!Array.isArray(owner.knifeLoot)&&Object.entries(owner.knifeLoot).every(([key,n])=>{
-         const [k,q]=key.split(':');
-         return World.isKnife(k)&&Inventory.validQuality(k,+q)&&Inventory.stackKey({k,quality:+q})===key&&Number.isSafeInteger(n)&&n>=0
+         const [k,q]=key.split(':'),quality=World.isKnife(k)?+q:undefined;
+         const item={k,quality,coating:key.endsWith(':p')?1:undefined};
+         return World.recoverable(k)&&Inventory.validQuality(k,quality)&&Inventory.validCoating(k,item)&&
+           Inventory.stackKey(item)===key&&Number.isSafeInteger(n)&&n>=0
        }));
+       // Older raids tracked uncoated arrows only in the per-type totals.
+       for(const k of World.arrowOrder)if(owner.loot[k]){
+         owner.knifeLoot[k]??=owner.loot[k]-(owner.knifeLoot[k+':p']||0);
+         assert(owner.knifeLoot[k]>=0&&owner.knifeLoot[k]+(owner.knifeLoot[k+':p']||0)===owner.loot[k])
+       }
        assert(owner.recovered==null||Array.isArray(owner.recovered))
      }
    }
@@ -170,6 +178,19 @@ window.IslandSave=(()=>{
  function assert(ok){
    if(!ok)throw Error('存档格式无效')
  }
+ // Keep paid research and individual placements for a future reactivation.
+ // Dormant buildings must not reserve terrain or appear on a guest's island.
+ function pauseGreenhouse(data){
+   const objects=data.objects.filter(o=>o.kind==='greenhouse');
+   const learned=data.learned.includes('greenhouse')||(data.forgeVersion??1)<=4&&
+     (data.blueprints?.includes('lens')||objects.some(o=>o.built));
+   if(learned||objects.length){
+     data.pausedGreenhouse={learned,objects};
+     data.objects=data.objects.filter(o=>o.kind!=='greenhouse')
+   }
+   const host=data.expedition?.hostIsland;
+   if(Array.isArray(host?.objects))host.objects=host.objects.filter(o=>o.kind!=='greenhouse')
+ }
  function upgradeIsland(data,local){
    assert(data?.version===2);
    if(!local)delete data.expedition;
@@ -197,6 +218,8 @@ window.IslandSave=(()=>{
      data.readPapers.every(id=>typeof id==='string'&&/^[a-z0-9_-]{3,64}$/.test(id)));
    if(data.drops===undefined)data.drops=[];
    if(data.displays===undefined)data.displays=[];
+   if(data.displayVersion===undefined)data.displayVersion=0;
+   assert(data.displayVersion===0||data.displayVersion===1);
    if(data.finishes===undefined)data.finishes={};
    if(data.shapes===undefined)data.shapes={};
    if(data.shake===undefined)data.shake=100;
@@ -206,8 +229,11 @@ window.IslandSave=(()=>{
      if(data[flag]===undefined)data[flag]=false
    }
    if(data.learned===undefined)data.learned=[];
-   if(Array.isArray(data.learned))data.learned=data.learned.map(k=>typeof k==='string'&&Object.hasOwn(World.oldSkills,k)?World.oldSkills[k]:k);
    assert(Array.isArray(data.learned));
+   pauseGreenhouse(data);
+   data.learned=World.migrateSkills(data.learned);
+   const visitor=data.expedition?.coop;
+   if(Array.isArray(visitor?.learned))visitor.learned=World.migrateSkills(visitor.learned);
    if(data.forgeVersion===undefined){
      for(const k of ['bow','gun']){
        if(!data.bag?.[k]&&!World.stored(data,k))continue;
@@ -246,7 +272,6 @@ window.IslandSave=(()=>{
      const keep=k=>{if(!data.learned.includes(k))data.learned.push(k)};
      for(const o of data.objects)if(o.built&&Object.hasOwn(World.trees.cabin.nodes,o.kind))keep(o.kind);
      if(data.blueprints.includes('blueprint'))keep('factory');
-     if(data.blueprints.includes('lens'))keep('greenhouse');
      if(data.learned.includes('saber')){keep('furnace');keep('sword')}
      data.forgeVersion=5
    }
@@ -282,6 +307,9 @@ window.IslandSave=(()=>{
      if(typeof v==='number')assert(Number.isFinite(a)&&a>=0)
    }
    assert(Number.isInteger(data.level)&&data.level<World.islandLevels.length&&data.minute<1440&&data.shake<=100);
+   if(World.knows(data,'metallurgy'))assert(data.level>=World.skills.metallurgy.level);
+   if(data.expansionEnd!==undefined)assert(data.level+1<World.islandLevels.length&&
+     Number.isSafeInteger(data.expansionEnd)&&data.expansionEnd>0);
    delete data.job; // Retired player class. Resident work assignments are separate.
    assert(World.isCombatTool(data.weapon));
    Kitchen.migrate(data);
@@ -297,6 +325,10 @@ window.IslandSave=(()=>{
    const counts=(values,items)=>values&&typeof values==='object'&&!Array.isArray(values)&&
      Object.entries(values).every(([k,n])=>Object.hasOwn(items,k)&&Number.isSafeInteger(n)&&n>=0);
    const {day,bought,sales}=data.trade;
+   const stage=data.trade.gearStage;
+   assert(stage===undefined||Number.isSafeInteger(stage)&&stage>=1&&stage<=World.marketStage(data));
+   assert(data.trade.gearGold===undefined||typeof data.trade.gearGold==='boolean'&&
+     (!data.trade.gearGold||World.charted(data,'goldChart')));
    assert(Number.isSafeInteger(day)&&day>=1&&day<=data.day&&counts(bought,World.shop)&&
      Array.isArray(sales)&&sales.length===4&&sales.every(a=>counts(a,World.sell)));
    assert(data.marketSeed===undefined||Number.isSafeInteger(data.marketSeed));
@@ -316,11 +348,12 @@ window.IslandSave=(()=>{
  function validateOrders(data,legacyCosts){
    const filled={};
    for(const order of data.orders){
-     assert(order&&typeof order.k==='string'&&!World.recipeLock(data,order.k)&&Number.isSafeInteger(order.n)&&order.n>=1&&
+     assert(order&&typeof order.k==='string'&&!World.recipeLock(data,order.k,true)&&Number.isSafeInteger(order.n)&&order.n>=1&&
        order.n<=World.maxBatches&&Number.isSafeInteger(order.end)&&order.end>=0);
-     if(legacyCosts&&weapons.includes(order.k))order.legacyCost=true;
-     // Older collectors paid steel. Older potion and soy milk orders paid no water.
-     if((order.k==='collector'||plans[order.k].waterJug)&&order.legacyCost===undefined)order.legacyCost=true;
+     if(legacyCosts&&weaponDesigns.includes(order.k))order.legacyCost=true;
+     // Older collectors paid steel, liquids used no water and knife composites
+     // had no second-stage ingredients. Only refund materials actually paid.
+     if((order.k==='collector'||plans[order.k].waterJug||World.accessories[order.k]?.legacy)&&order.legacyCost===undefined)order.legacyCost=true;
      if(plans[order.k].goldIngot)assert(Number.isSafeInteger(order.cursedPaid)&&order.cursedPaid>=0&&
        order.cursedPaid<=plans[order.k].goldIngot*order.n);
      else assert(order.cursedPaid===undefined);
@@ -357,7 +390,7 @@ window.IslandSave=(()=>{
  // eight cycles. Keep what the player had earned at their last save. Time
  // after that timestamp uses the new capacity and deterministic loot rolls.
  function upgradeWorksite(o,savedAt){
-   if(o.siteSeed!=null||o.workSince==null)return;
+   if(o.kind==='expeditionPost'||o.siteSeed!=null||o.workSince==null)return;
    const {main}=World.worksiteRecipes[o.kind],bonus=o.kind==='quarry'?'ironOre':'pineSeed';
    const at=max(o.workSince,savedAt??o.workSince),stock=o.siteStock??={};
    const elapsed=at-o.workSince+(o.workProgress||0);
@@ -370,17 +403,43 @@ window.IslandSave=(()=>{
    o.siteSeed=(Math.imul(o.site,2654435761)^o.workSince)>>>0;
    o.workSince=at
  }
+ function validateExpeditionPost(o,data){
+   assert(o.siteStock===undefined&&o.sitePhase===undefined);
+   assert(o.workSince===undefined||o.siteSeed!==undefined&&o.postProgress!==undefined);
+   if(o.postProgress!==undefined){
+     const {blueprints,cleared}=o.postProgress;
+     assert(Array.isArray(blueprints)&&blueprints.length<=World.routeItems.length&&
+       blueprints.every(id=>World.routeItems.includes(id)&&World.charted(data,id)));
+     assert(Array.isArray(cleared)&&cleared.length<=World.storyRoutes.length&&
+       cleared.every(id=>World.storyRoutes.includes(id)&&data.cleared.includes(id)))
+   }
+   if(o.postStock===undefined)return;
+   assert(Array.isArray(o.postStock)&&o.postStock.length<=World.expeditionCapacity);
+   for(const batch of o.postStock){
+     assert(Array.isArray(batch)&&batch.length>0&&batch.length<=World.postDraws);
+     for(const item of batch){
+       const {k,n,quality}=item;
+       assert(typeof k==='string'&&Object.hasOwn(Inventory.spec,k)&&World.postEligible(k,data));
+       assert(Number.isInteger(n)&&n>0&&n<=Inventory.spec[k].max);
+       assert(Inventory.graded(k)===(quality!==undefined)&&Inventory.validQuality(k,quality));
+       assert(World.isAccessory(k)?Inventory.validAccessory(item):item.affixes===undefined);
+       assert(Object.keys(item).every(field=>['k','n','quality','affixes'].includes(field)))
+     }
+   }
+ }
  function validateWorksites(data){
    assert(data.lastSite===undefined||Number.isSafeInteger(data.lastSite)&&data.lastSite>=0&&data.lastSite<1e9);
    const sites=new Map();
    for(const o of data.objects)if(World.isWorksite(o.kind)){
-     const {main,bonuses}=World.worksiteRecipes[o.kind];
+     const post=o.kind==='expeditionPost';
      assert(Number.isInteger(o.site)&&o.site>0&&o.site<1e9&&!sites.has(o.site));
      assert(o.workSince===undefined||Number.isSafeInteger(o.workSince)&&o.workSince>=0);
-     assert(o.workProgress===undefined||Number.isInteger(o.workProgress)&&o.workProgress>=0&&o.workProgress<World.siteInterval);
+     assert(o.workProgress===undefined||Number.isInteger(o.workProgress)&&o.workProgress>=0&&o.workProgress<(post?World.expeditionInterval:World.siteInterval));
      assert(o.sitePhase===undefined||Number.isInteger(o.sitePhase)&&o.sitePhase>=0&&o.sitePhase<8);
      assert(o.siteSeed===undefined||Number.isInteger(o.siteSeed)&&o.siteSeed>=0&&o.siteSeed<=0xffffffff);
-     if(o.siteStock!==undefined){
+     if(post)validateExpeditionPost(o,data);
+     else if(o.siteStock!==undefined){
+       const {main,bonuses}=World.worksiteRecipes[o.kind];
        assert(o.siteStock&&typeof o.siteStock==='object'&&!Array.isArray(o.siteStock));
        for(const [k,n] of Object.entries(o.siteStock))assert((k===main||Object.hasOwn(bonuses,k))&&Number.isInteger(n)&&n>=0&&n<=World.siteCapacity)
      }
@@ -394,18 +453,54 @@ window.IslandSave=(()=>{
    }
    for(const o of sites.values())assert(o.workSince===undefined)
  }
+ // Old tanks made one portion per jug. Preserve the stock at the last save,
+ // then count offline production at the new rate. Spill excess at spawn in
+ // normal stacks so the reduced capacity never destroys a player's salt.
+ const oldSaltCapacity=64;
+ function upgradePurifier(o,data){
+   if(o.saltPhase!==undefined)return;
+   const {count}=World.purifierState(o,data.cropSavedAt??o.waterSince);
+   const stock=min(oldSaltCapacity,max(0,count+(o.saltOffset??0)));
+   o.saltPhase=count%2;
+   o.saltOffset=min(stock,World.saltCapacity)-Math.ceil(count/2);
+   const stack=Inventory.spec.salt.max;
+   for(let n=stock-World.saltCapacity;n>0;n-=stack){
+     data.drops.push({x:0,z:1,y:0,manual:true,loot:{salt:min(n,stack)}})
+   }
+ }
+ function validateCasino(o,data){
+   const last=o.casinoLast,prize=o.casinoPending;
+   assert(World.isCasino(o.kind)&&typeof last?.label==='string'&&last.label.length<=120);
+   if(o.kind==='slotMachine')assert(Array.isArray(last.reels)&&last.reels.length===3&&
+     last.reels.every(k=>['shell','anchor','beacon'].includes(k)));
+   else assert(Number.isInteger(last.number)&&last.number>=0&&last.number<=36);
+   if(prize===undefined)return;
+   assert(Array.isArray(prize)&&(prize.length===1||prize.length===2));
+   for(const item of prize){
+     assert(item?.n===1&&World.postEligible(item.k,data));
+     if(World.isAccessory(item.k))assert(Inventory.validAccessory(item)&&item.quality>=2&&
+       Object.keys(item).every(key=>['k','n','quality','affixes'].includes(key)));
+     else assert(World.accessoryPlans.includes(item.k)&&Object.keys(item).every(key=>key==='k'||key==='n'))
+   }
+   if(prize.length===2)assert(prize[0].quality===Inventory.gold&&prize[1].k===prize[0].k+'Plan')
+ }
  function validateGoods(data,legacyCosts){
    const placed=o=>validPosition(o,data.level);
    assert(data.log.every(a=>a&&validLoot(a.loot)));
    assert(data.objects.every(o=>placed(o)&&Object.hasOwn(World.size,o.kind)&&
      (o.kind!=='waterPurifier'||Number.isSafeInteger(o.waterSince)&&o.waterSince>=0&&
-       (o.saltOffset===undefined||Number.isInteger(o.saltOffset)&&Math.abs(o.saltOffset)<=World.purifierCapacity))&&
+       (o.saltPhase===undefined||o.saltPhase===0||o.saltPhase===1)&&
+       (o.saltOffset===undefined||Number.isInteger(o.saltOffset)&&
+         Math.abs(o.saltOffset)<=(o.saltPhase===undefined?oldSaltCapacity:World.saltCapacity)))&&
      (o.turn===undefined||Object.hasOwn(World.recipes,o.kind)&&Number.isInteger(o.turn)&&o.turn>=0&&o.turn<4)));
    // Refund only what was paid before the material costs increased.
    if(legacyCosts)for(const o of data.objects)if(o.built)o.legacyCost=true;
    World.markets(data);
    validateWorksites(data);
+   assert(Pets.valid(data));
+   for(const o of data.objects)if(o.casinoLast!==undefined||o.casinoPending!==undefined)validateCasino(o,data);
    assert(data.displays.every(d=>placed(d)&&d.kind==='display'&&World.collectibles.includes(d.k)&&
+     (d.packed===undefined||typeof d.packed==='boolean')&&
      Number.isInteger(d.x)&&Number.isInteger(d.z)&&Number.isInteger(d.y)&&d.y>=0&&d.y<=6));
    assert(new Set(data.displays.map(d=>key(d.x,d.z))).size===data.displays.length);
    upgradeSupplies(data);
@@ -414,16 +509,24 @@ window.IslandSave=(()=>{
    }
    delete data.storage;delete data.storageDurability;delete data.nextSeed;
    // Drops have fractional positions up to the outer edge of a shoreline cell.
-   assert(data.drops.every(d=>Number.isFinite(d?.x)&&Number.isFinite(d.z)&&
-     placed({x:Math.round(d.x),z:Math.round(d.z)})&&d.manual===true&&Number.isInteger(d.y)&&d.y>=World.bottom&&d.y<=6&&
-     validLoot(d.loot)&&Object.keys(d.loot).length===1&&Object.entries(d.loot).every(([k,n])=>n>0&&n<=Inventory.spec[k]?.max&&
-       Inventory.validQuality(k,d.quality)&&Inventory.validPreparation(k,d)&&Inventory.validCatch(k,d)&&
-       Inventory.validCondition({k,quality:d.quality,durability:d.durability})&&
-       (k==='dish'?World.validDish(d.dish):d.dish===undefined)&&
-        (!World.isAccessory(k)||Inventory.validAccessory({k,n,quality:d.quality,affixes:d.affixes}))&&
-       (Inventory.spec[k].packType?d.packKey===k&&d.grid?.packType===Inventory.spec[k].packType&&Inventory.valid(d.grid,null,true):!d.packKey))));
    for(const d of data.drops){
+     assert(Number.isFinite(d?.x)&&Number.isFinite(d.z)&&placed({x:Math.round(d.x),z:Math.round(d.z)})&&
+       d.manual===true&&Number.isInteger(d.y)&&d.y>=World.bottom&&d.y<=6&&validLoot(d.loot));
      delete d.sourceId;
+     if(d.parcel===true){
+       // A shipment keeps each copy and its condition, even after a partial pickup.
+       assert(!d.kind&&!d.delivery&&!d.packKey&&!d.nearby&&!d.corpse&&!d.grid?.warehouse&&!d.grid?.packType&&
+         Inventory.valid(d.grid,d.loot,true)&&d.grid.items.length>0);
+       continue
+     }
+     assert(d.parcel===undefined&&Object.keys(d.loot).length===1);
+     const [[k,n]]=Object.entries(d.loot);
+     assert(n>0&&n<=Inventory.spec[k]?.max&&
+       Inventory.validQuality(k,d.quality)&&Inventory.validPreparation(k,d)&&Inventory.validCatch(k,d)&&
+       Inventory.validCondition({k,quality:d.quality,durability:d.durability,coating:d.coating,spell:d.spell})&&
+       (k==='dish'?World.validDish(d.dish):d.dish===undefined)&&
+       (!World.isAccessory(k)||Inventory.validAccessory({k,n,quality:d.quality,affixes:d.affixes}))&&
+       (Inventory.spec[k].packType?d.packKey===k&&d.grid?.packType===Inventory.spec[k].packType&&Inventory.valid(d.grid,null,true):!d.packKey));
      if(!d.packKey)delete d.grid
    }
    assert(!Array.isArray(data.bag)&&validLoot(data.bag)&&Object.keys(data.bag).every(k=>Object.hasOwn(Inventory.spec,k)))
@@ -438,7 +541,13 @@ window.IslandSave=(()=>{
    }
    data.cropTime=World.cropTime;
    for(const [id,c] of Object.entries(data.edits))assert(/^-?[0-9]+,-?[0-9]+$/.test(id)&&Array.isArray(c)&&c.every((h,i)=>Number.isInteger(h)&&h>=World.bottom&&h<=6&&(!i||h>c[i-1])));
-   if(Object.keys(data.finishes).length||Object.keys(data.shapes).length){
+   // Only old islands need more room. A later drop beside a properly
+   // placed display must never cause it to be boxed on the next load.
+   const expand=data.displayVersion?[]:data.displays.filter(d=>{
+     const {w,h}=World.displayArea(d);
+     return w>1||h>1
+   });
+   if(expand.length||Object.keys(data.finishes).length||Object.keys(data.shapes).length){
      const world=World.home(data);
      for(const [id,kind] of Object.entries(data.shapes)){
        const [x,z,y]=id.split(',').map(Number),col=world.get(x,z);
@@ -453,7 +562,15 @@ window.IslandSave=(()=>{
          world.get(x,z)?.includes(y)&&y>World.bottom&&typeof kind==='string'&&
          Object.hasOwn(World.surfaces,kind)&&World.knows(data,World.surfaces[kind].skill))
      }
+     // Reserve every original tile before expanding in save order. Once
+     // boxed, a piece keeps its identity and stays boxed until collected.
+     for(const d of expand)d.packed=true;
+     for(const d of expand){
+       delete d.packed;
+       if(World.displayError(data,world,d,d.x,d.z,d.y))d.packed=true
+     }
    }
+   data.displayVersion=1
  }
  // Decode in place. Only local and authenticated profiles may resume a trip.
  function decode(data,local=false){
@@ -464,7 +581,10 @@ window.IslandSave=(()=>{
    validateResidents(data,local);
    validateGoods(data,legacyCosts);
    validateTerrain(data);
-   for(const o of data.objects)if(World.isWorksite(o.kind))upgradeWorksite(o,data.cropSavedAt);
+   for(const o of data.objects){
+     if(o.kind==='waterPurifier')upgradePurifier(o,data);
+     else if(World.isWorksite(o.kind))upgradeWorksite(o,data.cropSavedAt)
+   }
    return Inventory.prepare(data)
  }
  function load(){try{return decode(JSON.parse(localStorage.getItem(SAVE)),true)}catch{return Inventory.prepare(World.initial())}}

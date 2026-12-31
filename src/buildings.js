@@ -30,6 +30,7 @@
       const phase=(3*o.x+o.z)&15;
       return key+':0:'+((Math.floor(time*10)+phase)%16)
     }
+    if(o.model==='millDrive'&&on)return key+':0:'+Math.floor(time*13)%24;
     if(o.model==='lighthouse'&&on)return key+':0:lit';
     return key+(o.turn?':'+o.turn:'')
   }
@@ -1100,6 +1101,39 @@
         for(const x of [-.26,0,.26])B(x,.53,side*.99,.06,.6,.05,iron)
       }
     }
+    function metallurgy(){
+      // Two casting mouths share the blast furnace's height and light anchors.
+      const enamel='#225764',brass='#ce8332',molten='#ffef88';
+      B(0,0,0,1.98,.18,1.98,ink);
+      B(0,.18,0,1.9,.13,1.9,slate);
+      drum(0,.31,0,.84,1.12,enamel,12);
+      cone(0,1.43,0,.84,.63,.66,teal,12);
+      cone(0,2.09,0,.63,.35,.32,enamel,12);
+      drum(0,2.41,0,.34,.96,ink,10);
+      for(const [y,r] of [[.31,.88],[1.3,.91],[1.94,.73],[2.32,.48],[2.69,.38],[3.24,.44]]){
+        drum(0,y,0,r,.14,brass,12);
+        drum(0,y+.11,0,r+.015,.05,gold,12)
+      }
+      drum(0,3.4,0,.34,.03,ink,12);
+      drum(0,3.43,0,.25,.01,coral,12);
+      for(const side of [-1,1]){
+        const x=.83*side,z=.86*side;
+        // Copper ducts bend back into the chimney above the reservoir.
+        drum(x,.34,0,.14,1.83,brass);
+        for(const y of [.44,1.22,2.04])drum(x,y,0,.17,.12,ink);
+        beam([x,2.17,0],[.46*side,2.54,0],.2,honey);
+        B(.4*side,2.44,0,.26,.2,.22,brass);
+        B(0,.38,z,1.12,.84,.2,ink);
+        B(0,.59,.97*side,.74,.46,.045,coral);
+        B(0,.6,.996*side,.55,.27,.025,molten);
+        for(const edge of [-1,1])B(edge*.45,.44,.97*side,.11,.7,.06,brass);
+        B(0,1.1,.93*side,1.09,.1,.12,gold);
+        B(0,.43,.96*side,.92,.11,.11,slate);
+        B(0,.54,.96*side,.65,.04,.12,gold);
+        for(const j of [-1,1])beam([0,1.87,.71*side],[.23*j,1.66,.79*side],.075,gold);
+        for(const j of [-1,1])beam([0,1.46,.86*side],[.23*j,1.66,.79*side],.075,gold)
+      }
+    }
     function smithy() {
       B(0,.01,0,2.4,.2,1.8,iron);
       B(.42,.21,-.27,1.29,1.43,1.07,'#944338');
@@ -1581,6 +1615,30 @@
         B(x,.49,.101,.044,.046,.018,oak);
       }
     }
+    // The three-tile opening on the deer trail. Both leaves swing out
+    // toward the pass, leaving a walkable gap on the return marker.
+    function nurseryGate(){
+      for(const s of [-1,1]){
+        const x=s*1.5;
+        B(x,0,0,.27,1.48,.27,oak);
+        B(x,.04,0,.34,.23,.34,'#60504a');
+        B(x,.27,0,.31,.09,.31,ink);
+        B(x,1.26,0,.3,.095,.3,bark);
+        B(x,1.44,0,.35,.1,.35,cedar);
+        B(x,1.54,0,.24,.07,.24,honey);
+        for(const f of [-1,1])B(x+s*.045,.38,f*.14,.064,.79,.021,cedar);
+        const a=s<0?.96:1.13;
+        const p=(u,h,v=0)=>[x-s*(.12+u*Math.cos(a)-v*Math.sin(a)),h,u*Math.sin(a)+v*Math.cos(a)];
+        for(const h of [.29,.96]){
+          B(x-s*.14,h-.06,0,.18,.15,.24,iron);
+          beam(p(.03,h),p(1.32,h),.145,h>.5?honey:cedar);
+          beam(p(.03,h,-.08),p(.32,h,-.08),.067,ink)
+        }
+        for(const u of [.1,.68,1.25])beam(p(u,.15),p(u,1.12),.12,cedar);
+        beam(p(.14,.31,.08),p(1.23,.94,.08),.095,pine);
+        beam(p(1.25,.69),p(1.25,.82),.157,iron)
+      }
+    }
     function homeDoor(low,open){
       const height=low?.84:2.05;
       for(const x of [-.447,.447]){
@@ -2051,6 +2109,273 @@
       B(filter,1.092,z,.086,.309,.095,cedar);
       B((x+filter)/2,1.329,z,filter-x,.082,.088,honey);
       for(const u of [x,filter])B(u,1.322,z,.12,.108,.117,gold)
+    }
+    function grassNest(){
+      cone(0,0,0,.31,.46,.15,[oak,cedar,honey],12);
+      drum(0,.15,0,.42,.026,sand,12);
+      for(let layer=0;layer<3;layer++){
+        const y=.12+layer*.06,r=.42-layer*.014;
+        const strand=i=>{
+          const a=(i+layer*.5)*tau/12;
+          return [r*Math.sin(a),y+.02*(i%2),r*Math.cos(a)]
+        };
+        for(let i=0;i<12;i++)beam(strand(i),strand(i+1),.079,[honey,cedar,pine,sand][(i+layer)%4])
+      }
+      for(const side of [-1,1]){
+        beam([.24*side,.19,-.32],[.45*side,.38,-.2],.072,'#7faa47');
+        beam([.22*side,.2,-.31],[.32*side,.44,-.37],.06,'#aad259')
+      }
+      B(0,.13,.43,.18,.14,.04,teal);
+      B(0,.17,.46,.065,.065,.024,butter)
+    }
+    function slotMachine(){
+      const navy='#203750',x=-.064;
+      // An inset plinth leaves room on the right for the lever and its pivot.
+      B(x,0,0,.84,.12,.84,navy);
+      B(x,.12,0,.85,.05,.85,gold);
+      B(x,.17,-.02,.79,.6,.74,cherry);
+      B(x,.77,-.075,.79,.77,.61,navy);
+      for(const s of [-1,1]){
+        const side=x+s*.384;
+        B(side,.17,-.08,.055,1.38,.6,cherry);
+        for(const z of [-.368,.212])B(side,.17,z,.062,1.38,.045,gold);
+        for(const y of [.38,1.27])B(side,y,-.085,.088,.062,.37,coral)
+      }
+      // The shell, anchor and lighthouse sit on three curved ivory reels.
+      B(x,.84,.222,.75,.62,.09,gold);
+      B(x,.884,.268,.69,.53,.045,ink);
+      if(role!=='working'){
+        const rim=angle=>[1.15+.307*Math.sin(angle),.075+.307*Math.cos(angle)];
+        for(const u of [x-.22,x,x+.22])for(let i=-2;i<2;i++){
+          const [y,z]=rim(i*.45),[v,w]=rim((i+1)*.45);
+          Q([[u-.095,y,z],[u+.095,y,z],[u+.095,v,w],[u-.095,v,w]],i===-2?sand:i===1?butter:pearl)
+        }
+        disk(x-.22,1.17,.385,.08,coral,7);
+        B(x-.22,1.05,.382,.106,.076,.02,cherry);
+        B(x,1.05,.383,.043,.224,.02,teal);
+        B(x,1.19,.383,.12,.034,.02,teal);
+        for(const s of [-1,1])beam([x,1.046,.39],[x+s*.076,1.11,.39],.034,teal);
+        B(x+.22,1.036,.383,.104,.18,.02,cherry);
+        B(x+.22,1.108,.395,.106,.05,.018,pearl);
+        B(x+.22,1.216,.383,.158,.05,.02,coral)
+      }
+      // Scalloped marquee, brass bulbs and a ruby set into the crest.
+      B(x,1.485,-.067,.843,.1,.674,gold);
+      for(let i=-2;i<=2;i++){
+        const h=.312-.062*Math.abs(i);
+        B(x+i*.151,1.585,-.103,.151,h,.45,teal);
+        B(x+i*.151,1.585+h,-.103,.151,.055,.47,gold);
+        disk(x+i*.151,1.585+h-.066,.134,.042,i?pearl:coral)
+      }
+      disk(x,1.695,.145,.116,gold);
+      disk(x,1.695,.151,.078,cherry);
+      // A brass anchor and louvres distinguish the service side after rotation.
+      B(x,1.04,-.385,.067,.353,.034,gold);
+      B(x,1.283,-.385,.291,.047,.034,gold);
+      disk(x,1.401,-.405,.074,gold);
+      for(const s of [-1,1])beam([x,1.046,-.397],[x+s*.215,1.198,-.397],.062,gold);
+      for(let i=0;i<3;i++)B(x,.312+i*.118,-.396,.492,.061,.038,navy);
+      // Payout chute, coin lip, illuminated start key and ball handle.
+      B(x,.278,.348,.528,.36,.065,navy);
+      B(x,.28,.419,.588,.074,.145,gold);
+      for(const i of [-1,0,1])drum(x+i*.153,.354,.411,.067,i?.048:.098,butter);
+      B(x,.713,.038,.824,.072,.84,gold);
+      B(x,.785,.36,.718,.032,.205,teal);
+      B(x-.154,.817,.379,.201,.052,.111,coral);
+      B(x+.148,.817,.379,.157,.028,.067,ink);
+      B(.365,.711,-.082,.155,.163,.174,gold);
+      if(role==='working')return;
+      beam([.394,.81,-.082],[.394,1.333,-.311],.063,pearl);
+      cone(.394,1.302,-.311,.057,.106,.108,cherry);
+      cone(.394,1.41,-.311,.106,.053,.091,coral)
+    }
+    function roulette(){
+      const felt='#14735d',brass='#cf832b';
+      for(const s of [-1,1])for(const t of [-1,1]){
+        const x=s*.785,z=t*.785;
+        B(x,0,z,.213,.155,.213,bark);
+        B(x,.155,z,.15,.514,.15,oak);
+        B(x,.197,z,.184,.078,.184,gold);
+        B(x,.57,z,.212,.113,.212,cedar)
+      }
+      B(0,.654,0,1.854,.163,1.854,bark);
+      B(0,.817,0,1.968,.072,1.968,gold);
+      B(0,.889,0,1.989,.094,1.989,oak);
+      B(0,.983,0,1.868,.026,1.868,felt);
+      for(const [x,z,n,c] of [[-.756,.754,4,coral],[-.524,.807,2,'#4b91cf'],[.794,-.77,3,teal]]){
+        for(let i=0;i<n;i++){
+          drum(x,1.009+i*.066,z,.11,.066,c);
+          if(i)drum(x,1.009+i*.066,z,.111,.019,pearl)
+        }
+        drum(x,1.009+n*.066,z,.063,.012,pearl)
+      }
+      if(role==='working')return;
+      // Keep all 37 pockets visible from above. The green pocket faces the player.
+      drum(0,1.009,0,.852,.123,[bark,oak],24);
+      drum(0,1.132,0,.864,.043,gold,24);
+      drum(0,1.175,0,.793,.019,bark,24);
+      const outer=ring(0,1.199,0,.721,37),inner=ring(0,1.196,0,.46,37);
+      for(let i=0;i<37;i++){
+        const j=(i+1)%37;
+        Q([outer[i],outer[j],inner[j],inner[i]],i===0?'#2be995':i%2?'#f04436':'#15192a')
+      }
+      drum(0,1.194,0,.462,.033,gold,24);
+      cone(0,1.227,0,.421,.128,.126,[cedar,oak],16);
+      drum(0,1.35,0,.122,.158,brass);
+      for(const s of [-1,1]){
+        beam([.328*s,1.465,-.328],[-.328*s,1.465,.328],.053,gold);
+        for(const t of [-1,1])drum(.328*s,1.417,.328*t,.067,.091,butter)
+      }
+      cone(0,1.488,0,.148,.073,.132,gold);
+      cone(.52,1.194,.525,.04,.082,.072,'#dbebe8');
+      cone(.52,1.266,.525,.082,.033,.068,pearl);
+    }
+    function loadoutStation(){
+      const navy='#203750',steel='#91bbcb',silver='#cfe9e7',jade='#24b7a4',olive='#606f42';
+      platform(1.96,1.96);
+      // Brass-bound rack with crossed braces on the back.
+      B(0,.31,-.705,1.73,1.75,.142,navy);
+      for(const s of [-1,1]){
+        const x=.852*s;
+        B(x,.21,-.71,.15,1.94,.19,cedar);
+        for(const y of [.21,1.9])B(x,y,-.71,.192,.155,.225,iron);
+        beam([-.77*s,.4,-.81],[.77*s,1.99,-.81],.084,oak);
+        beam([x,.3,-.07],[x,.88,-.68],.104,oak)
+      }
+      B(0,2.05,-.71,1.96,.107,.263,gold);
+      B(0,2.157,-.71,1.96,.058,.263,honey);
+      // Repeat the breastplate badge on the shield hung on the back.
+      for(const s of [-1,1]){
+        for(const [r,z,col] of [[1,-.865,gold],[.84,-.888,s>0?teal:jade]]){
+          const edge=.505*s*r;
+          Q([[0,1.21-.624*r,z],[edge,1.21-.255*r,z],[edge,1.21+.55*r,z],[0,1.21+.55*r,z]],col)
+        }
+        beam([0,1.15,-.932],[.292*s,1.43,-.932],.089,butter)
+      }
+      // The helmet and breastplate share a stand above the working surface.
+      B(0,.72,-.42,.19,1.65,.18,oak);
+      B(0,1.8,-.414,1.02,.114,.177,cedar);
+      for(let i=0;i<3;i++)B(0,1.05+.162*i,-.355,.59+.07*i,.2,.381,i===1?teal:jade);
+      B(0,1.52,-.344,.73,.413,.46,teal);
+      B(0,1.9,-.344,.49,.156,.352,iron);
+      for(const s of [-1,1]){
+        B(s*.397,1.725,-.346,.23,.24,.435,steel);
+        B(s*.397,1.96,-.346,.25,.067,.464,silver);
+        beam([0,1.592,-.098],[.299*s,1.823,-.098],.084,gold)
+      }
+      B(0,2.04,-.35,.543,.196,.5,steel);
+      B(0,2.223,-.35,.545,.112,.514,navy);
+      B(0,2.335,-.35,.619,.086,.585,gold);
+      cone(0,2.421,-.35,.358,.194,.209,[steel,silver,steel,slate]);
+      B(0,2.111,-.081,.073,.262,.05,gold);
+      B(0,2.608,-.35,.161,.123,.165,gold);
+      beam([0,2.699,-.236],[0,2.805,-.644],.164,coral);
+      beam([0,2.803,-.632],[0,2.54,-.874],.149,cherry);
+      // Sword to the left, long gun with a hardwood stock to the right.
+      for(const s of [-1,1])for(const y of [1.046,1.676])
+        B(s*.692,y,-.522,.186,.093,.258,iron);
+      B(-.687,.87,-.396,.13,.932,.086,silver);
+      B(-.687,1.774,-.396,.354,.086,.13,gold);
+      B(-.687,1.86,-.396,.085,.372,.094,coral);
+      B(-.687,2.229,-.396,.142,.12,.142,gold);
+      B(.706,.77,-.377,.23,.458,.18,cedar);
+      B(.706,1.228,-.377,.137,.668,.137,iron);
+      B(.706,1.896,-.377,.088,.448,.088,ink);
+      for(const y of [1.202,1.787,2.326])B(.706,y,-.377,.17,.09,.167,gold);
+      B(.822,1.394,-.377,.161,.131,.102,iron);
+      B(.889,1.289,-.377,.112,.421,.126,slate);
+      // A field kit and an open ammunition tin leave the centre mat clear.
+      B(0,.21,.372,1.735,.458,.77,bark);
+      B(0,.668,.372,1.868,.129,.927,honey);
+      B(0,.797,.382,1.735,.034,.811,navy);
+      for(const s of [-1,1]){
+        B(.428*s,.26,.763,.795,.348,.067,cedar);
+        B(.428*s,.399,.81,.243,.076,.066,gold);
+        B(.562+s*.142,.831,.394,.066,.302,.444,ink)
+      }
+      B(-.56,.831,.395,.551,.39,.416,cherry);
+      B(-.56,1.18,.395,.574,.105,.44,coral);
+      for(const [w,d] of [[.297,.095],[.095,.297]]){
+        B(-.56,1.285,.395,w,.021,d,pearl);
+        B(-.56,1.055-d/2,.617,w,d,.035,pearl)
+      }
+      B(.562,.831,.394,.514,.292,.408,olive);
+      for(let i=-1;i<=1;i++){
+        const x=.562+i*.159;
+        drum(x,1.123,.394,.069,.19,gold,6);
+        cone(x,1.313,.394,.07,.025,.111,coral,6)
+      }
+    }
+    function expeditionPost(){
+      const navy='#19436a',blue='#237ec2',sky='#49b5e1',canvas='#729549';
+      platform(1.96,1.96);
+      // The short sail shelters the noticeboard, leaving the chart and
+      // the resident in front of the +Z edge clear from above.
+      for(const s of [-1,1]){
+        const x=.825*s;
+        B(x,.21,-.775,.136,1.602,.14,oak);
+        B(x,.21,-.775,.206,.195,.205,iron);
+        for(const y of [.37,1.55,1.69])B(x,y,-.775,.164,.067,.16,honey);
+        beam([x,1.24,-.75],[x,1.643,-.075],.077,cedar);
+        beam([x,1.816,-.86],[x,1.627,.065],.09,oak);
+        const sail=(u,z)=>[s*u,2.14-.48*u-.2*z,z];
+        for(const [u,v,col] of [[0,.36,sky],[.36,.75,blue],[.75,.84,pearl],[.84,.98,blue]]){
+          Q([sail(u,-.98),sail(u,.09),sail(v,.09),sail(v,-.98)],col);
+          const a=sail(u,.09),b=sail(v,.09);
+          Q([a,b,add(b,[0,-.124,0]),add(a,[0,-.124,0])],navy);
+          beam(a,b,.044,pine)
+        }
+        // A stitched compass rose follows each pitch of the sail.
+        const stitch=(x,z)=>add(sail(.445+x,z-.426),[0,.012,0]);
+        for(const d of [-1,1]){
+          Q([stitch(0,.395*d),stitch(-.103,0),stitch(.102,0)],d<0?butter:pearl);
+          Q([stitch(.256*d,0),stitch(0,-.105),stitch(0,.104)],pearl)
+        }
+      }
+      B(-.725,1.517,.095,.036,.193,.036,ink);
+      lantern(-.725,1.098,.095);
+      // A brass-capped mast and a notched, two-fold signal flag.
+      B(0,.21,-.766,.087,2.86,.09,cedar);
+      B(0,3.05,-.766,.148,.132,.146,gold);
+      Q([[0,3,-.77],[.51,2.93,-.635],[.51,2.49,-.635],[0,2.56,-.77]],coral);
+      for(const y of [2.49,2.93])
+        Q([[.51,y,-.635],[.95,y+.045,-.696],[.717,2.725,-.664],[.51,2.71,-.635]],cherry);
+      for(const s of [-1,1]){
+        const z=-.709+s*.018;
+        Q([[.245,2.954,z],[.345,2.74,z+.027],[.245,2.642,z],[.146,2.74,z-.027]],butter)
+      }
+      B(0,.79,-.762,1.59,.817,.153,bark);
+      for(const y of [.77,1.565])B(0,y,-.762,1.674,.078,.204,cedar);
+      for(const s of [-1,1]){
+        B(-.18,.935,-.762+s*.082,.873,.56,.025,sand);
+        B(-.18,.991,-.762+s*.097,.772,.445,.014,'#85ddd7');
+        for(const [x,y] of [[-.455,1.13],[-.336,1.203],[.014,1.32]])
+          B(x,y,-.762+s*.11,.186,.122,.027,teal);
+        B(.458,1.038,-.762+s*.087,.312,.406,.026,pearl);
+        B(.458,1.37,-.762+s*.116,.086,.087,.034,coral);
+        for(const y of [1.131,1.229])B(.46,y,-.762+s*.103,.192,.036,.021,oak)
+      }
+      // Rolled chart, marked crossing and a pocket compass on the trestle.
+      for(const x of [-.767,.253])for(const z of [.25,.742])B(x,.21,z,.122,.56,.127,oak);
+      B(-.257,.737,.493,1.325,.134,.816,bark);
+      B(-.257,.871,.493,1.351,.066,.843,honey);
+      B(-.372,.937,.524,.838,.062,.624,butter);
+      for(const x of [-.79,.047])B(x,.94,.524,.089,.103,.67,pearl);
+      for(const [x,z] of [[-.593,.394],[-.456,.366],[-.182,.719]])B(x,1,z,.173,.015,.151,teal);
+      for(let j=0;j<3;j++)B(-.547+.106*j,1,.497+.074*j,.055,.027,.055,coral);
+      drum(.229,.937,.561,.148,.076,gold);
+      drum(.229,1.013,.561,.103,.018,navy);
+      beam([.172,1.041,.619],[.292,1.041,.493],.041,coral);
+      // Leather pack with a strapped bedroll beside the table.
+      B(.689,.21,.423,.458,.53,.46,oak);
+      B(.689,.593,.465,.502,.164,.498,cedar);
+      B(.689,.261,.701,.342,.251,.121,honey);
+      B(.689,.746,.426,.595,.187,.274,canvas);
+      for(const x of [.534,.844]){
+        B(x,.497,.725,.067,.262,.04,bark);
+        B(x,.74,.426,.068,.213,.305,bark);
+        B(x,.532,.751,.081,.06,.037,gold)
+      }
     }
     // Both work faces are just behind the +Z rim, within reach of a
     // resident standing outside it. Keep the stroke above the timber clear.
@@ -5197,6 +5522,30 @@
       beam([-.81,1.9,.23],[-.68,1.71,.23],.075,gold);B(-.64,1.69,.23,.08,.17,.09,gold);
       chimney(.99,.64,-.96,1.36)
     }
+    // The lower shaft, wooden cogs and iron brake are part of the same
+    // machinery as the spindle above. Render the teeth at every yaw.
+    function millGear(x,y,z,r,n){
+      drum(x,y,z,r,.21,bark,16);drum(x,y+.2,z,r*.91,.08,oak,16);
+      for(let i=0;i<n;i++){
+        const a=tau*(i+(x?-1:1)*(Number(used)||0)/8)/n,p=(d,h)=>[x+Math.sin(a)*r*d,y+h,z+Math.cos(a)*r*d];
+        beam(p(.91,.14),p(1.13,.14),.17,cedar);
+        if(!(i%3))beam(p(.16,.31),p(.96,.31),.095,honey)
+      }
+      drum(x,y+.28,z,r*.31,.16,iron);drum(x,y+.44,z,r*.18,.05,gold)
+    }
+    function millDrive(){
+      B(0,0,0,2.76,.28,2.02,iron);
+      millGear(0,.34,0,1.49,24);millGear(-1.59,.69,.26,.54,12);
+      drum(0,.72,0,.33,3.72,oak);
+      for(const s of [-1,1]){
+        B(s*1.1,.2,-.86,.25,3.41,.25,cedar);
+        beam([s*1.1,2.11,-.86],[0,3.53,-.86],.16,oak);
+        beam([s*.23,.71,.37],[-s*.2,2.56,.33],.134,cherry)
+      }
+      B(0,3.42,-.76,2.94,.28,.51,bark);
+      for(const y of [1.18,2.94,3.97])drum(0,y,0,.4,.18,iron);
+      millGear(0,2.24,0,.97,18)
+    }
     function windmill(){
       B(0,.01,0,2.94,.18,2.94,'#898789');
       drum(0,.19,0,1.54,.26,iron);
@@ -5272,8 +5621,10 @@
     }
     if(kind==='debris')return debris(role,+used||0);
     if(kind==='prop'){
+      if(role==='fence')return fence();
       if(role.startsWith('fallen'))return fallen(role);
       const pair=fn=>{for(const s of [-1,1])fn(s)};
+      if(role==='millDrive')return millDrive();
       if(role==='windmill')return windmill();
       if(role==='lighthouse')return lighthouse();
       if(role==='sawmill')return sawmill();
@@ -5872,10 +6223,14 @@
       case 'largeCabin': return largeCabin();
       case 'workshop': return workshop();
       case 'accessoryBench': return accessoryBench();
+      case 'slotMachine': return slotMachine();
+      case 'grassNest': return grassNest();
+      case 'roulette': return roulette();
       case 'gym': return gym();
       case 'alchemy': return alchemy();
       case 'smithy': return smithy();
       case 'blastFurnace': return blastFurnace();
+      case 'metallurgy': return metallurgy();
       case 'enchant': return enchant();
       case 'market': case 'armsMarket': case 'supplyMarket': case 'foodMarket': return market();
       case 'factory': return factory();
@@ -5884,6 +6239,26 @@
       case 'sentinel': return sentinel();
       case 'boat': return role==='portrait'?ferryman():boat();
       case 'dock': return dock();
+      case 'millHatch':
+        B(0,.02,0,1.32,.09,1.32,ink);
+        for(const s of [-1,1]){
+          B(s*.65,.07,0,.13,.16,1.5,oak);B(0,.07,s*.65,1.4,.16,.13,cedar);
+          B(s*.48,.06,0,.07,.07,1.12,iron);
+          B(s*.55,.12,-.48,.13,.46,.18,cedar)
+        }
+        for(let i=-2;i<=2;i++)B(0,.104,i*.22,1,.036,.072,honey);
+        B(0,.56,-.48,1.24,.1,.16,iron);return;
+      case 'millBrake':{
+        B(0,0,0,1.04,.19,.88,bark);B(0,.18,0,.72,.61,.56,iron);
+        B(0,.74,0,.84,.15,.67,honey);
+        const z=role==='open'?-.46:.42;
+        beam([0,.81,0],[0,1.62,z],.125,ink);
+        B(0,1.51,z,.71,.23,.23,coral);B(0,1.7,z,.63,.045,.21,'#ff9777');
+        for(const s of [-1,1])B(.36*s,1.47,z,.07,.27,.26,bark);
+        B(0,.34,.29,.36,.24,.064,role==='open'?iron:gold);return
+      }
+      case 'millCore':millGear(0,.03,0,.75,12);drum(0,.46,0,.29,.23,cherry);return;
+      case 'nurseryGate':return nurseryGate();
       case 'fence': return fence();
       case 'woodDoor':case 'fenceGate':return homeDoor(kind==='fenceGate',role==='open');
       case 'sofa': return sofa();
@@ -5896,6 +6271,8 @@
       case 'stove': return stove();
       case 'waterPurifier': return waterPurifier();
       case 'mill': return mill();
+      case 'loadoutStation': return loadoutStation();
+      case 'expeditionPost': return expeditionPost();
       case 'quarry': return quarry();
       case 'lumberyard': return lumberyard();
       case 'lamp': return lamp();
@@ -5904,6 +6281,23 @@
       case 'radio': return radio(false);
       case 'radioUsed': return radio(true);
       case 'cargoBlock': return cargoBlock();
+      case 'parcel':
+        // Kraft flaps, a sea-green seal and a waybill visible from either side.
+        B(0,0,0,.76,.07,.66,oak);
+        B(0,.06,0,.76,.49,.66,honey);
+        B(0,.53,0,.78,.075,.68,pine);
+        B(0,.604,0,.78,.008,.04,cedar);
+        B(-.2,.13,0,.15,.49,.7,teal);
+        B(-.2,.55,0,.05,.076,.71,mint);
+        for(const s of [-1,1]){
+          B(.1,.16,.335*s,.36,.28,.02,pearl);
+          B(.05,.33,.35*s,.17,.046,.02,ink);
+          B(.09,.23,.35*s,.25,.044,.02,slate);
+          B(.21,.32,.35*s,.084,.084,.02,coral);
+          B(.385*s,.18,0,.02,.21,.08,oak);
+          Q([[.4*s,.34,-.14],[.4*s,.34,.14],[.4*s,.48,0]],oak)
+        }
+        return;
       case 'warehouse':
         B(0,0,0,.94,.12,.92,bark);
         B(0,.12,0,.86,.7,.82,oak);

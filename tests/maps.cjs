@@ -85,6 +85,9 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   const game = simulation.World.raid(m);
   const locked = flood(m, true,false,game);
   const open = flood(m, false,false,game);
+  const goldVeins=m.objects.filter(o=>o.gold);
+  assert.equal(goldVeins.length,m.id==='goldrealm'?18:m.stage===2&&!['nursery','millvale'].includes(m.id)?6:0,m.name+' 金矿石数量错误');
+  for(const o of goldVeins)assert(accessible(o,locked),m.name+' 金矿石无法直接抵达 '+[o.x,o.z]);
   const liberal = flood(m, true, true);
   for(const p of game.papers)if(p.y!==3)assert(locked.reaches([p.x,p.z]),p.id+' 纸页无法从入口抵达');
   if(m.inclines?.length){
@@ -159,7 +162,7 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
   const next = simulation.World.raid(m);
   for (const door of doors) assert(next.solid(door.x, door.z), m.name + ' 门锁状态污染下一局');
   assert(locked.reaches(m.exit), m.name + ' 无钥匙无法撤离');
-  if(m.theme!=='lab'){
+  if(m.theme!=='lab'&&!['nursery','millvale'].includes(m.id)){
     const points=[m.spawn,m.exit,...m.objects.filter(o=>o.kind==='exit').map(o=>[o.x,o.z])];
     for(const [x,z] of points){
       assert(locked.reaches([x,z]),m.name+' 无钥匙无法到达海边 '+[x,z]);
@@ -171,7 +174,15 @@ for (const m of maps.flatMap(m=>m.basement?[m,m.basement]:[m])) {
     for (const dx of [-1,0,1]) assert(locked.reaches([x+dx,z]),m.name+' 队伍落点被阻挡');
   }
   if (m.basement) assert(locked.reaches([game.hatch.x,game.hatch.z]));
-  if (m.theme==='lab') {
+  if(m.id==='nursery'){
+    assert.equal(game.exit.kind,'lift');
+    assert.deepEqual(m.enemies.map(e=>e.kind),['seven']);
+    assert(locked.reaches([m.enemies[0].x,m.enemies[0].z]));
+  }else if(m.id==='millvale'){
+    assert.equal(game.exit.kind,'lift');
+    const brake=m.objects.find(o=>o.millBrake);
+    assert(locked.reaches([brake.x,brake.z]));
+  }else if (m.theme==='lab') {
     assert.equal(game.exit.kind,'lift');
     if(m.id==='isobar'){
       const bosses=m.enemies.filter(e=>e.kind==='frostEye');
@@ -326,6 +337,12 @@ assert.throws(()=>validate([misplacedLord]), /黄金卿/);
 const earlyChart=structuredClone(raw[0]);
 earlyChart.objects.find(o=>o.kind==='container').loot.goldChart=1;
 assert.throws(()=>validate([earlyChart]), /航线图纸/);
+const earlyGold=structuredClone(raw[0]);
+Object.assign(earlyGold.objects.find(o=>o.kind==='ore'),{gold:true,name:'金矿石'});
+assert.throws(()=>validate([earlyGold]),/金矿石/);
+const invalidVein=structuredClone(gold);
+invalidVein.objects.find(o=>o.gold).kind='rock';
+assert.throws(()=>validate([invalidVein]),/金矿石/);
 assert.throws(() => validate([{...raw[0],elevation:[]}]), /高程/);
 const misplaced=structuredClone(raw.find(m=>m.id==='tideport'));
 const single=misplaced.houses.find(b=>b.debris&&!b.floors);

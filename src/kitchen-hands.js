@@ -325,5 +325,5 @@ window.KitchenHands=(()=>{
    const [u,v,w]=rotate(0,gripY,gripZ,yaw,pitch,roll);
    pose(1,baseX+u,y+v,baseZ+w,yaw+.37,-.14,.31)
  }
- return {draw}
+ return {draw,hand}
 })();

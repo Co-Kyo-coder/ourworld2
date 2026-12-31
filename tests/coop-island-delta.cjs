@@ -31,11 +31,11 @@ function sameTerrain(h,v){
 
 test('a purifier shares only its model and placement, never its clock or collected water',()=>{
   const a=tab(),b=tab(),h=a.g,v=b.g;
-  const o={kind:'waterPurifier',built:true,x:-2,z:1,y:0,turn:1,waterSince:Date.now()-181000,saltOffset:1};
+  const o={kind:'waterPurifier',built:true,x:-2,z:1,y:0,turn:1,waterSince:Date.now()-181000,saltOffset:1,saltPhase:1};
   h.own.objects=[o];h.own.plots={};h.changed(true);
   const {host,flush}=link(a,b),remote=v.w;
   const other=v.s.objects.find(f=>f.kind===o.kind);
-  assert(other&&other.turn===1&&!('waterSince' in other)&&!('saltOffset' in other));
+  assert(other&&other.turn===1&&!('waterSince' in other)&&!('saltOffset' in other)&&!('saltPhase' in other));
   Object.assign(h.p,{x:-2,z:2});Object.assign(v.p,{x:-2,z:2});
   assert.notEqual(v.find(),other);v.interact(other);flush();
   assert(!v.own.bag.waterJug);assert(!h.own.bag.waterJug);
@@ -75,6 +75,65 @@ test('a visitor sees worksite assignments and tools but never receives or collec
   assert.equal(a.ctx.World.siteState(sites[0]).goods.stone,0);
   assert(!a.wire.some(body=>JSON.parse(body).type==='island'));
   flush()
+});
+
+test('an expedition post shares its stationed resident but keeps rewards and collection with the host',()=>{
+  const a=tab(),b=tab(),h=a.g,v=b.g,s=h.own,W=a.ctx.World;
+  const post={kind:'expeditionPost',x:-2,z:0,y:0,turn:0,built:true};
+  s.objects=[post];s.plots={};W.worksites(s);
+  s.friends=[{id:s.queue.pop(),job:'idle'},{id:s.queue.pop(),job:'idle'}];
+  h.changed(true);
+  h.action('worker',1,post.kind,post.site);
+  assert.equal(W.siteWorker(s,post),s.friends[1]);
+  const ring=a.ctx.Inventory.rollAccessory('hunterRing',3,()=>.3);
+  post.postStock=[[ring]];post.workProgress=12345;
+  assert(post.siteSeed!=null&&post.postProgress&&ring.affixes.length);
+
+  const send=a.net.send;
+  let layouts=0;
+  a.net.send=m=>{
+    if(m.type==='island')layouts++;
+    assert.doesNotMatch(JSON.stringify(m),/"(siteSeed|workSince|workProgress|postProgress|postStock|hunterRing|affixes)"/);
+    return send(m)
+  };
+  const {host,flush}=link(a,b);
+  assert.equal(layouts,1);
+  const other=v.s.objects.find(o=>o.site===post.site);
+  assert.equal(other.kind,post.kind);
+  assert.equal(b.ctx.World.siteWorker(v.s,other).id,s.friends[1].id);
+  for(let i=0;i<100;i++)v.tick(.05,{});
+  const resident=v.locals.find(f=>f.characterId===s.friends[1].id);
+  assert.equal(resident.job,post.kind);assert.equal(resident.site,post.site);
+  assert.equal(resident.siteJob,undefined);
+
+  Object.assign(v.p,{x:post.x,z:1.6});
+  assert.notEqual(v.find(),other);v.interact(other);flush();
+  a.net.receive({type:'use',scene:'home',x:post.x,z:post.z});
+  assert.equal(W.siteState(post).count,1);
+  assert(!v.own.bag.hunterRing&&!s.bag.hunterRing);
+  Object.assign(h.p,{x:post.x,z:1.6});
+  h.interact(post);h.share();host(.06,{});flush();
+  assert.equal(W.siteState(post).count,0);
+  const claimed=s.pack.items.find(i=>i.k===ring.k);
+  assert.equal(claimed.quality,ring.quality);assert.deepEqual(claimed.affixes,ring.affixes);
+  assert(!v.own.bag.hunterRing);
+  assert.equal(layouts,1)
+});
+
+test('an older host layout cannot restore a greenhouse or speed up crop previews',()=>{
+  const a=tab(),b=tab(),v=b.g;
+  a.g.own.plots={'3,1':{x:3,z:1,y:0,plant:'turnip',age:10,water:true}};
+  const send=a.net.send;
+  a.net.send=m=>{
+    if(m.type==='island'&&m.objects)m.objects.push({kind:'greenhouse',built:true,x:-2,z:1,y:0});
+    return send(m)
+  };
+  link(a,b);
+  assert(!v.s.objects.some(o=>o.kind==='greenhouse'));
+  assert(!v.w.obstacle(-2,1));
+  b.net.receive({type:'island',day:v.s.day,minute:v.s.minute+120});
+  assert.equal(v.s.plots['3,1'].age,70);
+  assert(!v.own.pausedGreenhouse)
 });
 
 test('home crops keep growing during a visit, including background time and guest saves',()=>{

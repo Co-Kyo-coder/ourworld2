@@ -43,7 +43,7 @@ test('bag organization merges compatible stacks, preserves worn items, pockets a
   jar.durability=22;gun.durability=47;
   carry(g,p);
   assert(g.bagOp({action:'equip',k:'knife',id:knife.id}));
-  s.raidBelt=['knife','med',null,'gun'];
+  s.raidBelt=['waist','sling','knife','med'];s.raidExtra[0]='gun';
   s.raidCopies={knife:items(p,'knife')[1].id,med:jar.id,gun:gun.id};
   const old=I.copy(p),belt=[...s.raidBelt];
   organize(g);

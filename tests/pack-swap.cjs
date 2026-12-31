@@ -29,9 +29,14 @@ test('swap checks both footprints, target identity, whole stacks and weight with
   const wood=item(p,'wood'),stone=item(p,'stone'),seed=item(p,'seed'),med=item(p,'med');
   const op=drop(wood,stone);
   for(const bad of [{...op,n:1},{...op,targetId:seed.id},{...op,x:op.x+1},
-    drop(wood,seed),drop(seed,wood),drop(wood,med),drop(item(p,'block'),med)]){
+    drop(wood,seed),drop(seed,wood),drop(item(p,'block'),med)]){
     assert(I.move(p,bad).error)
   }
+  const pair=I.move(p,drop(wood,med)).pack;
+  assert(I.valid(pair,I.totals(p)));
+  assert(item(pair,'wood').pocket);
+  assert.deepEqual(pair.items.filter(i=>[med.id,item(p,'ammo').id].includes(i.id)).map(i=>[i.x,i.y,i.pocket]),
+    [[wood.x,wood.y,false],[wood.x+1,wood.y,false]]);
   const moved=I.move(p,drop(seed,med)).pack;
   assert(I.valid(moved,I.totals(p)));
   assert(item(moved,'seed').pocket&&!item(moved,'med').pocket);
@@ -39,6 +44,60 @@ test('swap checks both footprints, target identity, whole stacks and weight with
   const full=I.place(I.insert(I.empty(),{stone:100}).pack,'wood',1,0,0,false,true).pack;
   assert.match(I.move(full,drop(item(full,'wood'),item(full,'stone'))).error,/负重/);
   assert(I.valid(full))
+});
+
+test('one vertical item trades places with two single cells in a full pack and survives a save',()=>{
+  const g=island();
+  let p=I.place(I.empty(),'vase',1,0,2,false).pack;
+  p=I.place(p,'iron',2,5,4,false).pack;
+  p=I.place(p,'med',1,5,5,false).pack;
+  p=I.insert(p,{pass:32}).pack;
+  const [vase,iron,med]=p.items;
+  med.durability=17;
+  Object.assign(g.own,{pack:p,bag:I.totals(p),weapon:'unarmed',weaponId:undefined});
+  assert.equal(I.cells(p,false),36);
+  const op={...drop(vase,iron),targetIds:[iron.id,med.id]};
+  assert(!I.move(p,{...op,targetIds:[iron.id,123]}).pack);
+  assert(!I.move(p,{...op,targetId:undefined}).pack);
+  assert.equal(g.bagOp(op),vase.id);
+  assert.deepEqual(g.pack().items.slice(0,3).map(a=>[a.id,a.x,a.y]),
+    [[vase.id,5,4],[iron.id,0,2],[med.id,0,3]]);
+  assert.equal(item(g.pack(),'med').durability,17);
+  assert(I.valid(g.pack(),I.totals(p)));
+  assert.deepEqual(Game.create().pack(),g.pack())
+});
+
+test('rotation maps both cells back and an item extending beyond a group blocks the entire exchange',()=>{
+  let p=I.place(I.empty(),'wood',3,0,0,false).pack;
+  p=I.place(p,'iron',1,4,1,false).pack;
+  p=I.place(p,'seed',1,4,2,false).pack;
+  const [wood,iron]=p.items,op={...drop(wood,iron),rot:true};
+  const result=I.move(p,op);
+  assert(I.valid(result.pack,I.totals(p)));
+  assert.deepEqual(result.swaps.map(s=>[s.item.k,s.item.x,s.item.y]),[['iron',0,0],['seed',1,0]]);
+  p.items[2].k='stone';
+  assert(I.valid(p));
+  const before=I.copy(p);
+  assert.match(I.move(p,op).error,/空间/);
+  assert.deepEqual(p,before)
+});
+
+test('an overlapping slide returns the single cell to the vacated end of the item',()=>{
+  const p=I.insert(I.empty(),{seed:1,wood:2}).pack;
+  const wood=item(p,'wood'),seed=item(p,'seed');
+  Object.assign(seed,{x:0,y:0});Object.assign(wood,{x:1,y:0});
+  const {pack}=I.move(p,drop(wood,seed));
+  assert(I.valid(pack,I.totals(p)));
+  assert.equal(item(pack,'wood').x,0);
+  assert.equal(item(pack,'seed').x,2)
+});
+
+test('one restricted return item cancels a chest exchange without moving its neighbour',()=>{
+  const chest=I.insert(I.empty('box'),{wood:1}).pack;
+  const p=I.insert(I.empty(),{seed:1,sulfurSeed:1}).pack;
+  const before=structuredClone([chest,p]);
+  assert.match(I.transfer(chest,p,drop(chest.items[0],p.items[0])).error,/只能在岛上入库/);
+  assert.deepEqual([chest,p],before)
 });
 
 test('a compatible partial stack fills first, while a full stack or different quality can swap',()=>{
@@ -52,33 +111,118 @@ test('a compatible partial stack fills first, while a full stack or different qu
   assert.deepEqual(q.items.map(i=>[i.id,i.quality,i.x,i.n]),[[a.id,0,b.x,20],[b.id,1,a.x,3]])
 });
 
-test('dragging across multi-cell items previews both positions, then commits on release',()=>{
-  const g=island(),events={};
+function dragPanel(g){
+  const events={};
   const shadow=()=>({hidden:true,style:{},dataset:{},classList:{toggle(){}}});
-  const front=shadow(),back=shadow();
-  const grid={dataset:{zone:'main'},getBoundingClientRect:()=>({left:0,top:0,width:300,height:300}),
-    querySelector:()=>front};
+  const front=shadow(),back=shadow(),ghost=shadow(),second=back.nextElementSibling=shadow();
+  const grid=zone=>({dataset:{zone},getBoundingClientRect:()=>({left:0,top:0,width:300,height:300}),
+    querySelector:()=>front});
   const on=(key,fn)=>events[key]=fn;
-  const panel={addEventListener:on,classList:{contains:()=>true},querySelectorAll:()=>[front,back],
-    querySelector:q=>q==='.pack-grid'?grid:q.includes('.pack-return')?back:null};
-  const tile=i=>({dataset:{source:'main',object:String(i.id)},classList:{add(){}},
-    closest(q){return q==='[data-zone]'?grid:this},
+  const panel={addEventListener:on,classList:{contains:()=>true},querySelectorAll:()=>[front,back,second,ghost],
+    querySelector:q=>q==='.pack-grid'?grid('main'):q.includes('.pack-return')?back:q==='.loot-ghost'?ghost:null};
+  const tile=(i,source='main')=>({dataset:{source,object:String(i.id)},classList:{add(){}},
+    closest(q){return q==='[data-zone]'?grid(source):this},
     getBoundingClientRect:()=>({left:i.x*50,top:0,width:100,height:50})});
-  const wood=item(g.pack(),'wood'),stone=item(g.pack(),'stone');
   global.addEventListener=on;
-  global.document={elementFromPoint:()=>tile(stone)};
+  global.innerWidth=800;global.innerHeight=600;
+  let target;
+  global.document={elementFromPoint:()=>target};
   const ui=PackUI(g,panel,{ico:k=>k,btn:()=>'',esc:x=>x,render(){},notice:assert.fail});
-  ui.reset();assert.match(ui.view(),/pack-return/);
+  ui.reset();assert.match(g.container?ui.search():ui.view(),/pack-return/);
   const pointer={pointerId:1,clientX:195,clientY:25};
-  events.pointerdown({...pointer,clientX:5,target:tile(wood)});
-  events.pointermove(pointer);
+  function drag(source,to,start={clientX:5},end={}){
+    target=to;
+    Object.assign(pointer,end);
+    events.pointerdown({...pointer,...start,target:source});
+    events.pointermove(pointer)
+  }
+  return {ui,events,front,back,second,ghost,tile,grid,drag,release:()=>events.pointerup(pointer)}
+}
+
+test('a release on the inner margin of a single occupied cell swaps the item under the pointer',()=>{
+  const g=island(),{front,back,tile,grid,drag,release}=dragPanel(g);
+  const seed=item(g.pack(),'seed'),iron=item(g.pack(),'iron');
+  const edge={closest:q=>q==='[data-zone]'?grid('main'):null};
+  drag(tile(seed),edge,{clientX:253},{clientX:249,clientY:49});
+  assert.deepEqual([front.dataset.amount,back.innerHTML],['互换','iron']);
+  release();
+  assert.equal(item(g.pack(),'seed').x,iron.x);
+  assert.equal(item(g.pack(),'iron').x,seed.x)
+});
+
+test('dragging by the second cell onto the right edge previews and returns both occupants',()=>{
+  const g=island(),{front,back,second,tile,drag,release}=dragPanel(g);
+  const wood=item(g.pack(),'wood'),seed=item(g.pack(),'seed'),before=I.copy(g.pack());
+  drag(tile(wood),tile(seed),{clientX:78},{clientX:282});
+  assert.equal(front.dataset.amount,'互换');
+  assert.deepEqual([back.innerHTML,second.innerHTML],['iron','seed']);
+  assert(!back.hidden&&!second.hidden);
+  assert.deepEqual(g.pack(),before);
+  release();
+  assert.deepEqual(['wood','iron','seed'].map(k=>item(g.pack(),k).x),[4,0,1]);
+  assert(I.valid(g.pack(),I.totals(before)))
+});
+
+test('dragging across multi-cell items previews both positions, then commits on release',()=>{
+  const g=island(),{front,back,tile,drag,release}=dragPanel(g);
+  const wood=item(g.pack(),'wood'),stone=item(g.pack(),'stone');
+  drag(tile(wood),tile(stone));
   assert.equal(front.dataset.amount,'互换');
   assert.deepEqual([front.innerHTML,back.innerHTML],['wood','stone']);
   assert(!front.hidden&&!back.hidden);
   assert.equal(item(g.pack(),'wood').x,wood.x);
-  events.pointerup(pointer);
+  release();
   assert.equal(item(g.pack(),'wood').x,stone.x);
   assert.equal(item(g.pack(),'stone').x,wood.x)
+});
+
+test('dragging from a shelf onto a carried stack previews and commits an exchange',()=>{
+  const wh=require('./warehouse-fixture.cjs'),g=island();
+  wh.seed(g.own,{stone:2});const store=wh.open(g);
+  const {front,back,tile,drag,release}=dragPanel(g);
+  const wood=item(g.pack(),'wood');
+  drag(tile(store.grid.items[0],'shelf-0'),tile(wood));
+  assert.equal(front.dataset.amount,'互换');
+  assert.equal(back.innerHTML,'wood');
+  assert.equal(wh.count(g.own,'stone'),2);
+  release();
+  assert.equal(wh.count(g.own,'wood'),wood.n);
+  assert(!item(g.pack(),'wood'))
+});
+
+test('a quantity selected in details splits on a drag to an empty cell and merges on a drag back',()=>{
+  const g=island(),{ui,events,tile,drag,release,front}=dragPanel(g);
+  const wood=item(g.pack(),'wood'),source=tile(wood);
+  const grid={dataset:{zone:'main'},getBoundingClientRect:()=>({left:190,top:-175,width:300,height:300}),
+    querySelector:()=>front};
+  const empty={closest:q=>q==='[data-zone]'?grid:null};
+  events.click({target:source});ui.command('amount');
+  drag(source,empty);assert.equal(front.dataset.amount,1);release();
+  const split=g.pack().items.at(-1);
+  assert.deepEqual([split.k,split.x,split.y,split.n],['wood',0,4,1]);
+  drag(tile(split),source);assert.equal(front.dataset.amount,'+1');release();
+  assert.equal(item(g.pack(),'wood').n,wood.n);
+  assert(!g.pack().items.some(i=>i.id===split.id))
+});
+
+test('only a release on the backdrop drops the selected amount, never a gap, a lost pointer or a shelf item',()=>{
+  const g=island(),wood=item(g.pack(),'wood');
+  const {ui,events,ghost,tile,drag,release}=dragPanel(g);
+  const outside={id:'veil',closest:()=>null},source=tile(wood);
+  events.click({target:source});ui.command('amount');
+  drag(source,outside);assert.match(ghost.innerHTML,/松开丢下 ×1</);
+  assert.equal(g.groundDrops().length,0);
+  release();assert.equal(g.groundDrops().length,1);
+  assert.equal(g.groundDrops()[0].loot.wood,1);assert.equal(item(g.pack(),'wood').n,13);
+  drag(source,{id:'panel',closest:()=>null});release();
+  drag(source,null);release();
+  drag(source,outside);events.pointercancel();release();
+  assert.equal(item(g.pack(),'wood').n,13);
+  const wh=require('./warehouse-fixture.cjs');
+  wh.seed(g.own,{iron:3});const store=wh.open(g);
+  ui.search();drag(tile(store.grid.items[0],'shelf-0'),outside);
+  assert.doesNotMatch(ghost.innerHTML,/松开丢下/);release();
+  assert.equal(wh.count(g.own,'iron'),3);assert.equal(g.groundDrops().length,1)
 });
 
 test('the host accepts a guest swap once and rejects a stale target on replay',()=>{
@@ -93,6 +237,19 @@ test('the host accepts a guest swap once and rejects a stale target on replay',(
   b.g.bagOp(op);flush();host(.1,{});flush();
   assert.equal(JSON.stringify(a.g.coop.cargo),after);
   assert.equal(JSON.stringify(a.g.pack()),hostBefore)
+});
+
+test('guest and host agree on the whole footprint of a two-for-one swap',()=>{
+  const a=tab(),b=tab(),{host,flush}=link(a,b);
+  a.g.start(a.ctx.Maps[0]);flush();host(.1,{});flush();
+  const v=b.g,p=v.pack(),wood=item(p,'wood'),iron=item(p,'iron'),seed=item(p,'seed');
+  const op={...drop(wood,iron),targetId:seed.id,targetIds:[iron.id,seed.id]};
+  const expected=I.move(p,op).pack;
+  v.bagOp(op);
+  assert.equal(JSON.stringify(v.packPreview),JSON.stringify(expected));
+  flush();host(.1,{});flush();
+  assert.equal(JSON.stringify(v.pack()),JSON.stringify(expected));
+  assert.equal(JSON.stringify(a.g.coop.cargo),JSON.stringify(expected))
 });
 
 test('a guest can swap a find with a personal stack then drop the only copy for the host',()=>{

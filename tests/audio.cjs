@@ -25,12 +25,31 @@ function setup(){
     createBuffer:(_,length,rate)=>({duration:length/rate,getChannelData:()=>new Float32Array(length)})};
   const document={addEventListener(name,fn){this[name]=fn}};
   const window={document,AudioContext:function(){return ctx}};
-  vm.runInNewContext(source,{window,document,setInterval:noop,clearInterval:noop,setTimeout:noop,clearTimeout:noop});
+  let pump;
+  vm.runInNewContext(source,{window,document,setInterval:fn=>{pump=fn},clearInterval:noop,setTimeout:noop,clearTimeout:noop});
   const sound=window.Sound;
   sound.levels(100,0);sound.unlock();
   function play(id){voices.length=0;sound.play(id);return voices.slice()}
-  return {sound,ctx,document,play,voices}
+  return {sound,ctx,document,play,voices,pump:()=>pump()}
 }
+
+test('boss scores keep time when the second phase enters and return to the current map',()=>{
+  for(const kind of ['goldLord','warden','frostEye']){
+    const {sound,ctx,voices,pump}=setup();
+    sound.scene('lab');sound.levels(100,100);voices.length=0;
+    sound.encounter(kind,false);
+    const first=voices.length;
+    assert(first>0);
+    sound.encounter(kind,true);
+    assert.equal(voices.length,first);
+    for(let i=0;i<45;i++){ctx.currentTime+=.1;pump()}
+    assert(voices.length>first+8&&voices.every(v=>Number.isFinite(v.at)&&v.level>0));
+    voices.length=0;sound.encounter();
+    assert(voices.length>0);
+    voices.length=0;sound.scene('lab');
+    assert.equal(voices.length,0)
+  }
+});
 
 test('the ringtone repeats after a gap at a lower level',()=>{
   const {play}=setup();
@@ -67,6 +86,29 @@ test('rapid taps share a cue, simultaneous impacts keep a quieter kill accent',(
   const accent=peak(play('killHit'));
   assert.equal(peak(play('killHit')),0);
   ctx.currentTime+=1;assert(accent>0&&accent<peak(play('killHit')))
+});
+
+test('casino fanfares share the effects controls and the jackpot extends the phrase without a louder peak',()=>{
+  const {play,ctx,sound,document}=setup();
+  const win=play('casinoWin'),jackpot=play('casinoJackpot');
+  const last=voices=>Math.max(...voices.map(v=>v.at));
+  assert(last(win)>.8&&last(win)<1.4);
+  assert(last(jackpot)>2&&last(jackpot)<2.6);
+  assert(jackpot.length>win.length&&peak(jackpot)===peak(win));
+  assert(peak(win)>0&&peak(win)<=.1);
+  assert.equal(play('casinoWin').length,0);
+  assert.equal(play('casinoJackpot').length,0);
+  for(const id of ['casinoWin','casinoJackpot']){
+    ctx.currentTime+=3;
+    sound.levels(40,0);
+    assert(Math.abs(peak(play(id))-peak(win)*.4)<1e-8);
+    ctx.currentTime+=3;
+    sound.levels(0,80);assert.equal(play(id).length,0);
+    sound.levels(100,0);document.hidden=true;document.visibilitychange();
+    assert.equal(play(id).length,0);
+    document.hidden=false;document.visibilitychange();
+    assert.equal(peak(play(id)),peak(win))
+  }
 });
 
 test('the soundboard offers every game cue and each produces an audible attack',()=>{

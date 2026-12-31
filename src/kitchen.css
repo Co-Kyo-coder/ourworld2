@@ -2,7 +2,7 @@
 #veil:has(>#panel[data-page=kitchen]){padding:0;display:block;background:#2e2024;backdrop-filter:none}
 #panel[data-page=kitchen]{
  width:100%;height:100%;max-height:none;padding:0;border:0;border-image:none;box-shadow:none;
- overflow:hidden;animation:none;scrollbar-gutter:auto;background:#2e2024
+ overflow:hidden;animation:none;background:#2e2024
 }
 .cook-main{
  --left:max(var(--pad),env(safe-area-inset-left));--top:max(var(--pad),env(safe-area-inset-top));
@@ -127,7 +127,7 @@
 .cook-caption span,.cook-drawer small{font-size:13px;color:#c1d7d9}
 .cook-drawer .cook-handle{margin-left:auto;padding:4px 10px}
 .cook-shelves,.cook-book>.cook-list,.cook-counter{
- overflow-y:auto;scrollbar-width:thin;scrollbar-color:#719ba4 #0c2839;overscroll-behavior:contain;touch-action:pan-y;min-height:0
+ overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;min-height:0
 }
 .cook-shelves,.cook-book>.cook-list{flex:1;padding:3px 6px 5px 3px}
 .cook-shelves h3{font-size:14px;letter-spacing:1px;margin:3px 0 10px;color:var(--foam)}

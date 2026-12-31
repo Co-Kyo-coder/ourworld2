@@ -43,11 +43,11 @@ for(const weapon of ['bow','crossbow'])for(const late of [false,true]){
   const c=arena(),env=user(weapon,'hunterRing');
   const foes=[4,6,8].map(x=>target(c,x));
   env.attack=true;
-  step(c,env,Math.round(World.attacks[weapon].charge.seconds*60)+(late?19:18));
+  step(c,env,Math.round(World.attacks[weapon].charge.seconds*60)+(late?60:0));
   env.attack=false;
   step(c,env,40);
   const d=World.armory[weapon].damage+World.arrows.stoneArrow;
-  assert.deepEqual(foes.map(e=>e.maxHp-e.hp),[d,late?0:Math.round(d*.7),0],weapon+' pierces once only within 0.3s');
+  assert.deepEqual(foes.map(e=>e.maxHp-e.hp),[Math.round(d*1.8),0,0],weapon+' keeps full draw bonus but cannot pierce');
   assert.equal(env.bag.stoneArrow,9)
 }
 {
@@ -60,11 +60,11 @@ for(const weapon of ['bow','crossbow'])for(const late of [false,true]){
   assert.equal(c.hands[1].cooldown,World.armory.knife.delay/1.25);
   step(c,host,10);
   assert.equal(e.maxHp-e.hp,18);
-  assert.equal(guest.player.energy,108);
+  assert.equal(guest.player.energy,99,'an old clip timer no longer refunds stamina');
   assert.equal(host.player.energy,60);
   guest.player.energy=40;
   step(c,host,20);
-  assert.equal(guest.player.energy,40,'only one stamina refund per roll');
+  assert.equal(guest.player.energy,40);
   assert.equal(guest.bag.knife,1)
 }
 {
@@ -87,18 +87,20 @@ for(const gear of [['knifeStrap','toxinBelt'],['knifeMaster','lethalBelt'],
   const c=arena(),host=user('sword'),guest=host.partner=user('knife',...gear);
   const foes=[2.1,3,3.9].map(z=>target(c,7,z));
   guest.attack=true;guest.bag.knife=1;
-  fireWithRolls(c,host,.0999,.1,.8);
+  const rate=gear.includes('toxinBelt')?.3:.25;
+  fireWithRolls(c,host,rate-.0001,rate,.8);
   assert.equal(guest.bag.knife,0);
   assert.equal(guest.bag.poisonKnife,4);
   assert.equal(host.bag.knife,4);
-  assert.equal(c.hands[1].cycle,World.armory.knife.delay/(gear.includes('knifeMaster')?1.25:1));
+  assert.equal(c.hands[1].cycle,World.armory.knife.delay/(gear.includes('knifeBadge')?1.25:gear.includes('knifeMaster')?1.2:1));
   assert.deepEqual(c.shots.map(s=>s.weapon),['poisonKnife','knife','knife']);
   const [left,middle,right]=c.shots;
   assert.equal(middle.dz,0);
   assert(left.dz<0&&left.dz===-right.dz);
   assert(c.shots.every(s=>s.kind==='knife'&&s.slot===1&&s.volley===middle.volley));
   guest.attack=false;step(c,host,24);
-  assert.deepEqual(foes.map(e=>e.maxHp-e.hp),[19,19,19]);
+  const side=gear.includes('knifeStrap')?11:10;
+  assert.deepEqual(foes.map(e=>e.maxHp-e.hp),[side,19,side]);
   assert.deepEqual(foes.map(e=>e.poisonSlot),[1,undefined,undefined])
 }
 {
@@ -109,11 +111,11 @@ for(const gear of [['knifeStrap','toxinBelt'],['knifeMaster','lethalBelt'],
   assert.equal(env.bag.knife,4);
   assert.equal(c.shots.length,3);
   assert(c.shots.every(s=>s.poison&&s.weapon==='poisonKnife'));
-  assert.equal(c.hands[0].cycle,World.armory.poisonKnife.delay/1.25)
+  assert.equal(c.hands[0].cycle,World.armory.poisonKnife.delay/1.2)
 }
 for(const [weapon,gear,damage] of [
-  ['knife',['lethalBelt'],23],['knife',['toxinBelt'],19],
-  ['knife',['sampleVial','lethalBelt'],23],
+  ['knife',['lethalBelt'],27],['knife',['toxinBelt'],19],
+  ['knife',['sampleVial','lethalBelt'],27],
   ['gun',['lethalBelt','knifeMaster','toxinBelt'],25],['gun',['sampleVial','lethalBelt'],30]
 ]){
   const c=arena(),env=user(weapon,...gear),e=target(c,4);
@@ -140,11 +142,11 @@ for(const [weapon,gear,damage] of [
       fireWithRolls(c,env,.05,.8,.7);
       assert.equal(env.bag[id],1);
       assert.equal(env.bag.knife,4);
-      assert.equal(c.hands[0].cycle,.5/1.25);
+      assert.equal(c.hands[0].cycle,.5/(gear.includes('knifeBadge')?1.25:1.2));
       assert.deepEqual(c.shots.map(s=>s.weapon),['poisonKnife',id,id]);
       env.attack=false;step(c,env,24);
       assert.equal(foes[0].poisonSlot,0);
-      assert.deepEqual(foes.map(e=>e.maxHp-e.hp),[30,30,gear.includes('lethalBelt')?36:30])
+      assert.deepEqual(foes.map(e=>e.maxHp-e.hp),gear.includes('lethalBelt')?[15,30,21]:[18,30,18])
     }
   }finally{
     delete World.weaponTags[id];delete World.armory[id];delete World.attacks[id]
@@ -153,11 +155,12 @@ for(const [weapon,gear,damage] of [
 for(const watch of [false,true]){
   const c=arena(),env=user('saber',...(watch?['slowWatch']:[]));
   env.attack=true;step(c,env);env.attack=false;step(c,env,13);
+  assert.equal(c.fx.some(f=>f.type==='afterimage'),watch);
   for(let n=18;n>0;n--){env.player.dash=n/60;step(c,env)}
   env.player.dash=0;
   step(c,env,48);
   env.attack=true;step(c,env);
-  assert.equal(c.hands[0].combo,watch?1:0,'watch preserves combo after roll');
+  assert.equal(c.hands[0].combo,0,'a roll resets the combo with or without a watch');
   env.attack=false;step(c,env,120);
   env.player.dash=.2;step(c,env);env.player.dash=0;
   env.attack=true;step(c,env);
@@ -183,38 +186,32 @@ for(const watch of [false,true]){
 {
   const c=arena(),env=user('gun','beaconLens');
   c.hands[0].drift=.2;env.attack=true;step(c,env);
-  assert.equal(c.shots[0].damage,34);
+  assert.equal(c.shots[0].damage,50);
   assert.equal(c.shots[0].dz,0);
   assert.equal(c.hands[0].drift,0);
   step(c,env,16);
   assert.equal(c.shots.at(-1).damage,25);
-  env.attack=false;step(c,env,91);
+  env.attack=false;step(c,env,179);
   env.attack=true;step(c,env);
-  assert.equal(c.shots.at(-1).damage,34)
+  assert.equal(c.shots.at(-1).damage,50)
 }
 {
   const c=arena(),env=user('staff','frostPupil','luxPendant');
   affix(env,'magic',5);
-  // The threshold is based on actual mana paid, including support magic.
+  // The pupil is independent of a spell cast and the equipped staff.
   env.spell='barrier';
   assert.equal(Combat.spellCost('barrier',env.pack),25.6);
   env.attack=true;step(c,env);
-  assert.equal(env.player.frostMana,25.6);
-  env.attack=false;step(c,env,95);
-  env.spell='frost';env.attack=true;step(c,env);
-  assert.equal(env.player.frostMana,40);
-  assert.equal(c.shots[0].frostReady,undefined,'next cast, not the triggering cast');
-  env.attack=false;step(c,env,60);
-  env.spell='pulse';env.attack=true;step(c,env);
-  env.attack=false;step(c,env,48);
-  assert.equal(env.player.frostMana,46.4,'missing does not waste a freeze');
+  assert.equal(env.player.mana,74.4);
+  assert.equal(env.player.frostMana,undefined);
+  env.attack=false;
   const first=target(c,4),near=target(c,4,4.8,'warden'),far=target(c,4,7);
-  env.attack=true;step(c,env,11);
-  assert.equal(first.maxHp-first.hp,23);
-  assert(first.frozen>1.4&&first.frozen<=1.5);
-  assert(near.frozen>.2&&near.frozen<=.3);
+  step(c,env,11);
+  assert.equal(first.maxHp-first.hp,19);
+  assert(first.frozen>.8&&first.frozen<=1);
+  assert(!near.frozen);
   assert(!far.frozen);
-  assert(Math.abs(env.player.frostMana-12.8)<1e-6)
+  assert.equal(env.player.mana,74.4)
 }
 {
   const c=arena(),host=user('sword'),guest=host.partner=user('staff','pocketHeater','brokenCuffs');
@@ -223,30 +220,40 @@ for(const watch of [false,true]){
   World.addWard(p,'pinWard',8);World.addWard(p,'ticketWard',12);p.shield=5;
   pulse(c,host,p,15);
   assert.deepEqual([p.hp,p.ticketWard,p.pinWard,p.shield],[35,0,5,5]);
+  assert.equal(e.maxHp-e.hp,20,'even a fully shielded hit releases the shockwave');
   pulse(c,host,p,10);
   assert.equal(p.hp,35);
   pulse(c,host,p,10);
   assert.equal(p.hp,25);
-  assert.equal(e.maxHp-e.hp,60);assert.equal(far.hp,far.maxHp);
-  assert(p.heaterCd>59&&p.cuffsCd>11);
-  assert.equal(host.player.heaterCd,undefined);
+  assert.equal(e.maxHp-e.hp,20);assert.equal(far.hp,far.maxHp);
+  assert(p.cuffsCd>4.9);
+  assert.equal(host.player.cuffsCd,undefined);
   step(c,host,301);
-  assert.equal(p.hp,55);
+  assert.equal(p.hp,27);
   assert(e.x>3.3,'shockwave pushes living targets back');
-  pulse(c,host,p,10);pulse(c,host,p,10);pulse(c,host,p,10);
-  assert.equal(e.maxHp-e.hp,60);
-  assert.equal(p.hp,25);
-  assert.equal(p.heater,undefined,'cooldown blocks a second trigger')
+  pulse(c,host,p,10);pulse(c,host,p,10);
+  assert.equal(e.maxHp-e.hp,40);
+  assert.equal(p.hp,7)
 }
 {
   const c=arena(),env=user('sword','pocketHeater'),p=env.player;
   p.hp=31;Combat.poison(p);Combat.tickPoison(p,1,c,undefined,env.pack);
   assert.equal(p.hp,26);
-  assert.equal(p.heaterCd,60);
   Combat.tickAccessories(null,env,1);
-  assert.equal(p.hp,32,'passive healing continues outside combat');
+  assert.equal(p.hp,26);
+  Combat.tickAccessories(null,env,1);
+  assert.equal(p.hp,27,'passive healing continues outside combat');
   p.hp=0;step(c,env,80);
   assert.equal(p.hp,0,'the heater never revives a teammate')
+}
+{
+  const c=arena(),host=user('sword'),guest=host.partner=user('gun','rescueWhistle');
+  const resident={x:2,z:4,dx:1,dz:0,hp:70,maxHp:70,inv:0};
+  host.allies=[resident];guest.player.z=7;
+  pulse(c,host,resident,20);assert.equal(resident.hp,60);
+  pulse(c,host,host.player,20);assert.equal(host.player.hp,80);
+  host.pack=guest.pack;resident.inv=0;pulse(c,host,resident,20);
+  assert.equal(resident.hp,50,'two whistles do not quarter incoming damage')
 }
 for(const cause of ['tick','direct','teammate'])for(const gear of ['sampleVial','lethalBelt']){
   const c=arena(),host=user('sword'),guest=host.partner=user('poisonKnife',gear);
@@ -266,7 +273,7 @@ for(const cause of ['tick','direct','teammate'])for(const gear of ['sampleVial',
     step(c,host,18)
   }else{
     guest.attack=true;step(c,host,19);
-    assert.equal(e.maxHp-e.hp,19+23);
+    assert.equal(e.maxHp-e.hp,19+(gear==='lethalBelt'?27:23));
     e.hp=1;step(c,host,19)
   }
   assert.equal(e.hp,0);
@@ -279,6 +286,23 @@ function coopPair(){
   const map={...require('../maps/01-snowpost.json'),enemies:[]};
   const a=tab(new Map(),{maps:[map]}),b=tab(new Map(),{maps:[map]});
   return {map,h:a.g,v:b.g,connect:()=>link(a,b)}
+}
+{
+  const {map,h,v,connect}=coopPair();
+  assert(v.award({rescueWhistle:1,elixir:1}));
+  assert(v.bagOp({action:'wear',slot:'acc1',id:v.pack().items.find(i=>i.k==='rescueWhistle').id}));
+  const {host,guest,flush}=connect();
+  h.start(map);flush();
+  const ally={...h.p,hp:20,maxHp:70,characterId:1};
+  h.run.allies.push(ally);h.p.hp=20;h.peer.hp=60;
+  const dose=v.pack().items.find(i=>i.k==='elixir');
+  v.bagOp({action:'drink',k:'elixir',id:dose.id});flush();assert.equal(h.peer.itemUse.k,'elixir');
+  for(let i=0;i<260;i++){
+    guest(1/60,{});flush();h.tick(1/60,{});host(1/60,{});flush()
+  }
+  assert.equal(h.peer.hp,100);assert.equal(h.p.hp,40);
+  assert.equal(ally.hp,40,'only actual self-healing is shared with the escort');
+  assert.equal(v.p.hp,100)
 }
 {
   // The last high quality knife is free in practice. On a voyage the host
@@ -298,7 +322,8 @@ function coopPair(){
   for(const g of [h,v]){
     const shots=g.run.c.shots;
     assert.equal(shots.length,3);
-    assert(shots.every(s=>s.slot===1&&s.damage===57))
+    assert(shots.every(s=>s.slot===1));
+    assert.deepEqual(Array.from(shots,s=>s.damage),[29,57,29])
   }
   assert.equal(v.own.bag.knife,0)
 }
@@ -319,18 +344,19 @@ function coopPair(){
   };
   advance({tap:true,aim:{x:h.peer.x,z:h.peer.z-4}});
   for(let n=0;n<8;n++)advance({});
-  for(const g of [h,v])assert.equal(g.run.c.shots[0].damage,34,'the host resolves the guest lens');
+  for(const g of [h,v])assert.equal(g.run.c.shots[0].damage,50,'the host resolves the guest lens');
   h.peer.hp=90;v.heal();flush();
   for(let n=0;n<60;n++)advance({});
   assert.equal(h.peer.hp,100);assert.equal(h.peer.ward,5);
-  for(let n=0;n<128;n++)advance({});
-  assert.equal(h.peer.ward,35);assert.equal(v.p.ward,35);
+  for(let n=0;n<190;n++)advance({}); // allow the final dose to reach the guest
+  assert.equal(h.peer.ward,49);assert.equal(v.p.ward,49);
   assert(!h.p.ward&&h.p.hp===100);
   h.peer.mana=h.p.mana=0;
   advance({dash:true});
   for(let n=0;n<59;n++)advance({});
   assert(Math.abs(h.peer.mana-4.6)<1e-6&&Math.abs(h.p.mana-4)<1e-6);
-  assert(h.peer.clipTime>0&&!h.p.clipTime,'only the wearer has a refund window');
+  assert(Math.abs(h.peer.energy-(100-24+59*18/60))<1e-6,'guest pays 24 stamina when rolling');
+  assert.equal(h.p.energy,100);
   assert.deepEqual(Object.values(v.pack().accessories).map(i=>i.k),gear)
 }
 console.log('Accessory combat, roll chains, wards, co-op, spell costs and poison propagation passed.');

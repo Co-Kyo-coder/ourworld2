@@ -19,6 +19,50 @@ function pair(weapon,supplies={},mode='relay'){
   return {a,b,h,v,...team,sounds}
 }
 
+for(const mode of ['p2p','relay'])test(mode+' guest sees and hears each royal punch and loses the echoes on impact',()=>{
+  const {a,b,h,v,host,guest,flush}=pair('saber',{},mode),dt=1/60;
+  const king=a.ctx.Combat.spawn(h.run.c,h.p.x,h.p.z-5,'goldLord');
+  king.cooldown=.034; // Offset touchdown from the network snapshot.
+  const heard=[],seen=new Set();
+  b.ctx.Sound.play=id=>{
+    if(id==='royalRing'){
+      const slam=v.coopView.fx.find(f=>f.skill==='goldSlam');
+      assert(slam&&slam.age<dt+1e-6);
+      heard.push('slam')
+    }
+    if(id!=='royalImpact')return;
+    const f=v.coopView.fx.find(f=>f.echo);
+    assert(f&&f.age<dt+1e-6);
+    heard.push(f.echo)
+  };
+  let air=false;
+  for(let i=0;i<310;i++){
+    h.tick(dt,{});host(dt,{});flush();guest(dt,{});flush();
+    const view=v.coopView;
+    const actor=view.enemies.find(e=>e.id===king.id);
+    if(view.fx.some(f=>f.skill==='goldSlam')){
+      assert(air&&!actor.rush);
+      b.ctx.Combat.royalEchoes(actor,v.w.solid,()=>assert.fail('late echo'));
+      continue
+    }
+    if(actor?.rush&&b.ctx.Combat.royalLeap(actor.rush)>0){
+      const ids=[];
+      b.ctx.Combat.royalEchoes(actor,v.w.solid,g=>ids.push(g.echo));
+      assert.deepEqual(ids,[1,2,3]);
+      air=true
+    }
+    for(const f of view.fx)if(f.echo&&!seen.has(f.echo)){
+      const ghosts=[];
+      b.ctx.Combat.royalEchoes(actor,v.w.solid,g=>ghosts.push(g));
+      const pose=ghosts.find(g=>g.echo===f.echo);
+      assert(pose&&Math.hypot(pose.fist.x-f.x,pose.fist.z-f.z)<.01);
+      seen.add(f.echo)
+    }
+  }
+  assert.deepEqual([...seen],[1,2,3]);
+  assert.deepEqual(heard,[1,2,3,'slam'])
+});
+
 test('both saber combos advance every render tick despite jitter and delayed input acknowledgements',()=>{
   const {a,b,h,v,host,guest,sounds}=pair('saber'),dt=1/120;
   const queue=[],last=new Map(),chains=[[],[]],prev=[];
@@ -97,6 +141,45 @@ test('an acknowledged rejection or a weapon change clears a predicted wind-up',(
   g.own.weapon='unarmed';
   poses.tick(.01,{},3);
   assert(!g.coopView.hands[1].swing&&!g.coopView.hands[1].pose.attack)
+});
+
+test('a full-energy guest predicts refresh for a nearby host without spending or restoring real resources',()=>{
+  const {g,ctx}=tab();
+  g.own.learned.push('magicBook','refresh');
+  g.own.weapon='magicBook';g.own.bookSpell='refresh';
+  for(const [energy,distance,hp,cast] of [[50,1,100,true],[100,1,100,false],[50,5,100,false],[50,1,0,false]]){
+    const poses=ctx.CoopPoses(g),practice=g.practice=ctx.Combat.create({});
+    const a={...g.visitor(),x:g.p.x+distance,z:g.p.z,energy,hp};
+    const frame={a,b:{...g.p},practice,actionId:0},before=JSON.stringify(frame);
+    poses.receive(frame);
+    poses.tick(.01,{tap:true},1);
+    const hand=g.coopView.hands[1];
+    assert.equal(!!hand.pose.attack,cast);
+    assert.equal(hand.cooldown>0,cast);
+    assert.equal(JSON.stringify(frame),before);
+    assert.equal(g.p.mana,frame.b.mana);
+    assert.equal(g.p.energy,frame.b.energy)
+  }
+});
+
+test('an accepted refresh corrects a missed gesture when only the host knows its higher energy cap',()=>{
+  const {g,ctx}=tab(),poses=ctx.CoopPoses(g);
+  g.own.learned.push('magicBook','refresh');
+  g.own.weapon='magicBook';g.own.bookSpell='refresh';
+  const practice=g.practice=ctx.Combat.create({});
+  const a={...g.visitor(),x:g.p.x+1,z:g.p.z,energy:100},b={...g.p};
+  poses.receive({a,b,practice,actionId:0});
+  poses.tick(.01,{tap:true},1);
+  assert(!g.coopView.hands[1].pose.attack);
+  const host={...a},guest={...b},accepted=ctx.Combat.create({});
+  const env={bag:{},solid:()=>false,notify(){},sound(){}};
+  ctx.Combat.step(accepted,.01,{...env,weapon:'unarmed',player:host,profile:{learned:['endurance']},
+    partner:{...env,weapon:'magicBook',player:guest,spell:'refresh',tap:true}});
+  assert.equal(host.energy,110);
+  poses.receive({a:host,b:guest,practice:accepted,actionId:1});
+  poses.tick(.01,{},2);
+  assert(g.coopView.hands[1].pose.attack>0);
+  assert.equal(g.p.mana,b.mana)
 });
 
 test('the guest draws and releases immediately while only the host spends an arrow and produces a shot',()=>{

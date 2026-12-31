@@ -10,7 +10,7 @@ function fixture(goods,manual=false,render=()=>{}){
   global.Sound={play:k=>sounds.push(k)};
   const grid=I.insert(I.empty('box'),goods).pack;
   const pack=I.insert(I.empty(),{wood:3,sword:1}).pack;
-  const own={day:1,trade:World.newTrade(1),bag:I.totals(pack),weapon:'unarmed',storage:{},belt:I.home,raidBelt:[null,null,null,null],raidExtra:[]};
+  const own={day:1,trade:World.newTrade(1),bag:I.totals(pack),weapon:'unarmed',storage:{},belt:I.home,raidBelt:['waist','sling',null,null],raidExtra:[]};
   const g={pack:()=>pack,own,p:{hp:100},mySkin:{name:'Tester'},run:{loot:{}},
     takeLoot:op=>ops.push(op),bagOp:op=>ops.push(op),container:{key:1,rev:0,name:'开箱',grid,goods,manual}};
   const panel={classList:{contains:()=>true},addEventListener:(n,f)=>events[n]=f,
@@ -39,25 +39,27 @@ test('all items have a display quality and basic resources stay white or green',
     assert(I.spec[k].quality<=1,k)
 });
 
-test('every weapon has four tags in its item details, including knives and casters',()=>{
+test('item details include the combat catalogue traits alongside general tags',()=>{
   assert.deepEqual(Object.keys(World.weaponTags).sort(),[...World.weapons].sort());
   assert.deepEqual(World.weaponTags.sword,['近战','冷兵器','单手','匕首']);
+  assert.deepEqual(World.weaponTags.poisonPotion,['远程','炼金','单手','投掷物']);
   for(const k of World.weapons){
-    const tags=I.spec[k].tags;
-    assert.deepEqual(tags,World.weaponTags[k]);
-    assert.equal(tags.length,4,k);
-    assert.equal(tags[0],World.attacks[k].mode==='melee'?'近战':'远程',k);
-    assert.equal(tags[1],World.casters.includes(k)?'法器':World.armory[k]?.ammo?'热兵器':'冷兵器',k);
-    assert(['单手','双手'].includes(tags[2])&&tags[3].trim(),k);
+    const traits=World.weaponTags[k],tags=I.spec[k].tags;
+    const potion=k==='poisonPotion'?['战斗辅助','药品','特殊药品','药水']:[];
+    assert.deepEqual(new Set(tags),new Set([...traits,'武器','战斗用品',...potion]),k);
+    assert.equal(traits.length,4,k);
+    assert.equal(traits[0],World.attacks[k].mode==='melee'?'近战':'远程',k);
+    assert.equal(traits[1],k==='poisonPotion'?'炼金':World.casters.includes(k)?'法器':World.armory[k]?.ammo?'热兵器':'冷兵器',k);
+    assert(['单手','双手'].includes(traits[2])&&traits[3].trim(),k);
     const {grid,ui,click}=fixture({[k]:1},true);
     ui.search();click(grid.items[0]);
-    const group=ui.search().match(/class="weapon-tags"[^>]*>(.*?)<\/div>/);
+    const group=ui.search().match(/class="item-tags"[^>]*>(.*?)<\/div>/);
     assert(group,k);
     assert.deepEqual([...group[1].matchAll(/<span>(.*?)<\/span>/g)].map(m=>m[1]),tags,k)
   }
   const {grid,ui,click}=fixture({wood:1},true);
   ui.search();click(grid.items[0]);
-  assert.doesNotMatch(ui.search(),/weapon-tags/)
+  assert.match(ui.search(),/aria-label="物品标签"><span>材料<\/span><span>基础材料<\/span>/)
 });
 
 test('each stack is revealed once, in grid order, with its own effect and sound',()=>{
@@ -88,7 +90,7 @@ test('each stack is revealed once, in grid order, with its own effect and sound'
   assert(!done.includes('data-hidden-id')&&!done.includes('new-find'));
   click(grid.items[4]);
   const details=ui.search();
-  assert.match(details,/data-model="watch"/);assert.match(details,/鎏金怀表 · 传说/);
+  assert.match(details,/data-model="watch"/);assert.match(details,/鎏金怀表<\/strong>\s*<small class="item-grade">第 1 阶段 · 传说/);
   ui.update(1);assert.equal(sounds.length,5)
 });
 
@@ -270,7 +272,7 @@ test('a manually dropped pile is visible immediately and dropping honors the sel
   const wood=g.pack().items[0];
   click(wood,false,'main');ui.command('less');
   const view=ui.view();
-  assert.match(view,/木材 · 普通/);assert.match(view,/丢下 ×2/);
+  assert.match(view,/木材<\/strong>\s*<small class="item-grade">第 1 阶段 · 普通/);assert.match(view,/丢下 ×2/);
   ui.command('leave');
   assert.deepEqual(ops,[{action:'leave',id:wood.id,k:'wood',n:2}]);
 });
@@ -330,10 +332,10 @@ test('salve details, shortcuts and the live dose meter follow individual jars',(
   b.durability=17;
   g.heal=(remote,id)=>ops.push({remote,id});
   g.salveItem=id=>id==null?b:p.items.find(i=>i.k==='med'&&i.id===id);
-  g.own.raidBelt[0]='med';
+  g.own.raidBelt[2]='med';
   click(a,false,'main');ui.command('heal');
   assert.deepEqual(ops.pop(),{remote:false,id:a.id});
-  ui.slot('1');assert.deepEqual(ops.pop(),{remote:false,id:b.id});
+  ui.slot('3');assert.deepEqual(ops.pop(),{remote:false,id:b.id});
   const meter={style:{setProperty(k,v){this[k]=v}},parentElement:{dataset:{}}};
   const hud={querySelector:q=>q==='.salve-level'?meter:null};
   ui.updateBelt(hud);
@@ -342,7 +344,7 @@ test('salve details, shortcuts and the live dose meter follow individual jars',(
   assert.equal(meter.style['--left'],'16%');
   assert.equal(meter.parentElement.dataset.name,'药膏 · 药量 16/100');
   g.own.raidCopies={med:a.id};
-  ui.slot('1');assert.deepEqual(ops.pop(),{remote:false,id:a.id});
+  ui.slot('3');assert.deepEqual(ops.pop(),{remote:false,id:a.id});
   ui.updateBelt(hud);assert.match(hud.innerHTML,/药量 100\/100/)
 });
 
@@ -355,7 +357,7 @@ test('the marked copy, item details, combat meter and shortcut follow the select
   Object.assign(p,I.insert(p,{sword:1}).pack);
   const [a,b]=p.items.filter(i=>i.k==='sword');
   a.durability=18;b.durability=2;
-  g.weapon=g.own.weapon=g.tool='sword';g.own.weaponId=b.id;g.own.raidBelt[0]='sword';
+  g.weapon=g.own.weapon=g.tool='sword';g.own.weaponId=b.id;g.own.raidBelt[2]='sword';
   const view=ui.view();
   const tiles=view.match(/<button class="pack-item piece-sword[^]*?<\/button>/g);
   assert.equal(tiles.length,2);
@@ -363,7 +365,7 @@ test('the marked copy, item details, combat meter and shortcut follow the select
   assert(tiles[1].includes('<i></i>'));
   assert.match(ui.weaponStatus(),/weapon-wear low/);
   assert.match(ui.weaponStatus(),new RegExp('耐久 2/'+I.spec.sword.maxDurability));
-  ui.slot('1');
+  ui.slot('3');
   assert.deepEqual(ops.pop(),{action:'equip',k:'sword',id:b.id});
   g.run.loot.sword=1;b.shared=1;
   click(a,false,'main');
@@ -416,7 +418,7 @@ test('grass and collectibles share a placement action that closes the bag on suc
       continue
     }
     assert.match(home,/放置 pack:display/);
-    assert.equal(home.includes('工艺品 · '),World.collectibles.includes(k),k);
+    assert.equal(home.includes('<span>工艺品</span>'),World.collectibles.includes(k),k);
     let next='bag';
     g.menu=page=>next=page;
     const bagOp=g.bagOp;
@@ -436,13 +438,14 @@ test('collectible shortcuts choose the carried instance and release it before sw
     Object.assign(p,I.insert(p,{[k]:1,vigor:1}).pack);
     const {id}=p.items.find(i=>i.k===k);
     g.own.bag=I.totals(p);
-    g.own.raidBelt=[k,'wood','vigor','scrap'];
+    g.own.raidBelt=['waist','sling',k,null];
     g.selectCollectible=(k,id,key)=>{g.display={k,id,key,dropOnly:!!g.run};return true};
     g.cancelDisplay=()=>g.display=null;
-    for(const key of ['2','3','4']){
-      assert(ui.slot('1'));
-      assert.deepEqual(g.display,{k,id,key:'1',dropOnly:false});
-      ui.slot(key);
+    for(const other of ['wood','vigor','scrap']){
+      g.own.raidBelt[3]=other;
+      assert(ui.slot('3'));
+      assert.deepEqual(g.display,{k,id,key:'3',dropOnly:false});
+      ui.slot('4');
       assert.equal(g.display,null)
     }
     assert.equal(ops.pop().action,'drink');

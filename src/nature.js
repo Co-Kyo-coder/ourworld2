@@ -37,7 +37,7 @@
   // Keep wind, interaction and shadows on the same local tree variant.
   function species(w,kind){
     if(w.theme==='snow'&&kind==='pine')return 'snowpine';
-    if(w.map?.id==='timberland')return kind==='pine'?'larch':kind==='apple'?'autumnApple':kind;
+    if(w.map?.id==='timberland'||w.map?.id==='nursery')return kind==='pine'?'larch':kind==='apple'?'autumnApple':kind;
     return kind
   }
   function treeKey(kind,variant){
@@ -54,7 +54,7 @@
     const strength=1.85+1.1*((weather.rain||0)+(weather.snow||0));
     return clamp(round(gust*strength),-4,4)
   }
-  function mesh(key,face){
+  function mesh(key,face,{roots=true}={}){
     const [,kind,id]=key.split(':'),variant=Number(id),form=variant%8;
     const snow=kind==='snowpine',fruit=kind==='apple'||kind==='autumnApple',side=variant<8?-1:1;
     const larch=kind==='larch';
@@ -139,7 +139,7 @@
     const width=fruit?.204:form===2?.113:.158;
     const trunk=larch&&form%2===0&&side>0?birch:bark;
     limb(origin,fork,width*1.32,width,trunk);
-    for(let j=0;j<4;j++)limb([0,.27,0],vec(origin,j*TAU/4+twist,width*2.1,.08),width*.59,.031,trunk);
+    if(roots)for(let j=0;j<4;j++)limb([0,.27,0],vec(origin,j*TAU/4+twist,width*2.1,.08),width*.59,.031,trunk);
     if(fruit){
       const h=[1.45,1.61,1.81,1.55,2.1,1.39,1.79,1.7][form];
       const r=[.61,.5,.72,.4,.62,.47,.64,.51][form],lean=vec([0,h,0],twist,.22,0);
@@ -287,9 +287,9 @@
         last = ring;
       }
     }
-    function boulder(x, y, z, r, h, crystal = false) {
+    function boulder(x, y, z, r, h, crystal = false, p = crystal ? gem : stone) {
       const n=6+(!crystal?2:0), phase=rand()*TAU, drift=crystal ? x*.5+wiggle(2):wiggle(1.2);
-      const p = crystal ? gem : stone, top=crystal ? .75 : .66;
+      const top=crystal ? .75 : .66;
       const rows = [[-.12,.78],[.16,1],[top,crystal?.98:.81],[1,crystal?0:.41],[1,0]];
       const irreg = Array.from({length:n}, () => 1+wiggle(crystal?.035:.15));
       lathe(n, rows.length, (i,j) => {
@@ -299,13 +299,25 @@
       }, (i,j) => {
         const light=-Math.cos((i+.5)*TAU/n+phase-.27);
         const index = [1,2.2,4.2,5.8][j]+light*(crystal?2.6:1.52) + wiggle(.36);
-        return p[clamp(round(index),0,7)];
+        return p[clamp(round(index),0,p.length-1)];
       });
     }
     function ore() {
       boulder(0,0,0,9.4,12+wiggle(1.4));
       boulder(-7,0,3,4.7,6.8);
       boulder(7,0,4,4,5);
+      if(kind==="goldVein"){
+        // Low, irregular nuggets set into the exposed face, unlike the
+        // tall blue crystals on an iron deposit.
+        boulder(-6,6,1,4.1,9,false,gold);
+        boulder(1,9,-1,5,10,false,gold);
+        boulder(7,5,1,3.8,7,false,gold);
+        boulder(2,4,7,3.8,6,false,gold);
+        boulder(-4,1,8,2.5,4,false,gold);
+        const x=round(wiggle(2))-1,y=16;
+        line(x-2,y,x+2,y,gold[6]);line(x,y-2,x,y+2,gold[6]);put(x,y,gem[7]);
+        return
+      }
       boulder(-6,4,1,3.6,12,true);
       boulder(2,7,1,4.7,16,true);
       boulder(8,4,2,3.2,10,true);
@@ -432,7 +444,7 @@
       }
     }
     switch (kind) {
-      case "ore": ore(); break;
+      case "goldVein": case "ore": ore(); break;
       case "leaves":{
         contour=0;
         for(let i=0;i<6;i++){

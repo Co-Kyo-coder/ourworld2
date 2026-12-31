@@ -170,9 +170,9 @@ test('one time sample advances the calendar, crops, raid and combat across midni
 for(const mode of ['p2p','relay'])test(mode+' summons preserve model height and the guest countdown without changing the host',()=>{
   const {a,h,v,host,flush}=pair(mode,true);
   const tower={kind:'sentinel',slot:0,x:3,y:1.25,z:2,damage:24,cooldown:.13,life:17.91};
-  const slime={kind:'slime',slot:1,x:2,y:0,z:3,moving:true,damage:16,cooldown:.22,life:10.33};
+  const slime={kind:'slime',slot:1,x:2,y:0,z:3,moving:true,dx:.6,dz:.8,damage:16,cooldown:.22,life:10.33};
   const list=[tower,slime],direct=mode==='p2p';
-  const visible=[{kind:'sentinel',slot:0,x:3,y:1.25,z:2},{kind:'slime',slot:1,x:2,y:0,z:3,moving:true}];
+  const visible=[{kind:'sentinel',slot:0,x:3,y:1.25,z:2},{kind:'slime',slot:1,x:2,y:0,z:3,moving:true,dx:.6,dz:.8}];
   const send=()=>{
     const before=structuredClone(list);
     host(.06,{});
@@ -186,6 +186,9 @@ for(const mode of ['p2p','relay'])test(mode+' summons preserve model height and 
   assert.deepEqual(structuredClone(v.practice.summons),direct?visible:list);
   tower.cooldown-=.06;tower.life-=.06;slime.life-=.06;
   assert.equal(!!send()?.practice,!direct);
+  slime.lastShot=visible[1].lastShot=.12;
+  assert(send()?.practice);
+  assert.equal(v.practice.summons[1].lastShot,.12);
   h.start(a.ctx.Maps[0]);flush();
   h.run.c.summons=list;
   send();

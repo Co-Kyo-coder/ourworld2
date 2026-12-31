@@ -96,12 +96,17 @@ test('assembly bench hides unlearned recipes on both tabs, exposes quality odds 
   assert.equal([...panel.innerHTML.matchAll(/data-go="pattern:/g)].length,count);
   assert.doesNotMatch(panel.innerHTML,/NaN|undefined|基础耐久/);
   click('pattern:knifeMaster');
-  assert.match(panel.innerHTML,/飞刀类武器投掷频率/);
+  assert.match(panel.innerHTML,/投掷频率提高 20%.*50%/);
   click('production:accessoryBench');
   click('craft:dialRunShoes');
-  assert.match(panel.innerHTML,/消耗饰品/);
+  assert.match(panel.innerHTML,/<h3>消耗饰品<\/h3>/);
   assert.match(panel.innerHTML,/普通 ×1/);
   assert.match(panel.innerHTML,/优先消耗低品质/);
+  click('craft:knifeMaster');
+  assert.match(panel.innerHTML,/<h3>消耗饰品和材料<\/h3>[\s\S]*亚麻绳<b>0 \/ 2/);
+  click('craft:lethalBelt');
+  assert.match(panel.innerHTML,/<h3>消耗饰品和材料<\/h3>[\s\S]*鎏金钢<b>0 \/ 1/);
+  assert.match(panel.innerHTML,/在冶金炉熔铸精钢、金锭和具魔结晶/);
   click('research:accessoryBench');
   click('pattern:beaconLens');
   assert.match(panel.innerHTML,/灯塔守望者的单片镜/)

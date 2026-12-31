@@ -53,14 +53,22 @@ test('working furniture clears the real board, pot interior and oven shelf for f
   assert(!boxes.some(b=>b.z+b.d/2>-.15&&Math.abs(b.x)<.385+b.w/2&&b.y<.65&&b.y+b.h>.325))
 });
 
-test('the local purifier stock indicator follows the actual tank, without a queued recipe',()=>{
+test('the local purifier stock indicator keeps the salt cycle when a jug is drawn',t=>{
+  t.mock.timers.enable({apis:['Date'],now:1000000});
   const g=Game.create(document.createElement('canvas'));
-  const o={kind:'waterPurifier',x:2,z:1,y:0,built:true,waterSince:Date.now()-181000,saltOffset:-1};
+  const o={kind:'waterPurifier',x:2,z:1,y:0,built:true,waterSince:Date.now()-World.purifierInterval,saltPhase:0};
   Object.assign(g.own,{level:1,objects:[o],plots:{},learned:[o.kind]});
   g.changed(true);g.view.draw(g,.05);
   const [sign]=g.view.craftSigns;
   assert.equal(sign.kind,o.kind);assert.equal(World.purifierState(sign).count,1);
   assert.equal(World.purifierState(sign).salt,0);
+  World.drainPurifier(o,1,Date.now(),0);
+  t.mock.timers.tick(World.purifierInterval);g.view.draw(g,.05);
+  const [refilled]=g.view.craftSigns;
+  assert.equal(World.purifierState(refilled).count,1);
+  assert.equal(World.purifierState(refilled).salt,1);
+  World.drainPurifier(o,0,Date.now(),1);g.view.draw(g,.05);
+  assert.equal(World.purifierState(g.view.craftSigns[0]).salt,0);
   g.guest=true;g.view.draw(g,.05);assert.equal(g.view.craftSigns.length,0)
 });
 

@@ -60,7 +60,8 @@ test('the running crossing splashes in step and a normal return has no paw sound
 });
 test('the ferryman draws two local lines per destination alongside weather and nonsense lines',()=>{
   const all=new Set();
-  for(const {id,theme} of [{id:'home'},...routes]){
+  const destinations=[{id:'home'},...routes,require('../maps/offline/trial.json')];
+  for(const {id,theme} of destinations){
     const weather=theme==='snow'?'snow':'rain';
     for(const kind of ['clear',weather,'fog']){
       const pool=new Set();
@@ -74,7 +75,23 @@ test('the ferryman draws two local lines per destination alongside weather and n
       assert.equal(pool.size,10)
     }
   }
-  assert.equal(all.size,6+8+2*(routes.length+1))
+  assert.equal(all.size,6+8+2*destinations.length)
+});
+test('the offline trial can land and return from each dock without a raid result',t=>{
+  global.TIDEHAVEN_OFFLINE=true;
+  global.location={protocol:'file:'};
+  t.after(()=>{delete global.TIDEHAVEN_OFFLINE;delete global.location});
+  const map=require('../maps/offline/trial.json');
+  const {g,f}=setup();
+  for(const [x,z] of [map.exit,...map.objects.filter(o=>o.kind==='exit').map(o=>[o.x,o.z])]){
+    g.start(map);
+    assert(f.active);f.jump();
+    assert.deepEqual([g.p.x,g.p.z],map.spawn);
+    Object.assign(g.p,{x,z});g.interact();
+    for(let i=0;g.run&&i<155;i++)g.tick(1/60,{});
+    assert(f.active&&g.w.home);
+    f.render(.1);f.jump();assert(!f.active&&!g.own.log.length)
+  }
 });
 test('both crossings draw the live passenger, play one line, warm terrain and restore camera and controls',()=>{
   Iso.rotate(.729);

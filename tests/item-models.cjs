@@ -85,8 +85,10 @@ global.document.createElement=tag=>{
 };
 require('../src/icons.js');
 const icons=new Set([Icons.url('stone')]);
-for(const k of [...World.collectibles,'cottonSeed','cotton',...Object.keys(World.forgedGear),
-    'fishingRod',...Object.keys(Fish.species)]){
+const secondStage=Object.keys(Inventory.spec).filter(k=>Inventory.spec[k].stage===2);
+for(const k of new Set([...World.collectibles,'cottonSeed','cotton',...Object.keys(World.forgedGear),
+    'fishingRod','blastFurnace','metallurgy',...Object.keys(Fish.species),...World.weapons,...secondStage,
+    ...World.scrolls.map(k=>World.diagramTargets[k])])){
   const icon=Icons.url(k);
   assert(!icons.has(icon),k+' missing or duplicated item icon');
   icons.add(icon)

@@ -173,7 +173,7 @@ test('tutorial points to real controls and supports quest and step speakers',()=
   s.harvests++;
   assert.equal(target(''),'#portrait');
   assert.equal(target('bag'),'.pack-item.piece-sword');
-  assert.equal(target('bag',{equip:true}),'[data-go="pack:equip"]');
+  assert.equal(target('bag',{equip:true}),'[data-go="pack:mount-main"]');
   assert.equal(target('',{bag:true}),'#sail');
   assert.equal(target('sail',{route:true}),'.depart:enabled');
   assert.equal(target('gift'),'[data-go="takePhone"]');

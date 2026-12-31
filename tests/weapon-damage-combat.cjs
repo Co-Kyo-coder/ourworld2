@@ -178,7 +178,7 @@ test('alchemy does not amplify a poison potion or incoming poison',()=>{
   assert.deepEqual(readout(c),[])
 });
 
-test('practice uses the selected sword copy and strength without spending durability',()=>{
+test('practice uses the selected sword quality without retired training or durability loss',()=>{
   const g=island();
   g.own.learned.push('strength');
   assert(g.award({sword:1},{},false,4));
@@ -186,9 +186,9 @@ test('practice uses the selected sword copy and strength without spending durabi
   assert(g.bagOp({action:'equip',k:'sword',id:sword.id}));
   const left=Inventory.durability(sword);
   g.tick(dt,{attack:true,aim:{x:1.2,z:1}});
-  assert.equal(g.practice.hands[0].swing.damage,77);
+  assert.equal(g.practice.hands[0].swing.damage,72);
   const e=target(g.practice,1.2,1);
   for(let i=0;i<20;i++)g.tick(dt,{});
-  assert.equal(e.maxHp-e.hp,77);
+  assert.equal(e.maxHp-e.hp,72);
   assert.equal(Inventory.durability(Inventory.equipped(g.pack(),'sword',sword.id)),left)
 });

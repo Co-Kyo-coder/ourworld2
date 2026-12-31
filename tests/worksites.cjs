@@ -21,12 +21,13 @@ function build(g,kind){
   const s=g.own,skill=World.skills[kind];
   assert(World.isWorksite(kind));
   assert.equal(skill.building,'cabin');
-  assert.equal(skill.level,1);
+  assert.equal(skill.level,kind==='expeditionPost'?7:4);
   assert(World.jobs[kind]);
   wh.seed(s,skill.cost);
+  s.level=skill.level-1;
   g.action('learn',kind);
   assert(World.buildLock(s,kind));
-  s.level=1;
+  s.level=skill.level;
   g.action('learn',kind);
   assert.equal(World.buildLock(s,kind),'');
   wh.seed(s,World.recipes[kind]);
@@ -47,7 +48,7 @@ function build(g,kind){
 }
 function provision(g,...kinds){
   const s=g.own;
-  s.level=1;
+  s.level=World.skills.quarry.level;
   for(const k of new Set(kinds))s.learned.push(k);
   const sites=kinds.map((kind,i)=>({kind,x:[-2,0,3][i],z:[1,3,3][i],y:0,built:true}));
   s.objects.push(...sites);
@@ -67,6 +68,193 @@ function stock(o,now){
   return Object.fromEntries(Object.entries(World.siteState(o,now).goods).filter(([,n])=>n!==0))
 }
 const mainCount=o=>World.siteState(o).goods[outputs[o.kind].main]||0;
+
+const trip=3*60*minute;
+test('the cabin unlocks a staffed expedition post, real-time returns stop at eight and resume only after pickup',t=>{
+  const g=start(t),s=g.own;
+  residents(s,2);
+  const post=build(g,'expeditionPost');
+  assert.deepEqual(World.size.expeditionPost,[2,2]);
+  assert.equal(World.expeditionInterval,trip);
+  assert.equal(World.expeditionCapacity,8);
+  t.mock.timers.tick(3*trip);
+  assert.equal(World.siteState(post).count,0);
+  assign(g,0,post);
+  g.action('worker',1,post.kind,post.site);
+  assert.equal(s.friends[1].job,'idle');
+  post.siteSeed=2;
+  g.action('sleep');
+  const ahead=World.siteState(post,Date.now()+8*trip);
+  t.mock.timers.tick(trip-1);
+  assert.equal(World.siteState(post).remaining,1);
+  t.mock.timers.tick(1);
+  assert.equal(World.siteState(post).count,1);
+  t.mock.timers.tick(trip/2);
+  g.action('worker',0,'idle');
+  t.mock.timers.tick(10*trip);
+  assert.deepEqual(World.siteState(post).batches,ahead.batches.slice(0,1));
+  assert.equal(World.siteState(post).remaining,trip/2);
+  assign(g,1,post);
+  const loaded=Game.create(),[o]=World.worksites(loaded.own);
+  assert.equal(World.siteWorker(loaded.own,o).id,s.friends[1].id);
+  t.mock.timers.tick(29*trip+1234);
+  const full=World.siteState(o);
+  assert(World.siteFull(o)&&full.full);
+  assert.equal(full.count,8);
+  assert.deepEqual(full,ahead);
+  const next=Game.create(),[saved]=World.worksites(next.own);
+  assert.deepEqual(World.siteState(saved),ahead);
+  Object.assign(next.p,{x:-2,z:2.5});
+  next.select('pick');
+  next.work({...saved,o:saved});
+  assert(next.own.objects.includes(saved));
+  const cargo={};
+  for(let n=0;n<8&&World.siteState(saved).count;n++){
+    next.own.pack=Inventory.empty('survey');next.own.bag={};
+    assert(next.interact(saved));
+    World.add(cargo,next.own.bag)
+  }
+  assert.deepEqual(cargo,ahead.goods);
+  assert.equal(World.siteState(saved).remaining,trip);
+  assert.equal(next.own.returned,0);
+  assert.deepEqual(next.own.cleared,[]);
+  t.mock.timers.tick(trip-1);
+  assert.equal(World.siteState(saved).count,0);
+  t.mock.timers.tick(1);
+  assert.equal(World.siteState(saved).count,1)
+});
+
+test('partial expedition claims preserve rolls and batch count after moving, pausing, saving and reloading',t=>{
+  const g=start(t),s=g.own;
+  residents(s);
+  const o=build(g,'expeditionPost');
+  assign(g,0,o);
+  const pin=Inventory.rollAccessory('nursePin',3,()=>.4);
+  o.postStock=[[{k:'ironOre',n:4},pin],[{k:'sword',n:1,quality:2}]];
+  t.mock.timers.tick(trip/2);
+  g.select('carry');
+  assert.equal(Carry.take(g,{o}),'');
+  g.rotatePlacement();
+  assert.equal(Carry.place(g,0,3),'');
+  Object.assign(g.p,{x:0,z:1.5});
+  const fill=goods=>{
+    s.pack=Inventory.insert(Inventory.empty('none'),goods).pack;
+    s.bag=Inventory.totals(s.pack)
+  };
+  fill({pass:6});
+  const before=structuredClone(o);
+  g.interact(o);
+  assert.deepEqual(o,before);
+  fill({ironOre:Inventory.spec.ironOre.max-1,pass:5});
+  assert(g.interact(o));
+  assert.equal(s.bag.ironOre,Inventory.spec.ironOre.max);
+  assert.equal(World.siteState(o).count,2);
+  assert.equal(o.postStock[0][0].n,3);
+  g.action('worker',0,'idle');
+  const next=Game.create(),[post]=World.worksites(next.own);
+  assert.deepEqual(post.postStock,o.postStock);
+  assert.equal(World.siteState(post).remaining,trip/2);
+  Object.assign(next.p,{x:0,z:1.5});
+  next.own.pack=Inventory.empty('survey');next.own.bag={};
+  assert(next.interact(post));
+  assert.deepEqual(next.own.bag,{ironOre:3,nursePin:1,sword:1});
+  const find=k=>next.own.pack.items.find(i=>i.k===k);
+  assert.deepEqual(find('nursePin').affixes,pin.affixes);
+  assert.equal(find('nursePin').quality,3);
+  assert.equal(find('sword').quality,2);
+  assert.equal(World.siteState(post).count,0);
+  assign(next,0,post);
+  next.select('pick');
+  assert(next.work({...post,o:post}));
+  assert.equal(next.own.friends[0].job,'idle')
+});
+
+test('lighthouse progress affects only future expeditions and never grants reserved or boss loot',t=>{
+  const g=start(t),s=g.own;
+  residents(s);
+  const o=build(g,'expeditionPost');
+  assign(g,0,o);
+  o.siteSeed=123;
+  t.mock.timers.tick(trip+minute);
+  const first=structuredClone(World.siteState(o).batches[0]);
+  assert(first.every(({k})=>Inventory.spec[k].stage===1));
+  assert(g.award({portLog:1,weatherLog:1}));
+  g.action('chartRoute','portLog');
+  assert.equal(World.marketStage(o.postProgress),1);
+  g.action('chartRoute','weatherLog');
+  assert.equal(World.marketStage(o.postProgress),2);
+  assert.equal(World.siteState(o).remaining,trip-minute);
+  t.mock.timers.tick(7*trip);
+  const [saved]=World.worksites(Game.create().own),{batches}=World.siteState(saved);
+  assert.deepEqual(batches[0],first);
+  assert(batches.flat().some(({k})=>Inventory.spec[k].stage===2));
+  for(const k of ['goldElixir','frostPupil','brokenCuffs','goldChart','goldIngot','blueprint','weatherLog','lethalBelt','lethalBeltPlan']){
+    assert(!World.postEligible(k,s),k)
+  }
+  assert(World.postEligible('knifeMaster',s));
+  s.cleared.push('timberland');
+  assert(World.postEligible('lethalBelt',s))
+});
+
+test('every rolled or fixed rare item gets exactly one independent 50% check and no replacement',t=>{
+  const grade=Inventory.lootQuality;
+  let check=false,cutoff=0,rare=[],ordinary=[],draw=0;
+  t.mock.method(Inventory,'lootQuality',(k,stage,rng)=>{
+    const q=grade(k,stage,rng);
+    assert(!check);
+    check=q>=2;
+    (check?rare:ordinary).push(k);
+    return q
+  });
+  const random=()=>{
+    if(check){check=false;return cutoff}
+    return Iso.hash(158,draw++,31)
+  };
+  const seen=new Set();
+  for(const progress of [{},{blueprints:['weatherLog','portLog']}]){
+    for(let n=0;n<160;n++){
+      rare=[];ordinary=[];cutoff=n%2?.5:.499999;
+      const items=World.expeditionReward(progress,random);
+      assert(!check);
+      for(const k of rare)seen.add(Inventory.graded(k));
+      assert.equal(items.length,1+ordinary.length+(cutoff<.5?rare.length:0));
+      assert(items.filter(i=>Inventory.spec[i.k].tags.includes('药品')).length<=1);
+      for(const i of items){
+        assert(World.postEligible(i.k,progress));
+        assert(i.n>=1&&i.n<=Inventory.spec[i.k].max);
+        if(cutoff===.5)assert(Inventory.rank(i.k,i)<2);
+        if(World.isAccessory(i.k))assert(Inventory.validAccessory(i))
+      }
+    }
+  }
+  assert.equal(seen.size,2)
+});
+
+test('import rejects oversized, forged, or cross-stage expedition rewards and orphaned clocks',t=>{
+  const g=start(t),s=g.own;
+  residents(s);
+  const o=build(g,'expeditionPost');
+  assign(g,0,o);
+  o.postStock=[[{k:'iron',n:2}]];
+  assert.doesNotThrow(()=>Game.decode(structuredClone(s)));
+  for(const change of [
+    p=>p.postStock=Array(9).fill(p.postStock[0]),
+    p=>p.postStock=[[]],
+    p=>p.postStock=[[{k:'goldOre',n:1}]],
+    p=>p.postStock=[[{k:'weatherLog',n:1}]],
+    p=>p.postStock=[[{k:'sword',n:1,quality:5}]],
+    p=>p.postStock=[[{k:'nursePin',n:1,quality:2,affixes:[]}]],
+    p=>p.postStock[0][0].n=10000,
+    p=>p.postProgress.blueprints.push('portLog'),
+    p=>delete p.siteSeed,
+    p=>delete p.workSince,
+    p=>p.workProgress=trip
+  ]){
+    const copy=structuredClone(s);
+    change(World.worksites(copy)[0]);
+    assert.throws(()=>Game.decode(copy))
+  }
+});
 
 for(const [kind,{main,bonuses}] of Object.entries(outputs)){
   const keys=[main,...Object.keys(bonuses)];
@@ -431,12 +619,8 @@ test('an imported island at the worksite ID limit can still build and reload',t=
   assert.equal(World.worksites(Game.create().own).length,2)
 });
 
-function plot(g,{water=true,age=0,greenhouse=false}={}){
+function plot(g,{water=true,age=0}={}){
   const s=g.own;
-  if(greenhouse){
-    s.level=2;s.learned.push('greenhouse');
-    s.objects.push({kind:'greenhouse',x:-7,z:0,y:0,built:true})
-  }
   s.plots={'3,1':{x:3,z:1,y:0,plant:'soybean',water,age}};
   g.changed(true);
   assert(g.save())
@@ -476,17 +660,32 @@ test('validating a profile leaves crops untouched and old saves never gain retro
   assert.equal(resume().own.plots['3,1'].age,20)
 });
 
-test('offline greenhouse acceleration applies only to watered crops without a farmer',t=>{
+test('old greenhouses stay archived, free their footprint and no longer boost crop growth',t=>{
   const g=start(t);
-  plot(g,{greenhouse:true});
+  plot(g);
+  const old={kind:'greenhouse',x:-2,z:1,y:0,turn:1,built:true};
+  g.own.level=7;
+  g.own.learned.push('greenhouse','workshop');
+  g.own.objects.push(old);
   g.own.plots['4,1']={x:4,z:1,y:0,plant:'wheat',water:false,age:0};
   assert(g.save());
   t.mock.timers.tick(10*minute);
   const {g:restored,p}=loadCrop(),dry=restored.own.plots['4,1'];
-  assert.equal(p.age,600*World.greenhouseRate);
+  assert.deepEqual(restored.own.pausedGreenhouse,{learned:true,objects:[old]});
+  assert.deepEqual(restored.own.learned,['workshop']);
+  assert(!restored.has('greenhouse'));
+  assert(!restored.w.obstacle(old.x,old.z));
+  assert.equal(p.age,600);
   assert.equal(dry.age,0);
   assert(!dry.water);
+  assert(restored.save());
   t.mock.timers.tick(20*minute);
+  const next=loadCrop();
+  assert.deepEqual(next.g.own.pausedGreenhouse,restored.own.pausedGreenhouse);
+  assert.equal(next.p.age,1800);
+  next.g.tick(60,{});
+  assert.equal(next.p.age,1860);
+  t.mock.timers.tick(21*minute);
   assert.equal(loadCrop().p.age,World.cropTime)
 });
 

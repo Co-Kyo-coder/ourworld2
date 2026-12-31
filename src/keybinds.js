@@ -12,7 +12,7 @@ window.Keybinds=(()=>{
    KeyQ:'镜头左转',KeyE:'镜头右转'
  });
  group('战斗与互动',{
-   KeyJ:'攻击',KeyF:'互动 / 采集 / 继续对话',KeyH:'使用药膏',KeyT:'切换法术',
+   KeyJ:'主手攻击',KeyK:'副手攻击',KeyF:'互动 / 采集 / 继续对话',KeyH:'使用药膏',
    KeyR:'旋转物品或设施 / 回岛心',KeyG:'角色动作'
  });
  group('菜单与地图',{
@@ -21,7 +21,8 @@ window.Keybinds=(()=>{
  });
  const slotCode=k=>/^[0-9]$/.test(k)?'Digit'+k:'Key'+k;
  for(const [j,k] of [...'1234567890XZ'].entries()){
-   actions.push({code:slotCode(k),slot:k,name:(j<4?'出征格 ':j===11?'远征格 ':'快捷格 ')+(j+1),group:'快捷栏'})
+   const name=['腰挂','背挂'][j]??(j<4?'出征格 ':j===11?'远征格 ':'快捷格 ')+(j+1);
+   actions.push({code:slotCode(k),slot:k,name,group:'快捷栏'})
  }
  group('备用按键',{
    ArrowUp:'向前',ArrowLeft:'向左',ArrowDown:'向后',ArrowRight:'向右',ShiftRight:'翻滚'
@@ -52,11 +53,10 @@ window.Keybinds=(()=>{
        for(const [action,key] of Object.entries(stored)){
          if(names.has(action)&&typeof key==='string'&&display(key))next.set(action,key)
        }
-       // F9 was previously free. Preserve an existing custom assignment
-       // and put the new marker on the key that player freed.
-       if(!Object.hasOwn(stored,'F9')&&Object.values(stored).includes('F9')){
+       // Preserve older custom assignments when introducing a default key.
+       for(const added of ['F9','KeyK'])if(!Object.hasOwn(stored,added)&&Object.values(stored).includes(added)){
          const used=new Set(next.values()),free=actions.find(a=>!used.has(a.code));
-         if(free)next.set('F9',free.code)
+         if(free)next.set(added,free.code)
        }
        if(new Set(next.values()).size===next.size)layout=next
      }

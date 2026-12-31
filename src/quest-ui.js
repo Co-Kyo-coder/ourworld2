@@ -78,6 +78,13 @@ window.QuestUI=(g,tools)=>{
   }
   function update(){
     if(!s.quests)return;
+    if(g.w.map?.trial){
+      g.questMark=null;
+      const tracker=$('tracker');
+      tracker.querySelector('span').textContent='离线试玩';
+      tracker.classList.toggle('reward',false);
+      return
+    }
     const items=Quests.list(s),t=items.find(i=>i.id===s.quests.track&&!i.locked);
     const goal=Quests.objective(g,t);
     g.questMark=t?Quests.target(g,t):null;

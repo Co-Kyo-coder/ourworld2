@@ -17,6 +17,14 @@ test('a visitor follows each expansion from level 3 to 12 using level-only layou
     const result=a.ctx.Inventory.insert(store.grid,h.expandCost());
     assert(result.pack,result.error);store.grid=result.pack;
     h.action('expand',level);
+    host(.06,{});flush();
+    assert.equal(v.s.level,level-1);
+    assert.equal(v.w.tiles.length,before);
+    assert(h.own.expansionEnd);
+    h.own.expansionEnd=1;
+    host(.06,{});flush();
+    assert.equal(v.s.level,level-1);
+    h.action('confirmExpand',level);
     assert.equal(h.own.level,level);
     host(.06,{});
     const patches=a.wire.map(s=>JSON.parse(s)).filter(m=>m.type==='island');

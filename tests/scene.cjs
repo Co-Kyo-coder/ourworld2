@@ -17,7 +17,11 @@ const map={...require('../maps/01-snowpost.json'),enemies:[]};
 const scene=document.createElement('canvas'),g=Game.create(scene),v=g.view;
 const renders=[],items=[],depict=Skins.draw,show=ItemModels.draw;
 Skins.draw=(ctx,skin,x,y,opt)=>{renders.push({...opt,x,y,skin});return depict(ctx,skin,x,y,opt)};
-ItemModels.draw=(ctx,k,x,y,opt)=>{items.push({k,...opt});return show(ctx,k,x,y,opt)};
+ItemModels.draw=(ctx,k,x,y,opt)=>{
+  const pose=show(ctx,k,x,y,opt);
+  items.push({k,x,y,...opt,height:pose.height});
+  return pose
+};
 const draw=()=>{renders.length=items.length=0;v.draw(g,1/60)};
 const event=(clientX,clientY)=>({clientX,clientY});
 // Running dust follows travel even when aiming backwards. Repainting a
@@ -70,6 +74,9 @@ const event=(clientX,clientY)=>({clientX,clientY});
   assert(Math.abs(turned.x-tx)<=1&&Math.abs(turned.y-ty)<=1);
   forge.kind='blastFurnace';home.changed(true);
   assert.equal(frame()[0].image,lit.image);
+  forge.kind='metallurgy';home.changed(true);
+  assert.equal(frame()[0].image,lit.image);
+  assert(Iso.model('metallurgy').up>45);
   Iso.rotate(start-Iso.turn);halos=null
 }
 g.s.objects.push({x:-2,z:1,y:0,kind:'blastFurnace',built:true});
@@ -111,6 +118,55 @@ for(const kind of Object.keys(World.recipes)){
     assert.equal(seen.filter(key=>key===Buildings.homeModel('bench',2)).length,2,'held and ghost share a turn');
     assert.equal(bench.turn,1)
   }finally{Iso.draw=draw}
+}
+// The same bench overlaps the factory from both sides of the island.
+// Only the real building should be pickable through the preview.
+{
+  const canvas=document.createElement('canvas'),home=Game.create(canvas,{vision:false}),view=home.view;
+  const factory={kind:'factory',x:2,z:0,y:0,built:true};
+  Object.assign(home.s,{objects:[factory],plots:{},dynamicLighting:false,learned:['bench']});
+  home.p.x=-1;home.changed(true);home.select('hammer');home.chooseBuild('家具','bench');
+  view.draw(home,.05);
+  const bench=Iso.model('bench').canvas,building=Iso.model('factory').canvas,order=[];
+  const ctx=canvas.getContext('2d');
+  ctx.drawImage=function(image){
+    if(image===building)order.push('factory');
+    if(image===bench&&this.globalAlpha<1)order.push('ghost')
+  };
+  function checkBothSides(){
+    for(const front of [true,false]){
+      home.pointerEvent=event(...view.screen(3,2));
+      order.length=0;view.draw(home,.05);
+      assert.deepEqual(order,front?['factory','ghost']:['ghost','factory'],home.tool);
+      assert.equal(view.pointer(home.pointerEvent).o,front?undefined:factory);
+      view.rotate(home,2,true)
+    }
+  }
+  checkBothSides();
+  const seat={kind:'bench',x:-2,z:0,y:0,built:true};
+  home.s.objects.push(seat);home.changed(true);home.select('carry');
+  assert.equal(Carry.take(home,{o:seat}),'');
+  checkBothSides();
+
+  // Aim at the exposed end of a tile behind a two-block ledge. The same
+  // pixels of the bench must be clipped before and after committing it.
+  home.select('hammer');home.chooseBuild('家具','bench');
+  home.s.objects=[];home.s.edits[World.key(4,3)]=[0,1,2];home.changed(true);
+  home.pointerEvent=null;view.draw(home,.05);
+  const clips=[];
+  let path,clip;
+  ctx.beginPath=()=>path=[];
+  ctx.rect=(...rect)=>path.push(rect);
+  ctx.clip=()=>clip=path;
+  ctx.restore=()=>clip=null;
+  ctx.drawImage=image=>{if(image===bench)clips.push(clip)};
+  home.pointerEvent=event(...view.screen(2.7,2));
+  view.draw(home,.05);
+  assert(home.work(view.pointer(home.pointerEvent)));
+  home.pointerEvent=null;view.draw(home,.05);
+  assert.equal(clips.length,2);
+  assert(clips[0]?.length>1);
+  assert.deepEqual(clips[0],clips[1])
 }
 // The expedition cutaway follows the camera in the building's local axes.
 // Walk across the threshold both ways so a cached frame cannot leak props.
@@ -155,16 +211,60 @@ for(const kind of Object.keys(World.recipes)){
     }
   }finally{Buildings.street=street;Iso.rotate(initial-Iso.turn)}
 }
+// The ground, pickup and pointer use the same piece, even for local specialties
+// without a World.tradeArt entry. Packing changes only the displayed model.
+{
+  const home=Game.create(document.createElement('canvas')),view=home.view;
+  const piece={kind:'display',x:-2,y:0,z:1},loose={x:2,y:0,z:1};
+  Object.assign(home.s,{objects:[],plots:{},minute:720,displays:[piece],drops:[loose]});
+  home.changed(true);
+  const frame=()=>{
+    items.length=0;view.draw(home,0);
+    return items.find(o=>o.grounded)
+  };
+  const scales=new Map(),heights={};
+  for(const k of World.collectibles){
+    piece.k=k;loose.loot={[k]:1};
+    const art=frame(),{w,h}=Inventory.spec[k],shape=w+'x'+h;
+    const [x,y]=view.screen(piece.x+(w-1)/2,piece.z+(h-1)/2,0);
+    assert.equal(art.x,x,k);
+    assert.equal(art.scale,items.find(o=>!o.grounded).scale,k);
+    if(scales.has(shape))assert.equal(art.scale,scales.get(shape),k);
+    scales.set(shape,art.scale);
+    heights[k]=y-art.y+art.height;
+    assert.equal(view.pointer(event(x,y-heights[k])).o,piece,k);
+    assert(!view.pointer(event(x,y-heights[k]-3)).o,k)
+  }
+  for(const shape of ['1x2','2x1']){
+    assert(scales.get('1x1')<scales.get(shape)&&scales.get(shape)<scales.get('2x2'))
+  }
+  assert(heights.watch<heights.glassBeacon&&heights.whale<heights.glassBeacon&&heights.glassBeacon<heights.starGlobe);
+  piece.k='starGlobe';piece.packed=true;
+  const box=frame();
+  assert.equal(box.k,'packedArt');
+  assert.equal(box.x,view.screen(piece.x,piece.z)[0]);
+  assert(box.scale<scales.get('2x2'));
+  assert.match(home.label(piece),/拆箱收回星轨仪/);
+  assert.equal(Carry.take(home,piece),'');
+  assert.equal(home.hand().held.packed,true);
+  home.pointerEvent=event(...view.screen(0,2));
+  frame();
+  assert.equal(items.filter(o=>o.grounded&&o.k==='packedArt'&&o.scale===box.scale).length,2)
+}
 assert(g.award({vase:1}));
 assert(g.bagOp({action:'display',k:'vase',id:g.pack().items.find(i=>i.k==='vase').id}));
 draw();
 g.pointerEvent=event(...v.screen(1,1,0));
 const hover=v.pointer(g.pointerEvent);
 assert(g.canDisplay(hover));draw();assert.equal(items[0].k,'vase');
+const vaseScale=items[0].scale;
 assert(g.beginWork(hover));g.pointerEvent=null;
 draw();assert(items[0].grounded);const fixed=items[0].yaw;
 g.tick(.05,{});draw();assert.equal(items[0].yaw,fixed);
-for(let i=0;i<4;i++){v.rotate(g,1);draw();assert.equal(items[0].k,'vase')}
+for(let i=0;i<4;i++){
+  v.rotate(g,1);draw();assert.equal(items[0].k,'vase');assert.equal(items[0].scale,vaseScale);
+  assert.equal(items[0].x,v.screen(1,1.5,0)[0])
+}
 g.select('carry');draw();
 const [artX,artY]=v.screen(1,1,0),art=v.pointer(event(artX,artY-7));
 assert.equal(art.o,g.own.displays[0]);
@@ -172,6 +272,7 @@ g.beginWork(art);draw();assert.equal(items.filter(i=>i.k==='vase').length,1);
 for(let i=0;i<9;i++)g.tick(.05,{});
 g.pointerEvent=event(...v.screen(-1,1,0));draw();
 assert.equal(items.filter(i=>i.k==='vase').length,2);
+assert(items.every(i=>i.k!=='vase'||i.scale===vaseScale));
 g.cancelWork();g.pointerEvent=null;draw();assert.equal(items.length,1);
 assert(g.useNearby());draw();assert.equal(items.length,0);
 g.select('block');g.pointerEvent=event(...v.screen(1,1,0));draw();assert(g.display);

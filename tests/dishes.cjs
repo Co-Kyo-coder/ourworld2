@@ -89,32 +89,23 @@ test('a dish retains its recipe on pocket moves, storage, dropped piles, reloadi
 });
 
 test('right-click and a saved shortcut eat the selected recipe, never a different serving',()=>{
-  const g=island(),events={};
+  const g=island(),packPanel=require('./belt-fixture.cjs');
   make(g,'blueberryToast');make(g,'strawberryToast');
-  const panel={addEventListener:(k,f)=>events[k]=f,classList:{contains:()=>true},querySelector:q=>q==='.pack-grid'?{}:null};
-  function bar(g){
-    global.addEventListener=()=>{};
-    const ui=PackUI(g,panel,{notice(){},render(){},btn:(s,c)=>s+' '+c,esc:x=>x,ico:x=>'['+x+']'});
-    delete global.addEventListener;ui.reset();return ui
-  }
-  function click(dataset,event='click'){
-    const target={dataset,closest:q=>q==='[data-belt]'&&!dataset.belt?null:target};
-    events[event]({preventDefault(){},stopPropagation(){},target})
-  }
-  const ui=bar(g),id=serving(g,'strawberryToast').id;
+  const {bar:ui,click,drag}=packPanel(g),id=serving(g,'strawberryToast').id;
   click({object:id,zone:'main',source:'main'});
   assert.match(ui.view(),/草莓酱吐司/);
-  click({belt:'1'});
-  const h=Game.create(),restored=bar(h);
+  drag(serving(g,'strawberryToast'),'3');
+  const h=Game.create(),{bar:restored,click:select,listeners}=packPanel(h);
   assert.equal(h.own.raidCopies.dish,id);
   assert.match(restored.beltHTML(true),/草莓酱吐司/);
-  assert(restored.slot('1'));tick(h);
+  assert(restored.slot('3'));tick(h);
   assert.equal(h.own.dishBuff.recipe,'strawberryToast');
-  assert(!restored.slot('1'));
+  assert(!restored.slot('3'));
   assert(!h.p.itemUse);
-  click({object:serving(h,'blueberryToast').id,zone:'main',source:'main'});
+  const dataset={object:serving(h,'blueberryToast').id,source:'main'};
+  select(dataset);
   assert.match(restored.view(),/吃完后将替换「草莓酱吐司」的增益/);
-  click({object:serving(h,'blueberryToast').id,zone:'main',source:'main'},'contextmenu');
+  listeners.contextmenu({preventDefault(){},target:{closest:q=>q==='[data-object]'?{dataset}:null}});
   tick(h);
   assert.equal(h.own.dishBuff.recipe,'blueberryToast');
   assert.equal(h.own.bag.dish,0)
@@ -140,7 +131,7 @@ test('food replaces the previous effect on completion, clamps caps and ends on d
   assert.equal(World.foodBonus(s).damage,2);
   assert.equal(WeaponDamage.spellDamage(100,0,g.pack(),s),102);
   assert.equal(WeaponDamage.ranged('bow',0,g.pack(),false,s).bonus,2);
-  assert.equal(WeaponDamage.melee('saber',0,g.pack(),0,{power:1},s),37);
+  assert.equal(WeaponDamage.melee('saber',0,g.pack(),{power:1},s),37);
   assert(WeaponDamage.describe('saber',{profile:s,pack:g.pack()}).bonuses.includes('料理攻击力 +2%'));
   const h=Game.create();
   assert.equal(h.own.dishBuff.recipe,'cheeseToast');

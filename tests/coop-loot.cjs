@@ -14,8 +14,8 @@ function expedition(mode='p2p',give={}){
       act:action=>client.action=action})
   }
   const pair=link(a,b);
-  assert.equal(packet(a,'owner').protocol,24);
-  assert.equal(packet(b,'ready').protocol,24);
+  assert.equal(packet(a,'owner').protocol,28);
+  assert.equal(packet(b,'ready').protocol,28);
   h.start(a.ctx.Maps[0]);pair.flush();h.run.c.enemies=[];
   pair.host(.06,{});pair.flush();
   return {a,b,h,v,...pair}
@@ -138,7 +138,7 @@ for(const success of [false,true])test('only the sender receives secured goods a
       t.net.state({online:true,requests:[],visits:[],room:{role,peer:{name:'partner'},away,remaining:180000}});
     flush()
   }
-  assert.equal(packet(a,'resume').protocol,24);
+  assert.equal(packet(a,'resume').protocol,28);
   assert.deepEqual(packet(a,'resume').recovered,[{k:'pass',n:1}]);
   host(.06,{});flush();
   assert.deepEqual(structuredClone(v.run.recovered),[{k:'pass',n:1}]);
@@ -156,9 +156,9 @@ for(const success of [false,true])test('only the sender receives secured goods a
   }
 });
 
-test('an older shared-loot host cannot replace a guest pack on reconnect',()=>{
+test('a host without separate offhand spells cannot replace a guest pack on reconnect',()=>{
   const {b,v}=expedition(),before=JSON.stringify(v.pack());
-  b.net.receive({type:'resume',protocol:23,pack:b.ctx.Inventory.empty('none'),base:b.ctx.Inventory.empty('none')});
+  b.net.receive({type:'resume',protocol:27,pack:b.ctx.Inventory.empty('none'),base:b.ctx.Inventory.empty('none')});
   assert.equal(b.action,'leave');
   assert.equal(JSON.stringify(v.pack()),before)
 });

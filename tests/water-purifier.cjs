@@ -21,8 +21,12 @@ function build(g){
   return g.w.obstacle(-2,1)
 }
 
-test('level one unlocks the purifier directly in the cabin and F collects water and salt only after a complete cycle',t=>{
+test('level one unlocks the purifier and F collects water after three minutes and salt after six',t=>{
   const g=start(t),s=g.own;
+  assert.equal(World.purifierInterval,3*minute);
+  assert.equal(World.saltInterval,6*minute);
+  assert.equal(World.purifierCapacity,64);
+  assert.equal(World.saltCapacity,32);
   assert.deepEqual(World.skills[kind].cost,{stone:2});
   assert.deepEqual(World.recipes[kind],{wood:3,stone:6,iron:3});
   g.action('learn',kind);
@@ -35,35 +39,64 @@ test('level one unlocks the purifier directly in the cabin and F collects water 
   t.mock.timers.tick(3*minute-1);
   g.interact();assert(!s.bag.waterJug&&!s.bag.salt);
   t.mock.timers.tick(1);
-  assert.deepEqual(World.purifierState(o),{count:1,salt:1,full:false,remaining:3*minute});
+  assert.deepEqual(World.purifierState(o),{count:1,salt:0,full:false,remaining:3*minute});
+  t.mock.timers.tick(3*minute-1);
+  assert.equal(World.purifierState(o).salt,0);
+  t.mock.timers.tick(1);
+  assert.deepEqual(World.purifierState(o),{count:2,salt:1,full:false,remaining:3*minute});
   t.mock.timers.tick(minute);
   g.interact();g.interact();
-  assert.equal(s.bag.waterJug,1);
-  assert.equal(Inventory.totals(s.pack).waterJug,1);
-  assert.equal(Kitchen.stock(s).waterJug,1);
+  assert.equal(s.bag.waterJug,2);
+  assert.equal(Inventory.totals(s.pack).waterJug,2);
+  assert.equal(Kitchen.stock(s).waterJug,2);
   assert.equal(s.bag.salt,1);
   assert.equal(Inventory.totals(s.pack).salt,1);
   assert.equal(Kitchen.stock(s).salt,1);
   assert.equal(World.purifierState(o).salt,0);
   assert.equal(World.purifierState(o).remaining,2*minute);
   const reloaded=Game.create();
-  assert.equal(reloaded.own.bag.waterJug,1);
+  assert.equal(reloaded.own.bag.waterJug,2);
   assert.equal(reloaded.own.bag.salt,1);
   assert.equal(World.purifierState(reloaded.w.obstacle(-2,1)).remaining,2*minute)
+});
+
+test('collecting every jug immediately still earns one portion of salt every other cycle',t=>{
+  const g=start(t),o=build(g);
+  for(let cycle=1;cycle<=6;cycle++){
+    t.mock.timers.tick(3*minute);
+    assert.deepEqual(World.purifierState(o),{count:1,salt:cycle%2?0:1,full:false,remaining:3*minute});
+    g.interact(o);
+    assert.equal(g.own.bag.waterJug,cycle);
+    assert.equal(g.own.bag.salt||0,Math.floor(cycle/2))
+  }
+});
+
+test('an odd water draw and reload preserve a half-finished salt cycle and the current water timer',t=>{
+  const g=start(t),o=build(g);
+  t.mock.timers.tick(10*minute);
+  assert.deepEqual(World.purifierState(o),{count:3,salt:1,full:false,remaining:2*minute});
+  World.drainPurifier(o,1,Date.now());g.save();
+  const tank=Game.create().w.obstacle(-2,1);
+  assert.deepEqual(World.purifierState(tank),{count:2,salt:1,full:false,remaining:2*minute});
+  t.mock.timers.tick(2*minute-1);
+  assert.equal(World.purifierState(tank).salt,1);
+  t.mock.timers.tick(1);
+  assert.deepEqual(World.purifierState(tank),{count:3,salt:2,full:false,remaining:3*minute})
 });
 
 test('a full tank can be collected in one interaction across several inventory stacks',t=>{
   const g=start(t),s=g.own,o=build(g);
   t.mock.timers.tick(192*minute);
+  assert.deepEqual(World.purifierState(o),{count:64,salt:32,full:true,remaining:0});
   g.interact();
-  for(const k of ['waterJug','salt']){
-    assert.equal(s.bag[k],64);
-    assert.deepEqual(s.pack.items.filter(i=>i.k===k).map(i=>i.n),[20,20,20,4])
-  }
+  assert.equal(s.bag.waterJug,64);
+  assert.equal(s.bag.salt,32);
+  assert.deepEqual(s.pack.items.filter(i=>i.k==='waterJug').map(i=>i.n),[20,20,20,4]);
+  assert.deepEqual(s.pack.items.filter(i=>i.k==='salt').map(i=>i.n),[20,12]);
   assert.deepEqual(World.purifierState(o),{count:0,salt:0,full:false,remaining:3*minute});
   const reloaded=Game.create();
   assert.equal(reloaded.own.bag.waterJug,64);
-  assert.equal(reloaded.own.bag.salt,64)
+  assert.equal(reloaded.own.bag.salt,32)
 });
 
 test('sleep does not produce water and partial pickup discards time spent at capacity',t=>{
@@ -73,23 +106,32 @@ test('sleep does not produce water and partial pickup discards time spent at cap
   assert.equal(s.day,2);
   assert.deepEqual(state(),{count:0,salt:0,full:false,remaining:3*minute});
   t.mock.timers.tick((24*60+1)*minute);
-  assert.deepEqual(state(),{count:64,salt:64,full:true,remaining:0});
+  assert.deepEqual(state(),{count:64,salt:32,full:true,remaining:0});
   // No empty slots. The existing stack can still take two jugs.
   s.pack=Inventory.insert(Inventory.empty('none'),{waterJug:18,pass:5}).pack;
   s.bag=Inventory.totals(s.pack);
   g.interact();
   assert.equal(s.bag.waterJug,20);
-  assert.deepEqual(state(),{count:62,salt:64,full:false,remaining:3*minute});
+  assert.deepEqual(state(),{count:62,salt:32,full:false,remaining:3*minute});
   t.mock.timers.tick(2*minute);
   g.interact();
   assert.equal(Inventory.totals(s.pack).waterJug,20);
   assert.equal(state().count,62);
   t.mock.timers.tick(minute);
   assert.equal(state().count,63);
-  assert.equal(state().salt,64);
-  // A cycle with no free salt storage cannot be claimed retroactively.
+  assert.equal(state().salt,32);
+  // Complete an entire salt cycle at capacity. Discard it, even after a draw.
+  t.mock.timers.tick(3*minute);
+  assert.deepEqual(state(),{count:64,salt:32,full:true,remaining:0});
   World.drainPurifier(o,0,Date.now(),1);
-  assert.deepEqual(state(),{count:63,salt:63,full:false,remaining:3*minute})
+  assert.deepEqual(state(),{count:64,salt:31,full:true,remaining:0});
+  t.mock.timers.tick(24*60*minute);
+  assert.deepEqual(state(),{count:64,salt:31,full:true,remaining:0});
+  World.drainPurifier(o,2,Date.now());
+  t.mock.timers.tick(6*minute-1);
+  assert.deepEqual(state(),{count:63,salt:31,full:false,remaining:1});
+  t.mock.timers.tick(1);
+  assert.deepEqual(state(),{count:64,salt:32,full:true,remaining:0})
 });
 
 test('one free slot takes water first, then the remaining salt can be collected separately',t=>{
@@ -100,14 +142,14 @@ test('one free slot takes water first, then the remaining salt can be collected 
   g.interact(o);
   assert.equal(s.bag.waterJug,2);
   assert(!s.bag.salt);
-  assert.deepEqual(World.purifierState(o),{count:0,salt:2,full:false,remaining:2*minute});
+  assert.deepEqual(World.purifierState(o),{count:0,salt:1,full:false,remaining:2*minute});
   g.interact(o);
-  assert.equal(World.purifierState(o).salt,2);
+  assert.equal(World.purifierState(o).salt,1);
   const loaded=Game.create(),tank=loaded.w.obstacle(-2,1);
-  assert.equal(World.purifierState(tank).salt,2);
+  assert.equal(World.purifierState(tank).salt,1);
   assert(wh.move(loaded,{id:loaded.pack().items.find(i=>i.k==='waterJug').id}));
   loaded.interact(tank);
-  assert.equal(loaded.own.bag.salt,2);
+  assert.equal(loaded.own.bag.salt,1);
   assert.equal(World.purifierState(tank).salt,0);
   assert.equal(World.purifierState(tank).remaining,2*minute)
 });
@@ -116,20 +158,22 @@ test('if only salt fits, water and its cycle are untouched and no salt accrues w
   const g=start(t),s=g.own,o=build(g);
   s.pack=Inventory.insert(Inventory.empty('none'),{salt:18,pass:5}).pack;
   s.bag=Inventory.totals(s.pack);
-  t.mock.timers.tick(7*minute);
+  t.mock.timers.tick(13*minute);
   g.interact(o);
   assert.equal(s.bag.salt,20);
   assert(!s.bag.waterJug);
-  assert.deepEqual(World.purifierState(o),{count:2,salt:0,full:false,remaining:2*minute});
+  assert.deepEqual(World.purifierState(o),{count:4,salt:0,full:false,remaining:2*minute});
   t.mock.timers.tick(2*minute);
-  assert.deepEqual(World.purifierState(o),{count:3,salt:1,full:false,remaining:3*minute});
+  assert.deepEqual(World.purifierState(o),{count:5,salt:0,full:false,remaining:3*minute});
+  t.mock.timers.tick(3*minute);
+  assert.deepEqual(World.purifierState(o),{count:6,salt:1,full:false,remaining:3*minute});
   t.mock.timers.tick(24*60*minute);
-  assert.deepEqual(World.purifierState(o),{count:64,salt:62,full:true,remaining:0});
+  assert.deepEqual(World.purifierState(o),{count:64,salt:30,full:true,remaining:0});
   const loaded=Game.create();
-  assert.equal(World.purifierState(loaded.w.obstacle(-2,1)).salt,62)
+  assert.equal(World.purifierState(loaded.w.obstacle(-2,1)).salt,30)
 });
 
-test('an older purifier has one share of salt per uncollected jug, preserved when the mill draws water',t=>{
+test('older salt stock survives a mill draw and subsequent jugs use the new rate',t=>{
   const g=start(t),s=g.own;
   s.level=2;
   s.learned.push(kind,'mill');
@@ -144,19 +188,65 @@ test('an older purifier has one share of salt per uncollected jug, preserved whe
   t.mock.timers.tick(2*minute);
   const saved=Game.create().own;
   assert.equal(World.purifierSupply(saved).count,1);
+  assert.equal(World.purifierSupply(saved).salt,2);
+  t.mock.timers.tick(3*minute);
   assert.equal(World.purifierSupply(saved).salt,3)
 });
 
-test('save validation accepts an empty or full salt store but rejects invalid offsets',t=>{
+test('a legacy odd jug is credited once and time offline yields salt at half speed',t=>{
+  const g=start(t),o=build(g);
+  delete o.saltPhase;
+  t.mock.timers.tick(9*minute);
+  o.saltOffset=-1;
+  g.save();
+  t.mock.timers.tick(6*minute-1);
+  const restored=Game.create().own;
+  assert.equal(World.purifierSupply(restored).salt,2);
+  t.mock.timers.tick(1);
+  assert.equal(World.purifierSupply(restored).salt,3);
+  assert.equal(World.purifierSupply(restored).count,5)
+});
+
+test('old salt overflow becomes collectible stacks once, even if all water was already used',t=>{
+  const g=start(t),o=build(g);
+  delete o.saltPhase;
+  o.saltOffset=64;
+  g.save();
+  const loaded=Game.create();
+  assert.equal(World.purifierSupply(loaded.own).salt,32);
+  assert.equal(World.purifierSupply(loaded.own).count,0);
+  assert.deepEqual(loaded.groundDrops().map(d=>d.loot.salt),[20,12]);
+  assert(loaded.save());
+  const again=Game.create();
+  assert.deepEqual(again.groundDrops(),loaded.groundDrops());
+  assert(again.find().nearby);
+  assert(again.useNearby());
+  require('./loot-actions.cjs')(again,Inventory);
+  assert.equal(again.own.bag.salt,32);
+  assert.equal(again.groundDrops().length,0);
+  assert.equal(World.purifierSupply(again.own).salt,32)
+});
+
+test('save validation accepts an empty or full salt store but rejects invalid offsets and phases',t=>{
   const g=start(t),o=build(g);
   t.mock.timers.tick(192*minute);
-  World.drainPurifier(o,0,Date.now(),64);
+  World.drainPurifier(o,0,Date.now(),32);
   const restore=()=>Game.decode(structuredClone(g.own)).objects.find(o=>o.kind===kind);
   assert.equal(World.purifierState(restore()).salt,0);
   o.saltOffset=0;
   World.drainPurifier(o,64,Date.now());
-  assert.equal(World.purifierState(restore()).salt,64);
-  for(const offset of [-65,65,.5,'1',null]){
+  assert.equal(World.purifierState(restore()).salt,32);
+  for(const offset of [-33,33,.5,'1',null]){
+    o.saltOffset=offset;
+    assert.throws(restore)
+  }
+  o.saltOffset=0;
+  for(const phase of [-1,2,.5,'1',null]){
+    o.saltPhase=phase;
+    assert.throws(restore)
+  }
+  delete o.saltPhase;
+  for(const offset of [-65,65]){
     o.saltOffset=offset;
     assert.throws(restore)
   }
@@ -167,20 +257,20 @@ test('a combined draw checks the full supply before spending either resource acr
   assert(g.award(World.recipes[kind]));
   assert(g.work({x:0,z:3,y:0}));
   const second=g.w.obstacle(0,3);
-  t.mock.timers.tick(7*minute);
-  World.drainPurifier(first,2,Date.now());
+  t.mock.timers.tick(13*minute);
+  World.drainPurifier(first,4,Date.now());
   World.drainPurifier(second,0,Date.now(),2);
   const state=()=>[World.purifierState(first),World.purifierState(second)];
   const before=state();
   assert.deepEqual(before,[{count:0,salt:2,full:false,remaining:2*minute},
-    {count:2,salt:0,full:false,remaining:2*minute}]);
-  assert(!World.planPurifierDraw(s,{waterJug:2,salt:3}));
-  assert(!World.planPurifierDraw(s,{waterJug:3,salt:2}));
+    {count:4,salt:0,full:false,remaining:2*minute}]);
+  assert(!World.planPurifierDraw(s,{waterJug:4,salt:3}));
+  assert(!World.planPurifierDraw(s,{waterJug:5,salt:2}));
   const draw=World.planPurifierDraw(s,{waterJug:1,salt:2});
   assert.deepEqual(state(),before);
   draw();
   assert.deepEqual(state(),[{count:0,salt:0,full:false,remaining:2*minute},
-    {count:1,salt:0,full:false,remaining:2*minute}])
+    {count:3,salt:0,full:false,remaining:2*minute}])
 });
 
 test('purifiers built at different times have independent tanks and clocks',t=>{
@@ -192,15 +282,15 @@ test('purifiers built at different times have independent tanks and clocks',t=>{
   t.mock.timers.tick(3*minute);
   g.interact(first);
   assert.equal(g.own.bag.waterJug,2);
-  assert.equal(g.own.bag.salt,2);
+  assert.equal(g.own.bag.salt,1);
   assert.deepEqual(World.purifierState(first),{count:0,salt:0,full:false,remaining:2*minute});
-  assert.deepEqual(World.purifierState(second),{count:1,salt:1,full:false,remaining:3*minute})
+  assert.deepEqual(World.purifierState(second),{count:1,salt:0,full:false,remaining:3*minute})
 });
 
 test('moving and rotating a purifier preserves the current cycle and production continues offline',t=>{
   const g=start(t);
   const o=build(g);
-  t.mock.timers.tick(5*minute);
+  t.mock.timers.tick(8*minute);
   World.drainPurifier(o,0,Date.now(),1);
   g.select('carry');
   assert.equal(Carry.take(g,{o}),'');
@@ -210,7 +300,7 @@ test('moving and rotating a purifier preserves the current cycle and production 
   const restored=Game.create(),tank=restored.w.obstacle(0,3);
   assert.equal(tank.turn,1);
   assert(!restored.w.obstacle(-2,1));
-  assert.deepEqual(World.purifierState(tank),{count:4,salt:3,full:false,remaining:minute})
+  assert.deepEqual(World.purifierState(tank),{count:5,salt:1,full:false,remaining:minute})
 });
 
 test('every liquid potion costs one jug per bottle and uses stored water, salve stays dry',t=>{
@@ -272,7 +362,7 @@ test('demolition saves recoverable water, salt and building materials exactly on
   const reloaded=Game.create();
   assert(!reloaded.has(kind));
   g.finishHomeLoot();
-  for(const [k,n] of Object.entries({...World.recipes[kind],waterJug:22,salt:17})){
+  for(const [k,n] of Object.entries({...World.recipes[kind],waterJug:22,salt:6})){
     assert.equal(s.bag[k],(before[k]||0)+n);
     assert.equal(reloaded.own.bag[k],s.bag[k])
   }
@@ -300,18 +390,18 @@ test('the kitchen can use water produced offline, after carried and stored jugs'
   const initial=start(t);
   build(initial);
   initial.own.objects.push({kind:'cuttingBoard',x:0,z:3,y:0,built:true});
-  assert(initial.award({flour:3,waterJug:1}));
+  assert(initial.award({flour:4,waterJug:1}));
   wh.seed(initial.own,{waterJug:1});
   initial.changed(true);
-  t.mock.timers.tick(4*minute);
+  t.mock.timers.tick(7*minute);
   const g=Game.create(),s=g.own;
-  assert.deepEqual(waterSources(s),[1,1,1]);
-  for(const after of [[0,1,1],[0,0,1],[0,0,0]]){
+  assert.deepEqual(waterSources(s),[1,1,2]);
+  for(const after of [[0,1,2],[0,0,2],[0,0,1],[0,0,0]]){
     assert.equal(mix(g)('take'),'');
     assert.deepEqual(waterSources(s),after);
     assert.equal(World.purifierSupply(s).salt,1)
   }
-  assert.equal(s.bag.wetFlour,3);
+  assert.equal(s.bag.wetFlour,4);
   const restored=Game.create().own;
   assert.deepEqual(waterSources(restored),[0,0,0]);
   assert.equal(Kitchen.stock(restored).salt,1);
@@ -357,10 +447,10 @@ test('alchemy pays on order across both tanks and refunds the paid water just on
   assert.deepEqual(waterSources(s),[0,1,2,1]);
   assert(g.planCraft('elixir',4));
   assert.deepEqual(waterSources(s),[0,0,0,0]);
-  assert.equal(World.purifierSupply(s).salt,3);
+  assert.equal(World.purifierSupply(s).salt,1);
   const restored=Game.create(),order=restored.own.orders.at(-1);
   assert(restored.resolveOrder(order,true));
   assert(!restored.resolveOrder(order,true));
   assert.equal(World.available(restored.own,'waterJug'),4);
-  assert.equal(World.purifierSupply(restored.own).salt,3)
+  assert.equal(World.purifierSupply(restored.own).salt,1)
 });
